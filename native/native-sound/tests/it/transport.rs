@@ -28,7 +28,13 @@ fn go(transport: &mut Transport, source: &mut Source, now: Duration) -> Vec<Do> 
                 transport.opened(now);
                 transport.wants(200);
             }
-            Do::Seek { number, to } => *source = Source { number, at: to, end: source.end },
+            Do::Seek { number, to } => {
+                *source = Source {
+                    number,
+                    at: to,
+                    end: source.end,
+                }
+            }
             Do::Read if source.at >= source.end => transport.ended(source.number, Some(source.end)),
             Do::Read => {
                 assert!(transport.piece(source.number, source.at, 50));
@@ -47,7 +53,11 @@ struct Source {
 }
 
 fn source() -> Source {
-    Source { number: 0, at: 0, end: 10_000 }
+    Source {
+        number: 0,
+        at: 0,
+        end: 10_000,
+    }
 }
 
 /// One that plays, and was heard to 100 ms at 1 s.
@@ -76,7 +86,10 @@ fn nothing_is_opened_until_it_is_played_and_nothing_runs_before_there_is_sound()
     transport.play();
     let done = go(&mut transport, &mut source, ms(0));
     let filled = [Do::Read, Do::Write(50)].repeat(4);
-    assert_eq!(done, [vec![Do::Open], filled, vec![Do::Run(true), Do::Ask]].concat());
+    assert_eq!(
+        done,
+        [vec![Do::Open], filled, vec![Do::Run(true), Do::Ask]].concat()
+    );
     assert_eq!(transport.state(), State::Playing);
 }
 
@@ -107,14 +120,23 @@ fn an_answer_that_counts_back_or_past_what_was_given_moves_nothing_wrong() {
 fn a_pause_stops_the_output_and_the_place_and_asks_once_where_that_was() {
     let (mut transport, mut source) = playing();
     transport.pause(ms(1_050));
-    assert_eq!((transport.state(), place(&transport, 5_000)), (State::Paused, ms(150)));
-    assert_eq!(go(&mut transport, &mut source, ms(1_050)), [Do::Run(false), Do::Ask]);
+    assert_eq!(
+        (transport.state(), place(&transport, 5_000)),
+        (State::Paused, ms(150))
+    );
+    assert_eq!(
+        go(&mut transport, &mut source, ms(1_050)),
+        [Do::Run(false), Do::Ask]
+    );
     transport.heard(0, 153, ms(1_051));
     assert_eq!(place(&transport, 5_000), ms(153));
     assert_eq!(go(&mut transport, &mut source, ms(1_052)), []);
     assert_eq!(transport.due(), None, "a paused sound wakes nobody");
     transport.play();
-    assert_eq!(go(&mut transport, &mut source, ms(9_000)), [Do::Run(true), Do::Ask]);
+    assert_eq!(
+        go(&mut transport, &mut source, ms(9_000)),
+        [Do::Run(true), Do::Ask]
+    );
     assert_eq!(place(&transport, 9_000), ms(153));
 }
 
@@ -122,9 +144,15 @@ fn a_pause_stops_the_output_and_the_place_and_asks_once_where_that_was() {
 fn a_seek_stops_empties_and_fills_the_output_before_it_runs_again() {
     let (mut transport, mut source) = playing();
     transport.seek(ms(7_000));
-    assert_eq!((transport.state(), place(&transport, 1_000)), (State::Playing, ms(7_000)));
+    assert_eq!(
+        (transport.state(), place(&transport, 1_000)),
+        (State::Playing, ms(7_000))
+    );
     let done = go(&mut transport, &mut source, ms(1_000));
-    let seek = Do::Seek { number: 1, to: 7_000 };
+    let seek = Do::Seek {
+        number: 1,
+        to: 7_000,
+    };
     assert_eq!(done[..3], [Do::Run(false), Do::Flush(1), seek]);
     // What was asked of the output before, and is not answered by sound yet, says nothing of the new place.
     transport.heard(0, 900, ms(1_010));
@@ -163,9 +191,15 @@ fn it_ends_when_the_last_of_it_was_heard_and_plays_from_the_beginning_after() {
     assert!(done.contains(&Do::Finish));
     // That an earlier run was heard whole says nothing of this one.
     transport.drained(0);
-    assert_eq!((transport.state(), transport.events()), (State::Playing, vec![]));
+    assert_eq!(
+        (transport.state(), transport.events()),
+        (State::Playing, vec![])
+    );
     transport.drained(1);
-    assert_eq!((transport.state(), transport.events()), (State::Ended, vec![Event::Ended]));
+    assert_eq!(
+        (transport.state(), transport.events()),
+        (State::Ended, vec![Event::Ended])
+    );
     assert_eq!(place(&transport, 1_500), ms(10_000));
     // Told twice, it ended once.
     transport.drained(1);
@@ -174,7 +208,10 @@ fn it_ends_when_the_last_of_it_was_heard_and_plays_from_the_beginning_after() {
     assert_eq!(go(&mut transport, &mut source, ms(1_600)), [Do::Run(false)]);
 
     transport.play();
-    assert_eq!((transport.state(), place(&transport, 1_700)), (State::Playing, ms(0)));
+    assert_eq!(
+        (transport.state(), place(&transport, 1_700)),
+        (State::Playing, ms(0))
+    );
     assert!(go(&mut transport, &mut source, ms(1_700)).contains(&Do::Seek { number: 2, to: 0 }));
 }
 
@@ -198,7 +235,10 @@ fn the_true_end_corrects_a_length_that_was_told_wrong() {
     source.at = 8_000;
     transport.wants(100);
     go(&mut transport, &mut source, ms(1_000));
-    assert_eq!((transport.length(), place(&transport, 1_000)), (Some(ms(600)), ms(600)));
+    assert_eq!(
+        (transport.length(), place(&transport, 1_000)),
+        (Some(ms(600)), ms(600))
+    );
     transport.heard(1, 0, ms(1_010));
     assert_eq!(transport.state(), State::Ended);
 }
@@ -213,9 +253,15 @@ fn a_seek_after_the_end_waits_there_and_a_seek_past_the_end_is_the_end() {
     transport.drained(1);
     assert_eq!(transport.state(), State::Ended);
     transport.seek(ms(4_000));
-    assert_eq!((transport.state(), place(&transport, 2_000)), (State::Paused, ms(4_000)));
+    assert_eq!(
+        (transport.state(), place(&transport, 2_000)),
+        (State::Paused, ms(4_000))
+    );
     transport.play();
-    assert_eq!((transport.state(), place(&transport, 2_000)), (State::Playing, ms(4_000)));
+    assert_eq!(
+        (transport.state(), place(&transport, 2_000)),
+        (State::Playing, ms(4_000))
+    );
 }
 
 #[test]
@@ -223,17 +269,26 @@ fn an_output_that_goes_away_keeps_the_place_and_play_opens_another_there() {
     let (mut transport, mut source) = playing();
     transport.failed(Fault::ServerGone, ms(1_040));
     let state = State::Failed(Fault::ServerGone);
-    assert_eq!((transport.state(), place(&transport, 1_500)), (state, ms(140)));
+    assert_eq!(
+        (transport.state(), place(&transport, 1_500)),
+        (state, ms(140))
+    );
     transport.failed(Fault::ServerGone, ms(1_041));
     assert_eq!(transport.events(), [Event::Failed(Fault::ServerGone)]);
     // What the old one still tells is of no more account.
     transport.heard(0, 700, ms(1_050));
     transport.drained(0);
-    assert_eq!((transport.state(), place(&transport, 1_050)), (state, ms(140)));
+    assert_eq!(
+        (transport.state(), place(&transport, 1_050)),
+        (state, ms(140))
+    );
     // Even where play comes before the old one is closed.
     transport.play();
     let done = go(&mut transport, &mut source, ms(2_000));
-    assert_eq!(done[..3], [Do::Close, Do::Seek { number: 1, to: 140 }, Do::Open]);
+    assert_eq!(
+        done[..3],
+        [Do::Close, Do::Seek { number: 1, to: 140 }, Do::Open]
+    );
     assert_eq!(transport.state(), State::Playing);
 }
 
@@ -311,7 +366,16 @@ fn an_output_that_asks_for_everything_gets_a_second_at_a_time() {
     transport.wants(u64::MAX);
     transport.wants(u64::MAX);
     let done = go(&mut transport, &mut source, ms(1));
-    let given: usize = done.iter().map(|done| if let Do::Write(frames) = done { *frames } else { 0 }).sum();
+    let given: usize = done
+        .iter()
+        .map(|done| {
+            if let Do::Write(frames) = done {
+                *frames
+            } else {
+                0
+            }
+        })
+        .sum();
     assert_eq!(given, RATE);
 }
 
@@ -342,7 +406,9 @@ fn no_order_of_events_breaks_it() {
             order /= KINDS;
             for step in 0.. {
                 assert!(step < 100, "it never rests");
-                let Some(next) = transport.next(now) else { break };
+                let Some(next) = transport.next(now) else {
+                    break;
+                };
                 match next {
                     Do::Open => {
                         assert!(!is_open);
@@ -375,7 +441,11 @@ fn no_order_of_events_breaks_it() {
             }
             assert!(writes <= 1_000);
             let is_still = !matches!(transport.state(), State::Playing);
-            assert!(!is_still || !runs || !is_open, "{:?} and it runs", transport.state());
+            assert!(
+                !is_still || !runs || !is_open,
+                "{:?} and it runs",
+                transport.state()
+            );
             let place = transport.moving(now).0;
             assert!(transport.length().is_none_or(|length| place <= length));
             assert!(transport.moving(now + ms(3_000)).0 <= place + GOES_ON);

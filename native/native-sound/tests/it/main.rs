@@ -2,6 +2,8 @@
 
 mod decoding;
 mod hostile;
+#[cfg(target_os = "linux")]
+mod pipewire;
 mod playing;
 #[cfg(target_os = "linux")]
 mod server;

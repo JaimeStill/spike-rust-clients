@@ -4,6 +4,7 @@
 use std::io::{BufReader, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -38,7 +39,8 @@ impl Server {
         if head.channel != u32::MAX {
             return Some(Sent::Sound(bytes));
         }
-        let (tag, command) = pa::Command::read_tag_prefixed(&mut bytes.as_slice(), pa::MAX_VERSION).unwrap();
+        let (tag, command) =
+            pa::Command::read_tag_prefixed(&mut bytes.as_slice(), pa::MAX_VERSION).unwrap();
         Some(Sent::Command(tag, command))
     }
 
@@ -57,7 +59,10 @@ impl Server {
             match self.next().unwrap() {
                 Sent::Command(tag, pa::Command::Auth(auth)) => {
                     cookie = auth.cookie;
-                    let reply = pa::AuthReply { version: pa::MAX_VERSION, ..Default::default() };
+                    let reply = pa::AuthReply {
+                        version: pa::MAX_VERSION,
+                        ..Default::default()
+                    };
                     self.reply(tag, &reply);
                 }
                 Sent::Command(tag, pa::Command::SetClientName(_)) => {
@@ -75,7 +80,11 @@ impl Server {
     /// Opens a stream that takes so many bytes at once.
     fn open(&mut self, bytes: u32) -> Vec<u8> {
         let (tag, cookie) = self.greet();
-        let reply = pa::CreatePlaybackStreamReply { channel: 7, requested_bytes: bytes, ..Default::default() };
+        let reply = pa::CreatePlaybackStreamReply {
+            channel: 7,
+            requested_bytes: bytes,
+            ..Default::default()
+        };
         self.reply(tag, &reply);
         cookie
     }
@@ -93,22 +102,32 @@ struct Bench<T> {
     server: thread::JoinHandle<T>,
 }
 
-fn socket(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("sound-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_file(&path);
-    path
+/// A path for a socket, of its own each time.
+fn socket() -> PathBuf {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("sound-{}-{count}", std::process::id()))
 }
 
-fn bench<T: Send + 'static>(cookie: Option<PathBuf>, serve: impl FnOnce(&mut Server) -> T + Send + 'static) -> Bench<T> {
-    let path = socket("server");
+fn bench<T: Send + 'static>(
+    cookie: Option<PathBuf>,
+    serve: impl FnOnce(&mut Server) -> T + Send + 'static,
+) -> Bench<T> {
+    let path = socket();
     let listener = UnixListener::bind(&path).unwrap();
+    let address = path.clone();
     let server = thread::spawn(move || {
         let (socket, _) = listener.accept().unwrap();
+        std::fs::remove_file(path).unwrap();
         let from = BufReader::new(socket.try_clone().unwrap());
         serve(&mut Server { socket, from })
     });
-    let (player, events) = player(System::new("test").at(path, cookie));
-    Bench { player, events, server }
+    let (player, events) = player(System::new("test").at(address, cookie));
+    Bench {
+        player,
+        events,
+        server,
+    }
 }
 
 fn player(system: System) -> (Player, Receiver<Event>) {
@@ -130,12 +149,19 @@ impl<T> Bench<T> {
 
 #[test]
 fn no_socket_and_a_socket_nobody_listens_to_are_no_server() {
-    let (_player, events) = player(System::new("test").at(socket("none"), None));
-    assert_eq!(events.recv_timeout(PATIENCE), Ok(Event::Failed(Fault::NoServer)));
-    let left = socket("left");
+    let (_player, events) = player(System::new("test").at(socket(), None));
+    assert_eq!(
+        events.recv_timeout(PATIENCE),
+        Ok(Event::Failed(Fault::NoServer))
+    );
+    let left = socket();
     drop(UnixListener::bind(&left).unwrap());
-    let (_player, events) = player(System::new("test").at(left, None));
-    assert_eq!(events.recv_timeout(PATIENCE), Ok(Event::Failed(Fault::NoServer)));
+    let (_player, events) = player(System::new("test").at(left.clone(), None));
+    assert_eq!(
+        events.recv_timeout(PATIENCE),
+        Ok(Event::Failed(Fault::NoServer))
+    );
+    std::fs::remove_file(left).unwrap();
 }
 
 #[test]
@@ -166,7 +192,10 @@ fn a_server_that_closes_refuses_or_ends_the_stream_is_told_as_what_it_did() {
     let kills = bench(None, |server| {
         server.open(9_600);
         server.say(&pa::Command::PlaybackStreamKilled(3));
-        assert!(server.next().is_some(), "another stream's end isn't this one's");
+        assert!(
+            server.next().is_some(),
+            "another stream's end isn't this one's"
+        );
         server.say(&pa::Command::PlaybackStreamKilled(7));
         server.wait();
     });
@@ -209,7 +238,12 @@ fn a_player_is_dropped_at_once_though_the_server_is_silent() {
 fn a_message_without_an_end_is_not_waited_for_nor_kept() {
     let bench = bench(None, |server| {
         server.open(9_600);
-        let head = pa::Descriptor { length: u32::MAX, channel: u32::MAX, offset: 0, flags: pa::DescriptorFlags::empty() };
+        let head = pa::Descriptor {
+            length: u32::MAX,
+            channel: u32::MAX,
+            offset: 0,
+            flags: pa::DescriptorFlags::empty(),
+        };
         pa::write_descriptor(&mut server.socket, &head).unwrap();
         server.wait();
     });
@@ -221,7 +255,12 @@ fn what_is_asked_comes_byte_for_byte_and_never_more_of_it() {
     let bench = bench(None, |server| {
         // Neither a whole frame, nor a message that is known, throws it off.
         server.open(1_003);
-        let junk = pa::Descriptor { length: 5, channel: u32::MAX, offset: 0, flags: pa::DescriptorFlags::empty() };
+        let junk = pa::Descriptor {
+            length: 5,
+            channel: u32::MAX,
+            offset: 0,
+            flags: pa::DescriptorFlags::empty(),
+        };
         pa::write_descriptor(&mut server.socket, &junk).unwrap();
         server.socket.write_all(&[1, 2, 3, 4, 5]).unwrap();
         let mut heard: Vec<u8> = Vec::new();
@@ -233,8 +272,14 @@ fn what_is_asked_comes_byte_for_byte_and_never_more_of_it() {
                     heard.extend(bytes);
                     assert!(heard.len() <= asked, "{} of {asked}", heard.len());
                     asked += 7_777;
-                    server.say(&pa::Command::Request(pa::Request { channel: 3, length: 1 << 20 }));
-                    server.say(&pa::Command::Request(pa::Request { channel: 7, length: 7_777 }));
+                    server.say(&pa::Command::Request(pa::Request {
+                        channel: 3,
+                        length: 1 << 20,
+                    }));
+                    server.say(&pa::Command::Request(pa::Request {
+                        channel: 7,
+                        length: 7_777,
+                    }));
                 }
                 Sent::Command(tag, pa::Command::DrainPlaybackStream(7)) => drained = Some(tag),
                 Sent::Command(tag, pa::Command::GetPlaybackLatency(_)) => {
@@ -252,7 +297,11 @@ fn what_is_asked_comes_byte_for_byte_and_never_more_of_it() {
     assert_eq!(bench.player.now().state, State::Ended);
     drop(bench.player);
     let heard = bench.server.join().unwrap();
-    let whole: Vec<u8> = wav(48_000, 48_000).1.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+    let whole: Vec<u8> = wav(48_000, 48_000)
+        .1
+        .iter()
+        .flat_map(|sample| sample.to_le_bytes())
+        .collect();
     assert_eq!(heard, whole);
 }
 
@@ -274,8 +323,11 @@ fn latency(read: i64, written: i64) -> pa::PlaybackLatency {
 #[cfg(target_os = "linux")]
 fn threads() -> Vec<String> {
     let tasks = std::fs::read_dir("/proc/self/task").unwrap();
-    let names = tasks.filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("comm")).ok());
-    names.filter(|name| name.starts_with("native-sound")).collect()
+    let names =
+        tasks.filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("comm")).ok());
+    names
+        .filter(|name| name.starts_with("native-sound"))
+        .collect()
 }
 
 #[cfg(target_os = "linux")]

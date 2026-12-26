@@ -5,7 +5,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use native_sound::{Decoder, Ear, Event, Fault, Output, Piece, Player, Read, Shape, Source, Speaker, State};
+use native_sound::{
+    Decoder, Ear, Event, Fault, Output, Piece, Player, Read, Shape, Source, Speaker, State,
+};
 
 use crate::support::{file, wav, written};
 
@@ -45,7 +47,11 @@ impl Speaker for Fake {
         let room = self.room.load(Ordering::Relaxed);
         ear.wants(room);
         let _ = self.ears.send(ear.clone());
-        Ok(Box::new(Open { told: self.told.clone(), ear, room }))
+        Ok(Box::new(Open {
+            told: self.told.clone(),
+            ear,
+            room,
+        }))
     }
 }
 
@@ -100,11 +106,23 @@ fn bench(source: impl Source + 'static) -> Bench {
     let (tell, events) = mpsc::channel();
     let refuses = Arc::new(Mutex::new(None));
     let room = Arc::new(AtomicU64::new(0));
-    let fake = Fake { told, ears, refuses: Arc::clone(&refuses), room: Arc::clone(&room) };
+    let fake = Fake {
+        told,
+        ears,
+        refuses: Arc::clone(&refuses),
+        room: Arc::clone(&room),
+    };
     let player = Player::new(source, fake, move |event| {
         let _ = tell.send(event);
     });
-    Bench { player: player.unwrap(), told: heard, ears: ear, events, refuses, room }
+    Bench {
+        player: player.unwrap(),
+        told: heard,
+        ears: ear,
+        events,
+        refuses,
+        room,
+    }
 }
 
 impl Bench {
@@ -150,7 +168,10 @@ fn samples(heard: &[Heard]) -> Vec<f32> {
 
 fn sweep() -> (Decoder, Vec<f32>) {
     let (bytes, samples) = wav(48_000, 48_000);
-    (Decoder::at(&written("playing.wav", &bytes)).unwrap(), samples)
+    (
+        Decoder::at(&written("playing.wav", &bytes)).unwrap(),
+        samples,
+    )
 }
 
 #[test]
@@ -158,23 +179,35 @@ fn a_file_is_heard_sample_for_sample_and_then_it_has_ended() {
     let (decoder, whole) = sweep();
     let bench = bench(decoder);
     let now = bench.player.now();
-    assert_eq!((now.state, now.place, now.length), (State::Paused, Duration::ZERO, Some(Duration::from_secs(1))));
+    assert_eq!(
+        (now.state, now.place, now.length),
+        (State::Paused, Duration::ZERO, Some(Duration::from_secs(1)))
+    );
     bench.has_room(20_000);
     bench.player.play();
-    assert_eq!(bench.player.now().state, State::Playing, "at once, and not when the output is open");
+    assert_eq!(
+        bench.player.now().state,
+        State::Playing,
+        "at once, and not when the output is open"
+    );
     assert_eq!(bench.next(), Heard::Open(Shape::new(48_000, 2).unwrap()));
     let ear = bench.ears.recv_timeout(PATIENCE).unwrap();
     let first = bench.until(&Heard::Ask);
     assert_eq!(samples(&first).len(), 40_000);
     ear.heard(0, 12_000, Instant::now());
-    eventually("a quarter was heard", || bench.player.now().place >= Duration::from_millis(250));
+    eventually("a quarter was heard", || {
+        bench.player.now().place >= Duration::from_millis(250)
+    });
     ear.wants(48_000);
     let rest = bench.until(&Heard::Finish);
     assert_eq!([samples(&first), samples(&rest)].concat(), whole);
     ear.drained(0);
     assert_eq!(bench.event(), Event::Ended);
     let now = bench.player.now();
-    assert_eq!((now.state, now.place), (State::Ended, Duration::from_secs(1)));
+    assert_eq!(
+        (now.state, now.place),
+        (State::Ended, Duration::from_secs(1))
+    );
 }
 
 #[test]
@@ -238,7 +271,11 @@ fn the_volume_moves_without_a_step_and_no_file_is_louder_than_the_loudest() {
             let at = self.0;
             self.0 += 4;
             let samples = vec![9.0, f32::NAN, f32::NEG_INFINITY, 1.0];
-            Ok(Read::Piece(Piece { number: 0, at, samples }))
+            Ok(Read::Piece(Piece {
+                number: 0,
+                at,
+                samples,
+            }))
         }
     }
     let bench = bench(Loud(0));
@@ -256,8 +293,17 @@ fn the_volume_moves_without_a_step_and_no_file_is_louder_than_the_loudest() {
     while quieter.len() < 16 {
         quieter.extend(samples(&[bench.next()]));
     }
-    let loud: Vec<f32> = quieter.iter().copied().enumerate().filter(|(at, _)| at % 4 == 0 || at % 4 == 3).map(|(_, x)| x).collect();
-    assert!((loud[0] - 0.9).abs() < 1e-5 && (loud[1] - 0.6).abs() < 1e-5, "{loud:?}");
+    let loud: Vec<f32> = quieter
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(at, _)| at % 4 == 0 || at % 4 == 3)
+        .map(|(_, x)| x)
+        .collect();
+    assert!(
+        (loud[0] - 0.9).abs() < 1e-5 && (loud[1] - 0.6).abs() < 1e-5,
+        "{loud:?}"
+    );
     assert!(loud[5..].iter().all(|x| x.abs() < 1e-5), "{loud:?}");
 }
 
@@ -270,7 +316,10 @@ fn without_a_sound_server_it_says_so_and_play_tries_again() {
     bench.player.play();
     assert_eq!(bench.event(), Event::Failed(Fault::NoServer));
     let now = bench.player.now();
-    assert_eq!((now.state, now.place), (State::Failed(Fault::NoServer), Duration::from_millis(250)));
+    assert_eq!(
+        (now.state, now.place),
+        (State::Failed(Fault::NoServer), Duration::from_millis(250))
+    );
     *bench.refuses.lock().unwrap() = None;
     bench.has_room(100);
     bench.player.play();
@@ -300,7 +349,11 @@ fn a_server_that_goes_away_is_told_once_and_the_next_one_hears_nothing_of_it() {
     new.wants(50);
     new.heard(0, 1, Instant::now());
     let more = samples(&bench.until(&Heard::Ask));
-    assert_eq!(more.len(), 100, "what the old one asks for isn't given to the new one");
+    assert_eq!(
+        more.len(),
+        100,
+        "what the old one asks for isn't given to the new one"
+    );
     assert_eq!(bench.player.now().state, State::Playing);
     assert!(bench.events.try_recv().is_err());
 }
@@ -315,7 +368,12 @@ struct Told {
 
 impl Told {
     fn new(answer: impl FnMut(u32) -> Result<Read, Fault> + Send + 'static) -> Self {
-        Self { asks: Arc::default(), is_gone: Arc::default(), answer: Box::new(answer), number: 0 }
+        Self {
+            asks: Arc::default(),
+            is_gone: Arc::default(),
+            answer: Box::new(answer),
+            number: 0,
+        }
     }
 }
 
@@ -348,24 +406,46 @@ fn what_a_late_source_still_sends_of_an_earlier_place_is_not_heard() {
     let mut late = 0;
     let source = Told::new(move |number| {
         if number == 0 {
-            return Ok(Read::Piece(Piece { number: 0, at: 0, samples: vec![0.25; 10] }));
+            return Ok(Read::Piece(Piece {
+                number: 0,
+                at: 0,
+                samples: vec![0.25; 10],
+            }));
         }
         late += 1;
         Ok(match late {
-            1 | 2 => Read::Piece(Piece { number: number - 1, at: 10, samples: vec![0.25; 10] }),
-            3 => Read::End { number: number - 1, at: Some(20) },
+            1 | 2 => Read::Piece(Piece {
+                number: number - 1,
+                at: 10,
+                samples: vec![0.25; 10],
+            }),
+            3 => Read::End {
+                number: number - 1,
+                at: Some(20),
+            },
             4 => Read::Later,
-            _ => Read::Piece(Piece { number, at: 5_000, samples: vec![0.75; 10] }),
+            _ => Read::Piece(Piece {
+                number,
+                at: 5_000,
+                samples: vec![0.75; 10],
+            }),
         })
     });
     let bench = bench(source);
     bench.has_room(50);
     bench.player.play();
-    assert!(samples(&bench.until(&Heard::Ask)).iter().all(|&x| x == 0.25));
+    assert!(
+        samples(&bench.until(&Heard::Ask))
+            .iter()
+            .all(|&x| x == 0.25)
+    );
     bench.player.seek(Duration::from_secs(5));
     bench.until(&Heard::Flush(1));
     let after = samples(&bench.until(&Heard::Run(true)));
-    assert!(!after.is_empty() && after.iter().all(|&x| x == 0.75), "{after:?}");
+    assert!(
+        !after.is_empty() && after.iter().all(|&x| x == 0.75),
+        "{after:?}"
+    );
     assert_eq!(bench.player.now().length, Some(Duration::from_secs(10)));
 }
 
@@ -376,7 +456,11 @@ fn a_dropped_player_leaves_nothing_whatever_it_was_doing() {
         let source = Told::new(move |number| {
             Ok(match doing {
                 1 => Read::Later,
-                _ => Read::Piece(Piece { number, at: 0, samples: vec![0.0; 10] }),
+                _ => Read::Piece(Piece {
+                    number,
+                    at: 0,
+                    samples: vec![0.0; 10],
+                }),
             })
         });
         let is_gone = Arc::clone(&source.is_gone);
@@ -403,7 +487,11 @@ fn a_dropped_player_leaves_nothing_whatever_it_was_doing() {
         eventually("the source is gone", || is_gone.load(Ordering::Acquire));
         if doing > 0 {
             let all: Vec<Heard> = bench.told.iter().collect();
-            assert_eq!(all.iter().filter(|heard| **heard == Heard::Dropped).count(), 1, "{doing}");
+            assert_eq!(
+                all.iter().filter(|heard| **heard == Heard::Dropped).count(),
+                1,
+                "{doing}"
+            );
         }
         // What is left of the server's side may still speak.
         if let Some(ear) = ear {
@@ -415,7 +503,13 @@ fn a_dropped_player_leaves_nothing_whatever_it_was_doing() {
 
 #[test]
 fn a_paused_player_asks_for_nothing() {
-    let source = Told::new(|number| Ok(Read::Piece(Piece { number, at: 0, samples: vec![0.0; 10] })));
+    let source = Told::new(|number| {
+        Ok(Read::Piece(Piece {
+            number,
+            at: 0,
+            samples: vec![0.0; 10],
+        }))
+    });
     let asks = Arc::clone(&source.asks);
     let bench = bench(source);
     bench.has_room(100);
@@ -428,7 +522,9 @@ fn a_paused_player_asks_for_nothing() {
     // The server's wishes are kept for later, and wake nothing but a look.
     ear.wants(1_000);
     ear.heard(0, 5, Instant::now());
-    eventually("it heard", || bench.player.now().place >= Duration::from_millis(5));
+    eventually("it heard", || {
+        bench.player.now().place >= Duration::from_millis(5)
+    });
     assert_eq!(asks.load(Ordering::Relaxed), before);
     assert!(bench.told.try_recv().is_err());
 }
@@ -463,7 +559,16 @@ fn a_source_or_a_listener_that_panics_ends_the_sound_alone() {
     let (ears, _ears) = mpsc::channel();
     let refuses = Arc::new(Mutex::new(Some(Fault::NoServer)));
     let source = Told::new(|_| Ok(Read::Later));
-    let player = Player::new(source, Fake { told, ears, refuses, room: Arc::default() }, |_| panic!("a screen that is gone"));
+    let player = Player::new(
+        source,
+        Fake {
+            told,
+            ears,
+            refuses,
+            room: Arc::default(),
+        },
+        |_| panic!("a screen that is gone"),
+    );
     let player = player.unwrap();
     player.play();
     let state = State::Failed(Fault::Broken);
@@ -479,7 +584,10 @@ fn still_answers(player: &Player, fault: Fault) {
     player.pause();
     player.play();
     let now = player.now();
-    assert_eq!((now.state, now.place, now.volume), (State::Failed(fault), place, 0.5));
+    assert_eq!(
+        (now.state, now.place, now.volume),
+        (State::Failed(fault), place, 0.5)
+    );
 }
 
 #[test]
