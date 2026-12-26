@@ -2099,6 +2099,9 @@ impl Backend for Eyes<'_> {
     fn is_picking(&self) -> bool {
         self.backend.is_picking()
     }
+    fn is_placing(&self) -> bool {
+        self.backend.is_placing()
+    }
     fn wake_after(&mut self, time: Duration) {
         self.backend.wake_after(time);
     }

@@ -48,7 +48,7 @@ fn handed(files: &FileList, was_picked: bool) -> Handed {
 /// since may have asked anew, so its end is nobody's.
 pub(super) fn take(files: &Files, _on: Option<&[Id]>) -> Option<Command> {
     match files {
-        Files::Picked(Err(NoFiles::TakenBack)) | Files::Placed(Err(NoFiles::TakenBack)) => None,
+        Files::Picked(Err(NoFiles::TakenBack)) => None,
         _ => Some(Command::Files(files.clone())),
     }
 }
@@ -124,6 +124,8 @@ impl<F: Feed> Screen<F> {
         let name = &item.name;
         let said = match place {
             Ok(to) => return self.ask(Asked::Save(item, to)),
+            // The program did it, and no person.
+            Err(NoFiles::TakenBack) => return,
             Err(NoFiles::Cancelled) => format!("{name} wasn't saved: no place was chosen."),
             Err(NoFiles::NoPicker(remedy)) => format!(
                 "{name} wasn't saved. This system names no folder for downloads, and has no dialog to choose a place in. {remedy}."

@@ -14,7 +14,8 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::{ItemDetail, Making, Origin, Provenance};
 use mikoshi_fixture::answers::{SHARE, item};
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::focus::{InPane, InView};
+use mikoshi_state::command::{Command, Task};
+use mikoshi_state::focus::{Focus, InDialog, InPane, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
 use mikoshi_state::settings::TextSize;
@@ -25,7 +26,7 @@ use native_contract::{Driver, Mark, PAST, WITHIN};
 use native_core::error::Error as ServiceError;
 use native_frame::App;
 use native_interface::aria::{Action, Role};
-use native_interface::{Key, Modifiers, node_id};
+use native_interface::{Key, Kind as Means, Modifiers, node_id};
 use native_surface::{Dialog, FileList, NoFiles, Rect, Wheel};
 use std::path::PathBuf;
 
@@ -578,6 +579,61 @@ fn where_no_folder_is_known_the_person_chooses_a_place() {
     assert_eq!(saves_to(&window), [a_place()]);
     let name = support::heard(&window, &save).unwrap().label.unwrap();
     assert!(name.contains("Stop saving"), "{name}");
+}
+
+/// The upload dialog may come and go within the very frame that asks for a place. The dialog for the place stands, one for files
+/// that is asked for in that frame says so, and later ones open and close as ever.
+#[test]
+fn a_place_asked_for_as_the_upload_dialog_goes_stands_and_stops_no_later_close() {
+    let mut window = without_downloads(SIZES[0]);
+    // Each as its button has it, and no frame between them.
+    let ask = |window: &mut Shown, at: Focus| {
+        let control = window.app().app.state().control(&at).unwrap();
+        let Means::Button(Ok(command)) = control.kind else {
+            panic!("{control:?}");
+        };
+        window.app_mut().app.ask(command);
+    };
+    ask(&mut window, Focus::View(InView::Save));
+    for command in [
+        Command::Begin(Task::Upload),
+        Command::Close,
+        Command::Begin(Task::Upload),
+    ] {
+        window.app_mut().app.ask(command);
+    }
+    ask(&mut window, Focus::Dialog(InDialog::Choose));
+    rest(&mut window);
+    let own = Dialog::place("Save the file", "notes.md");
+    assert_eq!(window.picks(), [Some(own)]);
+    assert!(says(&window, "is open already"));
+    window.answer(0, FileList::new([Ok(a_place())]));
+    rest(&mut window);
+    assert_eq!(saves_to(&window), [a_place()]);
+
+    let choose = Id::Dialog(InDialog::Choose);
+    support::go_to(&mut window, &choose);
+    press(&mut window, Key::Enter);
+    let files = Dialog::files("Choose files to upload");
+    assert_eq!(window.picks(), [Some(files)]);
+    window.app_mut().app.ask(Command::Close);
+    rest(&mut window);
+    assert_eq!(window.picks(), [None], "it goes with its dialog");
+}
+
+/// Whoever takes the ask for a place back leaves nothing behind, and nothing is told.
+#[test]
+fn a_place_that_is_taken_back_saves_nothing_and_holds_nothing_up() {
+    let mut window = without_downloads(SIZES[0]);
+    support::go_to(&mut window, &Id::View(InView::Save));
+    press(&mut window, Key::Enter);
+    let _ = window.picks();
+    window.answer(0, Err(NoFiles::TakenBack));
+    rest(&mut window);
+    assert!(!says(&window, "wasn't saved"));
+    assert_eq!(saves_to(&window), Vec::<PathBuf>::new());
+    press(&mut window, Key::Enter);
+    assert_eq!(window.picks().len(), 1);
 }
 
 /// Dismissed, or where there is no dialog, or it fails, nothing is saved, and the person is told so and why. They may ask again.

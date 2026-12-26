@@ -239,6 +239,10 @@ impl Backend for Frame<'_> {
         self.kit.picking.is_open()
     }
 
+    fn is_placing(&self) -> bool {
+        self.kit.picking.is_for_place()
+    }
+
     fn visit(&mut self, page: &WebAddress) {
         self.kit.visited = Some(page.as_str().to_owned());
     }

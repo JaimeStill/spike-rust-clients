@@ -186,22 +186,27 @@ impl<F: Feed> Screen<F> {
     /// Passes on, in order, what the state asked of the clipboard and of the system's dialog for files. The backend alone
     /// knows whether that is open, which the person may have closed, and answers each ask once.
     pub(super) fn ask_system(&mut self, backend: &mut dyn Backend) {
-        let mut asks = std::mem::take(&mut self.asks);
-        // The dialog for a place is no part of the one that wanted files, so it stands when that goes.
-        if self.placing.is_some() {
-            asks.retain(|it| *it != Ask::Close);
-        }
-        for (at, ask) in asks.iter().enumerate() {
-            let was_closed = asks[..at].contains(&Ask::Close);
+        // An ask that was taken back waits until a frame hears so, and another may be made by then.
+        let mut was_closed = false;
+        for ask in std::mem::take(&mut self.asks) {
             let is_open = backend.is_picking() && !was_closed;
             match ask {
-                Ask::Copy(text) => backend.copy(text.clone()),
-                Ask::Close => backend.pick(None),
+                Ask::Copy(text) => backend.copy(text),
+                // The dialog for a place is no part of the one that wanted files, so it stands when that goes.
+                Ask::Close if backend.is_placing() => {}
+                Ask::Close => {
+                    backend.pick(None);
+                    was_closed = true;
+                }
                 Ask::Open | Ask::Place(_) if is_open => self.tell_once(IS_OPEN),
-                Ask::Open => backend.pick(Some(Dialog::files(PICK))),
+                Ask::Open => {
+                    backend.pick(Some(Dialog::files(PICK)));
+                    was_closed = false;
+                }
                 Ask::Place(item) => {
                     backend.pick(Some(Dialog::place(PLACE, item.file_name())));
-                    self.placing = Some(item.clone());
+                    self.placing = Some(item);
+                    was_closed = false;
                 }
             }
         }

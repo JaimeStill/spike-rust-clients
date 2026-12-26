@@ -57,6 +57,8 @@ pub trait Backend {
     fn pick(&mut self, dialog: Option<Dialog>);
     /// Whether such an ask waits: until the frame that hears its answer, so that a program needs no note of its own.
     fn is_picking(&self) -> bool;
+    /// Whether that ask is for a place to save a file, and not for files to take.
+    fn is_placing(&self) -> bool;
     /// Asks for another frame after a time, or earlier.
     fn wake_after(&mut self, time: Duration);
     /// Asks for another frame.

@@ -94,8 +94,11 @@ fn an_answer_is_of_the_kind_that_was_asked_for() {
         for dialog in [Dialog::files("one"), Dialog::place("one", "a.pdf")] {
             let mut picking = Picking::default();
             picking.ask(Some(dialog.clone()));
+            let is_for = dialog.place.is_some();
             let (_, id) = opened(&mut picking);
+            assert_eq!(picking.is_for_place(), is_for);
             picking.answer(id, came.clone());
+            assert_eq!(picking.is_for_place(), is_for, "nobody has heard it");
             let heard: Vec<Event> = picking.answers().collect();
             let is_right = match &heard[..] {
                 [Event::Files(Files::Picked(files))] => dialog.place.is_none() && *files == came,
@@ -108,6 +111,7 @@ fn an_answer_is_of_the_kind_that_was_asked_for() {
                 _ => false,
             };
             assert!(is_right, "{dialog:?}: {heard:?}");
+            assert!(!picking.is_for_place());
         }
     }
 }

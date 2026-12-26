@@ -461,7 +461,7 @@ pub struct Screen<F> {
     body: (u64, Body<Id>),
     /// What the system is to be asked, in order: of its dialog for files, and of the clipboard.
     asks: Vec<Ask>,
-    /// What the system's dialog asks a place for, from its opening to its answer.
+    /// What the system's dialog last asked a place for, until its answer. Whether one is open, the backend knows alone.
     placing: Option<Box<Item>>,
     /// Whether files are over the window, which a drop may bring.
     is_over: bool,

@@ -116,12 +116,18 @@ impl Picking {
     pub fn is_open(&self) -> bool {
         self.open.is_some() || !self.answers.is_empty()
     }
+
+    /// Whether what the program waits for is a place to save a file, and not files to take.
+    pub fn is_for_place(&self) -> bool {
+        let last = self.answers.last().map(|(is_place, _)| *is_place);
+        self.open.map(|(_, is_place)| is_place).or(last) == Some(true)
+    }
 }
 
 /// The one place that a dialog for one gave.
 fn place_of(list: FileList) -> Result<PathBuf, NoFiles> {
     let [place] = list.paths() else {
-        let why = "the place has no name here that a file could be saved by";
+        let why = "the system named no place for it";
         return Err(NoFiles::Failed(why.to_owned()));
     };
     Ok(place.clone())

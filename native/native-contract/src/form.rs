@@ -40,6 +40,7 @@ pub struct Form {
     came: Vec<(Files, Option<Vec<u8>>)>,
     /// Whether an ask for files waited, as the last frame saw it.
     is_picking: bool,
+    is_placing: bool,
     /// Whether a dialog covers the button.
     is_covered: bool,
     /// What is laid out twice in each frame, and what came of it each time.
@@ -134,6 +135,7 @@ impl App for Form {
             say(ui.backend);
         }
         self.is_picking = ui.backend.is_picking();
+        self.is_placing = ui.backend.is_placing();
         if let Some(picture) = &self.picture {
             ui.backend
                 .picture(Rect::new(110.0, 180.0, 210.0, 230.0), picture);
@@ -1024,6 +1026,7 @@ fn a_place_is_asked_for_by_the_same_dialog<D: Driver<Form>>() {
         let came = std::mem::take(&mut window.app_mut().app.came);
         came.into_iter().map(|(files, _)| files).collect::<Vec<_>>()
     };
+    let is_placing = |window: &D| window.app().app.is_placing;
     let mut window = form::<D>(None);
     let files = Dialog::files("Add files");
     assert_eq!(ask(&mut window, files.clone()), [Some(files.clone())]);
@@ -1032,6 +1035,7 @@ fn a_place_is_asked_for_by_the_same_dialog<D: Driver<Form>>() {
         [],
         "files: a place while one is open"
     );
+    assert!(!is_placing(&window), "files: it is for files");
     window.answer(0, Err(NoFiles::Cancelled));
     assert_eq!(came(&mut window), [Files::Picked(Err(NoFiles::Cancelled))]);
     assert_eq!(ask(&mut window, place()), [Some(place())]);
@@ -1040,9 +1044,11 @@ fn a_place_is_asked_for_by_the_same_dialog<D: Driver<Form>>() {
         [],
         "files: files while one is open"
     );
+    assert!(is_placing(&window), "files: it is for a place");
     window.answer(1, Ok(list()));
     let first = list().paths()[0].clone();
     assert_eq!(came(&mut window), [Files::Placed(Ok(first))]);
+    assert!(!is_placing(&window), "files: the place has come");
     ask(&mut window, place());
     window.answer(2, Err(NoFiles::Cancelled));
     assert_eq!(came(&mut window), [Files::Placed(Err(NoFiles::Cancelled))]);
