@@ -17,7 +17,7 @@ isn't opened yet may be gone, if another window puts a large one in that moment.
 fetches it. A sound that plays has the file open and never looks for it by its name again
 (`decoding::it_is_read_by_the_file_that_was_opened_and_never_by_its_name_again` in `native-sound`).
 
-**Evidence.** `cache::*` in `native-http` (10), eleven planted faults, each seen, one of them only after its test was mended. 30 runs one after the
+**Evidence.** `cache::*` in `native-http` (10), eleven planted faults, each seen, one of them only after its test was mended, and four more for what the review changed. 30 runs one after the
 other of the first eight, with the one of two clients among them.
 
 **Left:** a way for a person to see what is kept and to clear it. It needs a place in the settings, and isn't M3's.
