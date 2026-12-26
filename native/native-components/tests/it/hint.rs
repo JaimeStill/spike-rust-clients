@@ -1,7 +1,7 @@
 //! The name of a glyph's button, which shows once the pointer or the keyboard has rested there for half a second.
 
 use crate::desk::{Desk, Id};
-use crate::reading::usual;
+use crate::reading::{arrive, usual};
 use native_components::{Label, button, glyph, glyph_button, line, select, select_height};
 use native_contract::{Driver, Mark, WIDTH, Watched, keep_page};
 use native_frame::App;
@@ -442,10 +442,7 @@ fn a_hint_that_an_open_list_kept_away_is_not_there_once_it_closes<D: Driver<Lead
     };
     let mut window = D::open((300.0, 400.0), Watched::new(Leads("old.example")));
     window.frame();
-    if window.app().focus() != Some(&0) {
-        window.tab(false);
-        window.frame();
-    }
+    arrive(&mut window);
     window.point(GEAR.center());
     window.frame();
     window.frame();

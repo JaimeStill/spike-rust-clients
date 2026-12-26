@@ -1,7 +1,7 @@
 //! That a key presses what a person saw to have the focus, or what they took it to themselves, and nothing that it fell to or was
 //! sent to since.
 
-use crate::reading::usual;
+use crate::reading::{arrive, usual};
 use native_components::Kind::Plain;
 use native_components::{button, check, choice, field};
 use native_contract::{Driver, Watched};
@@ -141,6 +141,7 @@ fn open<D: Driver<Two>>(is: Is) -> D {
     let mut window = D::open((300.0, 200.0), Watched::new(two));
     window.frame();
     window.rest();
+    arrive(&mut window);
     assert_eq!(window.app().focus(), Some(&Id::First));
     window
 }

@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::reading::{self, Id, Window, frames, open, painted, shown};
+use crate::reading::{self, Id, Window, arrive, frames, open, painted, shown};
 use native_contract::{Driver, Ink, Mark, Painted};
 use native_interface::aria::Role;
 use native_markdown::{Citations, Cited, Content, Form, Speaker};
@@ -217,6 +217,7 @@ fn where_a_link_leads_shows_at_once_by_pointer_and_by_keyboard<D: Driver<Window>
     reading.button(at, false, false);
     assert!(shows(&mut reading), "after it");
     let mut reading: D = answer((820.0, 500.0), "", "the page", page);
+    arrive(&mut reading);
     reading.tab(false);
     assert!(shows(&mut reading), "by the keyboard");
     assert!(matches!(reading.app().focus(), Some(Id::Link(_))));

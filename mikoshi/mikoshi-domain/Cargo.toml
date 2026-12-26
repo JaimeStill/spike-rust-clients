@@ -16,6 +16,7 @@ native-http.workspace = true
 native-markdown.workspace = true
 native-pdf.workspace = true
 native-picture.workspace = true
+native-sound.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 uuid.workspace = true

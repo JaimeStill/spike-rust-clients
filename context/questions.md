@@ -33,6 +33,7 @@ for an answer.
 | A39 | A copy stays for its 7 days after its item is deleted, or refused by the service, but is opened only from an item that shows as readable | The person was given it, as with Download | 2026-12-26 |
 | A40 | Of files larger than an eighth of the cache, only the newest is kept, beside the cache's room; for the rest, what was used longest ago goes first | One long recording pushed out nearly all else. Chromium and Firefox bound a single file at an eighth | 2026-12-26 |
 | A41 | A certificate that the system doesn't trust is refused, with no way round it in the app | A way round it would be used where it does harm; a private authority belongs in the system's own list | 2026-12-25 |
+| A42 | After a rename or a move, a line in the context's own view says so, with Undo, and Ctrl+Z works only while that line shows. One step back, no pop-up and no timer, and none for deleting | What Undo takes back must be in sight: an hour later it would have renamed a context that isn't on the screen | 2026-12-26 |
 
 ## Answered
 

@@ -43,7 +43,9 @@ fn tab_goes_through_the_page_in_the_states_order_and_comes_round() {
             .filter_map(named)
             .collect();
         assert!(stops.len() > 3, "at {width}: {stops:?}");
-        tab_to(&mut window, &stops[0]);
+        // The first Tab comes to the first of them, where the focus is as the window opens.
+        tab(&mut window, false);
+        assert_eq!(window.app().focus(), Some(&stops[0]), "at {width}");
         let mut seen = vec![stops[0].clone()];
         for _ in 1..stops.len() {
             tab(&mut window, false);

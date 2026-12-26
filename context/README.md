@@ -11,11 +11,11 @@ then M3's close with its report. Checkpoint 8, "Watch it work", is done (2026-12
 91 of 94 rows pass and one differs with its reason ([parity](parity.md)). What is in flight is the list of
 [open pull requests](https://github.com/JaimeStill/spike-rust-clients/pulls), and why each piece came is in the [journal](journal/).
 
-- **I5:** a sound plays in its file's card, tried by use with a private sound server; nobody has heard it on a real speaker. A video in the
+- **I5:** a sound plays in its file's card, tried by use with a sound server of the test's own; nobody has heard it on a real speaker. A video in the
   card is being built.
 - **Beside it:** what a tester found with approvals (issues 262 and 267), "Open a copy" ([questions](questions.md), A37 to A39), and the
   focus that a person hasn't seen (241).
-- **Nothing in M3 waits for Jaime.** What the lead decided alone since 2026-12-25 is A29 to A41 in [questions](questions.md).
+- **Nothing in M3 waits for Jaime.** What the lead decided alone since 2026-12-25 is A29 to A42 in [questions](questions.md).
 
 A screen begins at "To add a view", the page of `mikoshi-screens`. Heavy jobs one at a time in each of two lanes, by
 `.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are
