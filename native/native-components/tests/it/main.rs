@@ -27,6 +27,7 @@ mod low;
 mod marked;
 mod nested;
 mod once;
+mod player;
 mod pointer;
 mod prompt;
 mod regions;

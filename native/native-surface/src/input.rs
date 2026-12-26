@@ -80,6 +80,8 @@ pub enum Event {
     Files(Files),
     /// An accessibility tool acts on a node.
     Asked(Action, NodeId),
+    /// An accessibility tool asks for this value of a node, as of a slider.
+    AskedValue(NodeId, f64),
 }
 
 /// Something that a backend keeps for its own field, such as Backspace, or text that is being composed. It comes

@@ -48,6 +48,8 @@ pub struct Page<'a, I, C, F> {
     pub forward: Option<C>,
     /// The command that says what is now in a field, whenever a person has changed that.
     pub write: Option<Write<I, C>>,
+    /// The command for a slider that a person moved, with its new value.
+    pub slide: Option<Slide<I, C>>,
     /// The command that takes files from outside, dropped or picked. Without it nothing in the window takes them.
     pub files: Option<Take<I, C, F>>,
     /// What the window is called, which a tool reads as the name of its frame.
@@ -61,8 +63,10 @@ pub struct Page<'a, I, C, F> {
     /// or the first control in it where one is a region. It is asked of the control that has the focus, in each
     /// frame that has it, so that it may name what stood around it then.
     pub fallback: Option<Fallback<I>>,
-    /// Controls that take each other's place by themselves, as a Send and its Stop do. For a moment after a frame has shown that
-    /// one has, a press on any of them does nothing: it is likely for the one before.
+    /// Controls that take each other's place, as a Send and its Stop do, or what starts something and the controls that then come
+    /// there. For a moment after a frame has shown that one has, a press on any of them does nothing: it is likely for the one
+    /// before. So it is where one comes to [mean](Control::meaning) something else, as Pause that becomes Play where a sound ends.
+    /// Nor is the second press of a double click on one of them for another.
     pub alternates: Vec<I>,
     /// The layers that are open over the rest, the outermost first: see [`Page::layer`].
     layers: Vec<Layer<I>>,
@@ -108,6 +112,9 @@ pub type OnFocus<I, C> = fn(&I, Option<&I>) -> Option<C>;
 /// Makes the command for the text that is in a field now, or none where the field isn't one.
 pub type Write<I, C> = fn(&I, String) -> Option<C>;
 
+/// Makes the command for the value that a slider was moved to, or none where the control isn't one.
+pub type Slide<I, C> = fn(&I, f64) -> Option<C>;
+
 /// Makes the command for files from outside, or none where they mean nothing now. Beside them is what they are on, as the
 /// pointer would be: the regions around the place, with the control there, none where something covers it, or `None`
 /// where the system tells no place, or there is none, as for what was picked.
@@ -129,6 +136,7 @@ impl<I, C, F> Default for Page<'_, I, C, F> {
             back: None,
             forward: None,
             write: None,
+            slide: None,
             files: None,
             title: String::new(),
             on_focus: None,
@@ -721,6 +729,12 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     pub fn pressed(&self, id: &I, press: &Press) -> Option<C> {
         let control = self.find(id)?;
         let is_text = control.kind.takes_text();
+        if let Kind::Slider(slider) = &control.kind
+            && let Some(value) = slider.after(press)
+        {
+            // At an end it goes nowhere, and the key means nothing else for that.
+            return (value != slider.now).then(|| self.slid(id, value))?;
+        }
         if control.kind.acts_on(press) {
             // A key that is the control's own means nothing else, also while it's held or can't be used.
             return own(control.kind, press).filter(|_| control.refused.is_none());
@@ -746,6 +760,15 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         let control = self.find(id)?;
         let is_usable = control.refused.is_none();
         control.kind.click().filter(|_| is_usable).cloned()
+    }
+
+    /// What a slider sends that is moved to this value, or as near as its ends let it, where it can be used.
+    pub fn slid(&self, id: &I, value: f64) -> Option<C> {
+        let control = self.find(id).filter(|it| it.refused.is_none())?;
+        let Kind::Slider(slider) = control.kind else {
+            return None;
+        };
+        self.slide?(id, slider.within(value))
     }
 
     /// What a press that nothing else hears means to a region that a control is, or is in.
@@ -805,6 +828,9 @@ impl<C: Clone> Kind<C> {
             repeated: false,
             ..*press
         };
+        if let Self::Slider(slider) = self {
+            return slider.after(press).is_some();
+        }
         own(self.clone(), &first).is_some()
     }
 }

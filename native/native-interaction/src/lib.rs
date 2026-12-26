@@ -36,6 +36,7 @@ mod rooms;
 mod scene;
 mod scroll;
 mod select;
+mod slide;
 mod telling;
 #[cfg(test)]
 mod tests;
@@ -49,6 +50,7 @@ pub use rooms::Room;
 pub use scene::Scene;
 pub use scroll::{Stroke, Turn};
 pub use select::{GONE, LIST, Offer};
+pub use slide::Track;
 pub use telling::{ToldIn, content_id};
 
 use again::Again;
@@ -64,6 +66,7 @@ use places::Layers;
 use pointer::Pointer;
 use scroll::Scroll;
 use select::Select;
+use slide::Slide;
 use std::hash::Hash;
 use std::time::Duration;
 use telling::{Shown, Telling};
@@ -87,6 +90,7 @@ pub struct Interaction<I> {
     select: Select<I>,
     pointer: Pointer<I>,
     alternates: Alternates<I>,
+    slide: Slide<I>,
     typed: Typed,
     scroll: Scroll,
     ends: Ends,
@@ -111,6 +115,7 @@ impl<I> Default for Interaction<I> {
             select: Select::default(),
             pointer: Pointer::default(),
             alternates: Alternates::default(),
+            slide: Slide::default(),
             typed: Typed::default(),
             scroll: Scroll::default(),
             ends: Ends::default(),
@@ -290,7 +295,14 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             // It ended where we weren't told.
             self.pointer.let_go(None);
         }
+        if self.slide.follow(page) {
+            // The hand is still down, and holds nothing.
+            self.pointer.let_go(None);
+        }
         self.pointer.follow(page);
+        if !self.pointer.is_dragged() {
+            self.slide.lose();
+        }
         self.pointer.rest_on(self.reach(page));
         self.aim_wheel();
         self.scroll.follow(page);
@@ -455,6 +467,7 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
             select: &own.select,
             places: &own.last.places,
             fields: &own.last.fields,
+            moved: own.slide.take_moved(),
         };
         let listener = own.input.listener;
         if own.telling.tell(&page, described, &shown, listener, hand) {

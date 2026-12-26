@@ -398,6 +398,11 @@ pub(super) fn apart<A: App<Id: Debug>>(window: &impl Driver<A>) -> Option<String
             (Part::Whole, Kind::Choice { .. } | Kind::Select { .. }) if is_framed(it) => {
                 return false;
             }
+            // A slider shows its thumb, and is told by its name.
+            (Part::Whole, Kind::Slider(_)) => {
+                let is_thumb = |mark: &Mark| matches!(mark, Mark::Fill(fill, ..) if is_in(fill, &it.rect) && fill.width() == fill.height());
+                return !app.marks.iter().any(is_thumb);
+            }
             (Part::Whole, Kind::Inert) | (Part::Key(_) | Part::List, _) => return false,
             (Part::Option(index), Kind::Choice { options, .. }) => options[*index].0.as_str(),
             (Part::Option(index), Kind::Select { options, .. }) => options[*index].name.as_str(),

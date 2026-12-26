@@ -1,6 +1,6 @@
 //! What a control is to a person, with the command that each way of using it sends.
 
-use crate::{Key, SelectOption};
+use crate::{Key, SelectOption, Slider};
 
 /// What a key of a choice's own means.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,6 +66,9 @@ pub enum Kind<C> {
         /// The options, in their order.
         options: Vec<SelectOption<C>>,
     },
+    /// A value between two ends, which a person drags, or moves by the arrows, Page Up, Page Down, Home and End.
+    /// [`Page::slide`](crate::Page::slide) says what each new value sends.
+    Slider(Slider),
     /// One row of a tree or list that has one place in the Tab order.
     Row {
         /// What Enter, Space, and a click do.
@@ -90,7 +93,8 @@ impl<C> Kind<C> {
             | Self::Area { .. }
             | Self::Lines
             | Self::Choice { .. }
-            | Self::Select { .. } => None,
+            | Self::Select { .. }
+            | Self::Slider(_) => None,
         }
     }
 
@@ -126,6 +130,7 @@ impl<C> Kind<C> {
         match self {
             Self::Inert => Kind::Inert,
             Self::Lines => Kind::Lines,
+            Self::Slider(slider) => Kind::Slider(slider),
             Self::Button(command) => Kind::Button(change(command)),
             Self::Link(command) => Kind::Link(change(command)),
             Self::Check { checked, toggle } => Kind::Check {

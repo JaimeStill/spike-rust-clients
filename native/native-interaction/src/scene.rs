@@ -4,6 +4,7 @@ use super::fields::Fields;
 use super::hint::Due;
 use super::places::{Drawn, Places};
 use super::rooms::{Room, Rooms};
+use super::slide::Track;
 use super::telling::Described;
 use native_interface::aria::{Node, NodeId};
 use native_interface::node_id;
@@ -21,6 +22,8 @@ pub struct Scene<I> {
     /// Where the page's controls stand.
     pub(crate) places: Places<I>,
     pub(crate) fields: Fields<I>,
+    /// Where the thumbs of its sliders go.
+    pub(crate) tracks: Vec<(I, Track)>,
     pub(crate) rooms: Rooms,
     pub(crate) described: Described,
     /// Where the open list of a select and its options stand, over the page.
@@ -35,6 +38,7 @@ impl<I> Scene<I> {
         Self {
             places: Places::default(),
             fields: Fields::default(),
+            tracks: Vec::new(),
             rooms: Rooms::default(),
             described: Described::default(),
             list: Places::default(),
@@ -45,6 +49,20 @@ impl<I> Scene<I> {
     /// Says where a control of the page is drawn.
     pub fn place(&mut self, drawn: Drawn<I>) {
         self.places.add(drawn);
+    }
+
+    /// Says where the thumb of a slider goes, which is drawn too.
+    pub fn add_track(&mut self, id: I, track: Track) {
+        self.tracks.push((id, track));
+    }
+
+    /// Where the thumb of a slider goes.
+    pub(crate) fn track(&self, id: &I) -> Option<Track>
+    where
+        I: PartialEq,
+    {
+        let own = self.tracks.iter().find(|(own, _)| own == id);
+        own.map(|(_, track)| *track)
     }
 
     /// Says where a part of the open list of a select is drawn, over all of the page.

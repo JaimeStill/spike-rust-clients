@@ -4,7 +4,7 @@
 use crate::files::Door;
 use crate::lines::Broken;
 use crate::pictures::Textures;
-use eframe::egui::accesskit::{Action, Affine, Node, NodeId, TreeInfo};
+use eframe::egui::accesskit::{Action, ActionData, Affine, Node, NodeId, TreeInfo};
 use eframe::egui::{
     self, Color32, Context, FontId, FullOutput, Galley, Id, ImeEvent, Key as Pressed, Modifiers,
     MouseWheelUnit, Plugin, PointerButton, Pos2, RawInput, TouchPhase,
@@ -256,6 +256,11 @@ impl Bridge {
                     request.target_node = id.accesskit_id();
                     self.keep(event);
                     return false;
+                }
+                if let (Action::SetValue, Some(ActionData::NumericValue(value))) =
+                    (request.action, &request.data)
+                {
+                    self.events.push(Event::AskedValue(aria_id(node), *value));
                 }
                 if let Some(action) = aria_action(request.action) {
                     self.events.push(Event::Asked(action, aria_id(node)));

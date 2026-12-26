@@ -152,7 +152,8 @@ impl Typed {
             | Event::Tab { .. }
             | Event::Travel { .. }
             | Event::Down { .. }
-            | Event::Asked(..) => {
+            | Event::Asked(..)
+            | Event::AskedValue(..) => {
                 self.run = None;
                 false
             }
@@ -197,7 +198,8 @@ fn ends_typing(event: &Event) -> bool {
         | Event::Travel { .. }
         | Event::Down { .. }
         | Event::Files(_)
-        | Event::Asked(..) => true,
+        | Event::Asked(..)
+        | Event::AskedValue(..) => true,
         _ => false,
     }
 }

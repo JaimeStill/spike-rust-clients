@@ -241,14 +241,15 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
     }
 
     /// Says what a press is on: this part of a control, which is as it says on this page, in these regions. The control among
-    /// those that follows a drag begins one.
+    /// those that follows a drag begins one. Says whether it is for that control: the second of a double click isn't, where
+    /// that takes turns with what the first was on.
     pub fn press<C: Clone>(
         &mut self,
         down: &Down<I>,
         (id, part): (I, Part),
         (control, page): (Option<Control<C>>, &Used<'_, I, C>),
         (places, around): (&Places<I>, &[I]),
-    ) {
+    ) -> bool {
         let &Down {
             at,
             now,
@@ -266,7 +267,8 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         let mut is_click = drags.is_none() || !shift && count == 1;
         let is_in_turn = |it: &I| page.alternates.contains(it) && page.alternates.contains(&id);
         // Nobody means both of two that take turns by one double click, whichever way they turned.
-        is_click &= !(down.was_on.as_ref()).is_some_and(|it| *it != id && is_in_turn(it));
+        let is_meant = !(down.was_on.as_ref()).is_some_and(|it| *it != id && is_in_turn(it));
+        is_click &= is_meant;
         let was = down.was.as_ref().filter(|(it, _)| *it == id);
         if let (Some((_, was)), Some(control)) = (was, &control) {
             // The press before this one started that. Every other click is for what is under it then, the next one too: who
@@ -291,6 +293,7 @@ impl<I: Clone + PartialEq + Hash> Pointer<I> {
         if is_click {
             self.press_part(down, (id, part), page);
         }
+        is_meant
     }
 
     /// Takes in that its button went up, on this. Says the part of a control that this was a click on, where it went down

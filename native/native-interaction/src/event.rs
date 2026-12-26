@@ -73,7 +73,8 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                 }
             }
         }
-        None
+        // A slider that is dragged tells of the last of all it went over.
+        self.slide.due(page).map(Came::Command)
     }
 
     /// Notes that all that came of the event before is over. What is typed after one that moved the focus is for the control
@@ -220,8 +221,18 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     fn take<C: Clone>(&mut self, event: &Event, page: &Used<'_, I, C>) -> Outcome<I, C> {
         let now = self.input.time;
         let found = match *event {
+            Event::Key(press) if self.slide.held().is_some() && press.key == Key::Escape => {
+                // It ends the drag alone, as it does where something is dragged from one place to another.
+                let command = self.slide.give_up(page);
+                self.pointer.let_go(None);
+                command.map(Outcome::Command)
+            }
             Event::Key(press) => {
                 let id = self.focus.id().cloned();
+                if self.slide.held().is_some() && self.slide.held() == id.as_ref() {
+                    // It is where their hand has it.
+                    return Outcome::Nothing;
+                }
                 if let Some(id) = id.as_ref().filter(|id| self.is_unseen(page, id, &press)) {
                     // As if the focus came there now: it comes into view, and the next press is for what the person sees.
                     return Outcome::Focus(id.clone(), true);
@@ -233,7 +244,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                 if let Some(own) = self.select.press(&self.focus, &press, now, page) {
                     return own;
                 }
-                let command = id.as_ref().and_then(|id| page.pressed(id, &press));
+                let command = id.as_ref().and_then(|id| self.press_key(id, &press, page));
                 if command.is_none() {
                     let turn = id.and_then(|id| turn_of(page, &id, &press));
                     if let Some((list, turn)) = turn {
@@ -255,6 +266,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             Event::Moved(at) => {
                 if self.pointer.go(at) {
                     self.select.point_at(&self.focus, at);
+                    self.drag(at);
                 }
                 None
             }
@@ -264,6 +276,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             }
             Event::Lost => {
                 self.pointer.lose();
+                self.slide.lose();
                 self.select.close();
                 None
             }
@@ -272,6 +285,11 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                 let drawn = Layers::new(&self.last.places, self.select.places(&self.focus));
                 let hit = drawn.hit(at).map(|it| (&it.id, it.part));
                 let pressed = self.pointer.up(at, hit, page);
+                if self.slide.held().is_some() {
+                    self.drag(at);
+                    let command = self.slide.end(page);
+                    return command.map_or(Outcome::Nothing, Outcome::Command);
+                }
                 let on = pressed.as_ref().and_then(|(id, _)| page.find(id));
                 if let (Some((id, part)), Some(control)) = (&pressed, &on)
                     && matches!(control.kind, Kind::Select { .. })
@@ -298,6 +316,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                     .map(Outcome::Command)
             }
             Event::Asked(action, node) => self.ask(action, node, page),
+            Event::AskedValue(node, value) => self.ask_value(node, value, page),
             Event::Files(ref files) => {
                 let on = files.at().map(|at| self.reach_at(at, page));
                 let on = on.map(|on| on.unwrap_or_default().around);
@@ -322,6 +341,8 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         let on = self.drawn().hit(at).map(|hit| hit.id.clone());
         let time = self.input.time;
         let down = self.pointer.down(at, on, (is_finger, shift), time);
+        // Whatever the one before did is over.
+        self.slide.lose();
         let (around, lists) = self.reach(page).map(|it| (it.around, it.lists)).unzip();
         self.scroll.aim(lists, Some(at), &self.last.rooms);
         // The list beneath scrolls by the finger all the same.
@@ -346,9 +367,30 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         let control = page.find(&id);
         let takes_focus = control.as_ref().is_some_and(Control::takes_focus);
         let around = (&self.last.places, &*around.unwrap_or_default());
-        self.pointer
+        let is_meant = self
+            .pointer
             .press(&down, (id.clone(), part), (control, page), around);
+        if is_meant {
+            let track = self.last.track(&id);
+            self.slide.begin((&id, at), track, page);
+        }
         takes_focus.then(|| Outcome::Focus(id, false))
+    }
+
+    /// Takes in where a slider is dragged to.
+    fn drag(&mut self, at: Point) {
+        let track = self.slide.held().and_then(|id| self.last.track(id));
+        self.slide.go(at, track);
+    }
+
+    /// What a key sends where this control has the focus. One that moves a slider is noted.
+    fn press_key<C: Clone>(&mut self, id: &I, press: &Press, page: &Used<'_, I, C>) -> Option<C> {
+        let command = page.pressed(id, press)?;
+        let slides = |it: Control<C>| matches!(it.kind, Kind::Slider(_)) && it.kind.acts_on(press);
+        if page.find(id).is_some_and(slides) {
+            self.slide.note(id);
+        }
+        Some(command)
     }
 
     /// Whether a control is the one that stood there as the page was last shown and told, and not another of its name, in a
@@ -385,8 +427,8 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             return Some(own);
         }
         let key = match action {
-            Action::Expand => Some(Key::Right),
-            Action::Collapse => Some(Key::Left),
+            Action::Expand | Action::Increment => Some(Key::Right),
+            Action::Collapse | Action::Decrement => Some(Key::Left),
             _ => None,
         };
         if action == Action::Click
@@ -402,13 +444,36 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             (Action::Focus, Some(id)) => Some(Outcome::Focus(id, true)),
             (Action::Click, Some(id)) => page.clicked(&id).map(Outcome::Command),
             (_, Some(id)) if key.is_some() => {
-                page.pressed(&id, &Press::from(key?)).map(Outcome::Command)
+                if self.slide.held() == Some(&id) {
+                    return None;
+                }
+                let command = self.press_key(&id, &Press::from(key?), page);
+                command.map(Outcome::Command)
             }
             _ => {
                 self.telling.ask(action, node);
                 None
             }
         }
+    }
+
+    /// What an accessibility tool asks for that names a value of a node of this page.
+    fn ask_value<C: Clone>(
+        &mut self,
+        node: NodeId,
+        value: f64,
+        page: &Used<'_, I, C>,
+    ) -> Option<Outcome<I, C>> {
+        if self.is_untold(node, page) {
+            return None;
+        }
+        let id = page.named(node).filter(|id| !page.covers(id))?;
+        if self.slide.held() == Some(&id) || !value.is_finite() {
+            return None;
+        }
+        let command = page.slid(&id, value)?;
+        self.slide.note(&id);
+        Some(Outcome::Command(command))
     }
 }
 

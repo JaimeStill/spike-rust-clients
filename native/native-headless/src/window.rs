@@ -229,6 +229,10 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
         self.happens(Event::Asked(action, node));
     }
 
+    fn ask_value(&mut self, node: NodeId, value: f64) {
+        self.happens(Event::AskedValue(node, value));
+    }
+
     fn erase(&mut self, back: bool, word: bool) {
         self.happens(Event::Own(Own::new(Edit::Erase { back, word })));
     }
