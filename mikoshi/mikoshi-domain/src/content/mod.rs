@@ -181,6 +181,9 @@ impl Items {
         if kind.is_text() || kind == Kind::Unknown {
             return self.read_text(item, kind, asked, read).await;
         }
+        if kind == Kind::Closed {
+            return Ok(Preview::Unshown(None));
+        }
         let has_none = kind == Kind::Pdf && self.pdfs().is_none();
         if has_none || matches!(kind, Kind::Audio | Kind::Video) {
             return Ok(Preview::NotYet(kind));

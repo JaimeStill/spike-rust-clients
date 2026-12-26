@@ -122,10 +122,7 @@ impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
                 let (wide, high) = screen.size(ui, id, width);
                 (either.into_iter().fold(wide, f32::max), high)
             }
-            _ => match screen.short(id) {
-                Some(said) => native_components::label_size(ui, theme, said),
-                None => screen.size(ui, id, width),
-            },
+            _ => screen.size(ui, id, width),
         })
     }
 }

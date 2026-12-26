@@ -35,6 +35,7 @@ ICONS = [
     ("SHIELD", "shield", "What tools may do."),
     ("FILE", "file", "A file."),
     ("VIDEO", "video", "A video."),
+    ("DOWNLOAD", "download", "Saves to this computer."),
 ]
 COUNT = {"m": 2, "l": 2, "h": 1, "v": 1, "c": 6, "s": 4, "q": 4, "t": 2, "a": 7, "z": 0}
 

@@ -66,8 +66,8 @@ pub(crate) enum Open {
     Help,
     /// The item with this in it, in place of the conversation.
     Item(Held),
-    /// A Word document that a search led to.
-    Found,
+    /// A file that a search led to, by this text.
+    Found(Texts),
     /// A search that went like this.
     Search(Went),
     /// The filters of that search.
@@ -218,12 +218,13 @@ impl Client {
     pub(crate) fn new(options: Options, themes: Themes, adapter: &str) -> Self {
         let held = match options.open {
             Open::Item(held) => Some(held),
-            Open::Found => Some(Held::Word(None)),
+            Open::Found(Texts::Record) => Some(Held::Strange),
+            Open::Found(_) => Some(Held::Word(None)),
             _ => None,
         };
         let went = match options.open {
             Open::Search(went) | Open::Filters(went) => Some(went),
-            Open::Found => Some(Went::Found(Texts::Passage)),
+            Open::Found(texts) => Some(Went::Found(texts)),
             _ => None,
         };
         let ruling = match options.open {
@@ -243,7 +244,7 @@ impl Client {
         };
         let mut start = Start {
             location: held
-                .filter(|_| options.open != Open::Found)
+                .filter(|_| !matches!(options.open, Open::Found(_)))
                 .and_then(|_| Held::location())
                 .or_else(|| went?.location())
                 .or_else(|| match options.open {
@@ -288,7 +289,7 @@ impl Client {
             answer: Vec::new().into_iter(),
         };
         let opening: &[Asked] = match options.open {
-            Open::Nothing | Open::Item(_) | Open::Found | Open::Search(_) => &[],
+            Open::Nothing | Open::Item(_) | Open::Found(_) | Open::Search(_) => &[],
             Open::CutOff | Open::Unsent | Open::Gone => &[],
             Open::Chosen | Open::Checking | Open::Doubted | Open::Side | Open::Agent(_) => &[],
             Open::Signals(_) | Open::Events(_) => &[],
@@ -375,7 +376,7 @@ impl Client {
                 client.read_relay(relay);
                 client.ask(Asked::Begin(Task::Events));
             }
-            Open::Found => {
+            Open::Found(_) => {
                 client.screen.feed_mut().settle();
                 let found = match client.state().view() {
                     View::Search(view) => view.found().and_then(|it| it.matches.found.first()),

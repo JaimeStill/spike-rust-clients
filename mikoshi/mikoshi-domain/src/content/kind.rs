@@ -1,6 +1,8 @@
 //! What content is shown as, by its media type, its name, or the bytes themselves. What comes in is untrusted: a name
 //! and a media type only choose how to look at it.
 
+use crate::hidden::marked_strictly;
+
 /// What something is shown as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -18,6 +20,8 @@ pub enum Kind {
     Audio,
     /// A recording to watch.
     Video,
+    /// Known by its media type to be no text, and nothing that this client shows: an office document, an archive.
+    Closed,
     /// Nothing the media type tells. It may still be [text](sniff).
     Unknown,
 }
@@ -46,6 +50,7 @@ impl Kind {
                 "xml" | "javascript" | "ecmascript" | "yaml" | "x-yaml" | "toml" | "csv"
                 | "x-ndjson" | "sql" | "x-sh" | "x-shellscript",
             ) => Self::Text,
+            ("application", name) if is_closed(name) => Self::Closed,
             _ => Self::Unknown,
         }
     }
@@ -54,6 +59,44 @@ impl Kind {
     pub fn is_text(self) -> bool {
         matches!(self, Self::Text | Self::Json | Self::Markdown)
     }
+}
+
+/// Whether what `application/` is followed by names a kind whose bytes are no text. One that isn't here is looked into.
+fn is_closed(name: &str) -> bool {
+    let is_office = name.starts_with("vnd.openxmlformats-officedocument.")
+        || name.starts_with("vnd.oasis.opendocument.") && !name.ends_with("-flat-xml");
+    is_office
+        || matches!(
+            name,
+            "msword"
+                | "vnd.ms-excel"
+                | "vnd.ms-powerpoint"
+                | "vnd.ms-outlook"
+                | "vnd.ms-outlook-pst"
+                | "onenote"
+                | "epub+zip"
+                | "zip"
+        )
+}
+
+/// How much of a media type shows that there are no words for, in letters: one can be as long as whoever sent it likes. The
+/// longest of an office document has 73.
+const SHOWN: usize = 80;
+
+/// What one file of this media type is called: in words, or else as it was sent, on one line, cut where it is long and with
+/// what is hidden in it [marked](crate::hidden).
+pub fn name_of(media_type: &str) -> String {
+    if let Some(called) = Called::of(media_type) {
+        return called.one.to_owned();
+    }
+    let mut letters = media_type.chars();
+    let shown: String = letters.by_ref().take(SHOWN).collect();
+    let more = if letters.next().is_some() {
+        "\u{2026}"
+    } else {
+        ""
+    };
+    format!("{}{more}", marked_strictly(&shown))
 }
 
 /// What files of a media type are called.
@@ -109,6 +152,13 @@ impl Called {
                 "OpenDocument texts",
                 Some("LibreOffice or Word"),
             ),
+            "application/vnd.ms-outlook" => {
+                ("Outlook message", "Outlook messages", Some("Outlook"))
+            }
+            "application/vnd.ms-outlook-pst" => {
+                ("Outlook data file", "Outlook data files", Some("Outlook"))
+            }
+            "application/onenote" => ("OneNote section", "OneNote sections", Some("OneNote")),
             "application/epub+zip" => ("EPUB book", "EPUB books", None),
             "application/zip" => ("ZIP archive", "ZIP archives", None),
             "message/rfc822" => ("Email message", "Email messages", None),
@@ -118,7 +168,7 @@ impl Called {
             "image/webp" => ("WebP picture", "WebP pictures", None),
             "image/tiff" => ("TIFF picture", "TIFF pictures", None),
             "image/bmp" => ("BMP picture", "BMP pictures", None),
-            "image/heic" => ("HEIC picture", "HEIC pictures", None),
+            "image/heic" | "image/heif" => ("HEIC picture", "HEIC pictures", None),
             "image/svg+xml" => ("SVG picture", "SVG pictures", None),
             "audio/mpeg" => ("MP3 recording", "MP3 recordings", None),
             "audio/wav" => ("WAV recording", "WAV recordings", None),

@@ -7,7 +7,7 @@ use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::content::json::Unlaid;
-use mikoshi_domain::content::kind::{Called, Kind};
+use mikoshi_domain::content::kind::{Kind, name_of};
 use mikoshi_domain::content::{Part, Preview, Text, WHOLE_AT_MOST};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::{ItemDetail, ItemType, size_in_words};
@@ -78,11 +78,11 @@ impl<F: Feed> Screen<F> {
         };
         let made = item.created.local(self.feed.state().zone()).in_words();
         let ingest = view.ingest().unwrap_or_else(|| item.ingest.clone());
-        // One that there are no words for says its media type.
-        let called = Called::of(&item.media_type);
-        let called = called.map_or_else(|| item.media_type.clone(), |it| it.one.to_owned());
         let length = item.duration.map(|it| ("Length", duration_text(it)));
-        let mut facts = vec![("Type", kind.to_owned()), ("Kind", called)];
+        let mut facts = vec![
+            ("Type", kind.to_owned()),
+            ("Kind", name_of(&item.media_type)),
+        ];
         facts.extend(length);
         facts.extend([
             ("Size", size_in_words(item.size)),

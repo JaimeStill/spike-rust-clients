@@ -476,6 +476,26 @@ fn a_double_click_on_the_button_reads_all_of_a_text() {
     assert!(name(&window).starts_with("Show all of it"));
 }
 
+/// The same of a file that is saved, by the pointer alone: the button stands where it was pressed.
+#[test]
+fn a_click_after_a_double_click_stops_a_save() {
+    for size in SIZES {
+        let mut window = holding(answer::<0>, size, Heard::Preview(Preview::Unshown(None)));
+        let save = Id::View(InView::Save);
+        let at = support::whole(&window, &save).center();
+        for _ in 0..2 {
+            window.click(at);
+            assert!(says(&window, "Stop saving"));
+        }
+        for _ in 0..60 {
+            window.frame();
+        }
+        window.click(at);
+        assert!(says(&window, "Stopped saving notes.md."));
+        assert!(says(&window, "Download"));
+    }
+}
+
 /// By the keyboard, and with what is said and offered at each step in the tree and on the screen.
 #[test]
 fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {

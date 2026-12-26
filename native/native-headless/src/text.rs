@@ -1,11 +1,12 @@
 //! Text laid out by parley, in the catalog's shipped faces alone, each style's family stack resolved by parley's own
 //! font matching. A backend for tests: it draws the same on every machine, whatever faces the machine has.
 
-use native_surface::{Color, Job, Laid, Line, Shaped, Style};
+use native_surface::{Color, Job, Laid, Line, Shaped, Style, TextAlign};
 use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, SourceCache};
 use parley::{
-    Cluster, FontContext, FontData, FontFamily, FontFamilyName, FontFeatures, FontStyle,
-    FontWeight, GenericFamily, Layout, LayoutContext, LineHeight, OverflowWrap, StyleProperty,
+    Alignment, AlignmentOptions, Cluster, FontContext, FontData, FontFamily, FontFamilyName,
+    FontFeatures, FontStyle, FontWeight, GenericFamily, Layout, LayoutContext, LineHeight,
+    OverflowWrap, StyleProperty,
 };
 use skrifa::{FontRef, MetadataProvider as _, string::StringId};
 use std::any::Any;
@@ -214,6 +215,9 @@ impl Fonts {
         let mut layout = builder.build(&job.text);
         let longest = layout.calculate_content_widths().min.ceil();
         layout.break_all_lines(job.width.is_finite().then_some(job.width));
+        if job.align == TextAlign::Center {
+            center(&mut layout, job.width);
+        }
         let (size, count) = ((layout.width(), layout.height()), layout.len());
         let text = Text { layout, longest };
         let laid = Rc::new(Laid::new(job, size, count, Box::new(text)));
@@ -222,10 +226,22 @@ impl Fonts {
     }
 }
 
+/// Puts each line in the middle of the widest one. Parley puts it in the middle of the room that the lines were broken for,
+/// so they are broken again for no more than they take, which breaks them at the same places.
+fn center(layout: &mut Layout<Color>, room: f32) {
+    // What a width is off by once spaces were added to it and taken away again.
+    const SLACK: f32 = 0.01;
+    if room.is_finite() {
+        layout.break_all_lines(Some(room.min(layout.width() + SLACK)));
+    }
+    layout.align(Alignment::Center, AlignmentOptions::default());
+}
+
 fn key(job: &Job) -> u64 {
     let mut hasher = DefaultHasher::new();
     job.text.hash(&mut hasher);
     job.width.to_bits().hash(&mut hasher);
+    job.align.hash(&mut hasher);
     for (range, style) in &job.styles {
         range.hash(&mut hasher);
         style.size.to_bits().hash(&mut hasher);

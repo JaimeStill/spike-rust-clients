@@ -18,16 +18,13 @@ use mikoshi_state::focus::{Focus, InView};
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Part};
 use native_components::{Contents, Marked, Theme, glyph, said};
-use native_surface::{Job, Point, Rect, Segment, Style};
+use native_surface::{Job, Point, Rect, Segment, Style, TextAlign};
 use native_view::{Page, Ui};
 
 /// How large the icon is, and how wide the card's words and the passage are at most, in em.
 const ICON: f32 = 2.5;
 const WORDS: f32 = 36.0;
 const PASSAGE: f32 = 48.0;
-
-/// What is said under the heading over the passage.
-const AS_READ: &str = "As Mikoshi read it in this file.";
 
 const CARD: Id = Id::Region(Region::Card);
 /// The one button of the card.
@@ -43,15 +40,20 @@ struct Card {
 impl Card {
     /// The card of content of this media type that shows so. Nothing where some of it shows, or could.
     fn of(media_type: &str, preview: &Preview) -> Option<Self> {
-        if !preview.is_unshown() {
-            return None;
-        }
-        let kind = Kind::of(media_type);
-        let plays = matches!(kind, Kind::Audio | Kind::Video);
-        let (heading, more) = match (preview, Called::of(media_type)) {
+        let (heading, more) = match preview {
+            Preview::NotYet(kind @ (Kind::Audio | Kind::Video)) => {
+                let many = match kind {
+                    Kind::Audio => "Recordings",
+                    _ => "Videos",
+                };
+                (
+                    format!("{many} don\u{2019}t play in Mikoshi"),
+                    "Download it to open it in a program that plays it.".to_owned(),
+                )
+            }
             // Its kind can be shown, and this one can't.
-            (Preview::Unshown(Some(why)), _) => {
-                let what = match kind {
+            Preview::Unshown(Some(why)) => {
+                let what = match Kind::of(media_type) {
                     Kind::Pdf => "PDF",
                     Kind::Image => "picture",
                     _ => "file",
@@ -62,34 +64,26 @@ impl Card {
                     format!("{why} Download it to open it in another program."),
                 )
             }
-            _ if plays => {
-                let many = if kind == Kind::Audio {
-                    "Recordings"
-                } else {
-                    "Videos"
-                };
-                (
-                    format!("{many} don\u{2019}t play in Mikoshi"),
-                    "Download it to open it in a program that plays it.".to_owned(),
-                )
-            }
-            (_, Some(called)) => {
-                let such = called.opened_by.map(|it| format!(", such as {it}"));
-                let such = such.unwrap_or_default();
-                (
-                    format!("{} don\u{2019}t show in Mikoshi", called.many),
-                    format!("Download it to open it in a program that reads it{such}."),
-                )
-            }
-            (_, None) => (
-                "Mikoshi doesn\u{2019}t know this kind of file".to_owned(),
-                "Download it if you know what opens it.".to_owned(),
-            ),
+            Preview::NotYet(_) | Preview::Unshown(None) => match Called::of(media_type) {
+                Some(called) => {
+                    let such = called.opened_by.map(|it| format!(", such as {it}"));
+                    let such = such.unwrap_or_default();
+                    (
+                        format!("{} don\u{2019}t show in Mikoshi", called.many),
+                        format!("Download it to open it in a program that reads it{such}."),
+                    )
+                }
+                // Mikoshi may well have read it: it is this client that has no word for its kind.
+                None => (
+                    "Files of this kind don\u{2019}t show in Mikoshi".to_owned(),
+                    "Download it if you know what opens it.".to_owned(),
+                ),
+            },
+            _ => return None,
         };
-        let icon = if kind == Kind::Video {
-            octicons::VIDEO
-        } else {
-            octicons::FILE
+        let icon = match preview {
+            Preview::NotYet(Kind::Video) => octicons::VIDEO,
+            _ => octicons::FILE,
         };
         Some(Self {
             icon,
@@ -148,15 +142,12 @@ fn reading(state: &IngestState) -> Option<&'static str> {
     })
 }
 
-/// A text of the page's in the middle, its lines no wider than so many em.
-///
-/// Where it breaks, its lines begin at the left of a block that stands in the middle: a text has no alignment yet.
+/// A text of the page's, each of its lines in the middle, and none wider than so many em.
 fn middle(ui: &mut Ui<'_, Id>, id: &Id, style: Style, most: f32) -> Piece {
     let name = ui.control(id).map_or("", |it| it.name.as_str());
-    let mut job = Job::new(name, style.clone());
-    job.width = most;
-    let wide = ui.backend.lay(job).width.ceil();
-    said(ui, id, style).width(wide.min(most))
+    let mut job = Job::new(name, style);
+    job.align = TextAlign::Center;
+    Part::words(job).key(id.clone()).width(most)
 }
 
 impl<F: Feed> Screen<F> {
@@ -171,18 +162,10 @@ impl<F: Feed> Screen<F> {
         self.preview().is_some_and(Preview::is_unshown)
     }
 
-    /// By which match of which search a person came to the item: the one that has the focus still where they left the search,
-    /// or else the first of the item's.
+    /// By which match of which search a person came to the item, where there is a passage to show of it.
     fn led_by(&self) -> Option<(&Query, &Match)> {
-        let item = self.item()?.id();
-        let (step, found) = self.feed.state().found_by()?;
-        let left = self.places.iter().find(|it| it.step() == step);
-        let left = left.and_then(|it| it.focus.as_ref());
-        let is_left = |it: &&Match| left == Some(&Id::View(InView::Match(it.text_sha256, item)));
-        let own = || found.matches.found.iter().filter(|it| it.item == item);
-        let led = own().find(is_left).or_else(|| own().next())?;
-        let has_words = !led.snippet.trim().is_empty();
-        has_words.then_some((&found.query, led))
+        let led = self.feed.state().found_by()?;
+        (!led.1.snippet.trim().is_empty()).then_some(led)
     }
 
     /// What is said of the card, of what led to it, and of its reading, by the region that says it.
@@ -197,7 +180,7 @@ impl<F: Feed> Screen<F> {
                     query.as_str()
                 ))
             }
-            Region::AsRead => self.led_by().map(|_| AS_READ.to_owned()),
+            Region::AsRead => Some(self.led_by()?.1.source.whose().to_owned()),
             Region::Passage => Some(self.led_by()?.1.snippet.clone()),
             Region::Unwhole => Some(reading(&self.item()?.ingest()?)?.to_owned()),
             _ => None,
@@ -301,19 +284,17 @@ impl<F: Feed> Screen<F> {
                 (Rect::sized(at, icon, icon), Sign::Icon(card.icon)),
             ];
         }
-        let quoted = places.get(&Id::Region(Region::Passage)).zip(passage);
-        if let Some((place, passage)) = quoted {
+        let quoted = Id::Region(Region::Passage);
+        let laid = places.get(&quoted).zip(places.laid(&quoted));
+        if let Some(((place, (corner, laid)), passage)) = laid.zip(passage) {
             let line = Rect {
                 left: place.left - quote,
                 right: place.left - space.s,
                 ..place
             };
             placed.signs.push((line, Sign::Quoted));
-            let laid = placed.said.iter().find(|it| it.0 == place.corner());
-            let marks = laid.map_or(Vec::new(), |it| passage.boxes(&it.1));
-            let marks = marks
-                .into_iter()
-                .map(|it| (it.moved(place.left, place.top), Sign::Marked));
+            let marks = passage.boxes(&laid).into_iter();
+            let marks = marks.map(|it| (it.moved(corner.x, corner.y), Sign::Marked));
             placed.signs.extend(marks);
         }
         placed.pieces = std::mem::take(&mut placed.said);

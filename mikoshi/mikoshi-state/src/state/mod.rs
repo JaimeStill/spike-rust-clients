@@ -508,6 +508,7 @@ impl State {
         }
         match command {
             Command::Open(_)
+            | Command::OpenMatch(..)
             | Command::Reload
             | Command::ToggleContexts
             | Command::ToggleNotices
@@ -601,6 +602,7 @@ impl State {
     fn apply(&mut self, command: Command) -> Result<(), Refusal> {
         match command {
             Command::Open(location) => self.open(location),
+            Command::OpenMatch(text, item) => self.open_match(text, item),
             Command::Back => self.go_back(),
             Command::Forward => self.go_forward(),
             Command::Reload => self.reload(),

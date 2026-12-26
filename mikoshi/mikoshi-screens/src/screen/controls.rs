@@ -14,10 +14,9 @@ use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::state::State;
 use native_components::glyph::octicons;
 use native_components::{
-    Kind, Label, Prompt, Theme, button_saying, button_size_within, button_within, check,
-    check_size, choice, choice_height, danger_button, danger_button_size, field, glyph_button,
-    named_height, select, select_height, select_size, select_width, stepper, stepper_height,
-    stepper_inline,
+    Content, Kind, Label, Prompt, Theme, button_saying, button_within, check, check_size, choice,
+    choice_height, field, glyph_button, label_size_within, named_height, select, select_height,
+    select_size, select_width, stepper, stepper_height, stepper_inline,
 };
 use native_interface::Kind as Does;
 use native_surface::{Job, Point, Rect, Style};
@@ -129,8 +128,7 @@ impl<F: Feed> Screen<F> {
                 let words = ui.words(&control.name, self.heading());
                 (words.width.ceil(), words.height)
             }
-            _ if self.destroys(id) => danger_button_size(ui, theme, id, width),
-            _ => button_size_within(ui, theme, id, width),
+            _ => label_size_within(ui, theme, self.content(id, &control.name), width),
         }
     }
 
@@ -147,6 +145,26 @@ impl<F: Feed> Screen<F> {
         *id == Id::Dialog(InDialog::Confirm) && self.feed.state().removal().is_some()
     }
 
+    /// Whether it is the one thing to do with a file that can't be shown.
+    fn hands_over(&self, id: &Id) -> bool {
+        *id == Id::View(InView::Save) && self.has_card() && !self.is_saving()
+    }
+
+    /// What a button shows: its name, or fewer words where what stands beside it says the rest, after an icon where it deletes
+    /// something or hands a file over.
+    pub(super) fn content<'a>(&self, id: &Id, name: &'a str) -> Content<'a> {
+        let icon = if self.destroys(id) {
+            Some(octicons::TRASH)
+        } else {
+            self.hands_over(id).then_some(octicons::DOWNLOAD)
+        };
+        Content {
+            icon,
+            words: Some(self.short(id).unwrap_or(name)),
+            key: None,
+        }
+    }
+
     pub(super) fn heading(&self) -> Style {
         self.theme.heading(self.theme.size.l, self.theme.ink)
     }
@@ -159,9 +177,6 @@ impl<F: Feed> Screen<F> {
         };
         let at = |_, _| rect.corner();
         match control.kind {
-            Does::Button(()) if self.destroys(id) => {
-                danger_button(ui, &theme, octicons::TRASH, id, rect);
-            }
             Does::Button(()) if matches!(id, Id::Dialog(InDialog::RemoveRule(_))) => {
                 glyph_button(ui, &theme, id, (octicons::TRASH, None), rect);
             }
@@ -172,19 +187,15 @@ impl<F: Feed> Screen<F> {
                 // Send looks as any other button, as the web's does.
                 let goes_on = *id == Id::Dialog(InDialog::Confirm)
                     && !self.goes_to_missing(&Focus::Dialog(InDialog::Confirm));
-                // The one thing to do with a file that can't be shown.
-                let hands_over =
-                    *id == Id::View(InView::Save) && self.has_card() && !self.is_saving();
-                let kind = if goes_on || hands_over {
+                let kind = if self.destroys(id) {
+                    Kind::Danger
+                } else if goes_on || self.hands_over(id) {
                     Kind::Primary
                 } else {
                     Kind::Plain
                 };
-                if let Some(said) = self.short(id) {
-                    button_saying(ui, &theme, kind, (id, said), rect.width(), at);
-                    return;
-                }
-                button_within(ui, &theme, kind, id, rect.width(), at);
+                let content = self.content(id, &control.name);
+                button_saying(ui, &theme, kind, (id, content), rect.width(), at);
                 if *id == Id::View(InView::Decide) && self.is_checking() {
                     self.show_checking(ui, &theme, rect);
                 }

@@ -190,7 +190,8 @@ each_state! {
     a_pdf_that_is_large: screen(PHONE, Open::Item(Held::Pdf(Paper::Large))), |it| it.alike > 5, |it| it.controls > 5;
     an_item_that_cant_be_shown: screen(PHONE, Open::Item(Held::Unshown)), |it| it.alike > 5, |it| it.controls > 5;
     a_word_document: screen(PHONE, Open::Item(Held::Word(None))), |it| it.alike > 5, |it| it.controls > 5;
-    a_word_document_that_a_search_led_to: screen(PHONE, Open::Found), |it| it.alike > 5, |it| it.controls > 5;
+    a_word_document_that_a_search_led_to: screen(PHONE, Open::Found(Texts::Passage)), |it| it.alike > 5, |it| it.controls > 5;
+    a_file_that_a_search_found_by_its_record: screen(PHONE, Open::Found(Texts::Record)), |it| it.alike > 5, |it| it.controls > 5;
     a_word_document_that_is_read: screen(PHONE, Open::Item(Held::Word(Some(Ingest::Processing)))), |it| it.alike > 5, |it| it.controls > 5;
     a_word_document_that_wasnt_read: screen(WIDE, Open::Item(Held::Word(Some(Ingest::Failed)))), |it| it.alike > 20, |it| it.controls > 20;
     a_file_of_an_unknown_kind: screen(PHONE, Open::Item(Held::Strange)), |it| it.alike > 5, |it| it.controls > 5;

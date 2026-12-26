@@ -4,6 +4,7 @@
 
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Heard as Told;
+use mikoshi_domain::occurrence::SourceKind;
 use mikoshi_domain::search::{Match, Matches, Query, Search, Semantic};
 use mikoshi_state::command::{Command, Field};
 use mikoshi_state::focus::{Focus, InHeader};
@@ -72,6 +73,8 @@ struct Place {
     shows: Option<Asked>,
     /// What the field holds.
     typed: &'static str,
+    /// Whether it is an item that was opened by a match.
+    is_by_match: bool,
 }
 
 impl Place {
@@ -81,6 +84,7 @@ impl Place {
             asked: Some((asked, Stands::Reading)),
             shows,
             typed,
+            is_by_match: false,
         }
     }
 
@@ -122,6 +126,7 @@ fn answer(search: &Search) -> Answer {
         name: None,
         text_sha256: mikoshi_fixture::answers::DIGEST.parse().unwrap(),
         snippet: format!("{:?}", asked(search)),
+        source: SourceKind::Output,
     };
     Answer::Search(Ok(Found {
         query: search.query.clone(),
@@ -148,6 +153,7 @@ impl Life {
             asked: None,
             shows: None,
             typed: "",
+            is_by_match: false,
         };
         Self {
             state,
@@ -223,10 +229,16 @@ impl Life {
                     asked: None,
                     shows: None,
                     typed: "",
+                    is_by_match: self.here.shows.is_some(),
                 };
                 self.goes_on(place, None);
-                let to = Location::read(&of_item(PLAIN));
-                self.state.run(Command::Open(to)).is_ok()
+                let to = if place.is_by_match {
+                    let text = mikoshi_fixture::answers::DIGEST.parse().unwrap();
+                    Command::OpenMatch(text, item(PLAIN))
+                } else {
+                    Command::Open(Location::read(&of_item(PLAIN)))
+                };
+                self.state.run(to).is_ok()
             }
             Step::Back | Step::Forward => {
                 let (from, to, command) = match step {
@@ -293,8 +305,9 @@ impl Life {
             assert_eq!(self.here.asked, None, "{done:?}");
             // What brought a person here is what the place behind shows.
             let found = self.state.found_by();
-            let says = found.map(|(_, it)| it.matches.found[0].snippet.clone());
+            let says = found.map(|(_, it)| it.snippet.clone());
             let shown = self.back.last().and_then(|it| it.shows);
+            let shown = shown.filter(|_| self.here.is_by_match);
             assert_eq!(says, shown.map(|it| format!("{it:?}")), "{done:?}");
             return;
         };

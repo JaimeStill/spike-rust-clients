@@ -649,20 +649,27 @@ fn a_search_comes_back_with_what_it_found_and_is_asked_again_only_where_that_fai
     }
 }
 
-/// An item knows the search that led to it for as long as that is kept whole, and no other way leads to one.
+/// An item knows the match that led to it for as long as its search is kept whole, and no other way leads to one.
 #[test]
-fn an_item_knows_the_search_that_led_to_it_while_that_is_kept() {
+fn an_item_knows_the_match_that_led_to_it_while_that_is_kept() {
     let world = World::new();
-    let search = format!("{}/search?q=ghost", at(PSYOPS));
+    let search = format!("{}/search?q=ghost", at(SHARE));
     let by = |state: &State| {
         let found = state.found_by();
-        found.map(|(step, it)| (step, it.query.as_str().to_owned()))
+        found.map(|(query, it)| (query.as_str().to_owned(), it.text_sha256, it.item))
     };
     let mut state = world.open(&search);
-    let step = state.step();
-    let brought = Some((step, "ghost".to_owned()));
     assert_eq!(by(&state), None, "it is no item");
+    let text = match state.view() {
+        View::Search(view) => view.found().unwrap().matches.found[0].text_sha256,
+        other => panic!("{other:?}"),
+    };
+    // The item's own address leads there from the same search, by no match.
     go(&world, &mut state, &of_item(PLAIN));
+    assert_eq!(by(&state), None);
+    world.run(&mut state, Command::Back);
+    world.run(&mut state, Command::OpenMatch(text, item(PLAIN)));
+    let brought = Some(("ghost".to_owned(), text, item(PLAIN)));
     assert_eq!(by(&state), brought);
     world.run(&mut state, Command::Reload);
     assert_eq!(by(&state), brought, "read again");

@@ -263,14 +263,10 @@ impl State {
                 let mut found = found.filter(|it| (it.text_sha256, it.item) == (*text, *item));
                 let found = found.next()?;
                 let name = found.name.clone().unwrap_or_else(|| item.to_string());
-                let context = self.selected();
-                self.link(
-                    name,
-                    Location::Item {
-                        context,
-                        item: *item,
-                    },
-                )
+                Control {
+                    label: name,
+                    kind: Kind::Link(self.offer(Command::OpenMatch(*text, *item))),
+                }
             }
             _ => return None,
         })

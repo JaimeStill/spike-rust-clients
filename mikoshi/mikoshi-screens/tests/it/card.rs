@@ -8,6 +8,7 @@ use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::pdf::PageError;
 use mikoshi_domain::items::{IngestState, ItemDetail};
+use mikoshi_domain::occurrence::SourceKind;
 use mikoshi_domain::search::{Match, Matches, Semantic};
 use mikoshi_fixture::answers::{SHARE, item};
 use mikoshi_screens::screen::{Id, Region};
@@ -74,6 +75,11 @@ fn part_at(at: usize, snippet: &str) -> Match {
         name: Some("harbor-plan.docx".to_owned()),
         text_sha256: format!("{at:064x}").parse().unwrap(),
         snippet: snippet.to_owned(),
+        // The third is of no file's own words.
+        source: match at {
+            2 => SourceKind::Metadata,
+            _ => SourceKind::Output,
+        },
     }
 }
 
@@ -165,7 +171,7 @@ fn each_file_that_can_t_show_says_what_it_is_and_is_handed_over() {
             "crane.dat",
             "application/octet-stream",
             Preview::Unshown(None),
-            "Mikoshi doesn\u{2019}t know this kind of file",
+            "Files of this kind don\u{2019}t show in Mikoshi",
             "Download it if you know what opens it.",
         ),
         (
@@ -224,6 +230,15 @@ fn each_file_that_can_t_show_says_what_it_is_and_is_handed_over() {
                 |it: &Mark| matches!(it, Mark::Fill(at, ink) if *at == save && *ink == filled);
             assert!(fills.any(is_it), "{name}: Download isn't filled");
             assert!(says(&window, "Download"));
+            // Each line stands in the middle of the card, as its button does, whose icon stands before its word.
+            let middle = support::extent(&window, &CARD).center().x;
+            for words in [heading, more] {
+                let own = support::text_with(&window, words).unwrap().rect;
+                assert!((own.center().x - middle).abs() < 1.0, "{name}: {own:?}");
+            }
+            let word = support::painted(&window, "Download").unwrap();
+            let room = word.left - save.left;
+            assert!(room > save.right - word.right + 10.0, "{name}: no icon");
             // It says nothing twice, and promises nothing that isn't there.
             assert_eq!(support::declared(&window, Region::Standing), None);
             for word in ["Open a copy", "Play", "yet", "Changes to a copy"] {
@@ -342,11 +357,75 @@ fn the_passage_is_that_of_the_match_that_was_pressed() {
         assert_eq!(passage(&window), second);
         assert_eq!(marked(&window), 0, "found by its meaning");
         run(&mut window, Command::Back);
+        // Where the focus goes there meanwhile is no matter.
+        go_to(&mut window, &row(0));
         run(&mut window, Command::Forward);
         if passage(&window).is_none() {
             give(&mut window, Preview::Unshown(None));
         }
         assert_eq!(passage(&window), second);
+    }
+}
+
+/// What is said over the passage claims no more than its source holds.
+#[test]
+fn a_passage_says_whose_words_it_is() {
+    for (at, said) in [
+        (0, "As Mikoshi read it in this file."),
+        (2, "From what Mikoshi keeps about this file."),
+    ] {
+        let mut files = word();
+        files.parts.push("file name: harbor-plan.docx size: 11 kB");
+        let window = led(files, "harbor", at, SIZES[1], TextSize::default());
+        let told = support::declared(&window, Region::AsRead);
+        assert_eq!(told.as_deref(), Some(said));
+        assert!(says(&window, said));
+    }
+}
+
+/// Only of a kind that its media type doesn't tell is anything read before the card comes, and that puts the button for the
+/// stages beneath it. One that is being pressed then stays under the pointer, and opens them; a click where it was does
+/// nothing; and the focus goes with it.
+#[test]
+fn a_press_as_the_card_comes_does_what_it_was_for_or_nothing() {
+    for size in SIZES {
+        let reading = || {
+            let strange = Files {
+                media: "application/octet-stream",
+                ..word()
+            };
+            let place = format!("items/{ITEM}");
+            open(strange, &place, size, TextSize::default())
+        };
+        let has_stages = |window: &Window| support::declared(window, Region::Stages).is_some();
+        let come = |window: &mut Window| give(window, Preview::Unshown(None));
+
+        let mut window = reading();
+        let before = support::whole(&window, &STAGES);
+        let at = before.center();
+        window.point(at);
+        window.button(at, false, true);
+        window.frame();
+        come(&mut window);
+        assert_eq!(support::whole(&window, &STAGES), before, "{size:?}");
+        window.button(at, false, false);
+        rest(&mut window);
+        assert!(has_stages(&window), "{size:?}");
+
+        let mut window = reading();
+        come(&mut window);
+        assert!(support::whole(&window, &STAGES).top > before.bottom);
+        window.click(at);
+        rest(&mut window);
+        assert!(!has_stages(&window), "{size:?}");
+        let mut listens = state(&window).listens().into_iter();
+        assert!(!listens.any(|it| matches!(it.source, Source::Save(..))));
+
+        let mut window = reading();
+        go_to(&mut window, &STAGES);
+        come(&mut window);
+        press(&mut window, Key::Enter);
+        assert!(has_stages(&window), "{size:?}");
     }
 }
 

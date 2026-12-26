@@ -236,7 +236,8 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
     ];
     let mut opens = vec![
         Open::Nothing,
-        Open::Found,
+        Open::Found(Texts::Passage),
+        Open::Found(Texts::Record),
         Open::Drawer,
         Open::Query,
         Open::Refused,
