@@ -395,6 +395,34 @@ fn a_session_opens_with_the_whole_title_of_the_call_in_view() {
     }
 }
 
+/// A call that came as a person read on has the words before it beside it, and shows its title whole still where the window is made
+/// lower.
+#[test]
+fn a_call_that_came_shows_its_title_in_a_lower_window_too() {
+    for (width, text) in [(1280.0, TextSize::Regular), (390.0, TextSize::Regular)] {
+        for lower in [620.0, 660.0, 700.0, 740.0] {
+            let case = format!("{width}, {lower}");
+            with(&[]);
+            let mut window = opened((width, 900.0, text));
+            window.rest();
+            become_now(&mut window, &[lasting(31, "c1", 60)]);
+            window.stand();
+            let ask = Id::Region(Region::Ask(call(&window, 31)));
+            let top = support::extent(&window, &ask).top;
+            assert!(top > view(&window).top + 60.0, "{case}: words before it");
+            window.resize((width, lower));
+            for frame in 0..40 {
+                window.frame();
+                let shown = support::painted(&window, "extract");
+                let view = view(&window);
+                let is_whole =
+                    shown.is_some_and(|it| it.top >= view.top && it.bottom <= view.bottom);
+                assert!(is_whole, "{case}, {frame}: {shown:?} in {view:?}");
+            }
+        }
+    }
+}
+
 /// Who comes back to a side by a press finds its calls at once, while that press is on: none of them takes it, nor its end, nor
 /// any other before it has stood there for half a second.
 #[test]
