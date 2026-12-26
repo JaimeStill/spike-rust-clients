@@ -10,6 +10,7 @@ use native_view::{Page, Ui};
 
 on_each_backend!(
     a_prompt_with_no_room_ends_in_an_ellipsis_before_the_key_that_goes_to_its_field,
+    a_prompt_that_is_cut_is_its_field_s_hint_whole_until_something_is_typed,
     what_is_typed_in_a_centered_field_stands_in_its_middle,
     a_field_with_a_prompt_shows_a_name_of_its_own_above_it,
 );
@@ -114,6 +115,44 @@ fn a_prompt_with_no_room_ends_in_an_ellipsis_before_the_key_that_goes_to_its_fie
     window.frame();
     window.rest();
     assert_eq!(painted(&window), (None, None), "with something in it");
+}
+
+fn a_prompt_that_is_cut_is_its_field_s_hint_whole_until_something_is_typed<D: Driver<Search>>() {
+    // Whether the prompt shows as a hint, breaks and all.
+    let is_told = |window: &D, prompt: &str| {
+        let mut marks = window.app().marks().iter();
+        marks.any(|mark| match mark {
+            Mark::Text(it) => it.rect.top > PLACE.top + 30.0 && it.text == prompt,
+            _ => false,
+        })
+    };
+    for (prompt, is_cut) in [("Search all", false), (LONG, true)] {
+        for by_key in [true, false] {
+            let search = Search {
+                theme: usual(false),
+                prompt,
+                text: String::new(),
+                is_centered: false,
+            };
+            let mut window = D::open((300.0, 200.0), Watched::new(search));
+            window.frame();
+            if by_key {
+                window.tab(false);
+            } else {
+                window.point(Point::new(60.0, PLACE.top + 10.0));
+            }
+            for _ in 0..60 {
+                window.frame();
+            }
+            assert_eq!(is_told(&window, prompt), is_cut, "{prompt} {by_key}");
+            if by_key {
+                window.text("a");
+                window.frame();
+                window.rest();
+                assert!(!is_told(&window, prompt), "with something in it");
+            }
+        }
+    }
 }
 
 fn what_is_typed_in_a_centered_field_stands_in_its_middle<D: Driver<Search>>() {

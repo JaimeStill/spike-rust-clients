@@ -9,8 +9,10 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 Checkpoint 8, "Watch it work", is done (2026-12-25): an item's stages and the signal flow, the first two screens on the
 foundation's crates, tried by use and counted against the earlier ones ([costs](costs.md)).
 
-- **In flight:** the PDF's screen (`m3-pdf-screen`, pull request 236), reviewed and being tried; and what a tester still met across the
-  screens (`m3-finish`), which also sets the rows of [parity](parity.md) that passed by use on 2026-12-25: F1 to F5, S4, S7, X2, X3.
+86 of 94 rows pass ([parity](parity.md)).
+
+- **In flight:** the PDF's screen (`m3-pdf-screen`, pull request 236), reviewed and tried, and being mended by both. What a tester still
+  met across the screens is mended ([journal](journal/2026-12-25-m3-finish.md)); X1, X4 and X5 wait for a last look.
 - **Next, needing nothing from Jaime:** the demo walked through whole (X6), and a read-only pass behind a private CA (X7).
 - **Waits for Jaime:** how a file that can only be saved looks, before that screen is built and playing (I5) with it; A16 to A19 for
   playing; and whether a PDF gets a zoom (A25, in [questions](questions.md) as 236 merges).

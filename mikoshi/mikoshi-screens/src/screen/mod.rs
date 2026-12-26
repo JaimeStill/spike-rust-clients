@@ -8,7 +8,8 @@
 //! asks for (`page`) and what it needs to keep the focus (`focus`), the state's outbox (`outbox`), the look
 //! (`look`), and the drawing of each part: the header, the side pane, the main view, the open
 //! dialog, and the help in it, what else lies over them (`over`),
-//! each control (`controls`), the calls that wait for a person (`decisions`), the messages over the one to send (`unsent`), what scrolls as one (`body`), and what is
+//! each control (`controls`), the calls that wait for a person (`decisions`) and when a session scrolls as one with
+//! them (`whole`), the messages over the one to send (`unsent`), what scrolls as one (`body`), and what is
 //! kept of each place a person has been at (`places`). This module holds the screen's ids and commands,
 //! and its frame: what the toolkit calls, in order.
 
@@ -45,6 +46,7 @@ mod stages;
 mod unsent;
 mod uploads;
 mod view;
+mod whole;
 
 pub use events::Act;
 pub use names::rows;
@@ -81,7 +83,7 @@ use native_components::tokens::Scheme;
 use native_components::{Body, Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Tree};
 use native_frame::Effect;
 use native_surface::{Backend, Files, Input, Point, Rect};
-use native_view::{Page, Ui};
+use native_view::{Page, Pressing, Ui};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -149,6 +151,8 @@ pub enum Region {
     ReadingSide,
     /// That the sub-agent whose side shows has ended. Each of these three is told by itself, as it comes to be so.
     EndedSide,
+    /// What leads to the next call that waits, out of view: what comes moves nothing that a person reads.
+    NextCall,
     /// What is said of a text of which only the beginning shows, at its end.
     Below,
     /// By which filters a search was asked.
@@ -367,6 +371,8 @@ pub enum Command {
     Files(Files),
     /// Ends telling why the last thing couldn't be done.
     EndRefusal,
+    /// Leads to this call, which waits out of view. Sending it twice is safe.
+    ToCall(CallNumber),
     /// Closes the window.
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
@@ -441,6 +447,9 @@ pub struct Screen<F> {
     events: EventLog,
     /// The moment that the frame is of, from its start.
     now: Timestamp,
+    /// How high the window is, and how a press in it stands.
+    high: f32,
+    pressing: Pressing,
 }
 
 impl<F: Feed> Screen<F> {
@@ -490,6 +499,8 @@ impl<F: Feed> Screen<F> {
             checks_since: None,
             events: EventLog::new(0),
             now,
+            high: f32::INFINITY,
+            pressing: Pressing::default(),
         };
         client.settle();
         client
@@ -595,6 +606,7 @@ impl<F: Feed> Screen<F> {
         } else {
             follow::follow(state, &mut here.shown, &mut here.transcript);
         }
+        self.turn();
     }
 
     fn settle(&mut self) {
@@ -608,13 +620,17 @@ impl<F: Feed> native_frame::App for Screen<F> {
     type Id = Id;
     type Command = Command;
 
-    fn begin(&mut self, input: &Input, _backend: &mut dyn Backend) {
+    fn begin(&mut self, input: &Input, pressing: Pressing, _backend: &mut dyn Backend) {
         let is_wide = Breadth::of(input.size.0) == Breadth::Wide;
         if self.feed.state().is_wide() != is_wide {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }
+        self.pressing = pressing;
+        if pressing.is_on() {
+            self.keep_controls();
+        }
+        self.high = input.size.1;
         self.see_pages(input.time);
-        self.filling.press(input.held);
         self.end_over(input);
         self.press_on(input);
         self.say_of_left();
@@ -647,6 +663,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
             Command::Event(act) => self.act_on_events(act),
             Command::Files(files) => self.take_files(files),
             Command::EndRefusal => self.refusal.clear(),
+            Command::ToCall(call) => self.here.cards.lead(call),
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),
@@ -698,6 +715,10 @@ impl<F: Feed> native_frame::App for Screen<F> {
         // The tree is told of what was drawn; what comes from here on, as of a letter that was typed, is the next frame's.
         self.refusal.stand(ui.time());
         if let Some(left) = self.said.was_told(ui.time()) {
+            ui.backend.wake_after(left);
+        }
+        let turns = self.turns_in().into_iter();
+        for left in turns.chain(self.filling.says_in(self.pressing)) {
             ui.backend.wake_after(left);
         }
         self.was_in_place = self.in_place();

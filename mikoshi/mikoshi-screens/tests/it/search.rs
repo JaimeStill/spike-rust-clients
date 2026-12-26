@@ -5,13 +5,14 @@
 use crate::support::{
     self, Answers, Shown, go_to, in_view, open, open_at, painted, press, rest, start, tab_to,
 };
+use crate::tree;
 use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::search::{Match, Matches, Reason, Search, Semantic};
 use mikoshi_fixture::answers::{DIGEST, ROOT, SHARE, context, root};
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::command::{Command, Field, NoticeKey, Task};
+use mikoshi_state::command::{Command, Field, FilterEdit, Kind, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{InDialog, InFilter, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Found, Request};
@@ -336,28 +337,64 @@ fn all_of_a_summary_that_is_cut_is_its_hint() {
     assert!(hint.right <= PHONE.0, "{hint:?}");
 }
 
-/// A query is as long as whoever wrote it wants. What it found is said on one line all the same, so that the matches keep
-/// their room, and all of it is that line's hint.
+/// How the search stands breaks where it has no room, so that a finger, which rests on nothing, reads it too. A query is as
+/// long as whoever wrote it wants, so there are three lines at the most, the matches keep their room, and all of it is those
+/// lines' hint.
 #[test]
-fn how_many_matches_a_long_query_has_is_one_line_with_all_of_it_as_its_hint() {
-    let long = format!("?q={}", ["ghost"; 60].join("+"));
-    let mut short = at("?q=ghost", many, PHONE);
-    let mut window = at(&long, many, PHONE);
-    let [line, usual] =
-        [&window, &short].map(|it| support::whole(it, &Id::Region(Region::Standing)));
-    assert_eq!(line, usual);
-    let listed = [&window, &short].map(|it| support::whole(it, &Id::Region(Region::Listed)));
-    assert_eq!(listed[0].top, listed[1].top);
-    let whole = support::declared(&window, Region::Standing).unwrap();
-    assert!(whole.starts_with("40 matches for"));
-    assert_eq!(painted(&window, &whole), None);
-    for window in [&mut window, &mut short] {
-        window.point(line.center());
+fn how_a_search_stands_breaks_into_three_lines_at_the_most_with_all_of_it_as_their_hint() {
+    let largest = *TextSize::ALL.last().unwrap();
+    let standing = Id::Region(Region::Standing);
+    for text in [TextSize::default(), largest] {
+        let of = |words: usize| {
+            let query = format!("?q={}", ["ghost"; 60][..words].join("+"));
+            let mut window = open(starting_at(&query, text), many, PHONE.0);
+            window.resize(PHONE);
+            rest(&mut window);
+            window
+        };
+        let high = |window: &Shown| support::whole(window, &standing).height();
+        let (short, some, mut long) = (of(1), of(6), of(60));
+        let line = high(&short);
+        assert!(high(&some) > line * 1.5, "{text:?}: it breaks");
+        let said = support::texts(&some).find(|it| it.text.starts_with("40 matches"));
+        let said = said.map(|it| it.text.clone()).unwrap();
+        assert!(said.ends_with("ghost\u{201d}"), "{text:?}: {said}");
+        assert!(high(&long) < line * 3.5, "{text:?}: three lines");
+        assert!(shows(&long, &row(1)), "{text:?}: and a match");
+        let whole = support::declared(&long, Region::Standing).unwrap();
+        assert!(whole.starts_with("40 matches for"));
+        let cut = support::texts(&long).find(|it| it.text.starts_with("40 matches"));
+        let cut = cut.map(|it| it.text.clone()).unwrap();
+        assert!(
+            cut.ends_with('\u{2026}') && cut.len() < whole.len(),
+            "{cut}"
+        );
+        long.point(support::whole(&long, &standing).center());
         for _ in 0..200 {
-            rest(window);
+            rest(&mut long);
         }
+        assert!(painted(&long, &whole).is_some(), "{text:?}: the hint");
     }
-    assert!(painted(&window, &whole).is_some(), "the hint");
+}
+
+/// A person sees why a query context's only condition stays, under it, for as long as it is the only one.
+#[test]
+fn why_the_only_condition_stays_is_seen_under_it() {
+    let why = Refusal::OnlyCondition.to_string();
+    let at_home = start(Location::HOME, TextSize::default());
+    let mut window = open(at_home, tree::answer, WIDE.0);
+    let ask = |window: &mut Shown, command: Command| {
+        window.app_mut().app.ask(command);
+        rest(window);
+    };
+    ask(&mut window, Command::Begin(Task::CreateContext));
+    ask(&mut window, Command::ChooseKind(Kind::Query));
+    let remove = Id::Dialog(InDialog::Filter(InFilter::Remove(0)));
+    let field = support::whole(&window, &remove);
+    let said = painted(&window, &why).unwrap();
+    assert!(said.top >= field.bottom, "{said:?} {field:?}");
+    ask(&mut window, Command::EditFilter(FilterEdit::Add));
+    assert!(painted(&window, &why).is_none(), "each of two can go");
 }
 
 /// The way down to the context, whose name is `share`.

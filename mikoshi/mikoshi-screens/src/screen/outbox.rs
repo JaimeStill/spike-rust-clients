@@ -10,7 +10,6 @@ use mikoshi_state::focus::{Focus, InView, Offer};
 use mikoshi_state::state::{Event as Happened, State};
 use native_frame::Effect;
 use native_surface::{Backend, Event, Input};
-use native_view::AGAIN;
 use std::cell::Cell;
 use std::time::Duration;
 
@@ -46,7 +45,7 @@ pub(super) struct Told {
     /// Since when, in the window's seconds, a frame's tree has held the last: it does once that frame is drawn. Until
     /// then, more is joined onto it, so that two told within one frame are both heard.
     since: Option<f64>,
-    /// Whether that is longer ago, as this frame begins, than a second press takes to follow a first: a person has seen it.
+    /// Whether that is [long enough](native_view::Pressing::left_since) ago, as this frame begins: a person has seen it.
     has_stood: bool,
 }
 
@@ -153,7 +152,8 @@ impl<F: Feed> Screen<F> {
     /// letter that asks for the same doesn't tell it again.
     pub(super) fn press_on(&mut self, input: &Input) {
         let since = self.refusal.since;
-        self.refusal.has_stood = since.is_some_and(|since| input.time - since > AGAIN);
+        self.refusal.has_stood =
+            since.is_some_and(|since| self.pressing.left_since(since).is_none());
         let mut events = input.events.iter();
         if self.refusal.has_stood && events.any(|it| matches!(it, Event::Down { .. })) {
             self.refusal.clear();
@@ -242,6 +242,7 @@ impl<F: Feed> Screen<F> {
             self.said.add(&told.join(" "));
         }
         asked.extend(self.events.takes_to().map(Effect::Focus));
+        asked.extend(self.here.cards.takes_to().map(Effect::Focus));
         asked.extend(self.returned.take().map(Effect::Restore));
         asked
     }
@@ -260,7 +261,7 @@ impl<F: Feed> Screen<F> {
 
     /// What the view says now of what failed, and of how it stands.
     pub(super) fn in_place(&self) -> InPlace {
-        (self.failure(), self.standing())
+        (self.fails_now(), self.stands_now())
     }
 
     /// What happened last that a person is to hear of, for tests.

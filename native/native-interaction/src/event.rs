@@ -226,8 +226,12 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                     // As if the focus came there now: it comes into view, and the next press is for what the person sees.
                     return Outcome::Focus(id.clone(), true);
                 }
-                if is_press(&press) && id.as_ref().is_some_and(|id| self.alternates.holds(id, now))
-                {
+                let is_held = |id: &I| {
+                    is_press(&press) && self.alternates.holds(id, now)
+                        || self.standing.holds(id, page)
+                            && page.find(id).is_some_and(|it| it.kind.acts_on(&press))
+                };
+                if id.as_ref().is_some_and(is_held) {
                     return Outcome::Nothing;
                 }
                 if let Some(own) = self.select.press(&self.focus, &press, now, page) {
@@ -321,6 +325,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     ) -> Option<Outcome<I, C>> {
         let on = self.drawn().hit(at).map(|hit| hit.id.clone());
         let time = self.input.time;
+        self.standing.press(at, on.clone(), time);
         let down = self.pointer.down(at, on, (is_finger, shift), time);
         let (around, lists) = self.reach(page).map(|it| (it.around, it.lists)).unzip();
         self.scroll.aim(lists, Some(at), &self.last.rooms);
@@ -339,7 +344,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             return Some(Outcome::Focus(id, false));
         }
         let (id, part) = hit?;
-        if self.alternates.holds(&id, self.input.time) {
+        if self.alternates.holds(&id, time) || self.standing.holds(&id, page) {
             return None;
         }
         self.hush_at(id.clone());

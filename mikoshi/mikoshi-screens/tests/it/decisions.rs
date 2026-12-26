@@ -3,10 +3,12 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
+mod joining;
+mod pressed;
+mod whole;
+
 use crate::allocated::large_ones;
-use crate::support::{
-    self, Shown, go_to, in_view, open, press, rest, says, start, tab_to, text_with,
-};
+use crate::support::{self, Shown, in_view, open, press, rest, says, start, tab_to, text_with};
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::{Decided, Decision, SubagentTranscript};
 use mikoshi_domain::contexts::Path;
@@ -180,6 +182,13 @@ fn go_to_verdict(window: &mut Shown, number: u32) {
     go_to(window, &verdict);
 }
 
+/// The same as the other tests', and has what comes into view by that stand: a press right after would be for what stood there.
+#[track_caller]
+fn go_to(window: &mut Shown, id: &Id) {
+    support::go_to(window, id);
+    window.stand();
+}
+
 const SEND: Id = Id::View(InView::Decide);
 
 fn long() -> String {
@@ -209,7 +218,9 @@ fn session() -> Location {
 
 fn at(width: f32) -> Shown {
     let start = start(session(), TextSize::default());
-    open(start, service, width)
+    let mut window = open(start, service, width);
+    window.stand();
+    window
 }
 
 /// Where the conversation scrolls: what shows of its words, and of the calls under them.
@@ -424,15 +435,17 @@ fn a_press_on_a_choice_chooses_on_no_call_that_took_the_place_of_its_own() {
     feed.state.run(Command::Reload).unwrap();
     window.frame();
     window.frame();
-    // The other shows under the button that is still down.
-    let own = support::shows(&window, &verdict(&window, 33));
-    assert!(own.contains(approve), "{own:?} is where the press began");
+    // The other waits for the end of it.
+    assert!(!is_there(&window, &verdict(&window, 33)));
     window.button(approve, false, false);
     window.frame();
     let now = |window: &Shown| [31, 32, 33].map(|it| chosen(window, it));
     assert_eq!(now(&window), [None; 3]);
-    // One that begins on it does.
-    window.click(approve);
+    // It stands beneath the call that showed with it, which has the place of the first. A press that begins on it does.
+    window.rest();
+    go_to_verdict(&mut window, 33);
+    let own = support::shows(&window, &verdict(&window, 33));
+    window.click(Point::new(approve.x, own.center().y));
     window.frame();
     assert_eq!(now(&window), [None, None, Some(true)]);
 }
@@ -850,13 +863,15 @@ fn the_first_call_comes_into_view_once_a_finger_lifts() {
     for _ in 0..5 {
         window.frame();
     }
-    let top =
-        |window: &Shown| support::extent(window, &Id::Region(Region::Ask(call(window, 31)))).top;
-    let is_in = |top: f32| (within.top..within.bottom).contains(&top);
-    assert!(!is_in(top(&window)), "it is held");
+    let card = Id::Region(Region::Ask(call(&window, 31)));
+    assert!(!is_there(&window, &card), "it waits for them");
     window.finger(within.center(), false);
     rest(&mut window);
-    assert!(is_in(top(&window)), "{} in {within:?}", top(&window));
+    let top = support::extent(&window, &card).top;
+    assert!(
+        (within.top..within.bottom).contains(&top),
+        "{top} in {within:?}"
+    );
 }
 
 /// On the smallest window and at the largest text every control comes whole into view as Tab goes to it, and the message
@@ -977,6 +992,7 @@ fn a_person_reads_on_away_from_a_call_while_the_conversation_grows() {
     for (by, every, grows) in [(Some(400.0), 60, 1), (Some(3.0), 2, 6), (None, 1, 1)] {
         let (mut window, mut grow) = growing();
         let from = view(&window).center();
+        let was = support::extent(&window, &verdict(&window, 31)).top;
         if by.is_none() {
             window.finger(from, true);
         }
@@ -1008,10 +1024,17 @@ fn a_person_reads_on_away_from_a_call_while_the_conversation_grows() {
             window.frame();
         }
         window.rest();
-        assert!(
-            support::is_away(&window, &verdict(&window, 31)),
-            "{by:?}: it is back"
-        );
+        // While it shows, what grows over it doesn't move it: only their hand does.
+        let hand = match by {
+            Some(3.0) => 90.0,
+            Some(_) => {
+                assert!(support::is_away(&window, &verdict(&window, 31)));
+                continue;
+            }
+            None => 177.0,
+        };
+        let now = support::extent(&window, &verdict(&window, 31)).top;
+        assert!((now - was - hand).abs() < 4.0, "{by:?}: {now}, from {was}");
     }
 }
 
@@ -1564,7 +1587,9 @@ fn a_choice_that_comes_back_as_the_other_of_its_name_goes_is_seen_before_it_can_
                     })
                 };
                 let was_seen = is_seen(&window);
-                assert_eq!(was_seen, frames > 0, "{case}: the choice is seen");
+                // Under a press it waits for the end of that.
+                let shows = frames > 0 && by != By::Click;
+                assert_eq!(was_seen, shows, "{case}: the choice is seen");
                 // A tool may press what it hasn't been told of, or was told is gone: that is for nothing.
                 let is_told = window.told(|heard| heard.nodes.contains_key(&node_id(&SEND)));
                 assert_eq!(is_told, was_seen, "{case}: a tool hears both at once");
@@ -1574,6 +1599,9 @@ fn a_choice_that_comes_back_as_the_other_of_its_name_goes_is_seen_before_it_can_
                     By::Tool => window.ask(Action::Click, node_id(&SEND)),
                 }
                 rest(&mut window);
+                if posts(&window).is_empty() {
+                    window.rest();
+                }
                 assert!(was_seen || posts(&window).is_empty(), "{case}: unseen");
                 assert!(is_seen(&window) || was_seen, "{case}: it comes back");
                 if posts(&window).is_empty() {

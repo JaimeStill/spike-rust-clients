@@ -21,6 +21,14 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 
 ## Answered
 
+- **A26: does an approval take a press as soon as it shows?** (Jaime, 2026-12-25.) No: "Ok, we should have a disabled state that
+  visually indicates when the element cannot be interacted with so it's not confusing." Approve, Deny and Send decisions take a
+  press by pointer, finger or key once they have stood where they are for half a second, and look disabled until then. A call that
+  came just before a press was approved unseen, by a double click on another, and by a single one a second later. It narrows
+  "Each click acts on what is under it", for what can't be taken back. The time is that of Chrome's `InputEventActivationProtector`
+  and of Firefox's `security.notification_enable_delay`. It counts from when the choice came to the page, or was last moved by
+  anything but the person: their own scrolling, and going there by Tab, neither hold nor dim it. An accessibility tool isn't held,
+  since it names the control that it means, so it isn't told that one is disabled.
 - **A14: may the video helper on Linux use a system's own FFmpeg that was built with GPL parts?** (Jaime, 2026-12-23.) Yes.
   On Linux we standardize on the system's own components, installed apart from the app, with guidance to see that each
   is there and a fallback where it isn't ([0010](../docs/decisions/0010-system-libraries.md)). We ship none of it, and

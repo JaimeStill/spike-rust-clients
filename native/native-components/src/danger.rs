@@ -50,7 +50,7 @@ pub fn danger_button<I: Clone + PartialEq + Hash>(
 ) {
     let words = lay(ui, theme, id, rect.width()).0;
     ui.place(id, rect);
-    let is_usable = ui.control(id).is_some_and(|it| it.refused.is_none());
+    let is_usable = ui.takes_press(id);
     let (fill, edge, ink) = if is_usable {
         (theme.danger.solid, theme.danger.solid, theme.danger.on)
     } else {

@@ -103,8 +103,12 @@ impl<I> Places<I> {
 impl<I: PartialEq> Places<I> {
     /// Where a part of a control is.
     pub fn of(&self, id: &I, part: Part) -> Option<Rect> {
-        let own = self.drawn.iter().find(|it| it.id == *id && it.part == part);
-        own.map(|it| it.rect)
+        self.part(id, part).map(|it| it.rect)
+    }
+
+    /// A part of a control, the first that was drawn of it.
+    pub fn part(&self, id: &I, part: Part) -> Option<&Drawn<I>> {
+        self.drawn.iter().find(|it| it.id == *id && it.part == part)
     }
 
     /// What follows a drag at a place, of these controls, on top: for a finger that goes down there only a handle.
@@ -160,6 +164,20 @@ impl<'a, I: PartialEq> Layers<'a, I> {
     /// Whether a person can see that a control is there.
     pub fn shows(&self, id: &I) -> bool {
         self.of(id).any(Drawn::is_seen)
+    }
+
+    /// A part of a control, the first that was drawn of it.
+    pub fn part(&self, id: &I, part: Part) -> Option<&'a Drawn<I>> {
+        self.of(id).find(|it| it.part == part)
+    }
+
+    /// Whether something else lies on the middle of what shows of a part of it.
+    pub fn is_under(&self, id: &I) -> bool {
+        let mut own = self.of(id).filter(|it| it.is_seen());
+        own.any(|it| {
+            let over = self.hit(it.shown.center());
+            over.is_some_and(|over| over.id != *id)
+        })
     }
 
     /// Whether a control was drawn, and nothing of it shows.

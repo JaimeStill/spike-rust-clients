@@ -63,6 +63,8 @@ const ITEMS: &str = "Documents";
 const READING_ITEMS: &str = "Loading documents\u{2026}";
 /// What a tool is told the part of an item's view is called that scrolls.
 const ITEM: &str = "Details";
+/// What all of a session is called, where it scrolls as one.
+const SESSION: &str = "All of the session";
 const NO_ITEMS: &str = "No documents.";
 /// What is said of a page that has none, where it isn't known that there are none at all.
 const NO_ITEMS_HERE: &str = "No documents on this page.";
@@ -286,7 +288,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// One of the state's controls as the toolkit has it.
-    fn control(&self, at: &Focus) -> Option<Control<Command>> {
+    pub(super) fn control(&self, at: &Focus) -> Option<Control<Command>> {
         let mut own = self.feed.state().control(at)?;
         // It can be pressed all the same, and says why it doesn't go ahead yet.
         let goes = self.goes_to_missing(at);
@@ -350,6 +352,8 @@ impl<F: Feed> Screen<F> {
         let click = own.kind.click();
         let meaning = click.and_then(|it| self.feed.state().meaning(at, it.as_ref().ok()?));
         let is_stop = matches!(click, Some(Ok(command)) if command.stops());
+        // What a person decides on a call acts for them. What only adds to an approval is there by that alone.
+        let is_final = matches!(at, Focus::View(InView::Verdict(_) | InView::Decide));
         // A button's label is one line: a reason given with Try again is said beside it, and is its description.
         let (label, about) = match own.label.split_once(". ") {
             Some((again, why)) if again == TRY_AGAIN => {
@@ -388,6 +392,7 @@ impl<F: Feed> Screen<F> {
             is_invalid,
             is_current: name(at) == self.current_tab() && self.current_tab().is_some(),
             is_stop,
+            is_final,
             meaning,
             ..Control::new(label, own.kind.map(offered))
         })
@@ -431,6 +436,7 @@ impl<F: Feed> Screen<F> {
                     View::Context(_) => ITEMS,
                     View::Search(_) => MATCHES,
                     View::Item(_) => ITEM,
+                    View::Session(_) => SESSION,
                     _ => SESSIONS,
                 };
                 (name.to_owned(), Role::Group)
@@ -474,7 +480,7 @@ impl<F: Feed> Screen<F> {
                 (self.queued_said(region), Role::Text)
             }
             Region::Decisions => (DECISIONS.to_owned(), Role::Group),
-            Region::Count => (self.chosen_count().unwrap_or_default(), Role::Text),
+            Region::Count => (self.count_said().unwrap_or_default().to_owned(), Role::Text),
             // What takes the focus has a name, which a plain text has not.
             Region::Unsent(id) => (self.unsent_said(id), Role::Group),
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
@@ -545,11 +551,14 @@ impl<F: Feed> Screen<F> {
             | Region::ReadingRules
             | Region::Unruled => return self.region_of_rules(region),
             Region::Unreachable => {
-                // What the library said of it shows here. A tool finds it, and isn't told it by itself.
+                // The one place that shows what the library said of it, after what that means. A tool finds it here, and isn't
+                // told it by itself.
                 let why = self.feed.state().unreachable();
-                let why = why.map(|it| it.technical().unwrap_or_else(|| it.to_string()));
                 return Control {
-                    about: why.as_deref().map(super::pdf::why),
+                    about: why.map(|error| match error.technical() {
+                        Some(detail) => super::pdf::why(&format!("{error} {detail}")),
+                        None => super::pdf::why(&error.to_string()),
+                    }),
                     ..Control::inert(STOPPED, Role::Alert)
                 };
             }
@@ -567,6 +576,7 @@ impl<F: Feed> Screen<F> {
             | Region::Axis
             | Region::Lane(_)
             | Region::LanePart(..)
+            | Region::NextCall
             | Region::Ask(..)
             | Region::Asked(..)
             | Region::AskedPart(..) => (String::new(), Role::Text),
@@ -595,7 +605,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// What is said where the conversation or the sessions would be, or beside them.
-    pub(super) fn standing(&self) -> String {
+    pub(super) fn stands_now(&self) -> String {
         match self.feed.state().view() {
             View::Session(view) => match self.feed.state().shown_chat().map(|chat| chat.thread()) {
                 Some(thread) if thread.shown().is_some() => match self.checks_long() {
@@ -633,6 +643,15 @@ impl<F: Feed> Screen<F> {
         let thread = chat.thread().shown();
         let lane = thread.and_then(|it| it.lane(view.agent));
         lane.is_some_and(|it| !it.is_whole())
+    }
+
+    /// Whether there is a conversation to show, or calls in its place. Until one is read, or where it can't be, a box for it
+    /// would say nothing.
+    pub(super) fn has_talk(&self) -> bool {
+        let chat = self.feed.state().shown_chat();
+        let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
+        let has_said = !self.here.transcript.conversation().messages().is_empty();
+        has_said || self.has_decisions() || is_read && !self.has_unread_side()
     }
 
     /// That the sub-agent whose side shows is read, or that some of it comes later.
@@ -706,7 +725,7 @@ impl<F: Feed> Screen<F> {
 
     /// Why the session can't be read, the last message wasn't sent, or the last answer ended before its time, in the
     /// service's words.
-    pub(super) fn failure(&self) -> Option<String> {
+    pub(super) fn fails_now(&self) -> Option<String> {
         if self.item().is_some() {
             return self.content_told(true);
         }

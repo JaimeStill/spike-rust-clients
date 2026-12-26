@@ -248,6 +248,44 @@ fn a_drop_brings_what_came_into_view_and_leaves_the_focus() {
     }
 }
 
+/// The rows of uploads that begin come into view as their button is pressed, and stay put after that.
+#[test]
+fn the_uploads_that_a_press_begins_come_into_view() {
+    let largest = *TextSize::ALL.last().unwrap();
+    for size in [(390.0, 844.0), (390.0, 620.0), (1280.0, 720.0)] {
+        let mut window = opened(PSYOPS, size, largest, false);
+        drop_on(&mut window, Ok(list(&["one.pdf", "two.pdf"])));
+        // From the top, where the tree of targets is.
+        let body = support::whole(&window, &Id::Region(Region::Body));
+        window.point(body.center());
+        window.wheel(Wheel {
+            points: 4000.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        let confirm = support::whole(&window, &Id::Dialog(InDialog::Confirm));
+        window.click(confirm.center());
+        rest(&mut window);
+        let uploads = state(&window).uploads();
+        let last = Id::Region(Region::Upload(uploads.last().unwrap().id()));
+        assert_eq!(uploads.len(), 2);
+        support::in_view(&window, &last);
+        assert_eq!(
+            window.app().focus(),
+            Some(&Id::Dialog(InDialog::Confirm)),
+            "{size:?}"
+        );
+        let body = support::whole(&window, &Id::Region(Region::Body));
+        window.point(body.center());
+        window.wheel(Wheel {
+            points: 4000.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        assert!(window.app().whole(&last).is_none(), "{size:?}: it is held");
+    }
+}
+
 /// A finger that only rests on the dialog holds it still, and they are seen once it lifts, and not again.
 #[test]
 fn what_a_drop_brought_under_a_finger_comes_into_view_as_it_lifts() {

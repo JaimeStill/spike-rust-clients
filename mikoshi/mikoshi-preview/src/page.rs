@@ -392,8 +392,8 @@ fn no_answer(request: &Request) -> Option<Answer> {
 }
 
 /// The order is the one that the client had before each part said its own (3d8b930), whether or not it is the best one: where
-/// it isn't, the case names the issue. Two things are newer: the dialog that uploads, and a list with nothing in it, which
-/// says so before what turns its pages. What a case expects is every region of the part, so one said twice, or left out, or
+/// it isn't, the case names the issue. Three things are newer: the dialog that uploads, a list with nothing in it, which
+/// says so before what turns its pages, and a session with nothing to show, which has no conversation. What a case expects is every region of the part, so one said twice, or left out, or
 /// said where it wasn't, fails too.
 #[test]
 fn what_is_said_is_heard_where_it_belongs_among_the_controls() {
@@ -901,7 +901,6 @@ fn cases() -> Vec<Case> {
             Part::View,
             within(vec![
                 view(InView::Agent),
-                said(Said::Conversation),
                 said(Said::ReadingSide),
                 view(Message),
             ]),
@@ -913,7 +912,6 @@ fn cases() -> Vec<Case> {
             within(vec![
                 view(InView::Reload),
                 view(InView::Agent),
-                said(Said::Conversation),
                 said(Said::EndedSide),
                 said(Said::Failure),
                 view(Message),

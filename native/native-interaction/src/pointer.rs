@@ -1,6 +1,7 @@
 //! The pointer, or a finger: where it is, what it went down on, and what it drags.
 
 use super::places::{Part, Places};
+use super::pressing::AGAIN;
 use crate::Used;
 use native_interface::{Control, Which};
 use native_surface::{Drag, Point};
@@ -10,9 +11,7 @@ use std::time::Duration;
 /// How far a finger can stray in a tap, and the pointer in a click on what can be dragged. Beyond that a finger
 /// scrolls, and the pointer drags.
 const STRAY: (f32, f32) = (8.0, 4.0);
-/// How long after a press another is one more of the same, in seconds.
-pub const AGAIN: f64 = 0.3;
-/// How near to it that is.
+/// How near to a press another is one more of the same.
 const NEAR: f32 = 6.0;
 /// How long a finger stays still on what can be dragged for a long press, in seconds.
 const LONG: f64 = 0.5;

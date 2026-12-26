@@ -199,10 +199,20 @@ impl State {
 
     /// Uploads files, which are listed no more then.
     pub(super) fn upload_into(&mut self, context: ContextId, files: Vec<PathBuf>) {
+        let begun = self.begin_uploads(context, files);
+        if begun.is_some() {
+            self.outbox.push(super::Event::FilesCame(Came {
+                begun,
+                ..Came::default()
+            }));
+        }
+    }
+
+    fn begin_uploads(&mut self, context: ContextId, files: Vec<PathBuf>) -> Option<UploadId> {
         if let Some(adding) = self.adding_mut() {
             adding.listed_mut().sent(&files);
         }
-        self.uploads.add(context, files);
+        self.uploads.add(context, files)
     }
 
     /// The files that wait for the person's word, while the dialog that lists them is open.
@@ -267,10 +277,11 @@ impl State {
         if self.files_listed().is_none() {
             self.begin_upload();
         }
+        let mut begun = None;
         if let Some(context) = into {
             let files = std::mem::take(&mut files);
             if !files.is_empty() {
-                self.upload_into(context, files);
+                begun = self.begin_uploads(context, files);
             }
         }
         let (came, not_taken) = (files.len(), refused.len());
@@ -295,8 +306,9 @@ impl State {
         if !said.is_empty() {
             self.tell(said.join(" "));
         }
-        if came + not_taken > 0 {
-            self.outbox.push(super::Event::FilesCame(shows));
+        if came + not_taken > 0 || begun.is_some() {
+            self.outbox
+                .push(super::Event::FilesCame(Came { begun, ..shows }));
         }
     }
 

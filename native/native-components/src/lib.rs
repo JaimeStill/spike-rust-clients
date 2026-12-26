@@ -46,7 +46,7 @@ pub use flow::flow;
 pub use grips::{Grip, declare_grips, show_grips};
 pub use kbd::{kbd, kbd_size};
 pub use leaves::{Leaf, LeafRoom, Leaves, Sheaf};
-pub use line::{hint_all, line};
+pub use line::{hint_all, in_lines, line};
 pub use link::{link, link_size};
 pub use look::look;
 pub use marked::Marked;

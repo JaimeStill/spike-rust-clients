@@ -1,0 +1,195 @@
+//! Calls that come, go, or take each other's place as a person presses beneath them: what lies there is compared by its place,
+//! until no second press of a double click can come any more.
+
+use super::whole::{MESSAGE, SMALL, opened, places, with};
+use super::*;
+use mikoshi_state::focus::Act;
+
+/// Both small ones, and a window that has room for all.
+fn sizes() -> [(f32, f32, TextSize); 3] {
+    [SMALL[0], SMALL[1], (1280.0, 800.0, TextSize::Regular)]
+}
+
+/// Has the session read again, with other calls, while a press goes on.
+fn becomes_under(window: &mut Shown, calls: &[String]) {
+    with(calls);
+    let feed = window.app_mut().app.feed_mut();
+    feed.state.run(Command::Reload).unwrap();
+    for _ in 0..3 {
+        window.frame();
+    }
+}
+
+fn hears(window: &mut Shown, post: &Listen, heard: impl IntoIterator<Item = Heard>) {
+    for heard in heard {
+        window.app_mut().app.feed_mut().state.hear(post, heard);
+    }
+}
+
+/// The choice on a call, on its first option.
+fn approve(window: &Shown, number: u32) -> Point {
+    let choice = support::shows(window, &verdict(window, number));
+    Point::new(choice.left + 12.0, choice.center().y)
+}
+
+/// Short ones, so that all of them can show at once.
+fn short(number: u32, call: &str) -> String {
+    pending(&numbered(number), call, "search", r#"{"query":"ghost"}"#)
+}
+
+/// The calls that an app declares, by their numbers.
+fn shown(window: &Shown) -> usize {
+    let page = window.app().page();
+    let ids = page.ids().into_iter();
+    ids.filter(|(_, id)| matches!(id, Id::Region(Region::Ask(_))))
+        .count()
+}
+
+#[test]
+fn a_double_click_on_send_is_for_nothing_else_where_its_answer_comes_within_it() {
+    for size in sizes() {
+        with(&[short(31, "c1")]);
+        let mut window = opened(size);
+        choose(&mut window, 31, true);
+        go_to(&mut window, &SEND);
+        window.rest();
+        let at = support::shows(&window, &SEND).center();
+        window.click(at);
+        let [(post, _)] = &posts(&window)[..] else {
+            panic!("{size:?}: the first sends");
+        };
+        // Stop goes from beside the message by itself, as the answer ends.
+        let places = |window: &Shown| {
+            let stops =
+                |id: &Id| matches!(id, Id::View(InView::Message | InView::Send | InView::Stop));
+            let all = places(window).into_iter();
+            all.filter(|it| !stops(&it.0)).collect::<Vec<_>>()
+        };
+        let shows = places(&window);
+        hears(&mut window, post, [Heard::Started]);
+        hears(
+            &mut window,
+            post,
+            [Heard::Update(Update::Ended(Ending::Done))],
+        );
+        becomes_under(&mut window, &[]);
+        assert_eq!(chosen(&window, 31), None, "{size:?}: it is decided");
+        assert_eq!(places(&window), shows, "{size:?}: and nothing moves");
+        window.click(at);
+        assert_eq!(places(&window), shows, "{size:?}: nor by the second");
+        assert_eq!(posts(&window), []);
+        window.rest();
+        assert_eq!(shown(&window), 0, "{size:?}: then it goes");
+    }
+}
+
+#[test]
+fn a_call_that_comes_under_a_held_send_shows_once_that_is_over() {
+    for size in sizes() {
+        with(&[short(31, "c1")]);
+        let mut window = opened(size);
+        choose(&mut window, 31, true);
+        go_to(&mut window, &SEND);
+        window.rest();
+        let at = support::shows(&window, &SEND).center();
+        window.point(at);
+        window.button(at, false, true);
+        window.frame();
+        let shows = places(&window);
+        becomes_under(&mut window, &[short(31, "c1"), short(32, "c2")]);
+        for _ in 0..40 {
+            window.frame();
+        }
+        assert_eq!(chosen(&window, 32), None, "{size:?}: it has come");
+        assert_eq!(places(&window), shows, "{size:?}: and moves nothing");
+        window.button(at, false, false);
+        window.frame();
+        window.click(at);
+        assert_eq!(
+            posts(&window),
+            [],
+            "{size:?}: who hasn't seen it sends nothing"
+        );
+        assert_eq!((shown(&window), places(&window)), (1, shows), "{size:?}");
+        window.rest();
+        assert_eq!(shown(&window), 2, "{size:?}: then it shows");
+        assert_eq!([31, 32].map(|it| chosen(&window, it)), [Some(true), None]);
+    }
+}
+
+#[test]
+fn a_double_click_on_approve_chooses_on_no_call_that_took_the_place_of_the_first() {
+    for size in sizes() {
+        with(&[short(31, "c1")]);
+        let mut window = opened(size);
+        go_to_verdict(&mut window, 31);
+        window.rest();
+        let at = approve(&window, 31);
+        window.click(at);
+        assert_eq!(chosen(&window, 31), Some(true));
+        let shows = places(&window);
+        becomes_under(&mut window, &[short(33, "c1")]);
+        assert_eq!(places(&window), shows, "{size:?}: the first still stands");
+        window.click(at);
+        assert_eq!(chosen(&window, 33), None, "{size:?}");
+        assert_eq!(places(&window), shows, "{size:?}");
+        window.rest();
+        assert_eq!(chosen(&window, 33), None, "{size:?}");
+        // Who has seen it chooses on it.
+        go_to_verdict(&mut window, 33);
+        window.rest();
+        window.click(approve(&window, 33));
+        assert_eq!(chosen(&window, 33), Some(true), "{size:?}");
+    }
+}
+
+/// A person presses beneath the calls as the last of them is decided, as from another window.
+#[test]
+fn nothing_beneath_the_calls_moves_under_a_press_as_the_last_is_decided() {
+    for size in sizes() {
+        for is_composer in [true, false] {
+            with(&[]);
+            let mut window = opened(size);
+            let screen = &mut window.app_mut().app;
+            screen.ask(Command::Write(Field::Message, "Go on".to_owned()));
+            let send = screen.state().control(&Focus::View(InView::Send)).unwrap();
+            screen.ask(send.kind.click().unwrap().clone().unwrap());
+            let is_post = |it: &Listen| matches!(it.source, Source::Message(..));
+            let mut listens = window.app().app.state().listens().into_iter();
+            let post = listens.find(is_post).unwrap();
+            // What isn't sent comes back to the field, where nothing else is written.
+            let more = Command::Write(Field::Message, "half a".to_owned());
+            window.app_mut().app.ask(more);
+            let lost = Trouble::Failed(Error::Service(native_core::error::Error::Timeout));
+            hears(&mut window, &post, [Heard::Refused(lost)]);
+            rest(&mut window);
+            let unsent = window.app().app.state().unsent().next().unwrap().id();
+            with(&[short(31, "c1")]);
+            reload(&mut window);
+            window.rest();
+            let on = match is_composer {
+                true => MESSAGE,
+                false => Id::View(InView::Unsent(unsent, Act::Copy)),
+            };
+            go_to(&mut window, &on);
+            window.rest();
+            let at = support::shows(&window, &on).center();
+            window.point(at);
+            window.button(at, false, true);
+            window.frame();
+            let shows = places(&window);
+            assert!(shows.iter().any(|it| it.1.contains(at)));
+            becomes_under(&mut window, &[]);
+            let case = format!("{size:?}, {is_composer}");
+            assert_eq!(chosen(&window, 31), None, "{case}");
+            assert_eq!(places(&window), shows, "{case}");
+            window.button(at, false, false);
+            window.frame();
+            window.click(at);
+            assert_eq!(places(&window), shows, "{case}: nor under the second");
+            assert_eq!(window.app().focus(), Some(&on), "{case}");
+            window.rest();
+            assert_eq!(shown(&window), 0, "{case}: then it goes");
+        }
+    }
+}

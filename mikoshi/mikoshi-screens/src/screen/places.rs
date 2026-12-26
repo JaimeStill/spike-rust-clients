@@ -5,6 +5,7 @@
 
 use super::body::{BESIDE, ITEMS, LISTED, TEXT, VIEW};
 use super::decisions::Cards;
+use super::whole::Turned;
 use super::{Id, Region, Screen};
 use crate::Feed;
 use crate::follow::Shown;
@@ -53,6 +54,8 @@ pub(super) struct Place {
     pub(super) transcript: Transcript<Id>,
     /// The calls that wait at its end.
     pub(super) cards: Cards,
+    /// Whether those show, and whether all of the session scrolls as one with them.
+    pub(super) turned: Turned,
     /// What the transcript shows.
     pub(super) shown: Option<Shown>,
     /// The text of an item that it shows, where it shows one.
@@ -99,6 +102,7 @@ impl Place {
                 None => Transcript::new(TALK, names),
             },
             cards: Cards::default(),
+            turned: Turned::default(),
             shown: None,
             read: None,
             leaves: Leaves::new(PAGES, Id::Region(Region::Pages)),
@@ -141,6 +145,7 @@ fn is_in_view(id: &Id) -> bool {
                     | Region::Listed
                     | Region::Beside
                     | Region::Decisions
+                    | Region::Ask(_)
                     | Region::Stages
             )
         }

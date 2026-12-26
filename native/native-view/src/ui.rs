@@ -3,7 +3,9 @@
 use super::budget::{Left, Spending};
 use super::hint::Hint;
 use super::popup::{OpenList, Popup};
-use native_interaction::{Drawn, Landing, Lent, Opened, Over, Part, Room, Scene, Stroke, ToldIn};
+use native_interaction::{
+    Drawn, Landing, Lent, Opened, Over, Part, Pressing, Room, Scene, Stroke, ToldIn,
+};
 use native_interface::aria::{Node, NodeId};
 use native_interface::{Control, Key, node_id};
 use native_surface::{Backend, Drag, Field, Job, Laid, Point, Rect, Style};
@@ -108,6 +110,11 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// The time, in seconds, as the backend counts it: for what shows only after a while, such as a hint.
     pub fn time(&self) -> f64 {
         self.given.lent.time()
+    }
+
+    /// Whether a person presses, anywhere in the window, for what would move something to wait for the end of that.
+    pub fn pressing(&self) -> Pressing {
+        self.given.lent.pressing()
     }
 
     /// What a frame takes, in seconds, for what moves by itself.
@@ -240,6 +247,13 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.given.lent.control(id)
     }
 
+    /// Whether a control takes a press as this frame shows it, which is how it is to look. It is asked once the control is
+    /// [placed](Self::place): one whose press [can't be taken back](Control::is_final) has to have stood there, and what a frame
+    /// says of it here is what the next press finds.
+    pub fn takes_press(&self, id: &I) -> bool {
+        self.given.lent.takes_press(id, self.given.scene)
+    }
+
     /// What the page declared in a region for this frame, in its order, but for what is in lists: what a layout of that region
     /// is held to, and what it takes its texts from.
     pub fn inside(
@@ -267,6 +281,11 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// Whether the focus has just gone somewhere that may be out of view, or was typed in there: it comes into view then.
     pub fn has_gone(&self) -> bool {
         self.given.lent.is_due()
+    }
+
+    /// Whether a person took the focus where it is, and hasn't seen it there yet.
+    pub(crate) fn has_just_come(&self) -> bool {
+        self.given.lent.has_just_come()
     }
 
     /// Where the pointer is, if a control is under it, or a region around that. What lies over it, or covers it,

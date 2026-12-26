@@ -189,7 +189,8 @@ impl<F: Feed> Screen<F> {
         ui.place(&listed, view);
         let leaves = &self.here.leaves;
         let (whole, span) = (leaves.whole().clone(), leaves.span());
-        let sheet: Sheet = super::session::sheet(ui, theme, (&whole, span), [over, under]);
+        let parts = ([over, under], view.height());
+        let sheet: Sheet = super::session::sheet(theme, ui.focus(), (&whole, span), parts);
         let pieces = |each: &mut dyn FnMut(&Id, (f32, f32))| over.each(0.0, each);
         let state = self.feed.state();
         let leaf = |index| {

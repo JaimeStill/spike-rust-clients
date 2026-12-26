@@ -19,7 +19,7 @@ use mikoshi_state::kit::load::Load;
 use mikoshi_state::request::Found;
 use mikoshi_state::state::State;
 use mikoshi_state::view::{SearchView, View};
-use native_components::{Entries, Entry, Marked, Theme, line};
+use native_components::{Entries, Entry, Marked, Theme, hint_all, in_lines, line};
 use native_interface::aria::Role;
 use native_interface::{Control, Many};
 use native_surface::{Job, Point, Rect};
@@ -35,6 +35,9 @@ const UNFOUND: &str = "Couldn't search.";
 pub(super) const MATCHES: &str = "Matches";
 /// Where a match is found, as the web client says it: the service searches what is in the items, names among that.
 const WHERE: &str = "in content";
+/// How many lines may say how the search stands. A query is as long as whoever wrote it wants, and the matches keep their
+/// room.
+const MOST: usize = 3;
 
 /// The conditions on one line, times as the person's own clock shows them.
 fn summary(conditions: &Conditions, zone: (&Zone, &str)) -> String {
@@ -380,7 +383,7 @@ impl<F: Feed> Screen<F> {
         placed
     }
 
-    /// Finds the place of how the search stands, or of why it failed, and returns its bottom.
+    /// Finds the place of how the search stands, which shows without its filters that a tool is told with it, or of why it failed, and returns its bottom.
     fn arrange_found(
         &self,
         ui: &mut Ui<'_, Id>,
@@ -392,9 +395,14 @@ impl<F: Feed> Screen<F> {
         let quiet = theme.notes();
         let view = self.searched();
         let Some(error) = view.and_then(|it| it.asked()?.found.error()) else {
-            let place = Rect::new(reach, top, width - reach, top + quiet.line);
+            // It breaks where it has no room, and stands a line high while it says nothing.
+            let said = view.map(Self::found_said).unwrap_or_default();
+            let line = quiet.line;
+            let words = in_lines(ui, &said, (quiet, width - 2.0 * reach), MOST);
+            let bottom = top + words.0.height.max(line);
+            let place = Rect::new(reach, top, width - reach, bottom);
             placed.lines.push((Id::Region(Region::Standing), place));
-            return place.bottom;
+            return bottom;
         };
         let loud = theme.notes().weighing(theme.strong);
         let color = theme.danger.ink;
@@ -407,17 +415,22 @@ impl<F: Feed> Screen<F> {
         bottom
     }
 
-    /// Shows a line that is one line whatever it says. How the search stands shows alone, where a tool is told its filters
-    /// with it.
+    /// Shows a line that is one line whatever it says, or how the search stands, in a few. That shows alone, where a tool is
+    /// told its filters with it.
     pub(super) fn show_line(&self, ui: &mut Ui<'_, Id>, theme: &Theme, id: &Id, place: Rect) {
-        let (words, style) = match (id, self.searched()) {
-            (Id::Region(Region::Standing), Some(view)) => (Self::found_said(view), theme.notes()),
-            _ => {
-                let said = ui.control(id).map(|it| it.name.to_string());
-                (said.unwrap_or_default(), theme.small(theme.muted))
+        if let (Id::Region(Region::Standing), Some(view)) = (id, self.searched()) {
+            let said = Self::found_said(view);
+            let (words, is_whole) = in_lines(ui, &said, (theme.notes(), place.width()), MOST);
+            ui.place(id, place);
+            ui.backend.text(place.corner(), &words, None);
+            if !is_whole {
+                hint_all(ui, theme, id, place);
             }
-        };
-        if !words.is_empty() {
+            return;
+        }
+        let words = ui.control(id).map(|it| it.name.to_string());
+        if let Some(words) = words.filter(|it| !it.is_empty()) {
+            let style = theme.small(theme.muted);
             line(ui, theme, (id, &words), (place, style));
         }
     }

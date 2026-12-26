@@ -39,6 +39,7 @@ on_each_backend!(
     an_option_that_is_gone_says_so_and_can_t_be_chosen,
     the_word_that_one_is_gone_covers_no_part_of_a_letter,
     one_that_is_called_otherwise_meanwhile_is_no_other,
+    what_is_cut_of_a_closed_select_is_its_hint,
     what_yields_goes_before_too_little_of_the_name_is_left,
     a_press_means_the_option_that_was_shown,
     it_closes_where_its_select_goes_or_the_window_does,
@@ -1433,6 +1434,50 @@ fn a_long_name_gives_up_its_middle_and_how_it_stands_none_of_it<D: Driver<Shelf>
             place_of(&window, &shown).right <= field.right - 16.0,
             "{shown}"
         );
+    }
+}
+
+fn what_is_cut_of_a_closed_select_is_its_hint<D: Driver<Shelf>>() {
+    let long = "Banana, of the kind that is yellow and has a name with no end to it";
+    let state = "not ripe, nor will it be before the week is out";
+    let shown = |name: &str, state: Option<&str>| {
+        let mut window = open_with::<D>(|shelf| {
+            shelf.options[2] = SelectOption {
+                state: state.map(str::to_owned),
+                ..SelectOption::new(name, ())
+            };
+            shelf.chosen = Some(name.to_owned());
+        });
+        let field = places(&window, Id::Kind)[0];
+        window.point(field.center());
+        for _ in 0..60 {
+            window.frame();
+        }
+        window
+    };
+    for (name, state, hint) in [
+        ("Fig", Some("ripe"), None),
+        (long, Some("ripe"), Some(long.to_owned())),
+        ("Fig", Some(state), Some(state.to_owned())),
+        (long, Some(state), Some(format!("{long}, {state}"))),
+    ] {
+        let mut window = shown(name, state);
+        let is_told = |window: &D, hint: &str| texts(window).iter().any(|it| it == hint);
+        match hint {
+            Some(hint) => {
+                assert!(is_told(&window, &hint), "{hint}: {:?}", texts(&window));
+                let at = places(&window, Id::Kind)[0].center();
+                click(&mut window, at);
+                assert!(is_open(&window, Id::Kind));
+                for _ in 0..60 {
+                    window.frame();
+                }
+                let all = texts(&window);
+                let told = all.iter().filter(|it| **it == hint).count();
+                assert_eq!(told, 0, "its open list has it: {all:?}");
+            }
+            None => assert_eq!(texts(&window).iter().filter(|it| *it == name).count(), 1),
+        }
     }
 }
 

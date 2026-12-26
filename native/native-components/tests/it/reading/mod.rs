@@ -3,7 +3,7 @@ use native_components::{Command, Grip, Inside, LinkKey, Names, Theme};
 use native_contract::{Driver, Ink, Mark, Watched, look};
 use native_frame::App;
 use native_surface::{Backend, Input, Point, Rect, Wheel};
-use native_view::{Page, Ui};
+use native_view::{Page, Pressing, Ui};
 
 /// Makes a test on each backend of a function that takes one.
 #[macro_export]
@@ -87,7 +87,7 @@ impl App for Window {
     type Id = Id;
     type Command = Command;
 
-    fn begin(&mut self, _input: &Input, backend: &mut dyn Backend) {
+    fn begin(&mut self, _input: &Input, _pressing: Pressing, backend: &mut dyn Backend) {
         for command in std::mem::take(&mut self.asked) {
             self.run(command, backend);
         }

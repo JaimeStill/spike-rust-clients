@@ -3,6 +3,7 @@
 use super::Interaction;
 use super::focus::Landing;
 use super::places::Part;
+use super::pressing::Pressing;
 use super::scene::Scene;
 use super::scroll::Stroke;
 use super::select::Offer;
@@ -114,6 +115,11 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         self.own.input.step
     }
 
+    /// Whether a person presses, and for how long that has to find what it found.
+    pub fn pressing(&self) -> Pressing {
+        self.own.pressing
+    }
+
     /// Whether a list is to tell a tool of all its rows anew, or `None` where no tool listens. `last` is when it last told of
     /// them, which the list keeps, and this notes in it that it does now.
     pub fn tells_anew(&self, last: &mut Option<ToldIn>) -> Option<bool> {
@@ -150,6 +156,23 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
     pub fn control(&self, id: &I) -> Option<&'a Control<()>> {
         let mut all = self.own.controls.iter();
         all.find(|it| it.id == *id).map(|it| &it.control)
+    }
+
+    /// Whether a control takes a press in this frame, as far as it has been drawn to the `scene`: one that can't be used doesn't,
+    /// nor one whose press [can't be taken back](Control::is_final) until it has stood where it is.
+    pub fn takes_press(&self, id: &I, scene: &Scene<I>) -> bool {
+        self.control(id).is_some_and(|it| {
+            let place = scene.places.part(id, Part::Whole);
+            let by_hand = |lists: &[&'static str]| scene.rooms.by_hand(lists);
+            let time = self.own.input.time;
+            it.refused.is_none()
+                && (!it.is_final || self.own.standing.looks_ready(id, place, by_hand, time))
+        })
+    }
+
+    /// Whether a person took the focus where it is now, and it comes into view by that.
+    pub fn has_just_come(&self) -> bool {
+        self.own.focus.has_just_come()
     }
 
     /// What the page declared in a region for this frame, in its order: the controls, the regions among them, and the parts

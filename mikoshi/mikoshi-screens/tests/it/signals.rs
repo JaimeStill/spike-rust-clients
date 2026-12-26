@@ -424,6 +424,28 @@ fn the_events_are_read_and_opened_by_the_keyboard_alone_and_escape_goes_back() {
     }
 }
 
+/// The fill of a row that the pointer is on covers none of the ring of the row before it.
+#[test]
+fn the_ring_of_an_event_is_whole_while_the_pointer_is_on_the_next() {
+    let mut window = read(SIZES[0], &retried());
+    open_events(&mut window);
+    support::tab_until(&mut window, |id| matches!(id, Id::Event(_)));
+    press(&mut window, Key::Home);
+    window.point(extent(&window, &Id::Event(2)).center());
+    rest(&mut window);
+    let own = extent(&window, &Id::Event(1));
+    let marks = window.app().marks();
+    let ring = marks.iter().position(|mark| match mark {
+        Mark::Edge(at, ..) => at.contains(own.center()) && at.height() < own.height() + 20.0,
+        _ => false,
+    });
+    let ring = ring.expect("a ring");
+    let next = extent(&window, &Id::Event(2));
+    let is_lit = |mark: &Mark| matches!(mark, Mark::Fill(at, _) if at.top == next.top && at.height() == next.height());
+    let lit = marks.iter().rposition(is_lit).expect("the next is lit");
+    assert!(lit < ring, "{lit} {ring}");
+}
+
 #[test]
 fn the_events_open_at_the_top_and_follow_their_end_only_while_a_person_is_there() {
     let mut window = read(SIZES[0], &numbered(40, 0));

@@ -1,5 +1,6 @@
 //! A field of text with its name above it.
 
+use crate::line::cut_told;
 use crate::{Theme, kbd, kbd_size};
 use native_interface::Short;
 use native_surface::{Field, Job, Laid, Point, Rect, Style, text_place};
@@ -156,7 +157,7 @@ pub(crate) fn cut_within<I: Clone + PartialEq + Hash>(
 /// What a field says of itself while there is no text in it, in place of a name above it or with it.
 #[derive(Clone, Copy, Debug)]
 pub struct Prompt<'a> {
-    /// What it is for. Where it has no room, it ends in an ellipsis.
+    /// What it is for. Where it has no room it ends in an ellipsis, and all of it is the field's hint.
     pub words: &'a str,
     /// The name that shows above the field too.
     pub name: Option<&'a str>,
@@ -222,7 +223,8 @@ pub fn field<I: Clone + PartialEq + Hash>(
         if let Some((_, at)) = key {
             inside.right = (at.x - theme.space.xs3).max(inside.left);
         }
-        let words = cut(ui, words, theme.words(theme.muted), inside.width());
+        let line = (theme.words(theme.muted), inside.width());
+        let words = cut_told(ui, theme, (id, place), words, line);
         let at = inside
             .corner()
             .moved(0.0, (inside.height() - words.height) / 2.0);

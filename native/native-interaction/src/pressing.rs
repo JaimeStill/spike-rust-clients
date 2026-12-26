@@ -1,0 +1,61 @@
+//! Whether a person presses, anywhere in the window, and for how long what they press has to stay where it is.
+
+use native_surface::{Event, Input};
+use std::time::Duration;
+
+/// How long after a press another is one more of the same, in seconds.
+pub(crate) const AGAIN: f64 = 0.3;
+
+/// How a press stands as a frame begins.
+///
+/// It is the one owner of how long a press lasts: as long as the button or the finger is down, and after that for as long as
+/// the second press of a double click can come. Whatever would move something under it waits for the end of that, and asks
+/// here. A press ends where the pointer lets go, in the window or out of it, and where that can't be known any more.
+///
+/// It doesn't know what is pressed.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pressing {
+    is_down: bool,
+    /// When it last was, and what time it is, in seconds.
+    last: Option<f64>,
+    now: f64,
+}
+
+impl Pressing {
+    /// Takes in what happened since the last frame.
+    pub(crate) fn note(&mut self, input: &Input) {
+        let was_down = self.is_down;
+        self.now = input.time;
+        let mut has_pressed = false;
+        for event in &input.events {
+            match event {
+                Event::Down { .. } => (self.is_down, has_pressed) = (true, true),
+                Event::Up(_) | Event::Lost => self.is_down = false,
+                _ => {}
+            }
+        }
+        // It may have ended where we weren't told.
+        self.is_down &= input.held;
+        if was_down || has_pressed {
+            self.last = Some(input.time);
+        }
+    }
+
+    /// Whether what is pressed has to stay as it is.
+    pub fn is_on(&self) -> bool {
+        self.is_down || self.left().is_some()
+    }
+
+    /// In how long that ends: `None` where nothing is pressed, and while the button is down, whose end is told.
+    pub fn left(&self) -> Option<Duration> {
+        self.left_since(self.last.filter(|_| !self.is_down)?)
+    }
+
+    /// In how long what came at `since`, in the window's seconds, will have stood for as long as a second press can come after
+    /// a first, so that a press is meant for it, and not for what stood there before. `None` where it has.
+    pub fn left_since(&self, since: f64) -> Option<Duration> {
+        let left = since + AGAIN - self.now;
+        // A little more than that, so that the time is past then.
+        (left >= 0.0).then(|| Duration::from_secs_f64(left + 0.001))
+    }
+}

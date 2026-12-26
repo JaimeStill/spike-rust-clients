@@ -5,7 +5,7 @@ use native_components::{Command, Grip, Inside, LinkKey, Names, Scroll, Theme, Tr
 use native_frame::App;
 use native_markdown::Speaker;
 use native_surface::{Backend, Input, Rect};
-use native_view::{Page, Ui};
+use native_view::{Page, Pressing, Ui};
 
 /// The answer every sample shows.
 const ANSWER: &str = include_str!("../../fixture/answer.md");
@@ -68,7 +68,7 @@ impl App for Reading {
     type Id = Id;
     type Command = Command;
 
-    fn begin(&mut self, _input: &Input, backend: &mut dyn Backend) {
+    fn begin(&mut self, _input: &Input, _pressing: Pressing, backend: &mut dyn Backend) {
         if self.frames < 5 {
             self.frames += 1;
             self.run(Command::Scroll(Scroll::Start), backend);
