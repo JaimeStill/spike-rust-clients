@@ -13,7 +13,6 @@ use std::panic::catch_unwind;
 use std::process::exit;
 use std::thread;
 
-use crate::memory::give_back;
 use crate::words::{self, Work};
 use crate::{HEAVIEST, LONGEST, Memory, decoder};
 
@@ -32,15 +31,14 @@ pub(crate) const CUT: i32 = 6;
 const STACK: usize = 16 << 20;
 
 /// Where this process was started for a PDF, does its work and ends the process. It returns where it wasn't, and the
-/// process is a person's own, which from then on gives the memory of large things back as it lets go of them. A program calls
-/// it before all else.
+/// process is a person's own. A program calls it before all else.
 pub fn answer() {
     // An argument that is no text is none of ours.
     let arguments = std::env::args_os()
         .skip(1)
         .map_while(|it| it.into_string().ok());
     let Some(work) = Work::of(arguments) else {
-        return give_back();
+        return;
     };
     if !Memory::limit(HEAVIEST) {
         exit(UNLIMITED);
