@@ -67,11 +67,10 @@ fn is_near(one: &Rect, other: &Rect) -> bool {
     edges.iter().all(|by| by.abs() <= SLACK)
 }
 
-/// How much of a control's height is in view, where half of its width is: with less than that nobody sees what it is.
+/// How much of a control's height is in view.
 fn height_in_view<I>(drawn: &Drawn<I>) -> f32 {
-    let is_wide = drawn.shown.width() >= drawn.rect.width() / 2.0;
-    if is_wide {
-        drawn.shown.height().max(0.0)
+    if drawn.is_seen() {
+        drawn.shown.height()
     } else {
         0.0
     }
