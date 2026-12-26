@@ -6,7 +6,8 @@ use native_components::Kind::Plain;
 use native_components::{button, check, choice, field};
 use native_contract::{Driver, Watched};
 use native_frame::{App, Effect};
-use native_interface::{Control, Key, Kind, Modifiers};
+use native_interface::aria::{Action, ROOT};
+use native_interface::{Control, Key, Kind, Modifiers, node_id};
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
@@ -16,6 +17,9 @@ on_each_backend!(
     the_second_of_two_presses_in_a_frame_is_not_for_what_the_first_brought,
     a_key_presses_what_a_person_went_to_in_that_frame,
     what_is_typed_goes_into_the_field_that_the_focus_fell_to,
+    after_a_click_that_took_its_button_away_a_key_shows_where_the_focus_is,
+    after_a_click_a_key_presses_what_takes_turns_with_what_went,
+    a_tool_that_presses_what_goes_hears_where_the_focus_is,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -59,6 +63,8 @@ struct Two {
     has_first: bool,
     /// Whether a press on the first takes that away.
     goes: bool,
+    /// Whether they take each other's place.
+    turns: bool,
     asks: Vec<Effect<Id>>,
     did: Vec<Act>,
 }
@@ -91,6 +97,9 @@ impl App for Two {
             Is::Field => Kind::Field { submit: Act::Then },
         };
         page.add(Id::Then, Control::new("Then", then));
+        if self.turns {
+            page.alternate([Id::First, Id::Then]);
+        }
         page.write = Some(|_, text| Some(Act::Write(text)));
         page
     }
@@ -135,6 +144,7 @@ fn open<D: Driver<Two>>(is: Is) -> D {
         is,
         has_first: true,
         goes: false,
+        turns: false,
         asks: Vec::new(),
         did: Vec::new(),
     };
@@ -231,4 +241,87 @@ fn what_is_typed_goes_into_the_field_that_the_focus_fell_to<D: Driver<Two>>() {
     window.frame();
     window.rest();
     assert_eq!(window.app().app.did, [Act::Write("x".to_owned())]);
+}
+
+const FIRST: Point = Point::new(150.0, 40.0);
+
+/// Clicks the first, and has it go: by the click, or by itself some time after.
+fn click_away<D: Driver<Two>>(window: &mut D, by_itself: bool) {
+    window.app_mut().app.goes = !by_itself;
+    window.click(FIRST);
+    window.rest();
+    window.app_mut().app.has_first = false;
+    window.frame();
+    window.rest();
+    let two = window.app();
+    assert_eq!(
+        (two.focus(), &*two.app.did),
+        (Some(&Id::Then), &[Act::First][..])
+    );
+}
+
+/// A browser has it on nothing then, and the key does nothing. A field is no such place: its caret shows, and who stops what is
+/// under way by a click goes on with what they wrote.
+fn after_a_click_that_took_its_button_away_a_key_shows_where_the_focus_is<D: Driver<Two>>() {
+    for (is, key) in KINDS {
+        for by_itself in [false, true] {
+            let case = format!("{is:?}, {key:?}, by itself: {by_itself}");
+            let mut window: D = open(is);
+            click_away(&mut window, by_itself);
+            window.press(key, Modifiers::NONE);
+            window.rest();
+            let shown = [Act::First, Act::Then];
+            if is == Is::Field {
+                assert_eq!(window.app().app.did, shown, "{case}");
+                continue;
+            }
+            assert_eq!(window.app().app.did, [Act::First], "{case}");
+            window.press(key, Modifiers::NONE);
+            assert_eq!(window.app().app.did, shown, "{case}: seen");
+        }
+    }
+    // A tool hears of it as the ring comes, by Tab too.
+    let mut window: D = open(Is::Button);
+    click_away(&mut window, false);
+    assert_eq!(window.told(|heard| heard.focus), Some(ROOT));
+    window.tab(false);
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&Id::Then));
+    let told = window.told(|heard| heard.focus);
+    assert_eq!(told, Some(node_id(&Id::Then)));
+    window.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(window.app().app.did, [Act::First, Act::Then]);
+}
+
+/// As Space after a click on Play, where a bar comes with its Pause.
+fn after_a_click_a_key_presses_what_takes_turns_with_what_went<D: Driver<Two>>() {
+    let mut window: D = open(Is::Button);
+    window.app_mut().app.turns = true;
+    click_away(&mut window, false);
+    // As the second press of a double click it would be for nothing.
+    for _ in 0..12 {
+        window.frame();
+    }
+    window.press(Key::Space, Modifiers::NONE);
+    assert_eq!(window.app().app.did, [Act::First, Act::Then]);
+}
+
+/// Who can't see it hears where they are: a tool's press is no pointer's, even where a pointer brought the focus there.
+fn a_tool_that_presses_what_goes_hears_where_the_focus_is<D: Driver<Two>>() {
+    for by_click in [false, true] {
+        let mut window: D = open(Is::Button);
+        if by_click {
+            window.click(FIRST);
+            window.rest();
+            window.app_mut().app.did.clear();
+        }
+        window.app_mut().app.goes = true;
+        window.ask(Action::Click, node_id(&Id::First));
+        window.frame();
+        window.rest();
+        let told = window.told(|heard| heard.focus);
+        assert_eq!(told, Some(node_id(&Id::Then)), "by a click: {by_click}");
+        window.press(Key::Enter, Modifiers::NONE);
+        assert_eq!(window.app().app.did, [Act::First, Act::Then]);
+    }
 }

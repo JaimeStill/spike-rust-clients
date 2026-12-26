@@ -200,6 +200,21 @@ fn a_double_click_on_play_plays_it_from_its_start() {
     }
 }
 
+/// Who clicks Play and presses Space means Pause, though nothing marks the bar that took its place.
+#[test]
+fn space_after_a_click_on_play_pauses_it() {
+    let mut window = unasked(SIZES[0], TextSize::default());
+    window.click(support::whole(&window, &PLAY).center());
+    let sound = tone(Quiet::still());
+    give(&mut window, &sound);
+    for _ in 0..60 {
+        window.frame();
+    }
+    assert_eq!(window.app().focus(), Some(&OWN));
+    press_still(&mut window, Key::Space);
+    assert_eq!(sound.now().state, Stands::Paused);
+}
+
 /// By the keyboard alone, in a low window at the largest text too: the focus goes from Play to the bar's own as that comes, and
 /// what stops, seeks, silences and goes on is by the keys of buttons and sliders.
 #[test]

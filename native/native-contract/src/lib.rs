@@ -550,7 +550,7 @@ fn shows_as_anew<A: App<Id: Debug>>(window: &mut impl Driver<A>, after: &str) {
 }
 
 /// Where the focus is, which must be somewhere: on a control there is, and a tool has been told so. Or that it is on the window,
-/// where nothing is marked and the program never asked for the focus: the window alone may have put it there then.
+/// where nobody has met it on that control yet, and nowhere else.
 fn focus<A: App<Id: Debug>>(window: &impl Driver<A>, after: &str) -> A::Id {
     let app = window.app();
     let Some(focus) = &app.focus else {
@@ -564,13 +564,14 @@ fn focus<A: App<Id: Debug>>(window: &impl Driver<A>, after: &str) -> A::Id {
     let told = window.told(|heard| heard.focus);
     let control = window.used().find(focus);
     let due = match &app.active {
+        // It is met as it is marked.
+        _ if app.is_put && !app.is_marked => ROOT,
         // It is on the active option of an open list.
         Some((id, active)) if id == focus => option_id(id, *active),
         _ => focus_node(focus, control.as_ref()),
     };
-    let may_be_unmet = !app.is_marked && app.wants == 0;
     assert!(
-        told == Some(due) || told == Some(ROOT) && may_be_unmet,
+        told == Some(due),
         "focus: on {focus:?}, and a tool is told {told:?}, after {after}"
     );
     focus.clone()
@@ -653,6 +654,26 @@ fn the_first_key_shows_where_the_focus_is<D: Driver<A>, A: App<Id: Debug>>(open:
         // Which holds the tool to it, as it is marked.
         focus(&window, &what);
     }
+}
+
+/// Where a click took its own control away, nothing shows where the focus fell. So Enter or Space marks that and sends nothing.
+fn a_key_shows_where_it_fell<D: Driver<A>, A: App<Id: Debug>>(window: &mut D, on: &A::Id) {
+    let page = window.used();
+    let is_field = page.find(on).is_some_and(|it| it.kind.takes_text());
+    let acts = |key: &Key| own::<A>(&page, on, &(*key).into()).is_some_and(|it| it > 0);
+    let key = [Key::Enter, Key::Space].into_iter().find(acts);
+    drop(page);
+    let Some(key) = key.filter(|_| !is_field) else {
+        return;
+    };
+    let ran = window.app().ran;
+    window.press(key, Modifiers::NONE);
+    settle(window);
+    let app = window.app();
+    assert!(
+        app.ran == ran && app.focus.as_ref() == Some(on) && app.is_marked,
+        "{key:?} pressed {on:?}, to which the focus fell by a click, and nothing showed that"
+    );
 }
 
 /// Back, Tab stops once at each stop, against the order they are declared in, and comes round. Forward, it goes
@@ -1136,6 +1157,7 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         // What the click made anew, as a view that opens, has the focus no more.
         let which = page.which(&hit.id);
         let turns = page.takes_turns(&hit.id);
+        let layers = page.layers().len();
         drop(page);
         let takes_focus = control.takes_focus();
         if control.is_stop || turns {
@@ -1181,7 +1203,21 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
             "focus: a {what} on {:?} marks {now:?}, as a key would",
             hit.id
         );
+        assert!(
+            is_moved || !takes_focus || !app.is_put,
+            "focus: a {what} took it to {now:?}, and a tool is told that nobody did"
+        );
         sent += ran;
+        let page = window.used();
+        let has_fallen = takes_focus
+            && window.app().wants == before.1
+            && page.place(&hit.id).is_none()
+            && page.layers().len() == layers
+            && !page.take_turns(&hit.id, &now);
+        drop(page);
+        if has_fallen {
+            a_key_shows_where_it_fell(&mut window, &now);
+        }
     }
     for part in 0..24_u8 {
         let (column, row) = (f32::from(part % 4), f32::from(part / 4));
@@ -1617,6 +1653,8 @@ pub struct Watched<A: App> {
     wants: usize,
     focus: Option<A::Id>,
     is_marked: bool,
+    /// Whether the window put it there, and nobody has met it yet.
+    is_put: bool,
     /// The active option of the select whose list is open.
     active: Option<(A::Id, usize)>,
     /// The lists that had more than they showed in the last frame, and so a scroll bar.
@@ -1687,6 +1725,7 @@ impl<A: App> Watched<A> {
             wants: 0,
             focus: None,
             is_marked: false,
+            is_put: false,
             active: None,
             scrolled: Vec::new(),
             drawn: Vec::new(),
@@ -1809,6 +1848,7 @@ impl<A: App> App for Watched<A> {
         self.due = view.edits;
         self.focus = view.focus.cloned();
         self.is_marked = view.is_marked;
+        self.is_put = view.is_put;
         self.active = view.active.map(|(id, active)| (id.clone(), active));
         self.scrolled = view.scrolled;
         let place = |it: &&Drawn<A::Id>| Seen {
