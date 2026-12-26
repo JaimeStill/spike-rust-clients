@@ -14,7 +14,8 @@ SILENCE=300
 WAIT=3600
 KEPT_MIB=${REMOTE_KEPT_MIB:-102400}
 
-# Every process of a run carries REMOTE_RUN and REMOTE_SLOT in its environment, whatever group or session it moved to.
+# Every process of a run carries REMOTE_RUN and REMOTE_SLOT in its environment, whatever group or session it moved to,
+# each with the whole path: this script's own test runs inside a run, and has slots of the same names elsewhere.
 # These are the ones with the NAME=VALUE given.
 processes() { grep -lzsx "$1" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3 || true; }
 end_all() {
@@ -55,7 +56,7 @@ take_slot() {
         if flock -n 9; then
           slot=$name
           rm "$run/waiting"
-          end_all "REMOTE_SLOT=$name"
+          end_all "REMOTE_SLOT=$WORK/$name"
           return
         fi
       done
@@ -110,18 +111,18 @@ supervise() {
   cd "./$prefix" || unready "cd $prefix"
   echo "remote: ${sha:0:8} in $slot, for at most $seconds s and $gib GiB: ${what:0:120}"
   begun=1
-  REMOTE_RUN=$id REMOTE_SLOT=$slot timeout --kill-after=10 "$seconds" mise exec -- "$@" 9>&- 7>&- &
+  REMOTE_RUN=$run REMOTE_SLOT=$WORK/$slot timeout --kill-after=10 "$seconds" mise exec -- "$@" 9>&- 7>&- &
   child=$!
   while kill -0 "$child" 2>/dev/null; do
     sleep 1
     why=$(unwanted "$run") code=143
-    [ -n "$why" ] || [ "$(held "REMOTE_RUN=$id")" -lt "$gib" ] || { why="it holds $gib GiB, which is its limit"; code=137; }
-    [ -z "$why" ] || { echo "remote: $why"; end_all "REMOTE_RUN=$id"; exit "$code"; }
+    [ -n "$why" ] || [ "$(held "REMOTE_RUN=$run")" -lt "$gib" ] || { why="it holds $gib GiB, which is its limit"; code=137; }
+    [ -z "$why" ] || { echo "remote: $why"; end_all "REMOTE_RUN=$run"; exit "$code"; }
   done
   code=0
   wait "$child" || code=$?
   [ "$code" -ne 124 ] || echo "remote: its $seconds seconds ran out"
-  end_all "REMOTE_RUN=$id"
+  end_all "REMOTE_RUN=$run"
   touch "$WORK/slots/$slot.used"
   echo "$code" >"$run/code.new"
   mv "$run/code.new" "$run/code"

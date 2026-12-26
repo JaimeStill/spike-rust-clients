@@ -155,7 +155,12 @@ class Remote(unittest.TestCase):
         self.assertEqual(run.returncode, 75)
         self.assertIn("died", said)
         self.assertTrue(left.exists())
+        # One of a slot that is called the same elsewhere isn't this machine's to end.
+        others = subprocess.Popen(["sleep", "300"], env=self.env | {"REMOTE_SLOT": "w1"})
+        self.addCleanup(others.wait, 10)
+        self.addCleanup(others.kill)
         self.assertEqual(self.remote("true")[0], 0)
+        self.assertIsNone(others.poll())
         self.wait_for(lambda: not left.exists())
 
     def test_an_earlier_runs_files_are_gone_and_its_target_stays(self):
