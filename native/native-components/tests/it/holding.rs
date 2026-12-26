@@ -16,6 +16,7 @@ on_each_backend!(
     what_a_person_sees_stays_as_what_is_above_it_changes,
     at_the_very_top_what_comes_is_seen,
     what_is_pressed_stays_under_the_pointer,
+    tab_right_after_a_press_shows_where_it_goes,
     room_that_a_press_left_goes_as_a_person_scrolls_back,
     once_a_person_scrolls_what_they_pressed_holds_nothing,
     the_wheel_and_a_finger_go_on_as_something_above_changes,
@@ -301,6 +302,31 @@ fn what_is_pressed_stays_under_the_pointer<D: Driver<Stack>>() {
             assert_eq!(window.app().app.pieces, to, "{what}: it was pressed");
             stays(&mut window, 100, before, &what);
         }
+    }
+}
+
+/// Within the time that a second click may come, in the frame of the click itself too.
+fn tab_right_after_a_press_shows_where_it_goes<D: Driver<Stack>>() {
+    let pieces: Pieces = &[(1, 60.0), (100, 40.0), (2, 400.0), (101, 40.0)];
+    for is_at_once in [false, true] {
+        let mut window = open::<D>(pieces);
+        window.app_mut().app.next = pieces.to_vec();
+        let at = Point::new(20.0, 80.0);
+        window.point(at);
+        window.button(at, false, true);
+        window.button(at, false, false);
+        if !is_at_once {
+            window.frame();
+        }
+        window.tab(false);
+        window.frame();
+        assert_eq!(window.app().focus(), Some(&101), "{is_at_once}");
+        let at = top(&window, 101);
+        assert!(
+            (0.0..=VIEW.bottom - 40.0).contains(&at),
+            "{is_at_once}: {at}"
+        );
+        stays(&mut window, 101, at, "it was gone to");
     }
 }
 
