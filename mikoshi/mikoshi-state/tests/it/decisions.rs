@@ -1274,7 +1274,8 @@ fn a_press_on_always_means_another_thing_once_it_says_something_else() {
     let side = calls()[1];
     run(&mut state, [approve(side)]);
     let always = Command::Choose(waiting(), ask_of(side), Choice::Always(true));
-    let at = Focus::View(InView::Always(number(&state, side)));
+    let call = number(&state, side);
+    let at = Focus::View(InView::Always(call));
     let (said, meant) = (adds(&state, side), state.meaning(&at, &always));
     assert!(meant.is_some());
     world.run(&mut state, Command::Reload);
@@ -1290,6 +1291,15 @@ fn a_press_on_always_means_another_thing_once_it_says_something_else() {
     world.settle(&mut state);
     assert_ne!(adds(&state, side), said);
     assert_ne!(state.meaning(&at, &always), meant);
+    // Where what it adds isn't known, a press means still which way it turns.
+    world.run(
+        &mut state,
+        Command::Open(Location::read(&chat_path(plain()))),
+    );
+    assert_eq!(state.allows(call), None);
+    let off = Command::Choose(waiting(), ask_of(side), Choice::Always(false));
+    let [on, off] = [&always, &off].map(|it| state.meaning(&at, it));
+    assert!(on.is_some() && off.is_some() && on != off, "{on:?} {off:?}");
 }
 
 /// What can't be read for now isn't otherwise, so the choice stays, and goes nowhere until it is known.
