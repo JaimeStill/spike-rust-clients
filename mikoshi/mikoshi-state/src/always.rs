@@ -13,9 +13,11 @@ use std::fmt;
 
 use mikoshi_domain::chat::{NoRule, Pending};
 use mikoshi_domain::contexts::Path;
+use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::rules::Tool;
 
 use crate::focus::path_label;
 use crate::handed::shown;
@@ -114,6 +116,9 @@ impl fmt::Display for Called {
 pub(crate) struct Always {
     rules: BTreeMap<ContextId, Load<Ruled, Error>>,
     ways: BTreeMap<ContextId, Load<Path, Error>>,
+    /// The tools that the service listed last, whichever context's rules they were read with. They stay while no call shows,
+    /// so that who comes back to one finds at once whether its tool is among them, and nothing comes above its buttons later.
+    tools: Option<Vec<Entry<Tool, String>>>,
 }
 
 /// Keeps what is wanted still, and starts on what is new.
@@ -168,6 +173,9 @@ impl Always {
     }
 
     pub(crate) fn take_rules(&mut self, context: ContextId, ruled: &Result<Ruled, Error>) {
+        if let Ok(ruled) = ruled {
+            self.tools = Some(ruled.tools.clone());
+        }
         if let Some(own) = self.rules.get_mut(&context) {
             own.settle(ruled.clone());
         }
@@ -214,10 +222,10 @@ impl Always {
         }
     }
 
-    /// Whether the service lists the call's tool. `None` where that isn't known.
-    pub(crate) fn lists(&self, ask: &Pending, on: ContextId) -> Option<bool> {
-        let ruled = self.rules.get(&on)?.shown()?;
-        Some(ruled.tool(&ask.call.name).is_some())
+    /// Whether the service listed the call's tool when that was read last. `None` where it never was.
+    pub(crate) fn lists(&self, ask: &Pending) -> Option<bool> {
+        let mut listed = self.tools.as_ref()?.iter().flatten();
+        Some(listed.any(|tool| tool.name == ask.call.name))
     }
 
     /// What approving `ask` for always does, whose agent works `on` this context.
