@@ -32,12 +32,12 @@ Answered by Jaime on 2026-12-25:
   press by pointer, finger or key once they have stood where they are for half a second, and look disabled until then. A call that
   came just before a press was approved unseen, by a double click on another, and by a single one a second later. It narrows
   "Each click acts on what is under it", for what can't be taken back. The time is that of Chrome's `InputEventActivationProtector`
-  and of Firefox's `security.notification_enable_delay`. It counts from when the choice came to the page, or was last moved by
-  anything but the person: their own scrolling, and going there by Tab, neither hold nor dim it. An accessibility tool isn't held,
+  and of Firefox's `security.notification_enable_delay`. It counts from when the choice came to the page, or came into view
+  or was last moved by anything but the person, as in a window that a desktop makes larger: their own scrolling, and going there by Tab, neither hold nor dim it. An accessibility tool isn't held,
   since it names the control that it means, so it isn't told that one is disabled. It counts from when a control can be used, too, and
   "Always allow" is held as well (`Command::is_final`). Half a second is too short a sign that another call stands there, so none
   comes to: a call in view that goes keeps its room, and "This call no longer waits." stands where its choice was. It stays until the person
-  scrolls it away, leaves, or presses something; by a press it goes only where the next call is in view too, or none waits, so that
+  scrolls it away, leaves, or presses something else, since a press on it is of somebody who tries that choice again; by a press it goes only where the next call is in view too, or none waits, so that
   nothing comes up under the pointer. What they decided themselves goes without the words.
 - **A14: may the video helper on Linux use a system's own FFmpeg that was built with GPL parts?** (Jaime, 2026-12-23.) Yes.
   On Linux we standardize on the system's own components, installed apart from the app, with guidance to see that each
