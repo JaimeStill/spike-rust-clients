@@ -91,6 +91,12 @@ impl<I: Clone + PartialEq + Hash> Memory<I> {
         self.interaction.used(page)
     }
 
+    /// The control whose hint the last frame showed, for the rules to know a hint from anything else that comes to show.
+    #[cfg(feature = "contract")]
+    pub fn hinted(&self) -> Option<&I> {
+        self.interaction.hinted()
+    }
+
     /// Shows a frame of `app`: does what a person asked for, in order, and draws what came of it.
     pub fn frame<A: App<Id = I>>(&mut self, app: &mut A, input: Input, backend: &mut dyn Backend) {
         let mut changed = self.interaction.begin(input);

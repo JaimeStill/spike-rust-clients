@@ -10,13 +10,13 @@
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::support::files::send;
 use crate::support::live::{
     Cleanup, HalfSent, ItemCleanup, app, app_in, app_on, breaking, client, finish, in_pieces,
-    new_context, run,
+    new_context, relayed, run,
 };
 use mikoshi_domain::chat::Sessions;
 use mikoshi_domain::content::{Part, Preview};
@@ -24,14 +24,16 @@ use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::rules::{Effect, NewRule};
 use mikoshi_domain::stages::{Stage, Standing};
+use mikoshi_domain::time::Timestamp;
 use mikoshi_domain::uploads::Doing;
-use mikoshi_fixture::server::{SOON, runtime};
+use mikoshi_fixture::server::{Received, SOON, runtime};
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Change, Command, Field, RuleEdit, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader};
 use mikoshi_state::kit::controls::{Key, Press};
 use mikoshi_state::location::Location;
+use mikoshi_state::signals::SignalsView;
 use mikoshi_state::state::{Live, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::uploads::Stage as Uploaded;
@@ -439,6 +441,95 @@ fn a_files_stages_are_heard_as_they_come() {
     let is_done = |it: &Stage| it.standing == Standing::Complete && it.ended.is_some();
     assert!(steps.iter().all(is_done), "{steps:?}");
     assert!(!view.shows_stages(), "it ended");
+}
+
+/// The signal flow is read from the relay's end and never from its beginning, and a connection that broke is taken up where it
+/// broke: a file that was sent and read meanwhile shows whole. A view that is opened again begins at the end again.
+#[test]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
+fn the_signal_flow_is_read_from_the_end_and_on_from_where_it_broke() {
+    fn shown(state: &State) -> &SignalsView {
+        state.signals().unwrap()
+    }
+    fn is_over(state: &State, name: &str) -> bool {
+        let flow = shown(state).flow();
+        let mut jobs = flow.jobs().filter(|it| it.name() == name);
+        jobs.any(|it| flow.waterfall(it.id, []).is_some_and(|it| !it.is_open()))
+    }
+    let made = format!("mikoshi-state-signals-{}", std::process::id());
+    let into = new_context(&made);
+    println!("context {into}");
+    let _cleanup = Cleanup(into);
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("live-signals");
+    _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let names = ["heard", "missed"].map(|it| format!("{it} {}.txt", std::process::id()));
+    let mut sends = app_in(&folder, client(Access::ReadWrite));
+    run(&mut sends, Command::Open(Location::Context(into)));
+    let mut made_items = Vec::new();
+    // One small file, and only once the one before it is over.
+    let mut give = |index: usize| {
+        let path = folder.join(&names[index]);
+        let text = format!("{made}: the lighthouse keeper counted {index} boats.\n");
+        fs::write(&path, text).unwrap();
+        send(&mut sends, [path]);
+        let is_sent = |state: &State| {
+            let uploads = state.uploads();
+            uploads.len() > index && uploads.iter().all(|it| it.is_over())
+        };
+        sends.wait_until(SOON, is_sent);
+        let uploads = sends.state().uploads().iter();
+        let new = uploads
+            .filter_map(|it| it.item())
+            .find(|it| !made_items.contains(it));
+        let item = new.unwrap();
+        made_items.push(item);
+        println!("item {item}");
+        ItemCleanup(item)
+    };
+
+    let is_open = Arc::new(AtomicBool::new(true));
+    let way = relayed(Arc::clone(&is_open));
+    let mut app = app_on(way.client());
+    run(&mut app, Command::Open(Location::Signals));
+    app.wait_until(SOON, |state| *shown(state).live() == Live::Connected);
+    assert_eq!(shown(app.state()).flow().jobs().count(), 0, "from the end");
+    let _first = give(0);
+    app.wait_until(INGEST, |state| is_over(state, &names[0]));
+    let view = shown(app.state());
+    assert!(is_over(app.state(), &names[0]), "{}", view.standing());
+    println!("{}: {}", view.standing(), view.counted());
+    let of_first = view.flow().log().len();
+
+    is_open.store(false, Ordering::SeqCst);
+    let _second = give(1);
+    is_open.store(true, Ordering::SeqCst);
+    app.wait_until(INGEST, |state| is_over(state, &names[1]));
+    let view = shown(app.state());
+    assert!(is_over(app.state(), &names[1]), "{}", view.standing());
+    assert_eq!((view.live(), view.gaps()), (&Live::Connected, 0));
+    let asked = way.arrived().into_iter();
+    let asked: Vec<_> = asked.filter(|it| it.line.contains("start=end")).collect();
+    let from = |it: &Received| it.header("last-event-id").map(str::to_owned);
+    assert_eq!(from(&asked[0]), None);
+    let on = asked.last().and_then(from);
+    assert!(on.is_some(), "it reads on from the last that it had");
+    assert!(view.flow().log().len() > of_first, "what was read stays");
+    let queue = view.flow().pressure(Timestamp::now()).queue_text();
+    println!("{}: {}, {queue}", view.standing(), view.counted());
+    let jobs = view.flow().jobs().map(|it| it.name().into_owned());
+    let jobs: Vec<_> = jobs.filter(|it| names.contains(it)).collect();
+    assert_eq!(
+        jobs,
+        [&*names[1], &*names[0]],
+        "each once, the latest first"
+    );
+
+    run(&mut app, Command::Open(Location::HOME));
+    run(&mut app, Command::Open(Location::Signals));
+    app.wait_until(SOON, |state| *shown(state).live() == Live::Connected);
+    let mut jobs = shown(app.state()).flow().jobs();
+    assert!(jobs.all(|it| !names.contains(&it.name().into_owned())));
 }
 
 /// The service takes a file whose context is deleted half-way, and makes an item of it in no context. The client says so, and

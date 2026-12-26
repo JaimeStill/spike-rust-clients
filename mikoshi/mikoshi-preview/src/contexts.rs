@@ -127,6 +127,8 @@ pub struct Service {
     is_session_gone: Cell<bool>,
     /// Whether no sub-agent's side can be read.
     is_side_lost: Cell<bool>,
+    /// Whether a read of the session is left without an answer.
+    is_session_held: Cell<bool>,
     /// Whether the sub-agent that worked has ended.
     has_agent_ended: Cell<bool>,
     /// The contexts that were made since.
@@ -153,6 +155,7 @@ impl Service {
             is_gone: Cell::new(false),
             is_session_gone: Cell::new(false),
             is_side_lost: Cell::new(false),
+            is_session_held: Cell::default(),
             has_agent_ended: Cell::new(false),
             made: RefCell::default(),
         }
@@ -177,6 +180,11 @@ impl Service {
         self.is_session_gone.set(true);
     }
 
+    /// Answers no read of a session from here on, nor says that the time is over that a person's decisions wait for one.
+    pub fn hold_session(&self) {
+        self.is_session_held.set(true);
+    }
+
     /// Fails to read each sub-agent's side.
     pub fn lose_side(&self) {
         self.is_side_lost.set(true);
@@ -191,6 +199,7 @@ impl Service {
     pub fn answer(&self, request: &Request) -> Option<Answer> {
         let gone = || session::refused(404, "there is no such context");
         match request {
+            Request::Session(..) | Request::Pause(_) if self.is_session_held.get() => None,
             Request::Path(_) if self.is_gone.get() => Some(Answer::Path(Err(gone()))),
             Request::Sessions(..) if self.is_gone.get() => Some(Answer::Sessions(Err(gone()))),
             Request::Children(_, parent, page) => {

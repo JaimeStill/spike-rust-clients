@@ -9,11 +9,13 @@
 //! Open, one option is active. The arrows, Home, End, the page keys, and letters move it, and choose nothing. Enter, Space,
 //! Tab, and Alt with Up choose it and close the list, and Escape closes it alone.
 //!
-//! Which list is open, and that it takes every key meanwhile, is for what drives the window to say, as it is a browser's.
+//! An open list stands as it was when it opened, as a system's does, so the places here are of one list from its opening on.
+//! Which list is open, how it stands to the options that there are meanwhile, and that it takes every key meanwhile, is for what drives the window to say, as it is a browser's.
 
 use std::fmt;
 
-use crate::{Key, Modifiers, Press};
+use crate::aria::NodeId;
+use crate::{Key, Modifiers, Press, node_id};
 
 /// What a closed select shows for an option's name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -22,8 +24,11 @@ pub struct Short {
     pub before: String,
     /// The name, which gives up its middle where it has no room.
     pub name: String,
-    /// What stands after the name and is no part of it, such as a quotation mark and a number. It is never cut.
+    /// What stands after the name and is no part of it, such as a quotation mark and a number. It is never cut, but may
+    /// [yield](Self::yields).
     pub after: String,
+    /// Whether that goes all the same where too little of the name would be left beside it to know it by.
+    pub yields: bool,
 }
 
 impl fmt::Display for Short {
@@ -35,8 +40,10 @@ impl fmt::Display for Short {
 /// One option of a select.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectOption<C> {
-    /// Its name, which tells it from the others.
+    /// Its name.
     pub name: String,
+    /// What tells it from the others, where its name may change while it stays what it is. Else its name does.
+    pub id: Option<NodeId>,
     /// What the closed select shows for its name, where what stands around that says the rest. A tool is told the name.
     pub short: Option<Short>,
     /// How it stands, such as that it is running. It shows beside the closed select too, or beneath it, and takes no
@@ -53,11 +60,17 @@ impl<C> SelectOption<C> {
     pub fn new(name: impl Into<String>, sends: C) -> Self {
         Self {
             name: name.into(),
+            id: None,
             short: None,
             state: None,
             about: None,
             sends,
         }
+    }
+
+    /// What tells it from the others.
+    pub fn id(&self) -> NodeId {
+        self.id.unwrap_or_else(|| node_id(&self.name))
     }
 
     /// What the closed select shows of its name.
@@ -78,10 +91,23 @@ impl<C> SelectOption<C> {
         joined([Some(&self.name), self.state.as_ref(), self.about.as_ref()])
     }
 
+    /// The same option, without its command.
+    pub fn without_command(&self) -> SelectOption<()> {
+        SelectOption {
+            name: self.name.clone(),
+            id: self.id,
+            short: self.short.clone(),
+            state: self.state.clone(),
+            about: self.about.clone(),
+            sends: (),
+        }
+    }
+
     /// The same option, with another command.
     pub fn map<D>(self, change: impl FnOnce(C) -> D) -> SelectOption<D> {
         SelectOption {
             name: self.name,
+            id: self.id,
             short: self.short,
             state: self.state,
             about: self.about,
@@ -116,22 +142,11 @@ pub enum Selected {
 /// A select's list while it is open: which option is active, and what was typed to find one.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Selecting {
-    /// The active option's place.
-    place: usize,
-    /// Its name, by which it is found again where the options change meanwhile. `None` where it went, until
-    /// [`Self::settle`], and in an empty list.
-    name: Option<String>,
+    /// The active option's place. An empty list has none.
+    place: Option<usize>,
     /// What was typed, and when the last of it was.
     typed: String,
     last: f64,
-}
-
-/// Where the option of this name is, which was at `place`, if it is still there.
-pub fn place_of(name: &str, place: usize, names: &[&str]) -> Option<usize> {
-    if names.get(place) == Some(&name) {
-        return Some(place);
-    }
-    names.iter().position(|it| *it == name)
 }
 
 /// Whether a press opens the list of a select that has the focus.
@@ -168,34 +183,15 @@ impl Selecting {
         open
     }
 
-    /// The place of the active option. An empty list has none, and neither has one whose active option has just gone: a
-    /// person hasn't seen yet which is active instead, so nothing may choose it.
+    /// The place of the active option. An empty list has none.
     pub fn active(&self) -> Option<usize> {
-        self.name.as_ref().map(|_| self.place)
+        self.place
     }
 
     /// Makes an option active, or the last where there is none so far down.
     pub fn go(&mut self, index: usize, names: &[&str]) {
-        self.place = index.min(names.len().saturating_sub(1));
-        self.name = names.get(self.place).map(|name| (*name).to_owned());
-    }
-
-    /// Takes in the options as they are now. The active one stays so wherever it stands now; where it is gone, none is.
-    pub fn follow(&mut self, names: &[&str]) {
-        let Some(name) = &self.name else {
-            return;
-        };
-        match place_of(name, self.place, names) {
-            Some(place) => self.place = place,
-            None => self.name = None,
-        }
-    }
-
-    /// Makes one active before a person sees the list, where none is: the one in the place of the one that went.
-    pub fn settle(&mut self, names: &[&str]) {
-        if self.name.is_none() {
-            self.go(self.place, names);
-        }
+        let last = names.len().checked_sub(1);
+        self.place = last.map(|last| index.min(last));
     }
 
     /// What a key means while the list is open. None goes on to what is around the select, but as [`Selected::Passes`].
@@ -210,15 +206,13 @@ impl Selecting {
             return Selected::Passes;
         }
         let is_typing = !self.typed.is_empty() && now - self.last <= PAUSE;
-        let active = self.place;
+        let active = self.place.unwrap_or_default();
         match press.key {
             Key::Char(letter) if !alt => self.find(letter, now, names),
             // It may be in a name.
             Key::Space if is_typing && !press.repeated => self.find(' ', now, names),
             // Held down since it opened the list, it isn't what chooses.
             Key::Enter | Key::Space if press.repeated => {}
-            Key::Enter | Key::Space if self.name.is_none() => {}
-            Key::Up if alt && self.name.is_none() => {}
             Key::Enter | Key::Space => return Selected::Chooses,
             Key::Escape => return Selected::Closes,
             Key::Up if alt => return Selected::Chooses,
@@ -248,7 +242,7 @@ impl Selecting {
         } else {
             self.typed.clone()
         };
-        let from = self.place + usize::from(is_same);
+        let from = self.place.unwrap_or_default() + usize::from(is_same);
         let count = names.len();
         let mut places = (0..count).map(|step| (from + step) % count);
         let found = places.find(|at| names[*at].to_lowercase().starts_with(&sought));

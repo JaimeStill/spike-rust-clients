@@ -1,7 +1,7 @@
 //! The rules for a screen: that a click and a key are two ways to the same, and that something that covers others
 //! keeps everything a person does from them.
 
-use super::{Driver, Heard, LINES, Open, Seen, controls, focus, is_shown_by, settle, start};
+use super::{Driver, Heard, LINES, Mark, Open, Seen, controls, focus, is_shown_by, settle, start};
 use native_frame::App;
 use native_interaction::Part;
 use native_interface::aria::{Action, Node, NodeId, ROOT, Role};
@@ -232,7 +232,9 @@ where
     if !does_nothing && !is_covered {
         return;
     }
-    let name = hit.map_or("nothing".to_owned(), |hit| format!("{:?}", hit.id));
+    let name = hit
+        .as_ref()
+        .map_or("nothing".to_owned(), |hit| format!("{:?}", hit.id));
     window.point(Point::new(-9.0, -9.0));
     window.frame();
     window.rest();
@@ -241,6 +243,7 @@ where
         window.app().ran,
         window.screen(),
     );
+    let marks = window.app().marks().len();
     let check = |window: &mut D, what: &str| {
         window.frame();
         window.rest();
@@ -260,8 +263,11 @@ where
         let now = window.screen();
         let mut both = now.iter().zip(&before.2);
         let other = both.find(|(now, before)| now != before);
+        // What shows less than is said of it, such as a line that is cut, has all of that as its hint, which shows over
+        // the rest and changes none of it.
+        let is_hint = !is_covered && other.is_none() && is_its_hint(window, hit.as_ref(), marks);
         assert!(
-            now == before.2,
+            now == before.2 || now.len() > before.2.len() && is_hint,
             "cover: {what} {name} at {at:?} changes what shows, at first {other:?}"
         );
     };
@@ -293,6 +299,27 @@ where
         });
         check(window, "two fingers over");
     }
+}
+
+/// Whether all that was painted after so many marks is the hint of what lies there, which the frame says that it showed: its
+/// ground, and all that is said of the thing, where that wasn't to be read whole.
+fn is_its_hint<A: App>(window: &impl Driver<A>, hit: Option<&Seen<A::Id>>, before: usize) -> bool {
+    let Some(hit) = hit.filter(|hit| window.memory().hinted() == Some(&hit.id)) else {
+        return false;
+    };
+    let page = window.used();
+    let Some(control) = page.find(&hit.id) else {
+        return false;
+    };
+    let all = control.said();
+    let says_all = |mark: &Mark| matches!(mark, Mark::Text(it) if it.text == all);
+    let Some((before, hint)) = window.app().marks().split_at_checked(before) else {
+        return false;
+    };
+    let is_there =
+        |mark: &&Mark| matches!(mark, Mark::Text(it) if hit.rect.contains(it.rect.corner()));
+    let was_whole = before.iter().filter(is_there).any(says_all);
+    !was_whole && matches!(hint, [Mark::Fill(..), words] if says_all(words))
 }
 
 /// Whether the focus is in a dialog that keeps a tool in it.

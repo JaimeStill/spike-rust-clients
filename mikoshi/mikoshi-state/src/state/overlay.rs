@@ -448,9 +448,11 @@ impl State {
             }
             Dialog::FilterSearch { .. } => InDialog::Filter(InFilter::Field(0)),
             // The tools aren't read yet, so there is nothing to choose.
-            Dialog::Help | Dialog::Delete(_) | Dialog::Citations { .. } | Dialog::Rules { .. } => {
-                InDialog::Top
-            }
+            Dialog::Help
+            | Dialog::Delete(_)
+            | Dialog::Citations { .. }
+            | Dialog::Events
+            | Dialog::Rules { .. } => InDialog::Top,
         }))
     }
 

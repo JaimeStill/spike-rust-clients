@@ -48,6 +48,8 @@ pub enum Dialog {
         /// The turn whose answer was last to be saved from here, which is what the dialog's trouble is of.
         tried: Option<u32>,
     },
+    /// Every event that the signal-flow view read. They go on coming while it is open.
+    Events,
     /// Making a context.
     CreateContext {
         /// The context to make it in.
@@ -129,6 +131,7 @@ impl Dialog {
             Self::Upload { .. } => "Upload",
             Self::Citations { .. } => "Citations",
             Self::Answers { .. } => "Answers",
+            Self::Events => "Events",
             Self::CreateContext { .. } => "New context",
             Self::RenameContext { .. } => "Rename context",
             Self::MoveContext { .. } => "Move context",
@@ -144,9 +147,11 @@ impl Dialog {
     /// What its button that goes ahead says, if it has one.
     pub fn action(&self) -> Option<String> {
         Some(match self {
-            Self::Help | Self::Settings | Self::Citations { .. } | Self::Answers { .. } => {
-                return None;
-            }
+            Self::Help
+            | Self::Settings
+            | Self::Citations { .. }
+            | Self::Answers { .. }
+            | Self::Events => return None,
             Self::Upload { adding, .. } => match adding.listed().files().len() {
                 0 if !adding.listed().has_been_used() => return None,
                 // It stays where it is: a press that comes late would else land on what takes its place.
@@ -167,9 +172,11 @@ impl Dialog {
     /// could have given with no dialog.
     pub fn command(&self, zone: &Zone) -> Result<Command, Refusal> {
         Ok(match self {
-            Self::Help | Self::Settings | Self::Citations { .. } | Self::Answers { .. } => {
-                return Err(Refusal::NotThere);
-            }
+            Self::Help
+            | Self::Settings
+            | Self::Citations { .. }
+            | Self::Answers { .. }
+            | Self::Events => return Err(Refusal::NotThere),
             Self::Upload { adding, .. } if adding.listed().files().is_empty() => {
                 return Err(Refusal::Unfinished("No file is listed.".to_owned()));
             }

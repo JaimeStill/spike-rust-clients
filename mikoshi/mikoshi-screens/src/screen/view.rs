@@ -10,9 +10,10 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::View;
+use native_components::layout::Part;
 use native_components::{Scrolled, Theme, flow, link_size};
 use native_surface::{Color, Job, Laid, Point, Rect};
-use native_view::{Page, Ui};
+use native_view::{Page, Ui, width_inside};
 use std::rc::Rc;
 
 /// What holds atop the main view, laid out.
@@ -24,6 +25,17 @@ pub(super) struct Banner {
     words: Vec<Rc<Laid>>,
     /// With the gap under it.
     height: f32,
+}
+
+impl Banner {
+    pub(super) fn is_of(&self, region: Region) -> bool {
+        self.region == region
+    }
+
+    /// Its place in a layout this wide.
+    pub(super) fn part(&self, width: f32) -> Part<Id> {
+        Part::sized(Id::Region(self.region), (width, self.height))
+    }
 }
 
 /// Says each banner, with its edges, the first `top` from the top.
@@ -66,7 +78,8 @@ impl<F: Feed> Screen<F> {
             View::Sessions(_) => self.declare_sessions(page, rest, leave),
             View::Context(_) | View::Search(_) => self.declare_entries(page, rest, leave),
             View::Item(_) => self.declare_item(page, rest, leave),
-            View::Signals(_) | View::Unknown(_) => self.declare_controls(page, rest, leave),
+            View::Signals(_) => self.declare_signals(page, rest, leave),
+            View::Unknown(_) => self.declare_controls(page, rest, leave),
         }
     }
 
@@ -108,6 +121,12 @@ impl<F: Feed> Screen<F> {
         let is_wide = self.feed.state().is_wide();
         let space = self.theme.space;
         let mut inside = view.inset(if is_wide { space.s } else { space.xs }, space.xs);
+        if self.feed.state().signals().is_some() {
+            let width = width_inside(view.width()) - 2.0 * space.s;
+            let banners = self.lay_banners(ui, width);
+            self.signals(ui, view, &banners);
+            return;
+        }
         let banners = self.lay_banners(ui, inside.width());
         let high = banners.iter().map(|it| it.height).sum::<f32>();
         // Where they would take more than half of the room, they scroll away with what they stand over.
@@ -117,7 +136,7 @@ impl<F: Feed> Screen<F> {
             0.0
         };
         if over == 0.0 {
-            self.show_banners(ui, &banners, inside, inside.top);
+            self.show_banners(ui, &banners, inside);
             inside.top += high;
         }
         let is_chat = self.has_conversation()
@@ -191,7 +210,7 @@ impl<F: Feed> Screen<F> {
         self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
             if over > 0.0 {
-                it.show_banners(ui, banners, inside, top);
+                it.show_banners(ui, banners, Rect { top, ..inside });
             }
             let top = top + over;
             for (id, place) in tools.iter().zip(&places) {
@@ -278,13 +297,13 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Shows them across `inside`, from `top` down.
-    pub(super) fn show_banners(
+    pub(super) fn show_banners<'b>(
         &self,
         ui: &mut Ui<'_, Id>,
-        banners: &[Banner],
+        banners: impl IntoIterator<Item = &'b Banner>,
         inside: Rect,
-        mut top: f32,
     ) {
+        let mut top = inside.top;
         let theme = &self.theme;
         let (edge, gap) = (theme.space.xs, theme.space.xs2);
         for banner in banners {

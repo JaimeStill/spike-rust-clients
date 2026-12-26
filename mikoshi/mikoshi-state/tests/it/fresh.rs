@@ -8,7 +8,7 @@ use crate::support::chat::{
 };
 use crate::support::states::{at, of_item, run};
 use crate::support::{
-    FAILED, PLAIN, PSYOPS, ROOT, SHARE, TAPES, TOUR, World, context, drawn, item, name,
+    FAILED, PLAIN, PSYOPS, ROOT, SHARE, TAPES, TOUR, World, context, drawn, item, name, silence,
 };
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
@@ -20,7 +20,7 @@ use mikoshi_fixture::chat::{answered, asked, turn};
 use mikoshi_state::command::{Change, Command, Field, Refusal, RuleEdit, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Heard, Pace, Request};
+use mikoshi_state::request::{Heard, Pace, Request, Wait};
 use mikoshi_state::state::{Live, Start, State};
 use mikoshi_state::tree::TreeId;
 use mikoshi_state::view::View;
@@ -72,6 +72,113 @@ fn a_read_sent_before_an_event_is_never_the_last_word() {
     world.give(&mut state, &late);
     assert!(said(&state, quiet(), None).ends_with("and now?|gone"));
     assert_eq!(state.waits_for(), []);
+}
+
+/// The way down to the selected context may be read for something else than its place over the view, as here to say on what a
+/// call that waits works. An answer to that from before an event isn't taken for a newer one either.
+#[test]
+fn a_path_that_is_read_for_something_else_as_an_event_comes_is_read_once_more() {
+    let world = World::new();
+    let mut state = world.open(&at(TOUR));
+    run(
+        &mut state,
+        [Command::Open(Location::read(&chat_path(waiting())))],
+    );
+    let id = state.selected();
+    let is_read = std::cell::Cell::new(false);
+    state.settle_with(|request| match request {
+        Request::Path(it) if *it == id && is_read.replace(true) => None,
+        _ => world.answer(request),
+    });
+    assert!(state.path().shown().is_some());
+    let look = |state: &State| {
+        let waits = state.waits_for().into_iter();
+        let own = waits.filter(|it| it.request == Request::Path(id));
+        own.collect::<Vec<_>>()
+    };
+    let [early] = look(&state).try_into().unwrap();
+    let old = world.answer(&early.request).unwrap();
+    let renames = &world.store.contexts;
+    renames.rename(&id.to_string(), "phantoms").unwrap();
+    let put = Happening::ContextPut {
+        context: id,
+        parent: None,
+        how: Put::Renamed,
+    };
+    hear(&mut state, happened(put));
+    assert_eq!(look(&state), std::slice::from_ref(&early), "it goes on");
+    state.answer(&early, old);
+    let [late] = look(&state).try_into().unwrap();
+    assert!(late.turn > early.turn);
+    world.settle(&mut state);
+    let shown = state.path().shown().unwrap();
+    assert_eq!(shown.names().last().unwrap().as_str(), "phantoms");
+}
+
+/// A session that shows, whose save was lost on its way: it is in doubt, and nothing is read any more.
+fn saved_in_doubt(world: &World) -> State {
+    let mut state = world.open(&chat_path(quiet()));
+    let save = Change::SaveSession(context(PSYOPS), quiet(), true);
+    run(&mut state, [Command::Change(save)]);
+    state.settle_with(|request| match request {
+        Request::Change(..) => Some(request.failed(silence())),
+        _ => None,
+    });
+    state
+}
+
+/// The one read of the session that is under way.
+fn its_read(state: &State) -> Wait {
+    let waits = state.waits_for().into_iter();
+    let mut own = waits.filter(|it| matches!(it.request, Request::Session(..)));
+    match (own.next(), own.next()) {
+        (Some(one), None) => one,
+        other => panic!("not one read: {other:?}"),
+    }
+}
+
+/// The session is read here to say whether it was saved, and not for what shows of it.
+#[test]
+fn a_session_that_is_read_for_a_change_in_doubt_as_an_event_comes_is_read_once_more() {
+    let world = World::new();
+    let mut state = saved_in_doubt(&world);
+    let early = its_read(&state);
+    let old = world.answer(&early.request).unwrap();
+    let kept = turn(3, &[asked("and now?"), answered("gone")]);
+    world.keeps(quiet(), |held| held.turns.push(kept));
+    hear(&mut state, happened(turned()));
+    // Also where nobody asks any more for what it was read for.
+    let mut other = state.clone();
+    other.answer(&early, old);
+    world.settle(&mut other);
+    assert!(said(&other, quiet(), None).ends_with("and now?|gone"));
+    let notices = state.notices();
+    let [(key, _)] = notices.iter().collect::<Vec<_>>().try_into().unwrap();
+    let dismiss = Command::Dismiss(key.clone());
+    state.run(dismiss).unwrap();
+    world.settle(&mut state);
+    assert!(said(&state, quiet(), None).ends_with("and now?|gone"));
+}
+
+/// And here for what shows of it, as something comes that may tell what became of the change. The person writes meanwhile, so
+/// that it isn't read for that any more.
+#[test]
+fn a_change_in_doubt_is_looked_for_anew_where_the_session_was_being_read_as_an_event_came() {
+    let world = World::new();
+    let mut state = saved_in_doubt(&world);
+    world.settle(&mut state);
+    let told = state.told();
+    assert!(told.last().unwrap().contains("isn't saved"), "{told:?}");
+    hear(&mut state, happened(turned()));
+    let early = its_read(&state);
+    let old = world.answer(&early.request).unwrap();
+    world.chats.borrow_mut().save(quiet(), true);
+    hear(&mut state, damaged());
+    run(&mut state, [say(here(quiet()), "and?")]);
+    state.answer(&early, old);
+    world.settle(&mut state);
+    let told = state.told();
+    assert_eq!(told.last().unwrap(), "Saved the session.", "{told:?}");
 }
 
 #[test]

@@ -42,7 +42,7 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
             edits,
             focus: lent.focus(),
             is_marked: lent.focus().is_some_and(|id| lent.is_marked(id)),
-            active: lent.active(),
+            active: lent.opened().and_then(|it| Some((it.id, it.active?))),
             scrolled,
             lists: scene.lists(),
             drawn,

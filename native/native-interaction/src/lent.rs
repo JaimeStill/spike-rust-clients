@@ -5,11 +5,11 @@ use super::focus::Landing;
 use super::places::Part;
 use super::scene::Scene;
 use super::scroll::Stroke;
-use super::select::Due;
+use super::select::Offer;
 use super::telling::ToldIn;
 use super::typed::begins_line;
 use native_interface::aria::{Node, NodeId, Role};
-use native_interface::{Control, Kind, SelectOption, node_id};
+use native_interface::{Control, Kind, node_id};
 use native_surface::{Doing, Drag, Event, Point, Rect};
 use std::borrow::Cow;
 use std::hash::Hash;
@@ -57,12 +57,14 @@ pub struct Opened<'a, I> {
     pub id: &'a I,
     /// Which opening this is: another has another number, on the same select too.
     pub opening: u64,
-    /// What can be chosen.
-    pub options: &'a [SelectOption<()>],
+    /// What could be chosen as it opened, by which it stands until it closes.
+    pub offers: &'a [Offer],
+    /// Which of them was chosen then.
+    pub chosen: Option<usize>,
     /// The option that a person has come to, by its place.
     pub active: Option<usize>,
-    /// Why the active option is to come into view, where it is.
-    pub due: Option<Due>,
+    /// Whether that is to come into view.
+    pub is_due: bool,
 }
 
 /// What a person did in a field, for the backend that shows it.
@@ -197,9 +199,9 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         self.own.select.is_open_on(&self.own.focus, id)
     }
 
-    /// The active option of the list that is open, with its select.
-    pub fn active(&self) -> Option<(&'a I, usize)> {
-        self.own.select.active(&self.own.focus)
+    /// The list that is open, with its select.
+    pub fn opened(&self) -> Option<Opened<'a, I>> {
+        self.own.select.opened(&self.own.focus)
     }
 
     /// What is for a field: `shown` is what shows of it, and `has_lines` says whether it has more than one.
@@ -282,8 +284,7 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
     {
         let own = self.own;
         if own.select.is_open(&own.focus) {
-            let opened = own.select.opened(&own.focus, |id| self.control(id));
-            return opened.map_or(Over::Nothing, Over::List);
+            return self.opened().map_or(Over::Nothing, Over::List);
         }
         let due = own
             .hints
