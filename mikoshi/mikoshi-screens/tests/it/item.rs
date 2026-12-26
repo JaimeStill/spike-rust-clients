@@ -147,6 +147,7 @@ fn an_item_says_its_name_type_size_date_and_how_its_ingest_stands() {
             .map_while(|at| support::declared(&window, Region::Fact(at)))
             .collect();
         assert_eq!(facts.len(), 5);
+        assert_eq!(facts[1], "Kind: Markdown text");
         for (fact, words) in facts.iter().zip([
             "Type: File",
             "Kind: Markdown text",

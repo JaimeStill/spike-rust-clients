@@ -432,12 +432,17 @@ fn the_card_is_used_by_the_keyboard_whatever_the_room() {
             assert!(says(&window, "Stop saving"));
             let said = support::extent(&window, &Id::Region(Region::Saved));
             assert!(said.top >= save.bottom, "{said:?}");
-            for id in [CARD, SAVE, STAGES] {
-                if support::is_away(&window, &id) {
-                    continue;
-                }
-                let at = support::extent(&window, &id);
-                assert!(at.left >= 0.0 && at.right <= size.0, "{id:?}: {at:?}");
+            let card = support::extent(&window, &CARD);
+            assert!(card.left >= 0.0 && card.right <= size.0, "{card:?}");
+            let own = [Region::CardHead, Region::CardMore, Region::Saved].map(Id::Region);
+            let shown = own
+                .iter()
+                .chain([&SAVE])
+                .filter(|id| !support::is_away(&window, id));
+            for id in shown {
+                let at = support::extent(&window, id);
+                let is_in = at.left > card.left && at.right < card.right;
+                assert!(is_in, "{size:?}, {text:?}: {id:?} at {at:?} in {card:?}");
             }
             support::apart(&window, &format!("{size:?}, {text:?}"));
         }
