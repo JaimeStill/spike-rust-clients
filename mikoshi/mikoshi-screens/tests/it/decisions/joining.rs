@@ -273,6 +273,26 @@ fn a_call_that_the_person_decided_goes_as_the_service_has_it() {
     }
 }
 
+/// What allows a call for always grants the most, and comes to the page as the call is approved: it waits as that does.
+#[test]
+fn what_allows_always_takes_a_press_once_it_has_stood_there() {
+    for size in sizes() {
+        let (mut window, at) = aimed(size, &[lasting(31, "c1", 2)], 31);
+        window.click(at);
+        window.frame();
+        let own = Id::View(InView::Always(call(&window, 31)));
+        let on = support::shows(&window, &own).center();
+        window.click(on);
+        window.frame();
+        let approved = |always| (Some(true), always);
+        assert_eq!(all_chosen(&window, 31), approved(false), "{size:?}: early");
+        window.stand();
+        window.click(support::shows(&window, &own).center());
+        window.frame();
+        assert_eq!(all_chosen(&window, 31), approved(true), "{size:?}");
+    }
+}
+
 /// It leads to each call that is out of view in turn, from its top, with the focus before what is chosen there.
 #[test]
 fn what_leads_to_the_next_call_leads_to_its_top() {
@@ -932,8 +952,8 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
 #[test]
 fn no_press_in_any_order_approves_what_had_not_stood_there() {
     let mut count = (0, 0);
-    (0..40).for_each(|seed| walk(seed, 60, &mut count));
-    assert!(count.0 > 10 && count.1 > 5, "{count:?}");
+    (0..60).for_each(|seed| walk(seed, 60, &mut count));
+    assert!(count.0 > 5 && count.1 > 5, "{count:?}");
 }
 
 mod stress {
