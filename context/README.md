@@ -15,7 +15,7 @@ then M3's close with its report. Checkpoint 8, "Watch it work", is done (2026-12
   card is being built.
 - **Beside it:** what a tester found with approvals (issues 262 and 267), "Open a copy" ([questions](questions.md), A37 to A39), and the
   focus that a person hasn't seen (241).
-- **Nothing in M3 waits for Jaime.** What the lead decided alone since 2026-12-25 is A29 to A42 in [questions](questions.md).
+- **Nothing in M3 waits for Jaime.** What the lead decided alone since 2026-12-25 is A29 to A45 in [questions](questions.md).
 
 A screen begins at "To add a view", the page of `mikoshi-screens`. Heavy jobs one at a time in each of two lanes, by
 `.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are

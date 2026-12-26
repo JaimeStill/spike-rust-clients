@@ -33,7 +33,10 @@ for an answer.
 | A39 | A copy stays for its 7 days after its item is deleted, or refused by the service, but is opened only from an item that shows as readable | The person was given it, as with Download | 2026-12-26 |
 | A40 | Of files larger than an eighth of the cache, only the newest is kept, beside the cache's room; for the rest, what was used longest ago goes first | One long recording pushed out nearly all else. Chromium and Firefox bound a single file at an eighth | 2026-12-26 |
 | A41 | A certificate that the system doesn't trust is refused, with no way round it in the app | A way round it would be used where it does harm; a private authority belongs in the system's own list | 2026-12-25 |
-| A42 | After a rename or a move, a line in the context's own view says so, with Undo, and Ctrl+Z works only while that line shows. One step back, no pop-up and no timer, and none for deleting | What Undo takes back must be in sight: an hour later it would have renamed a context that isn't on the screen | 2026-12-26 |
+| A42 | After a rename or a move, a line says so with Undo, in every view of the context and in Signals. Ctrl+Z takes back only while that line is in view; where it's scrolled away, the first press leads to it and the next takes back. One step back, no pop-up and no timer, and none for deleting | What Undo takes back must be in sight: an hour later it would have renamed a context that isn't on the screen | 2026-12-26 |
+| A43 | A video whose usual kinds this system can't play is said so before it's fetched, with the packages that help, and Play stays; only where it can't play at all is there no Play | Whether a file plays is known only from the file. Refusing it on a guess would take away what might work | 2026-12-26 |
+| A44 | "Open a copy" stands beside Download in a file's card, and beneath the facts of a picture or a PDF. A line beside it says that it's a copy, and that changes in it don't come back to Mikoshi | Beneath a PDF's pages it would take room for as long as a person reads. Who edits a copy and expects it back in Mikoshi loses work | 2026-12-26 |
+| A45 | Stages that were open as an ingest ends stay so until the person folds them or leaves. A click on a tree's row, and what is said above the tree, move no row | Nothing moves by itself under a person's pointer (N15) | 2026-12-26 |
 
 ## Answered
 

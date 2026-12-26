@@ -70,6 +70,12 @@ screens.
 - **At each wake, see that who waits has something running:** the lock's queue (`pgrep -af 'bounded\.sh'`)
   and each agent's last commit, beside what it last said (2026-12-23: an engineer sat an hour on a wait that couldn't
   end, seen once and taken for work).
+- **A resumed agent's shell starts in the lead's folder,** not in its own. Every brief names the folder by its full path and the
+  branch, and the lead's folder is never given to a builder: on 2026-12-26 two worked in it at once.
+- **Two branches that clash go in one after the other,** the second merging `origin/main` once the first is there. A branch that
+  carries another's commits, merged apart, looked like a clash to GitHub twice where git saw none.
+- **Only the lead edits [parity](parity.md), [questions](questions.md) and [README](README.md);** an author puts the words for them in
+  the journal's page.
 - **The lead's brief tells a reviewer** to build in a copy under the main folder's `.agent/scratch/`, started from there,
   so that `scripts/at-rest.sh` doesn't take it for the author's work.
 - **The lead keeps the pace** (Jaime, 2026-12-21): it watches efficiency and adjusts in small steps, each recorded in the
