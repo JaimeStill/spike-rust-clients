@@ -7,7 +7,7 @@ use crate::item::{Held, Shows};
 use crate::keeping::Keeping;
 use crate::paper::Paper;
 use crate::rules::Ruling;
-use crate::search::Went;
+use crate::search::{Texts, Went};
 use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
 use crate::signals::{self, Relay};
 use crate::upload::Adding;
@@ -66,6 +66,8 @@ pub(crate) enum Open {
     Help,
     /// The item with this in it, in place of the conversation.
     Item(Held),
+    /// A file that a search led to, by this text.
+    Found(Texts),
     /// A search that went like this.
     Search(Went),
     /// The filters of that search.
@@ -216,10 +218,13 @@ impl Client {
     pub(crate) fn new(options: Options, themes: Themes, adapter: &str) -> Self {
         let held = match options.open {
             Open::Item(held) => Some(held),
+            Open::Found(Texts::Record) => Some(Held::Strange),
+            Open::Found(_) => Some(Held::Word(None)),
             _ => None,
         };
         let went = match options.open {
             Open::Search(went) | Open::Filters(went) => Some(went),
+            Open::Found(texts) => Some(Went::Found(texts)),
             _ => None,
         };
         let ruling = match options.open {
@@ -239,6 +244,7 @@ impl Client {
         };
         let mut start = Start {
             location: held
+                .filter(|_| !matches!(options.open, Open::Found(_)))
                 .and_then(|_| Held::location())
                 .or_else(|| went?.location())
                 .or_else(|| match options.open {
@@ -283,7 +289,7 @@ impl Client {
             answer: Vec::new().into_iter(),
         };
         let opening: &[Asked] = match options.open {
-            Open::Nothing | Open::Item(_) | Open::Search(_) => &[],
+            Open::Nothing | Open::Item(_) | Open::Found(_) | Open::Search(_) => &[],
             Open::CutOff | Open::Unsent | Open::Gone => &[],
             Open::Chosen | Open::Checking | Open::Doubted | Open::Side | Open::Agent(_) => &[],
             Open::Signals(_) | Open::Events(_) => &[],
@@ -370,13 +376,23 @@ impl Client {
                 client.read_relay(relay);
                 client.ask(Asked::Begin(Task::Events));
             }
+            Open::Found(_) => {
+                client.screen.feed_mut().settle();
+                let found = match client.state().view() {
+                    View::Search(view) => view.found().and_then(|it| it.matches.found.first()),
+                    _ => None,
+                };
+                if let Some(at) = found.map(|it| InView::Match(it.text_sha256, it.item)) {
+                    client.click(&Focus::View(at));
+                }
+            }
             Open::Unsent | Open::Gone => client.leave_unsent(options.open == Open::Gone),
             _ => {}
         }
         if let Some(content) = held.and_then(Held::preview) {
             client.give(content);
         }
-        if let Some(Held::Ingest(ingest)) = held {
+        if let Some(Held::Ingest(ingest) | Held::Word(Some(ingest))) = held {
             let is_stages = |it: &Listen| matches!(it.source, Source::Stages(_));
             if let Some(listen) = client.state().listens().into_iter().find(is_stages) {
                 for heard in ingest.told() {

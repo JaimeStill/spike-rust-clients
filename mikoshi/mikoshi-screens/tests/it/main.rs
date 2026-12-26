@@ -2,6 +2,7 @@
 
 mod agents;
 mod allocated;
+mod card;
 mod chrome;
 mod decisions;
 mod focus;
