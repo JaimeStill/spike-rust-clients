@@ -38,6 +38,7 @@ pub struct Control<C> {
     pub is_stop: bool,
     /// Whether what a press on it asks for acts for the person and can't be taken back, as an approval. Then a press does nothing
     /// until it has stood where it is for as long as it takes to see it: one that comes sooner was for what stood there before.
+    /// A box that the person turned stands on: they saw it turn, and may turn it back at once.
     pub is_final: bool,
     /// What a person means by a press on it, as a number, where the same name may come to mean something else by itself, as a
     /// stop that becomes its start. With another number it is another control, and a press that was meant for the one before

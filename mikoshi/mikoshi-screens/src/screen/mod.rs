@@ -467,8 +467,9 @@ pub struct Screen<F> {
     has_trouble_come: bool,
     /// What the view said of itself in the last frame.
     was_in_place: InPlace,
-    /// Whether the person saw the line with Undo in the last frame, which its key asks. It is noted as that is painted.
-    sees_altered: Cell<bool>,
+    /// Which line with Undo the person saw in the last frame, by [its edition](State::altered_edition): its key asks by that of
+    /// the one that is there now, so that no other passes for it. It is noted as that is painted.
+    altered_seen: Cell<Option<u64>>,
     /// The field of the open dialog that the person is at.
     filling: Filling,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for, a person types on, or
@@ -536,7 +537,7 @@ impl<F: Feed> Screen<F> {
             came: None,
             has_trouble_come: false,
             was_in_place: InPlace::default(),
-            sees_altered: Cell::new(false),
+            altered_seen: Cell::default(),
             foot: None,
             filling: Filling::default(),
             refusal: Told::default(),
@@ -743,6 +744,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
         let window = ui.window();
+        self.altered_seen.set(None);
         self.ask_system(ui.backend);
         self.restyle(window.width());
         let theme = self.theme.clone();

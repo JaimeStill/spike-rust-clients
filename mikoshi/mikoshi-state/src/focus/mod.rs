@@ -482,6 +482,16 @@ impl State {
                 let draft = self.dialog()?.filter()?.drafts().get(*index);
                 draft.map(|it| format!("{} {} {}", it.field().name, it.op().as_str(), it.text()))
             }
+            // It is all that a person agrees to: that a context is called something else is other words for one rule, and yet
+            // they haven't read them.
+            Focus::View(InView::Always(call)) => {
+                let ask = self.shown_chat()?.numbered(*call)?;
+                Some(format!(
+                    "{} {}",
+                    self.always_label(ask),
+                    self.allows(*call)?
+                ))
+            }
             _ => None,
         };
         Some(node_id(&(command.meaning()?, on)).0)
@@ -759,8 +769,8 @@ pub(crate) fn path_label(path: &Path) -> String {
     }
 }
 
-/// The side pane's actions, in order.
-const PANE_TASKS: [Task; 5] = [
+/// The side pane's actions, in order: all that a context can have. The root has fewer.
+pub const PANE_TASKS: [Task; 5] = [
     Task::CreateContext,
     Task::RenameContext,
     Task::MoveContext,

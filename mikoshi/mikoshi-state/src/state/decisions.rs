@@ -283,10 +283,9 @@ impl State {
         }
     }
 
-    /// Whether the service lists the tool that a call of the session that shows is of. `None` where that isn't known.
+    /// Whether the service lists the tool that a call is of, as it was read last. `None` where it never was.
     pub fn lists_tool(&self, ask: &Pending) -> Option<bool> {
-        let on = self.shown_chat()?.asker(ask)?.context;
-        self.always.lists(ask, on)
+        self.always.lists(ask)
     }
 
     /// What the context is called that a call which shows names [as its target](Pending::target), or that a sub-agent of the

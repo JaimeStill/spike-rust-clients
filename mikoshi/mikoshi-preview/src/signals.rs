@@ -20,6 +20,8 @@ pub(crate) enum Relay {
     Over,
     /// The same, with one shown that was tried again.
     Retried,
+    /// The same, with one shown that was cancelled.
+    Cancelled,
     /// Much, until the relay couldn't be read any more.
     Lost,
     /// Much, until the read broke down.
@@ -51,6 +53,11 @@ impl Relay {
         let mut events = match self {
             Self::Unread | Self::Quiet => Vec::new(),
             Self::Many => many(),
+            Self::Cancelled => {
+                let mut events = busy();
+                events.extend(cancelled());
+                events
+            }
             _ => busy(),
         };
         events.sort_by(|one, other| one.at.cmp(&other.at));
@@ -75,10 +82,23 @@ impl Relay {
     pub fn chosen(self) -> Option<&'static str> {
         match self {
             Self::Over => Some("tape-7.ogg"),
+            Self::Cancelled => Some(CANCELLED),
             Self::Retried | Self::Lost => Some("ghost-tape-3.ogg"),
             _ => None,
         }
     }
+}
+
+const CANCELLED: &str =
+    "soundings of the northern approach, with every plate and all of its notes.pdf";
+
+/// A job that somebody cancelled as it ran.
+fn cancelled() -> Vec<Passed> {
+    let run = Run::new(12, CANCELLED, 53_000);
+    let mut events = vec![run.made(0), run.queued(100), run.started(400, 1)];
+    events.extend(run.work(400, 2));
+    events.push(run.bunrei(1_400, "cancelled", "bunrei", 9, "{}"));
+    events
 }
 
 /// So many jobs that not all are kept, a few of which were tried again.

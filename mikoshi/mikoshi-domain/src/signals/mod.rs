@@ -264,6 +264,7 @@ impl Flow {
             content: job.content(),
             start: job.start()?,
             is_from_its_middle: !job.was_queued(),
+            is_cancelled: job.is_cancelled(),
         })
     }
 
