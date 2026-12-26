@@ -1,0 +1,392 @@
+//! A recording in an item, as a person plays it: the card with Play, and the bar that takes its place. The player is the one
+//! that the client has, and plays to nobody.
+
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+use crate::support::{
+    self, Answers, Shown, go_to, open_at, press, rest, says, start, state, tab_to,
+};
+use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::kind::Kind;
+use mikoshi_domain::content::sound::{Event, Fault, LONGEST, Sound, State as Stands};
+use mikoshi_domain::error::Error;
+use mikoshi_domain::items::ItemDetail;
+use mikoshi_fixture::answers::{SHARE, item};
+use mikoshi_fixture::speaker::{Quiet, Then, Tone};
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::focus::InView;
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Heard, Request, Source};
+use mikoshi_state::settings::TextSize;
+use native_components::InPlayer;
+use native_contract::Driver;
+use native_core::error::Error as ServiceError;
+use native_frame::App;
+use native_interface::Key;
+use native_interface::aria::{Live, Role};
+use native_surface::Rect;
+use std::time::{Duration, Instant};
+
+const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
+const NAME: &str = "harbor-master-on-the-storm-of-1901-as-told-to-his-daughter.ogg";
+const SIZE: u64 = 3_228_201;
+const LONG: Duration = Duration::from_secs(235);
+const SOON: Duration = Duration::from_secs(10);
+const PLAY: Id = Id::View(InView::Play);
+const SAVE: Id = Id::View(InView::Save);
+const CARD: Id = Id::Region(Region::Card);
+const BAR: Id = Id::Player(InPlayer::Bar);
+const OWN: Id = Id::Player(InPlayer::Play);
+const PLACE: Id = Id::Player(InPlayer::Place);
+/// Each with the text at its usual size and at its largest.
+const SIZES: [(f32, f32); 4] = [
+    (1280.0, 720.0),
+    (390.0, 844.0),
+    (390.0, 420.0),
+    (320.0, 844.0),
+];
+
+fn answer(request: &Request) -> Option<Answer> {
+    let Request::Item(_) = request else {
+        return None;
+    };
+    let own = item(ITEM, NAME).replace("application/pdf", "audio/ogg");
+    let mut detail: ItemDetail = serde_json::from_str(&own).unwrap();
+    detail.item.size = SIZE;
+    detail.item.duration = Some(LONG);
+    Some(Answer::Item(Box::new(Ok(detail))))
+}
+
+fn hear(window: &mut Shown, heard: Heard) {
+    let mut listens = state(window).listens().into_iter();
+    let content = listens.find(|it| matches!(it.source, Source::Content(..)));
+    let state = &mut window.app_mut().app.feed_mut().state;
+    state.hear(&content.unwrap(), heard);
+    window.frame();
+}
+
+/// Nobody asked to play it yet.
+fn unasked(size: (f32, f32), text: TextSize) -> Shown {
+    opened(size, text, Preview::Playable(Kind::Audio))
+}
+
+/// The item, of which this is known before anybody asks.
+fn opened(size: (f32, f32), text: TextSize, preview: Preview) -> Shown {
+    let place = Location::read(&format!("/contexts/{SHARE}/items/{ITEM}"));
+    let mut begin = start(place, text);
+    begin.downloads = Some("/downloads".into());
+    let mut window = open_at(begin, answer as Answers, size);
+    hear(&mut window, Heard::Preview(preview));
+    rest(&mut window);
+    window
+}
+
+fn give(window: &mut Shown, sound: &Sound) {
+    hear(window, Heard::Preview(Preview::Sound(sound.clone())));
+}
+
+fn tone(speaker: Quiet) -> Sound {
+    Sound::new(Tone::new(LONG, Then::Ends), speaker).unwrap()
+}
+
+fn largest() -> TextSize {
+    *TextSize::ALL.last().unwrap()
+}
+
+fn until(what: &str, is_so: impl Fn() -> bool) {
+    let begun = Instant::now();
+    while !is_so() {
+        assert!(begun.elapsed() < SOON, "{what}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn card(window: &Shown) -> (String, Option<String>) {
+    let declared = |region| support::declared(window, region);
+    (
+        declared(Region::CardHead).unwrap(),
+        declared(Region::CardMore),
+    )
+}
+
+/// From Play to the bar nothing moves that a person may be about to press, whatever the room, and all of it is in the card.
+#[test]
+fn from_play_to_the_bar_the_card_stands_still_and_holds_it_all() {
+    for size in SIZES {
+        for text in [TextSize::default(), largest()] {
+            let case = format!("{size:?}, {text:?}");
+            let mut window = unasked((size.0, 2_400.0), text);
+            let places = |window: &Shown| {
+                let whole = |id| support::whole(window, id);
+                [whole(&CARD), whole(&SAVE)]
+            };
+            let before = places(&window);
+            let play = support::whole(&window, &PLAY);
+            assert_eq!(card(&window).0, "Recording", "{case}");
+            assert_eq!(
+                card(&window).1.as_deref(),
+                Some("Play fetches all of it first: 3.2\u{a0}MB."),
+                "{case}"
+            );
+            assert!(says(&window, "Play") && says(&window, "Download"), "{case}");
+            let name = window.app().page().find(&PLAY).unwrap().name;
+            assert_eq!(name, format!("Play {NAME}"));
+            let theme = window.app().app.theme().clone();
+            let filled = theme.primary.solid;
+            let is_filled = |window: &Shown, place: Rect| {
+                let mut marks = window.app().marks().iter();
+                marks.any(|it| {
+                    matches!(it, native_contract::Mark::Fill(at, ink) if *at == place && *ink == filled)
+                })
+            };
+            assert!(is_filled(&window, play), "{case}: Play is the first");
+            let save = support::whole(&window, &SAVE);
+            assert!(!is_filled(&window, save), "{case}: Download is another");
+
+            window.click(play.center());
+            assert_eq!(card(&window).0, "Fetching the recording", "{case}");
+            hear(&mut window, Heard::Read(1_210_000));
+            assert!(says(&window, "1.2\u{a0}MB of 3.2\u{a0}MB."), "{case}");
+            assert!(says(&window, "Stop"), "{case}");
+            assert_eq!(places(&window), before, "{case}: as it comes");
+            hear(&mut window, Heard::Read(SIZE));
+            assert_eq!(places(&window), before, "{case}: as it is opened");
+            support::apart(&window, &case);
+
+            give(&mut window, &tone(Quiet::still()));
+            window.frame();
+            assert_eq!(places(&window), before, "{case}: once it plays");
+            assert!(support::is_gone(&window, &PLAY), "{case}");
+            let bar = support::whole(&window, &BAR);
+            let [card, save] = places(&window);
+            let is_in = bar.left >= card.left && bar.right <= card.right;
+            assert!(
+                is_in && bar.bottom < save.top,
+                "{case}: {bar:?} in {card:?}"
+            );
+            assert!(
+                bar.top >= play.top - play.height(),
+                "{case}: in Play's place"
+            );
+            support::apart(&window, &case);
+        }
+    }
+}
+
+/// The second press of a double click on Play lands where the bar comes, and is for nothing on it: also where the sound was
+/// kept and comes at once. A press after that is for the bar.
+#[test]
+fn a_double_click_on_play_plays_it_from_its_start() {
+    for size in [SIZES[0], SIZES[1]] {
+        let mut window = unasked(size, TextSize::default());
+        let at = support::whole(&window, &PLAY).center();
+        window.click(at);
+        let sound = tone(Quiet::still());
+        give(&mut window, &sound);
+        // Whatever of the bar is there.
+        for part in [OWN, PLACE] {
+            let on = support::whole(&window, &part);
+            let on = native_surface::Point::new(on.left + on.width() * 0.6, on.center().y);
+            window.click(on);
+            let now = sound.now();
+            let is_begun = now.state == Stands::Playing && now.place < SOON;
+            assert!(is_begun, "{size:?}, {part:?}: {now:?}");
+        }
+        for _ in 0..60 {
+            window.frame();
+        }
+        window.click(support::whole(&window, &OWN).center());
+        assert_eq!(sound.now().state, Stands::Paused, "{size:?}");
+    }
+}
+
+/// By the keyboard alone, in a low window at the largest text too: the focus goes from Play to the bar's own as that comes, and
+/// what stops, seeks, silences and goes on is by the keys of buttons and sliders.
+#[test]
+fn it_is_played_by_the_keyboard_alone() {
+    for size in SIZES {
+        for text in [TextSize::default(), largest()] {
+            let case = format!("{size:?}, {text:?}");
+            let mut window = unasked(size, text);
+            tab_to(&mut window, &PLAY);
+            support::in_view(&window, &PLAY);
+            press(&mut window, Key::Enter);
+            assert_eq!(window.app().focus(), Some(&PLAY), "{case}: it is Stop now");
+            let sound = tone(Quiet::still());
+            give(&mut window, &sound);
+            window.frame();
+            assert_eq!(window.app().focus(), Some(&OWN), "{case}");
+            // A key as quick as the second press of a double click would be for nothing.
+            for _ in 0..60 {
+                window.frame();
+            }
+            window.key(Key::Space, native_interface::Modifiers::NONE, true);
+            window.key(Key::Space, native_interface::Modifiers::NONE, false);
+            window.frame();
+            assert_eq!(sound.now().state, Stands::Paused, "{case}");
+            rest(&mut window);
+            support::in_view(&window, &OWN);
+            tab_to(&mut window, &PLACE);
+            support::in_view(&window, &PLACE);
+            press(&mut window, Key::Right);
+            press(&mut window, Key::PageUp);
+            until(&case, || sound.now().place.as_secs() == 35);
+            tab_to(&mut window, &Id::Player(InPlayer::Mute));
+            press(&mut window, Key::Enter);
+            until(&case, || sound.now().volume == 0.0);
+            go_to(&mut window, &OWN);
+            press_still(&mut window, Key::Enter);
+            assert_eq!(sound.now().state, Stands::Playing, "{case}");
+        }
+    }
+}
+
+/// While it plays there is always a next frame, so the window doesn't rest.
+fn press_still(window: &mut Shown, key: Key) {
+    window.press(key, native_interface::Modifiers::NONE);
+}
+
+/// What stands still costs nothing: no frame is asked for before it plays, paused, at its end, nor once it has stopped.
+#[test]
+fn what_doesn_t_play_asks_for_no_frames() {
+    let mut window = unasked(SIZES[0], TextSize::default());
+    assert!(window.is_resting());
+    window.click(support::whole(&window, &PLAY).center());
+    let sound = tone(Quiet::still());
+    give(&mut window, &sound);
+    for _ in 0..30 {
+        window.frame();
+    }
+    assert!(!window.is_resting(), "it plays");
+    window.click(support::whole(&window, &OWN).center());
+    assert_eq!(sound.now().state, Stands::Paused);
+    rest(&mut window);
+    assert!(window.is_resting());
+
+    for (then, speaker) in [
+        (Then::Ends, Quiet::instant()),
+        (Then::Fails, Quiet::instant()),
+        (Then::Ends, Quiet::refusing(Fault::NoServer)),
+    ] {
+        let mut window = unasked(SIZES[1], TextSize::default());
+        window.click(support::whole(&window, &PLAY).center());
+        let sound = Sound::new(Tone::new(LONG, then), speaker).unwrap();
+        give(&mut window, &sound);
+        until("it goes on", || sound.now().state != Stands::Playing);
+        rest(&mut window);
+        assert!(window.is_resting(), "{:?}", sound.now());
+    }
+}
+
+/// What a tool hears, and what a person sees: how much is here, in quarters; that it plays by its button and its place; where
+/// it ended or stopped, once; and nothing as the place moves.
+#[test]
+fn a_tool_hears_how_it_stands_and_not_each_moment() {
+    let mut window = unasked(SIZES[1], TextSize::default());
+    let more = Id::Region(Region::CardMore);
+    let told = |window: &Shown, id: &Id| {
+        let own = support::heard(window, id).unwrap();
+        let name = own.label.as_deref().unwrap_or_default().to_owned();
+        (own.role, name, own.live)
+    };
+    assert_eq!(told(&window, &more).2, None);
+    window.click(support::whole(&window, &PLAY).center());
+    for (read, said) in [
+        (10_000, "The file has 3.2\u{a0}MB."),
+        (900_000, "A quarter of 3.2\u{a0}MB is here."),
+        (1_100_000, "A quarter of 3.2\u{a0}MB is here."),
+        (SIZE, "All 3.2\u{a0}MB are here. Opening\u{2026}"),
+    ] {
+        hear(&mut window, Heard::Read(read));
+        let own = told(&window, &more);
+        assert_eq!((own.0, &*own.1), (Role::Status, said));
+    }
+    let sound = tone(Quiet::still());
+    give(&mut window, &sound);
+    assert!(support::is_gone(&window, &more), "the bar says the rest");
+    assert_eq!(told(&window, &OWN).1, "Pause");
+    let place = support::heard(&window, &PLACE).unwrap();
+    assert_eq!((place.role, place.live), (Role::Slider, None));
+    let said = place.value.as_deref().unwrap_or_default().to_owned();
+    assert!(said.ends_with("of 3 minutes 55 seconds"), "{said}");
+    let before = window.app().app.said().map(str::to_owned);
+    for _ in 0..30 {
+        window.frame();
+    }
+    assert_eq!(window.app().app.said().map(str::to_owned), before);
+
+    for event in [Event::Ended, Event::Failed(Fault::ServerGone)] {
+        let mut listens = state(&window).listens().into_iter();
+        let own = listens.find(|it| matches!(it.source, Source::Sound(_)));
+        let state = &mut window.app_mut().app.feed_mut().state;
+        state.hear(&own.unwrap(), Heard::Sound(event));
+        window.frame();
+        let said = window.app().app.said().unwrap_or_default().to_owned();
+        assert!(said.contains(NAME), "{event:?}: {said}");
+    }
+}
+
+/// Each reason in words of the client's own, with what helps: Play once more, or Download. A file that can't play has no Play.
+#[test]
+fn what_went_wrong_says_why_and_what_helps() {
+    for size in [SIZES[0], SIZES[1]] {
+        // It didn't come.
+        let mut window = unasked(size, TextSize::default());
+        window.click(support::whole(&window, &PLAY).center());
+        let lost = Error::Service(ServiceError::Network("connection reset".to_owned()));
+        hear(&mut window, Heard::Failed(lost.clone()));
+        rest(&mut window);
+        let (head, more) = card(&window);
+        assert_eq!(head, "This recording couldn\u{2019}t be played");
+        assert_eq!(more, Some(lost.to_string()));
+        let own = support::heard(&window, &Id::Region(Region::CardMore)).unwrap();
+        assert_eq!((own.role, own.live), (Role::Alert, Some(Live::Assertive)));
+        assert!(says(&window, "Try again"));
+
+        for (then, speaker, head, more, again) in [
+            (
+                Then::Ends,
+                Quiet::refusing(Fault::NoServer),
+                "No sound can be heard",
+                "There is no sound server. Press Play to try again.",
+                true,
+            ),
+            (
+                Then::Fails,
+                Quiet::instant(),
+                "The recording stopped",
+                "The file is damaged. Download it to open it in another program.",
+                false,
+            ),
+        ] {
+            let mut window = unasked(size, TextSize::default());
+            window.click(support::whole(&window, &PLAY).center());
+            let sound = Sound::new(Tone::new(LONG, then), speaker).unwrap();
+            give(&mut window, &sound);
+            until("no fault", || {
+                matches!(sound.now().state, Stands::Failed(_))
+            });
+            rest(&mut window);
+            assert_eq!(card(&window), (head.to_owned(), Some(more.to_owned())));
+            assert!(says(&window, more), "{size:?}: {more}");
+            let own = window.app().page().find(&OWN).unwrap();
+            assert_eq!(own.refused.is_none(), again, "{size:?}: {own:?}");
+            support::apart(&window, head);
+        }
+
+        for (why, more) in [
+            (Fault::Codec(Some("AAC")), "AAC isn't played."),
+            (Fault::TooLong, "The file is too large."),
+        ] {
+            let refused = Preview::Unshown(Some(why.to_string()));
+            let window = opened(size, TextSize::default(), refused);
+            let (head, said) = card(&window);
+            assert_eq!(head, "This recording can\u{2019}t be played");
+            let said = said.unwrap();
+            assert!(said.starts_with(more), "{said}");
+            assert!(support::is_gone(&window, &PLAY) && support::is_gone(&window, &BAR));
+            support::whole(&window, &SAVE);
+        }
+    }
+    const { assert!(SIZE < LONGEST) };
+}
