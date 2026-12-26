@@ -54,13 +54,15 @@ call over it went 273 px down, to the conversation's end. A list keeps no room f
 
 **Seeds 147 and 174 have one cause:** both fail with the one line `next.turned.asks.leave()` put back in `places.rs` for `Turned::default()`, and both pass here.
 
-**The walk's counts.** None of 100 to 399 fails. @@N@@ The stress test's least counts, 30 and 200, say only that the walk isn't
+**The walk's counts.** None of 100 to 399 fails, in release, with m3-unseen taken in: over those it chooses 54 times and presses for nothing
+381 times. The stress test's least counts, 30 and 200, say only that the walk isn't
 empty.
 
 **Planted faults,** each seen: the turned calls kept as a person comes back; a refusal not seen; the call brought a frame late; `fit` never;
 as much of the title as the end of a view shows; a press, and a key, on what is gone counted as elsewhere; an answer of somebody else's taken for
 the person's; a call moved by anything still standing; no time at all; a view that drifts by a point each frame; what is gone going at once; what comes into view
-taken as having stood. Two were seen by nothing at first: a side come back to by a key alone, which is no press that `turn()` waits for, and the title in a
+taken as having stood. After the review: any point of a control as seen, any scroll as an excuse, a view that grows by half a point each frame,
+and a line of a call as one that is read. Two were seen by nothing at first: a side come back to by a key alone, which is no press that `turn()` waits for, and the title in a
 lower window.
 
 **Left:** Tab within 0.3 s of a press doesn't bring what it goes to into view, nor later (`is_pressed` in `list/rows.rs`). "Always allow" looks disabled
