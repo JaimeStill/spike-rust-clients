@@ -1,6 +1,6 @@
 # 0017: Opening a copy in a person's own program
 
-State: Built beneath the screen, 2026-12-26 (m3-open-copy), and proposed until Jaime has read it. The card's button comes after.
+State: Built beneath the screen, 2026-12-26 (m3-open-copy), and proposed until Jaime has read it. The button came with m3-open-button, and isn't there on a phone, which opens nothing yet.
 It was run on Linux alone, over a bus with a made-up portal; what stands here of macOS and Windows is compiled and read in
 their documentation, and nobody has seen it.
 
