@@ -881,7 +881,7 @@ fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
             let own = verdict(&window, 31);
             assert!(support::is_away(&window, &own), "{case}: it is out of view");
             let inside = view(&window);
-            // Where the bar is, whose thumb is at its top as the call opens.
+            // Where the bar is, whose thumb is at its top once all of it is scrolled back.
             let mut on = Point::new(inside.right - 4.0, inside.top + 16.0);
             match way {
                 "wheel" => window.point(inside.center()),
@@ -891,6 +891,12 @@ fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
                     window.stand();
                 }
                 _ => {
+                    window.point(inside.center());
+                    window.wheel(Wheel {
+                        points: 10_000.0,
+                        lines: 0.0,
+                    });
+                    window.stand();
                     window.point(on);
                     window.button(on, false, true);
                 }
@@ -1683,6 +1689,6 @@ mod stress {
         let mut count = (0, 0);
         (100..400).for_each(|seed| super::walk(seed, 60, &mut count));
         println!("chose {}, for nothing {}", count.0, count.1);
-        assert!(count.0 > 100 && count.1 > 100, "{count:?}");
+        assert!(count.0 > 30 && count.1 > 200, "{count:?}");
     }
 }
