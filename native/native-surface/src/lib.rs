@@ -69,5 +69,5 @@ pub use input::{Drag, Event, Input, Own, Wheel};
 pub use path::{FillRule, Outline, Paint, Path, Segment, Stroke};
 pub use picking::{Ask, AskId, Picking};
 pub use picture::{Level, Picture};
-pub use text::{Family, Generic, Job, Laid, Line, Shaped, Style, Weight};
+pub use text::{Family, Generic, Job, Laid, Line, Shaped, Style, TextAlign, Weight};
 pub use typing::{caret_after, taken_back, text_place};

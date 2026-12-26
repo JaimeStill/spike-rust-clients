@@ -2,6 +2,7 @@
 
 use std::num::{NonZeroU16, NonZeroU64};
 
+use mikoshi_domain::content::Preview;
 use mikoshi_domain::signals::Job;
 
 use super::{Control, InView, path_label};
@@ -33,10 +34,17 @@ impl State {
                 controls.extend([InView::PageNumber, InView::NextPage]);
             }
             View::Item(view) => {
-                controls.extend([InView::Delete, InView::Stages, InView::Retry]);
                 // Beneath a PDF there is a line that stays, with what there is to do of it.
                 let is_pdf = self.pdf().is_some();
-                controls.extend((!is_pdf).then_some(InView::Save));
+                let content = view.content().and_then(|it| it.shown().shown());
+                // What can't be shown is handed over first, and what is known of its ingest stands beneath that.
+                controls.push(InView::Delete);
+                if content.is_some_and(Preview::is_unshown) {
+                    controls.extend([InView::Save, InView::Stages, InView::Retry]);
+                } else {
+                    controls.extend([InView::Stages, InView::Retry]);
+                    controls.extend((!is_pdf).then_some(InView::Save));
+                }
                 controls.push(InView::Reload);
                 controls.extend([InView::Fetch, InView::FetchBelow, InView::SaveBelow]);
                 let leads = view.leads().into_iter().map(|(lead, _)| lead);
@@ -255,14 +263,10 @@ impl State {
                 let mut found = found.filter(|it| (it.text_sha256, it.item) == (*text, *item));
                 let found = found.next()?;
                 let name = found.name.clone().unwrap_or_else(|| item.to_string());
-                let context = self.selected();
-                self.link(
-                    name,
-                    Location::Item {
-                        context,
-                        item: *item,
-                    },
-                )
+                Control {
+                    label: name,
+                    kind: Kind::Link(self.offer(Command::OpenMatch(*text, *item))),
+                }
             }
             _ => return None,
         })

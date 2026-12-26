@@ -223,8 +223,8 @@ impl<F: Feed> Screen<F> {
     pub(super) fn short(&self, id: &Id) -> Option<&'static str> {
         let state = self.feed.state();
         let control = match id {
-            // The item's name stands over its pages.
-            Id::View(InView::Save) if self.pdf().is_some() => {
+            // The item's name stands over its pages, and over the card.
+            Id::View(InView::Save) if self.pdf().is_some() || self.has_card() => {
                 return Some(if self.is_saving() {
                     "Stop saving"
                 } else {

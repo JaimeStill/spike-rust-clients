@@ -44,6 +44,11 @@ impl<L> History<L> {
         Some(to)
     }
 
+    /// The place just behind.
+    pub fn last(&self) -> Option<&L> {
+        self.behind.last()
+    }
+
     /// The places up to `reach` steps away, each way.
     pub fn near(&self, reach: usize) -> impl Iterator<Item = &L> {
         let near = |places: &'_ [L]| places.len().saturating_sub(reach);

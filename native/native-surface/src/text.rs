@@ -175,6 +175,16 @@ impl Style {
     }
 }
 
+/// Where the lines of a text stand beside each other: CSS's `text-align`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TextAlign {
+    /// Each begins where the text does.
+    #[default]
+    Start,
+    /// Each stands in the middle of the widest, without the spaces that hang beyond its end.
+    Center,
+}
+
 /// A text to lay out.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Job {
@@ -184,6 +194,9 @@ pub struct Job {
     pub styles: Vec<(Range<usize>, Style)>,
     /// What lines are broken to fit, or infinity.
     pub width: f32,
+    /// Where its lines stand beside each other. A text is as wide as its widest line however they do, so whoever has more
+    /// room than that says where the text stands in it.
+    pub align: TextAlign,
 }
 
 impl Job {
@@ -194,6 +207,7 @@ impl Job {
             styles: vec![(0..text.len(), style)],
             text,
             width: f32::INFINITY,
+            align: TextAlign::Start,
         }
     }
 

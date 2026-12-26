@@ -14,6 +14,7 @@
 
 mod answers;
 mod body;
+mod card;
 mod controls;
 mod decisions;
 mod dialog;
@@ -199,6 +200,20 @@ pub enum Region {
     Origin,
     /// What is said of that, by its row there and its place in the row. The first of a row names it.
     OriginRow(usize, usize),
+    /// What says of an item that can't be shown what it is, and hands it over.
+    Card,
+    /// What it is.
+    CardHead,
+    /// What there is to do about it.
+    CardMore,
+    /// Which search led a person to that item.
+    FoundBy,
+    /// Whose words the passage has.
+    AsRead,
+    /// The passage of it that the search found.
+    Passage,
+    /// What the reading of the item left out, or still has to do.
+    Unwhole,
     /// The picture in the item that shows.
     Picture,
     /// The pages of the PDF in it, as one: a tool can read none of them.

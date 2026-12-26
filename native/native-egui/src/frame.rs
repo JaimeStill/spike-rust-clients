@@ -18,7 +18,7 @@ use native_interface::aria::NodeId;
 use native_surface::adapter::{Update, accesskit_id};
 use native_surface::{
     Backend, Color, Doing, Edited, Field, Job, Laid, Paint, Path, Picture, Point, Rect, Shape,
-    WebAddress, caret_after, text_place,
+    TextAlign, WebAddress, caret_after, text_place,
 };
 use std::rc::Rc;
 use std::sync::Arc;
@@ -335,7 +335,10 @@ impl Backend for Frame<'_> {
                     section.format.line_height = Some(line);
                 }
                 let whole = lines::whole(ui.ctx(), whole);
-                lines::held(&lines::broken(ui.ctx(), &whole, room).0, room)
+                lines::held(
+                    &lines::broken(ui.ctx(), &whole, room, TextAlign::Start).0,
+                    room,
+                )
             };
             let mut alone = |ui: &Ui, text: &dyn TextBuffer, _room: f32| {
                 let (text, font) = (text.as_str().to_owned(), font.clone());

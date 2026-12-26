@@ -12,7 +12,7 @@ use crate::entry::{Entry, Listed, Unreadable, rows};
 use crate::error::{Error, numbered_in};
 use crate::filter::{Condition, Field, FieldKind, Op};
 use crate::id::{ContextId, ItemId};
-use crate::occurrence::Occurrence;
+use crate::occurrence::{Occurrence, SourceKind};
 use crate::phrase::{Phrase, collapsed};
 use crate::word::words;
 
@@ -316,6 +316,8 @@ pub struct Match {
     pub text_sha256: Sha256,
     /// The part of the text around the query.
     pub snippet: String,
+    /// The source of the text in the item.
+    pub source: SourceKind,
 }
 
 /// An [`Answer`] as a list of results.
@@ -352,11 +354,13 @@ impl Answer {
             let room = MOST - found.len();
             let snippet = snippet(&hit.text, &phrase);
             for item in items.into_iter().take(room) {
+                let sources = hit.occurrences.iter().filter(|it| it.item == item);
                 found.push(Match {
                     item,
                     name: names.get(&item).map(|&name| name.clone()),
                     text_sha256: hit.text_sha256,
                     snippet: snippet.clone(),
+                    source: SourceKind::told(sources.map(|it| &it.source)),
                 });
             }
         }

@@ -5,6 +5,7 @@ mod reading;
 mod adrift;
 mod arriving;
 mod away;
+mod buttons;
 mod choice;
 mod contract;
 mod copying;

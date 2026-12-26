@@ -5,21 +5,29 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 | # | Question | Default | Asked |
 |---|----------|---------|-------|
 | A15 | Should the app open a location given from outside, such as a link of the web client's or one handed to a copy that is running? The browser gives the web client that | Not yet: a location comes from inside the app, or from where it was left | 2026-12-22 |
-| A16 | May the helper use a system's own `fdkaac` for AAC? Fraunhofer's license isn't GPL, and grants no patents; we ship none of it | Yes | 2026-12-23 |
-| A17 | What does a video show whose sound can't be played? | The picture, with a note | 2026-12-23 |
-| A18 | When is audio or video fetched? The service gives no byte ranges, so a file is here whole before a seek works, as in the web client | On Play, up to 1 GB; a larger one is saved | 2026-12-23 |
-| A19 | Is video on macOS and Windows part of M3? It is a slice for each, by the system's own player, and untried | No: sound plays there, and a video is saved | 2026-12-23 |
 | A20 | What does a dropped folder do? | It is refused, with a short reason: a large one is easily dropped by mistake | 2026-12-23 |
 | A21 | Are dropped files listed first, and sent once the person says "Upload N files"? The web client sends them at once, as files that were picked are sent here | Yes: a drop is easily an accident, and a list that was cut short can name another real file ([0013](../docs/decisions/0013-files-in.md)) | 2026-12-23 |
 | A22 | How long may a double click take? Here the second press comes within 0.3 s, as in egui. GTK 4 gives it 0.4 by default and Windows 0.5, and a person can set it longer. A slower double click on an option still presses what stands beneath | 0.3 s, as it was: longer also makes two clicks meant apart into one, such as a Send soon after a choice over it | 2026-12-25 |
 | A23 | What is a press for that lands on what is told over the page, such as why something couldn't be done? It lies over nothing that can be pressed where there is room; in a small window with the largest text there may be none | It is for what is told, which the person sees there: that goes, and nothing beneath it is pressed | 2026-12-25 |
 | A24 | Does the second press of a double click on Stop send the draft, where Send has come there by then? By your 120 ms alone it would from then on, until the 0.3 s of a double click | No, nor does one on Send stop the answer: nobody means both by one double click, and a message can't be taken back. This is the lead's reading of your rule, for you to undo. Two clicks further apart act as they did | 2026-12-25 |
-| A25 | How does a PDF show in its first form? The web client hands it to the browser's own viewer, which has a zoom, a search, and text to select | Its pages under each other, as wide as the pane and at most 125 % of their size on paper; no zoom, no search, no selecting. Download is always beside it, for another program ([0016](../docs/decisions/0016-pdf.md)). **What a tester found:** at 390 wide nobody would read an A4 page so, for its letters are about 4 points high; 412 pages are 12,000 notches of the wheel; a file that is opened again after a restart starts at page 1; nothing can be searched or quoted. **The least remedy:** one larger step, of twice the pane's width, moved sideways as well, by a button on the line beneath, Ctrl with plus and minus, and a pinch; and the page's number on that line as a field that goes to a page. Two slices: the field, small (a list goes to a row already); the step, middling, since no list here moves sideways yet and none hears a pinch | 2026-12-25 |
 | A26 | How large a PDF loads by itself? By your rule for texts, at or below a size it loads, and above it the person chooses | Up to 32 MB by itself, up to 64 by "Load the content", and above that the file alone, as for pictures: its bytes lie on the disk, where a text's take many times their size in memory | 2026-12-25 |
 | A27 | Where do the page's number and Download stand? Every other item has its download over what it holds | On a line beneath the pages that stays in view, since thousands of pages scroll by. In a low window it stands over the pages and all of it scrolls as one | 2026-12-25 |
 
 
 ## Answered
+
+Answered by Jaime on 2026-12-25:
+
+- **How a file looks that Mikoshi can't show,** such as a Word document. Of three drawings (the file, with Open in another program and
+  Download; the text that Mikoshi read; the passage that brought the person): "Why not a hybrid of A and B? I like the view of A, with
+  enhanced detail from B included." So the file's own view stands, and what Mikoshi read stands with it, named as its reading. No route
+  gives an app an item's whole text yet (S21 in [mikoshi](mikoshi.md)), so the file's view is built first, whole without the text.
+- **A25, a zoom and a way to a page by its number, for a PDF:** yes. Until then a page is as wide as the pane and at most 125 % of its size
+  on paper ([0016](../docs/decisions/0016-pdf.md)). A tester found that at 390 wide an A4 page's letters are about 4 points high, and that
+  412 pages are 12,000 notches of the wheel. Searching and selecting come later.
+- **A16 to A19, playing sound and video:** the defaults stand. The helper may use a system's own `fdkaac` for AAC, whose license isn't the
+  GPL and grants no patents, and we ship none of it. A video whose sound can't be played shows its picture, with a note. A file is fetched on
+  Play, up to 1 GB, and a larger one is only saved. On macOS and Windows sound plays, and a video is saved, in M3.
 
 - **A14: may the video helper on Linux use a system's own FFmpeg that was built with GPL parts?** (Jaime, 2026-12-23.) Yes.
   On Linux we standardize on the system's own components, installed apart from the app, with guidance to see that each
