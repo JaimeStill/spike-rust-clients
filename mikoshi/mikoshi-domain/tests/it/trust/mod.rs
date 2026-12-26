@@ -100,11 +100,7 @@ impl Private {
         assert_eq!(item.item.name, "a.pdf");
     }
 
-    /// The error of a read by `client`, which sent nothing after its handshake.
-    fn refusal(&self, client: &Client) -> (Distrust, Error) {
-        self.refusal_of(&self.relay, client)
-    }
-
+    /// The error of a read by `client`, which sent nothing after its handshake. Nobody has read through `relay` before.
     fn refusal_of(&self, relay: &Relay, client: &Client) -> (Distrust, Error) {
         _ = self.service.arrived();
         let contexts = Contexts::new(client.clone());
@@ -186,7 +182,7 @@ impl Private {
 #[test]
 fn an_authority_that_the_system_does_not_trust_is_refused_and_nothing_is_asked() {
     let private = Private::new(Authority::new());
-    let (why, error) = private.refusal(&private.client());
+    let (why, error) = private.refusal_of(&private.relay, &private.client());
     assert_eq!(why, Distrust::UnknownAuthority);
     let told = error.to_string();
     let again = told.contains("start this client again");
@@ -235,22 +231,31 @@ fn an_authority_in_the_store_of_this_process_is_trusted_and_a_wrong_certificate_
 fn an_authority_that_the_system_comes_to_trust_is_read_until_it_is_taken_out_again() {
     store::is_a_runners();
     let private = Private::new(Authority::new());
-    let before = private.client();
-    assert_eq!(private.refusal(&before).0, Distrust::UnknownAuthority);
+    // Each has a relay of its own, which counts what it alone was sent.
+    let show = || {
+        Relay::new(
+            private.service.address(),
+            private.authority.sign(HOST, Valid::Now),
+        )
+    };
+    let first = show();
+    let before = reader(&first);
+    let refused = private.refusal_of(&first, &before).0;
+    assert_eq!(refused, Distrust::UnknownAuthority);
 
     let trusted = store::Trusted::add(&private.authority);
     private.is_read_and_what_is_wrong_is_refused();
     private.comes_back_once_the_certificate_is_renewed();
     // A client that was there before is why a person is told to start it again on Linux, and only there.
     if TRUST_IS_READ_ONCE {
-        assert_eq!(private.refusal(&before).0, Distrust::UnknownAuthority);
+        let refused = private.refusal_of(&first, &before).0;
+        assert_eq!(refused, Distrust::UnknownAuthority);
     } else {
         private.reads(&before);
     }
 
     drop(trusted);
-    assert_eq!(
-        private.refusal(&private.client()).0,
-        Distrust::UnknownAuthority
-    );
+    let last = show();
+    let refused = private.refusal_of(&last, &reader(&last)).0;
+    assert_eq!(refused, Distrust::UnknownAuthority);
 }
