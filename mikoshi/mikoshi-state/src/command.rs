@@ -3,7 +3,7 @@
 use std::fmt;
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mikoshi_domain::chat::{Decided, NewMessage, Pending};
 use mikoshi_domain::content::pdf::Sight;
@@ -156,6 +156,8 @@ pub enum Command {
     SeePages(Sight, Instant),
     /// Draw this page of the PDF again, which couldn't be drawn.
     TryPage(usize),
+    /// Do this with the sound of the item that shows.
+    Sound(Playing),
     /// Show the stages of the item's ingest, or hide them.
     ShowStages(bool),
     /// Show this job of the signal flow from now on, in place of the latest.
@@ -259,6 +261,7 @@ impl Command {
             | Self::StopFetching
             | Self::SeePages(..)
             | Self::TryPage(_)
+            | Self::Sound(_)
             | Self::ShowStages(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
@@ -327,6 +330,7 @@ impl Command {
             Self::SeePages(..) => node_id(&kind),
             // Another page may be the one that is read by then.
             Self::TryPage(page) => node_id(&(kind, page)),
+            Self::Sound(playing) => node_id(&(kind, std::mem::discriminant(playing))),
             // The stages open and close by themselves too.
             Self::SetWide(way) | Self::ShowStages(way) => node_id(&(kind, way)),
             Self::Expand(tree, context)
@@ -363,7 +367,11 @@ impl Command {
     /// going. Every command answers, so a new one decides.
     pub fn stops(&self) -> bool {
         match self {
-            Self::Stop(_) | Self::Pause(_) | Self::StopFetching | Self::StopSaving(_) => true,
+            Self::Stop(_)
+            | Self::Pause(_)
+            | Self::StopFetching
+            | Self::StopSaving(_)
+            | Self::Sound(Playing::Pause) => true,
             Self::Change(_)
             | Self::Undo
             | Self::Say(..)
@@ -423,12 +431,28 @@ impl Command {
             | Self::Fetch
             | Self::SeePages(..)
             | Self::TryPage(_)
+            | Self::Sound(_)
             | Self::ShowStages(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Save(..) => false,
         }
     }
+}
+
+/// What a person does with a sound.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Playing {
+    /// Fetch it where it isn't here yet, and play it: on from its place, or from the beginning after its end.
+    Play,
+    /// Stop at its place.
+    Pause,
+    /// Go to this place, playing or paused as it is.
+    Seek(Duration),
+    /// Make it this loud, from 0 to 1, and every sound after it. It ends a mute.
+    Volume(f32),
+    /// Silence it, and every sound after it, or give them back how loud they were.
+    Mute(bool),
 }
 
 /// What the system's own dialog is to ask a person for.

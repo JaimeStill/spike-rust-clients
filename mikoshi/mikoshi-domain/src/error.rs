@@ -12,6 +12,7 @@ use native_core::error::Error as ServiceError;
 use native_core::problem::Problem;
 
 use crate::content::pdf::PageError;
+use crate::content::sound::Fault;
 use crate::items::IngestState;
 
 /// Why an operation did nothing, or gave no answer.
@@ -38,6 +39,8 @@ pub enum Error {
     },
     /// A PDF that couldn't be opened now, and may be another time.
     Undrawn(PageError),
+    /// A sound that couldn't be opened now, and may be another time.
+    Unplayed(Fault),
     /// Anything else between the call and its answer, the service's other refusals among them.
     Service(ServiceError),
 }
@@ -196,6 +199,7 @@ impl fmt::Display for Error {
                 write!(f, "An ingest that is {} can't be retried.", state.as_str())
             }
             Self::Undrawn(why) => why.fmt(f),
+            Self::Unplayed(why) => f.write_str(&sentence(&why.to_string())),
             Self::Service(error) => f.write_str(&told(error)),
         }
     }

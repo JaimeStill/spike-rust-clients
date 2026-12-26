@@ -3,9 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::pdf::{PageError, Pdf, Sight};
+use mikoshi_domain::content::sound::{Event, Sound};
 use mikoshi_domain::content::{Asked, Part, Preview};
-use mikoshi_domain::error::Error;
+use mikoshi_domain::error::{Error, sentence};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::ItemId;
 use mikoshi_domain::items::{Item, ItemType};
@@ -16,7 +18,7 @@ use native_http::file::safe_name;
 use super::ended::How;
 use super::fresh::Topic;
 use super::{Live, State};
-use crate::command::{Command, Pick, Refusal};
+use crate::command::{Command, Pick, Playing, Refusal};
 use crate::kit::load::Load;
 use crate::kit::notices::Notice;
 use crate::location::Location;
@@ -53,6 +55,30 @@ impl Save {
     /// How many of its [bytes](Item::size) have come.
     pub fn written(&self) -> u64 {
         self.written
+    }
+}
+
+/// How loud sounds are, which a person chooses once for all of them while the client is open.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Loudness {
+    /// From 0 to 1, though it is muted.
+    pub volume: f32,
+    /// Whether nothing is heard until it is given back.
+    pub is_muted: bool,
+}
+
+impl Default for Loudness {
+    fn default() -> Self {
+        Self {
+            volume: 1.0,
+            is_muted: false,
+        }
+    }
+}
+
+impl Loudness {
+    fn heard(self) -> f32 {
+        if self.is_muted { 0.0 } else { self.volume }
     }
 }
 
@@ -158,9 +184,12 @@ impl State {
         let View::Item(view) = &self.view else {
             return Err(Refusal::NotThere);
         };
-        let rest = view.content.as_ref().and_then(ContentView::rest);
-        let is_reading = rest == Some(&Remainder::Reading);
-        is_reading.then_some(()).ok_or(Refusal::NotThere)
+        let content = view.content.as_ref();
+        let is_reading = content.and_then(ContentView::rest) == Some(&Remainder::Reading);
+        let is_coming = content.is_some_and(|it| it.coming().is_some());
+        (is_reading || is_coming)
+            .then_some(())
+            .ok_or(Refusal::NotThere)
     }
 
     /// Nothing listens to it any more then, which ends the reading.
@@ -168,6 +197,9 @@ impl State {
         if let View::Item(view) = &mut self.view
             && let Some(content) = &mut view.content
         {
+            if content.coming().is_some() {
+                content.shown = Load::Ready(Preview::Playable(Kind::of(&content.of.media_type)));
+            }
             content.rest = Remainder::Unasked;
             let text = format!("Stopped reading {}.", content.of.name);
             self.tell(text);
@@ -210,6 +242,59 @@ impl State {
     pub(super) fn try_page(&mut self, page: usize) {
         if let Some(pdf) = self.pdf_mut() {
             pdf.try_again(page);
+        }
+    }
+
+    /// The sound that shows, where one is open.
+    pub fn sound(&self) -> Option<&Sound> {
+        let View::Item(view) = &self.view else {
+            return None;
+        };
+        match &view.content.as_ref()?.shown {
+            Load::Ready(Preview::Sound(sound)) => Some(sound),
+            _ => None,
+        }
+    }
+
+    /// How loud sounds are.
+    pub fn loudness(&self) -> Loudness {
+        self.loudness
+    }
+
+    pub(super) fn check_playing(&self, playing: Playing) -> Result<(), Refusal> {
+        let may_come = playing == Playing::Play && self.may_play();
+        let is_there = self.sound().is_some();
+        (is_there || may_come)
+            .then_some(())
+            .ok_or(Refusal::NotThere)
+    }
+
+    /// Whether what shows is a recording that Play would fetch.
+    fn may_play(&self) -> bool {
+        matches!(&self.view, View::Item(view) if view.content.as_ref()
+            .is_some_and(|it| matches!(it.shown, Load::Ready(Preview::Playable(_)))))
+    }
+
+    pub(super) fn do_playing(&mut self, playing: Playing) {
+        match playing {
+            Playing::Play if self.may_play() => self.fetch(),
+            Playing::Volume(volume) if !volume.is_nan() => {
+                self.loudness = Loudness {
+                    volume: volume.clamp(0.0, 1.0),
+                    is_muted: false,
+                };
+            }
+            Playing::Mute(is_muted) => self.loudness.is_muted = is_muted,
+            _ => {}
+        }
+        let heard = self.loudness.heard();
+        if let Some(sound) = self.sound() {
+            match playing {
+                Playing::Play => sound.play(),
+                Playing::Pause => sound.pause(),
+                Playing::Seek(to) => sound.seek(to),
+                Playing::Volume(_) | Playing::Mute(_) => sound.volume(heard),
+            }
         }
     }
 
@@ -388,6 +473,14 @@ impl State {
                 source: Source::Page(page),
             });
         }
+        if let Some(content) = &view.content
+            && let Some(sound) = self.sound()
+        {
+            listens.push(Listen {
+                turn: content.turn,
+                source: Source::Sound(sound.clone()),
+            });
+        }
         if let Some(stages) = &view.stages
             && self.is_live
             && stages.live != Live::Ended
@@ -431,6 +524,11 @@ impl State {
             }
             shown => content.shown.settle(shown),
         }
+        // Nobody else asks for one: it was fetched since a person pressed Play, and goes on from that.
+        if let Some(sound) = self.sound() {
+            sound.volume(self.loudness.heard());
+            sound.play();
+        }
         self.hold_less();
     }
 
@@ -452,6 +550,25 @@ impl State {
             && let Some(content) = &mut view.content
         {
             content.turn = turn;
+        }
+    }
+
+    /// Takes what a sound told. It stands as it does by itself: here is that a tool hears it, and that the next is heard.
+    pub(super) fn hear_sound(&mut self, heard: Heard) {
+        let turn = self.next_turn();
+        if let View::Item(view) = &mut self.view
+            && let Some(content) = &mut view.content
+        {
+            content.turn = turn;
+            let name = &content.of.name;
+            let text = match heard {
+                Heard::Sound(Event::Ended) => format!("{name} is over."),
+                Heard::Sound(Event::Failed(why)) => {
+                    format!("{name} stopped. {}", sentence(&why.to_string()))
+                }
+                _ => return,
+            };
+            self.tell(text);
         }
     }
 

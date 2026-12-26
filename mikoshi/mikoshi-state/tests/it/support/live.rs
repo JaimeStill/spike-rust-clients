@@ -44,11 +44,16 @@ pub fn app(access: Access) -> App {
 
 /// An app on `client`, which reaches this experiment's own Mikoshi by some way.
 pub fn app_on(client: Client) -> App {
+    app_as(client, Options::default())
+}
+
+/// The same, by these options.
+pub fn app_as(client: Client, options: Options) -> App {
     let runtime = Arc::new(runtime());
     let folder = concat!(env!("CARGO_TARGET_TMPDIR"), "/live-content");
     let mut disk = Disk::none(client);
     disk.cache = Some(Cache::new(folder, 1 << 28));
-    app_with(disk, Start::in_zone(Zone::UTC), runtime)
+    app_with(disk, Start::in_zone(Zone::UTC), runtime, options)
 }
 
 /// An app on what `folder` keeps, as a client is after a restart. It listens to no events, and is on its way at once.
@@ -68,8 +73,8 @@ pub fn app_in(folder: &Path, client: Client) -> App {
     App::new(disk, Arc::new(runtime()), start, Options::default(), || {})
 }
 
-fn app_with(disk: Disk, start: Start, runtime: Arc<Runtime>) -> App {
-    let mut app = App::new(disk, runtime, start, Options::default(), || {});
+fn app_with(disk: Disk, start: Start, runtime: Arc<Runtime>, options: Options) -> App {
+    let mut app = App::new(disk, runtime, start, options, || {});
     finish(&mut app);
     app
 }
