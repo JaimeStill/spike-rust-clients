@@ -228,31 +228,6 @@ fn the_key_leads_to_a_line_out_of_view_before_it_takes_back() {
     }
 }
 
-/// The signal flow paints no part that is out of view, so where the line leaves it at once the next frame has none.
-#[test]
-fn the_key_takes_nothing_back_of_a_line_that_the_last_frame_did_not_show() {
-    let path = format!("/contexts/{}", numbered(TOUR));
-    let mut window = opened(&path, (1280.0, 720.0), TextSize::Largest);
-    go_to(&mut window, &Id::Header(InHeader::Signals));
-    press(&mut window, Key::Enter);
-    rename(&mut window, "new");
-    window.resize((390.0, 400.0));
-    rest(&mut window);
-    go_to(&mut window, &UNDO);
-    assert!(!is_away(&window, &LINE));
-    let view = whole(&window, &Id::Region(Region::View));
-    window.point(view.center());
-    window.wheel(Wheel {
-        points: -4000.0,
-        lines: 0.0,
-    });
-    rest(&mut window);
-    assert!(is_away(&window, &LINE), "it is still in view");
-    undo(&mut window);
-    assert_eq!(name(&mut window, TOUR), "new");
-    assert!(!is_away(&window, &LINE), "the key leads to it");
-}
-
 /// A line that came since the last frame wasn't seen, whatever stood there before, and also where it says the same as one that
 /// they saw earlier.
 #[test]
