@@ -17,8 +17,8 @@ pub struct Now {
     pub length: Option<Duration>,
     /// From 0 to 1.
     pub volume: f32,
-    /// Whether it plays in name alone, since the file has given nothing for a second. The screen can say so long before it is
-    /// told as [`Fault::TooSlow`].
+    /// Whether it plays in name alone, since the file has given nothing for a second, or the sound server hasn't answered for
+    /// as long. The screen can say so long before it is told as a [`Fault`].
     pub is_waiting: bool,
 }
 
@@ -61,7 +61,8 @@ pub(crate) struct Seen {
     pub at: Instant,
     pub until: Option<Instant>,
     pub length: Option<Duration>,
-    pub is_waiting: bool,
+    /// From when it plays in name alone, where nothing else is shown before.
+    pub waits_from: Option<Instant>,
 }
 
 #[derive(Debug)]
@@ -108,7 +109,7 @@ impl Desk {
                     at: Instant::now(),
                     until: None,
                     length,
-                    is_waiting: false,
+                    waits_from: None,
                 },
                 shown: Duration::ZERO,
             }),
@@ -232,7 +233,8 @@ impl Desk {
             place,
             length: seen.length,
             volume: slots.volume,
-            is_waiting: seen.is_waiting && playing == State::Playing,
+            is_waiting: seen.waits_from.is_some_and(|from| now >= from)
+                && playing == State::Playing,
         }
     }
 }

@@ -116,7 +116,7 @@ impl<F: Feed> Screen<F> {
             (FETCHING, more)
         } else if let Some(now) = &self.stands {
             match now {
-                now if now.is_waiting => (RECORDING, "Waiting for the file\u{2026}".to_owned()),
+                now if now.is_waiting => (RECORDING, "Waiting\u{2026}".to_owned()),
                 now => match &now.state {
                     Stands::Failed(why) if why.helps == Helps::Play => {
                         let why = sentence(&why.to_string());

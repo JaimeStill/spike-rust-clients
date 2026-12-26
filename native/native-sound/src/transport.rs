@@ -61,6 +61,8 @@ pub struct Transport {
     asked_later: Option<Duration>,
     /// Since when it has nothing.
     lacks: Option<Duration>,
+    /// Since when the output is being opened.
+    opens: Option<Duration>,
     /// What was read and isn't given yet: its place, and its frames.
     held: (u64, usize),
     /// The output's side.
@@ -99,6 +101,7 @@ impl Transport {
             is_out: false,
             asked_later: None,
             lacks: None,
+            opens: None,
             held: (0, 0),
             is_open: false,
             is_dead: false,
@@ -211,6 +214,7 @@ impl Transport {
 
     /// It is open, paused and empty.
     pub fn opened(&mut self, now: Duration) {
+        self.opens = None;
         self.is_open = true;
         self.is_stale = false;
         self.runs = false;
@@ -276,6 +280,7 @@ impl Transport {
             return;
         }
         self.settle(now);
+        self.opens = None;
         self.wants = false;
         self.is_dead = self.is_open;
         self.fault = Some(fault);
@@ -320,6 +325,7 @@ impl Transport {
                 .then(|| self.ask(now));
         }
         if !self.is_open {
+            self.opens = Some(now);
             return Some(Do::Open);
         }
         let is_early = self
@@ -405,10 +411,12 @@ impl Transport {
         }
     }
 
-    /// Whether it plays in name alone: the source has had nothing for [`WAITING`].
-    pub fn is_waiting(&self, now: Duration) -> bool {
-        let lacks = self.lacks.map(|since| now.saturating_sub(since));
-        self.state() == State::Playing && lacks.is_some_and(|lacks| lacks >= WAITING)
+    /// When it is told as playing in name alone, if nothing comes of it before: [`WAITING`] after the source had nothing, or
+    /// after the output began to be opened, which may block whoever drives this. `None` where there is nothing to wait for.
+    pub fn waits_from(&self) -> Option<Duration> {
+        let since = self.opens.into_iter().chain(self.lacks).min();
+        let since = since.filter(|_| self.state() == State::Playing);
+        since.map(|since| since.saturating_add(WAITING))
     }
 
     /// The number of the last seek.
