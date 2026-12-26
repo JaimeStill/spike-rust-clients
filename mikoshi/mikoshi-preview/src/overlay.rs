@@ -23,7 +23,7 @@ on_each_backend!(
     an_answer_that_grows_keeps_what_is_selected,
     tab_passes_by_headings_and_what_has_no_room,
     the_notices_leave_the_focus_where_it_was,
-    a_name_is_written_at_its_end_whatever_was_written_before,
+    a_name_to_rename_is_replaced_whole_whatever_was_written_before,
     what_a_dialog_covers_is_told_of_as_it_was,
     the_key_that_goes_to_the_search_is_not_typed_there,
     the_notices_are_named_by_what_they_say,
@@ -376,7 +376,7 @@ fn the_notices_leave_the_focus_where_it_was<D: Driver<Client>>() {
     }
 }
 
-fn a_name_is_written_at_its_end_whatever_was_written_before<D: Driver<Client>>() {
+fn a_name_to_rename_is_replaced_whole_whatever_was_written_before<D: Driver<Client>>() {
     let mut window = open::<D>((1280.0, 720.0), Open::Dialog);
     window.text("Harbors");
     window.frame();
@@ -391,11 +391,11 @@ fn a_name_is_written_at_its_end_whatever_was_written_before<D: Driver<Client>>()
         let dialog = window.app().app.state().dialog();
         dialog.and_then(|dialog| dialog.text(Field::Name).map(str::to_owned))
     };
-    let before = name(&window);
+    assert_eq!(name(&window).as_deref(), Some("Carriers"));
     window.text("X");
     window.frame();
     window.rest();
-    assert_eq!(name(&window), before.map(|name| name + "X"));
+    assert_eq!(name(&window).as_deref(), Some("X"));
 }
 
 /// The Linux adapter tells of every node that is hidden or shown again, each with several messages, which took

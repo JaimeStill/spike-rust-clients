@@ -331,6 +331,8 @@ each_low_state! {
     a_long_conversation: talking(PHONE, Open::Nothing, Talk::Long);
     an_answer_that_is_written: talking(PHONE, Open::Nothing, Talk::Working);
     an_answer_that_failed: talking(PHONE, Open::Nothing, Talk::Failing);
+    an_answer_without_a_word: talking(PHONE, Open::Nothing, Talk::Unanswered);
+    a_job_that_was_cancelled: screen(PHONE, Open::Signals(Relay::Cancelled));
     a_huge_call: talking(PHONE, Open::Nothing, Talk::Huge);
     decisions_that_wait_for_a_read: talking(PHONE, Open::Checking, Talk::Asking);
     decisions_that_may_have_arrived: talking(PHONE, Open::Doubted, Talk::Asking);

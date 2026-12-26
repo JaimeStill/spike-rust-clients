@@ -279,7 +279,9 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
             is_new: !own.last.fields.has(node_id(id)),
             is_whole: has_focus
                 && !has_lines
-                && (own.focus.is_tabbed() || is_short && own.focus.is_clicked()),
+                && (own.focus.is_tabbed()
+                    || own.focus.has_opened()
+                    || is_short && own.focus.is_clicked()),
             is_held: control.is_some_and(|it| it.refused.is_some()),
             drags: self.drags(id),
             typed,

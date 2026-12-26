@@ -85,34 +85,25 @@ impl<F: Feed> Screen<F> {
     /// it, and so is a person by its row.
     pub(super) fn chosen_beside(&self, ui: &mut Ui<'_, Id>, width: f32) -> Option<Rc<Laid>> {
         let whole = self.chosen_in_tree()?;
-        let mut lay = |shown: &str| {
-            let laid = ui.backend.lay(self.chosen_drawn(shown, width));
-            let most = CHOSEN_LINES + usize::from(self.names_left().is_some());
-            (laid.lines().len() <= most).then_some(laid)
-        };
-        if let Some(laid) = lay(&whole) {
-            return Some(laid);
-        }
-        let Some(Dialog::MoveContext { to, .. } | Dialog::Upload { to, .. }) =
-            self.feed.state().dialog()
-        else {
+        let state = self.feed.state();
+        let (Dialog::MoveContext { to, .. } | Dialog::Upload { to, .. }) = state.dialog()? else {
             return None;
         };
         let names = to.chosen().map(|it| it.names).unwrap_or_default();
-        for from in 1..names.len() {
-            if let Some(laid) = lay(&format!("\u{2026}/{}", names[from..].join("/"))) {
-                return Some(laid);
-            }
-        }
-        let last = names.last().map_or("", String::as_str);
-        let ends: Vec<usize> = last.char_indices().map(|(at, _)| at).collect();
-        let cut = |end: usize| format!("{}\u{2026}", last[..end].trim_end());
-        let fits = ends.partition_point(|end| lay(&cut(*end)).is_some());
-        let end = ends
-            .get(fits.saturating_sub(1))
-            .copied()
-            .unwrap_or_default();
-        Some(ui.backend.lay(self.chosen_drawn(&cut(end), width)))
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let most = CHOSEN_LINES + usize::from(self.names_left().is_some());
+        let shown = nearest(&whole, &names, |shown| {
+            let laid = ui.backend.lay(self.chosen_drawn(shown, width));
+            laid.lines().len() <= most
+        });
+        Some(ui.backend.lay(self.chosen_drawn(&shown, width)))
+    }
+
+    /// How much height is kept for that, whatever is chosen, so that choosing moves no row of the tree.
+    pub(super) fn beside_least(&self) -> f32 {
+        let theme = &self.theme;
+        let left = self.names_left().map(|_| theme.small(theme.muted).line);
+        CHOSEN_LINES as f32 * theme.reading(theme.ink).line + left.unwrap_or_default()
     }
 
     /// How high the tree's frame is, in a dialog that has this much room for it: never more, so that all of it can be in
@@ -137,4 +128,28 @@ impl<F: Feed> Screen<F> {
         ui.backend
             .edge(rect, theme.radius.s, theme.width.thin, theme.rule);
     }
+}
+
+/// As much of a path as fits, said `whole` and by its names: it gives up its beginning, name by name, for its end is what
+/// it is the path of. Where that name alone has no room it gives up its own end: its row in the tree has all of it.
+pub(super) fn nearest(whole: &str, names: &[&str], mut fits: impl FnMut(&str) -> bool) -> String {
+    if fits(whole) {
+        return whole.to_owned();
+    }
+    // By halves, for a path can be deep, and a name long: the more is given up, the sooner it fits.
+    let from = |at: usize| format!("\u{2026}/{}", names[at..].join("/"));
+    let last = names.len().saturating_sub(1);
+    let starts: Vec<usize> = (1..=last).collect();
+    let first = 1 + starts.partition_point(|at| !fits(&from(*at)));
+    if first <= last {
+        return from(first);
+    }
+    let last = names.last().copied().unwrap_or(whole);
+    let ends: Vec<usize> = last.char_indices().map(|(at, _)| at).collect();
+    let cut = |end: usize| format!("{}\u{2026}", last[..end].trim_end());
+    let some = ends.partition_point(|end| fits(&cut(*end)));
+    cut(ends
+        .get(some.saturating_sub(1))
+        .copied()
+        .unwrap_or_default())
 }

@@ -71,6 +71,8 @@ pub struct ItemView {
     pub(crate) stages: Option<StagesView>,
     /// Whether the person opened or closed the stages, if they did.
     pub(crate) opens_stages: Option<bool>,
+    /// Whether they were open since the item shows, so that they don't fold by themselves as the ingest ends.
+    pub(crate) had_stages_open: bool,
     /// Whether the system prompt of its origin shows.
     pub(crate) shows_prompt: bool,
     /// Whether all of a long text showed, and was let go of since.
@@ -441,10 +443,12 @@ impl ItemView {
     }
 
     /// Whether the stages are open: unless the person says otherwise, while there is something to wait for, and wherever a
-    /// retry is offered, since a person needs to know what went wrong first.
+    /// retry is offered, since a person needs to know what went wrong first. What was open so stays open as the ingest ends,
+    /// until the person leaves.
     pub fn shows_stages(&self) -> bool {
         let ingest = self.ingest();
-        let opens = ingest.is_some_and(|ingest| !ingest.is_ended() || ingest.is_retryable());
+        let opens = self.had_stages_open
+            || ingest.is_some_and(|ingest| !ingest.is_ended() || ingest.is_retryable());
         self.stages.is_some() && self.opens_stages.unwrap_or(opens)
     }
 
@@ -591,6 +595,7 @@ impl View {
                 lost_whole: false,
                 stages: None,
                 opens_stages: None,
+                had_stages_open: false,
                 shows_prompt: false,
             })),
             Location::Search { terms, .. } => Self::Search(SearchView {
@@ -664,7 +669,7 @@ impl View {
     pub(crate) fn put_away(&mut self) {
         match self {
             Self::Item(view) => {
-                view.stages = None;
+                (view.stages, view.had_stages_open) = (None, false);
                 // A text stays, since a person comes back to all that was read of it.
                 let is_text =
                     |it: &mut ContentView| matches!(it.shown, Load::Ready(Preview::Text(_)));

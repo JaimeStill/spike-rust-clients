@@ -55,6 +55,7 @@ impl State {
         } else {
             match chat.and_then(|chat| chat.ending.as_ref()) {
                 Some(Ending::Failed { .. } | Ending::Cut(_)) => Standing::Stopped,
+                _ if thread.is_some_and(Thread::ended_silent) => Standing::Silent,
                 _ => Standing::Quiet,
             }
         }
