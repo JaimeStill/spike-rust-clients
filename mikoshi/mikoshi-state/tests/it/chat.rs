@@ -11,7 +11,7 @@ use crate::support::states::{at, run};
 use crate::support::{
     PSYOPS, TOUR, World, context, gave_up, gone, page_of_a_proxy, refusal, silence,
 };
-use mikoshi_domain::chat::answer::Ending;
+use mikoshi_domain::chat::answer::{Ending, Reason};
 use mikoshi_domain::contexts::Name;
 use mikoshi_domain::events::Happening;
 use mikoshi_domain::id::SessionId;
@@ -1359,6 +1359,90 @@ fn stopping_keeps_the_words_and_hears_no_more() {
     let said = said(&state, quiet(), None);
     assert!(said.ends_with("A ghost.|go|one two"), "{said}");
     assert_eq!(state.check(&Command::Stop(quiet())), Err(Refusal::NotThere));
+}
+
+/// It is told apart from one that was stopped or broke off, and nothing is asked again by itself.
+#[test]
+fn an_answer_that_ends_without_a_word_says_so_until_the_next() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    run(&mut state, [say(here(quiet()), "go")]);
+    let post = posts(&state).remove(0);
+    hear(
+        &mut state,
+        &post,
+        [Heard::Started, took(61, "go"), committed()],
+    );
+    assert_eq!(state.standing(quiet()), Standing::Answering);
+    hear(&mut state, &post, [ended(Ending::Done)]);
+    assert_eq!(state.standing(quiet()), Standing::Silent);
+    let words = "The model ended without an answer. Asking again may help.";
+    assert_eq!(Standing::Silent.to_string(), words);
+    assert_eq!(posts(&state), []);
+    let kept = turn(3, &[asked("go")]);
+    world.keeps(quiet(), |held| held.turns.push(kept));
+    world.settle(&mut state);
+    assert_eq!(state.standing(quiet()), Standing::Silent, "read again");
+    let again = world.open(&chat_path(quiet()));
+    assert_eq!(again.standing(quiet()), Standing::Silent, "come back to");
+    run(&mut state, [say(here(quiet()), "again")]);
+    assert_eq!(state.standing(quiet()), Standing::Sending);
+    let post = posts(&state).remove(0);
+    hear(
+        &mut state,
+        &post,
+        [Heard::Started, took(62, "again"), ended(Ending::Cut(None))],
+    );
+    assert_eq!(state.standing(quiet()), Standing::Stopped);
+}
+
+/// The service keeps no turn of a model call that was stopped, failed or was cut off, nor says how it ended: the message waits
+/// again. So on coming back nothing is said of the model, whatever the last turn it kept holds.
+#[test]
+fn an_answer_that_was_stopped_failed_or_cut_is_not_told_as_silent_on_coming_back() {
+    let output = fixture::returned("call-1", "[]");
+    let called = fixture::called("call-1", "search", "{}");
+    let waits = || queued(&numbered(61), "go");
+    let cases = [
+        ("before the first word", vec![], vec![waits()]),
+        (
+            "after a call",
+            vec![turn(3, &[asked("go"), called, output.clone()])],
+            vec![],
+        ),
+        ("after a decision", vec![turn(3, &[output])], vec![]),
+    ];
+    for ending in [
+        Ending::Cut(None),
+        Ending::Cut(Some(silence())),
+        Ending::Failed {
+            reason: Reason::Model,
+            message: "no model".to_owned(),
+        },
+    ] {
+        for (what, turns, queue) in &cases {
+            let world = World::new();
+            let mut state = world.open(&chat_path(quiet()));
+            run(&mut state, [say(here(quiet()), "go")]);
+            let post = posts(&state).remove(0);
+            hear(
+                &mut state,
+                &post,
+                [Heard::Started, took(61, "go"), ended(ending.clone())],
+            );
+            assert_eq!(state.standing(quiet()), Standing::Stopped, "{what}");
+            world.keeps(quiet(), |held| {
+                held.turns.extend(turns.clone());
+                held.queued.extend(queue.clone());
+            });
+            let again = world.open(&chat_path(quiet()));
+            assert_eq!(
+                again.standing(quiet()),
+                Standing::Quiet,
+                "{what}: {ending:?}"
+            );
+        }
+    }
 }
 
 #[test]

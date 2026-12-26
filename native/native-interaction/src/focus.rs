@@ -69,6 +69,8 @@ pub struct Focus<I> {
     /// Whether a press took it there that is still held, and whether one was let go in this frame, as a click.
     is_pressed: bool,
     is_clicked: bool,
+    /// Whether a layer that opened in this frame took it there.
+    has_opened: bool,
 }
 
 /// One stay of the focus on a control, from its coming to its going.
@@ -127,6 +129,7 @@ impl<I> Default for Focus<I> {
             is_tabbed: false,
             is_pressed: false,
             is_clicked: false,
+            has_opened: false,
         }
     }
 }
@@ -177,6 +180,11 @@ impl<I> Focus<I> {
         self.is_clicked
     }
 
+    /// Whether it came in this frame with a layer that opened, and not back to where it was as one closed.
+    pub fn has_opened(&self) -> bool {
+        self.has_opened
+    }
+
     /// Takes in that the pointer's button went up, and whether that was a click on what has the focus.
     pub fn let_go(&mut self, is_click: bool) {
         self.is_clicked = std::mem::take(&mut self.is_pressed) && is_click;
@@ -185,6 +193,7 @@ impl<I> Focus<I> {
     /// Takes in that a frame's events begin.
     pub fn start_frame(&mut self) {
         (self.has_come, self.is_tabbed, self.is_clicked) = (false, false, false);
+        self.has_opened = false;
     }
 
     /// Takes in what a person does, whatever comes of it: whether they are on the keyboard, and get about by it. Gives how it
@@ -372,6 +381,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
                 // What had the focus is another control, even of the same id: it is under the layer, or gone with another.
                 self.set(None);
                 self.send(first, false);
+                self.has_opened = true;
             }
         }
         let is_lost = self.id().is_none_or(|id| page.place(id).is_none());

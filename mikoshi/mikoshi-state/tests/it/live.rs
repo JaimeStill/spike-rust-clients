@@ -446,7 +446,7 @@ fn a_files_stages_are_heard_as_they_come() {
     let steps = view.steps().unwrap();
     let is_done = |it: &Stage| it.standing == Standing::Complete && it.ended.is_some();
     assert!(steps.iter().all(is_done), "{steps:?}");
-    assert!(!view.shows_stages(), "it ended");
+    assert!(view.shows_stages(), "it was watched as it ended");
 }
 
 /// The signal flow is read from the relay's end and never from its beginning, and a connection that broke is taken up where it

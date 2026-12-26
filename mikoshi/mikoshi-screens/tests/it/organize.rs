@@ -625,6 +625,41 @@ fn kind(window: &Shown) -> Option<Kind> {
     }
 }
 
+/// As in a file manager: what is typed takes the place of the old name. Never later, as when what the service refused is to be
+/// mended, or as a person clicks in it again.
+#[test]
+fn rename_opens_with_the_old_name_selected_and_only_then() {
+    let mut window = at(SHARE);
+    let name = |window: &Shown| {
+        let dialog = state(window).dialog();
+        dialog
+            .and_then(|it| it.text(Field::Name))
+            .map(str::to_owned)
+    };
+    begin(&mut window, Task::RenameContext);
+    assert_eq!(name(&window).as_deref(), Some("share"));
+    for letter in ["t", "o", "u", "r"] {
+        window.text(letter);
+        rest(&mut window);
+    }
+    assert_eq!(name(&window).as_deref(), Some("tour"));
+    press(&mut window, Key::Enter);
+    assert!(state(&window).dialog().is_some(), "that name is taken");
+    assert_eq!(window.app().focus(), Some(&NAME));
+    window.text("s");
+    rest(&mut window);
+    assert_eq!(name(&window).as_deref(), Some("tours"));
+    window.tab(false);
+    rest(&mut window);
+    assert_ne!(window.app().focus(), Some(&NAME));
+    window.click(support::whole(&window, &NAME).center());
+    rest(&mut window);
+    assert_eq!(window.app().focus(), Some(&NAME));
+    window.text("s");
+    rest(&mut window);
+    assert_eq!(name(&window).as_deref(), Some("tourss"), "they came back");
+}
+
 /// What the service refuses is said in the dialog, which stays with what was typed; the name can then be changed, and the
 /// tree shows what was done, and the focus goes back to what opened the dialog.
 #[test]
