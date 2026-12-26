@@ -179,11 +179,13 @@ impl<F: Feed> Screen<F> {
         lines
     }
 
-    /// Why the rules can't be read.
+    /// Why the rules can't be read, or can't be read again where those that were read stand beneath it.
     fn unruled(&self) -> Option<String> {
         match self.feed.state().dialog()? {
             Dialog::Rules { read, .. } => {
-                Some(format!("Couldn't read the rules. {}", read.error()?))
+                let error = read.error()?;
+                let again = if read.shown().is_some() { " again" } else { "" };
+                Some(format!("Couldn't read the rules{again}. {error}"))
             }
             _ => None,
         }

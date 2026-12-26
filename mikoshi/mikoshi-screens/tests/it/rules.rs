@@ -788,10 +788,12 @@ fn rules_that_can_t_be_read_again_stay_beneath_why_until_they_are_refused() {
             window.app_mut().app.ask(Command::Reload);
             rest(&mut window);
             let why = support::words(&window, Region::Unruled).unwrap();
-            assert!(
-                why.starts_with("Couldn't read the rules. "),
-                "{case}: {why}"
-            );
+            let begins = if stays {
+                "Couldn't read the rules again. "
+            } else {
+                "Couldn't read the rules. "
+            };
+            assert!(why.starts_with(begins), "{case}: {why}");
             assert!(says(&window, &why), "{case}: aloud");
             let page = window.app().page();
             assert!(page.find(&again).is_some(), "{case}");
