@@ -59,7 +59,8 @@ class Remote(unittest.TestCase):
         private.parent.mkdir(parents=True)
         private.write_text("#!/bin/sh\necho private here\n")
         private.chmod(0o755)
-        (self.work / ".gitignore").write_text(".agent/\n")
+        (self.work / ".gitignore").write_text(".agent/\ntarget/\n")
+        (self.work / "mise.toml").touch()
         self.commit()
         self.git(self.top, "clone", "-q", "--bare", "hub", "far/repo.git")
         for slot in ("w1", "w2"):
@@ -129,6 +130,62 @@ class Remote(unittest.TestCase):
         run.communicate(timeout=60)
         self.assertEqual(run.returncode, 143)
         self.wait_for(lambda: not there.exists())
+
+    def test_what_fails_before_the_command_is_no_answer_of_its_own(self):
+        broken = self.far / "home/bin/mise"
+        for step, what in {"trust": "mise trust", "install": "mise install"}.items():
+            with self.subTest(step=step):
+                broken.write_text(MISE.replace('case "$1" in', f'case "$1" in\n  {step}) exit 1 ;;'))
+                code, said, _ = self.remote("true")
+                self.assertEqual((code, said), (75, f"remote: {what} failed there, so the command didn't run\n"))
+        broken.write_text(MISE)
+        # A file that stands where git keeps its lock.
+        for slot in ("w1", "w2"):
+            (self.far / "repo.git/worktrees" / slot / "index.lock").touch()
+        code, said, _ = self.remote("true")
+        self.assertEqual((code, said.splitlines()[-1]), (75, "remote: git checkout failed there, so the command didn't run"))
+
+    def test_one_whose_supervisor_died_ends_and_leaves_nothing_in_its_slot(self):
+        run = self.begin("sh", "-c", f"echo $$ >{self.top}/new; mv {self.top}/new {self.top}/pid; exec sleep 300")
+        self.wait_for((self.top / "pid").exists)
+        left = Path("/proc", (self.top / "pid").read_text().strip())
+        held = next((self.far / "runs").glob("*/held"))
+        subprocess.run(["pkill", "-KILL", "-f", f"{held.parent}/side.sh"], check=True, timeout=10)
+        said, _ = run.communicate(timeout=60)
+        self.assertEqual(run.returncode, 75)
+        self.assertIn("died", said)
+        self.assertTrue(left.exists())
+        self.assertEqual(self.remote("true")[0], 0)
+        self.wait_for(lambda: not left.exists())
+
+    def test_an_earlier_runs_files_are_gone_and_its_target_stays(self):
+        self.remote("sh", "-c", "mkdir -p .agent/state target; touch .agent/state/old target/kept")
+        _, said, _ = self.remote("sh", "-c", "ls -A .agent target")
+        self.assertIn("kept", said)
+        self.assertNotIn("state", said)
+
+    def test_of_the_targets_the_oldest_goes_and_none_in_use(self):
+        self.env["REMOTE_KEPT_MIB"] = "4"
+        (self.far / "slots").mkdir()
+        (self.far / "slots/w2.branch").write_text("main\n")
+        targets = [self.far / slot / "target" for slot in ("w1", "w2")]
+        beside = [self.far / "target/file", self.far / "home/target/file", self.top / "outside/target/file"]
+        for path in beside:
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"x" * (3 << 20))
+        for in_use, left in ((False, [False, True]), (True, [True, False])):
+            with self.subTest(in_use=in_use), open(self.far / "slots/w1.lock", "w") as lock:
+                for target in targets:
+                    target.mkdir(exist_ok=True)
+                    (target / "file").write_bytes(b"x" * (3 << 20))
+                if in_use:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                self.assertIn(" in w2,", self.remote("true")[1])
+                # It sweeps once it has said its end, and lets its slot go after that.
+                with open(self.far / "slots/w2.lock") as own:
+                    fcntl.flock(own, fcntl.LOCK_EX)
+                self.assertEqual([target.exists() for target in targets], left)
+        self.assertTrue(all(path.exists() for path in beside))
 
     def test_a_third_waits_for_a_slot(self):
         (self.far / "slots").mkdir()

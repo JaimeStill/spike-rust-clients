@@ -5,13 +5,14 @@
 #
 # usage: .agent/scripts/remote.sh [--limit SECONDS] COMMAND [ARGUMENT...]
 #   The commit is HEAD. It is fetched there from GitHub, so it has to be pushed, and the work has to be clean.
-#   Two run at once, each in its own tree with its own target folder; a third waits, for as long as it is asked after.
-#   SECONDS bounds the command once it has a slot, 1800 unless given. It may hold 20 GiB.
+#   Two run at once, each in its own tree with its own target folder; a third waits, for an hour at most.
+#   SECONDS bounds the command once it has a slot, 1800 unless given. It may hold 20 GiB, which is counted each second.
 #   `mise run check` leaves the private details out there, since what they are is known here alone: that step runs here
-#   first. Where the branch touches native-sound, its tests on a sound server run here after it, in the light lane.
+#   first. Where the branch touches native-sound, its tests on a sound server run here after it, in the light lane;
+#   otherwise it says that they were left out.
 #   Ended here, by a signal, the run is ended there too; and so it is when nobody asks after it for five minutes.
-#   exit 75: it didn't run, or how it ended isn't known: no other machine is named, or it couldn't be reached. 2: the
-#   work isn't clean or isn't pushed. 124: the time ran out. 137: the memory. Otherwise the command's own.
+#   exit 75: it didn't run, or how it ended isn't known: no other machine is named, it couldn't be reached, or what comes
+#   before the command failed there, by the name that it says. 2: the work isn't clean or isn't pushed. 124: the time ran out. 137: the memory. Otherwise the command's own.
 #
 # The machine's name is private: it is read from .agent/remote-host in the main folder, which git ignores. Without that
 # file nothing runs there, and all goes by bounded.sh.
@@ -57,7 +58,7 @@ far() {
   printf -v words '%q ' "$@"
   while :; do
     code=0
-    timeout 60 ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" \
+    timeout 60 ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$host" \
       "docker exec -i -u 1000 spike-build bash -s -- $words" <"$here/remote-side.sh" >"$got" || code=$?
     case "$code" in 124 | 255) ;; *) return "$code" ;; esac
     tries=$((tries - 1))
@@ -73,7 +74,10 @@ run=$id
 far 12 start "$id" "$sha" "$branch" "$prefix" "$seconds" "$gib" "${command[@]}" ||
   { echo "remote: the run couldn't be started there" >&2; exit 75; }
 offset=0 state=running
+# The hour for a slot, the command's own time, and half an hour for what comes before and after it.
+last=$((SECONDS + 3600 + seconds + 1800))
 while [[ $state != ended* ]]; do
+  [ "$SECONDS" -le "$last" ] || { echo "remote: it went on for longer than all its limits together" >&2; exit 75; }
   far 24 follow "$id" "$offset" || { echo "remote: the run can't be asked after any more" >&2; exit 75; }
   read -r state <"$got" || true
   [[ $state =~ ^(running|ended\ [0-9]+)$ ]] || { echo "remote: it answered what makes no sense: $state" >&2; exit 75; }
@@ -83,7 +87,9 @@ done
 run=
 code=${state#ended }
 
-if [ -n "$is_check" ] && [ "$code" -eq 0 ] && ! git diff --quiet origin/main...HEAD -- "$top/native/native-sound"; then
+if [ -n "$is_check" ] && git diff --quiet origin/main...HEAD -- "$top/native/native-sound"; then
+  echo "remote: native-sound's tests on a sound server were left out: the branch doesn't touch it" >&2
+elif [ -n "$is_check" ] && [ "$code" -eq 0 ]; then
   echo "remote: the tests on a sound server, here" >&2
   (cd "$top/native" && "$here/bounded.sh" --light cargo nextest run --config-file "$top/.config/nextest.toml" --locked \
     -p native-sound --test it pipewire::) || code=$?
