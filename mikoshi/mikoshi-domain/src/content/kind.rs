@@ -56,6 +56,91 @@ impl Kind {
     }
 }
 
+/// What files of a media type are called.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Called {
+    /// One of them: "Word document".
+    pub one: &'static str,
+    /// All of them, as a sentence begins with it: "Word documents".
+    pub many: &'static str,
+    /// Programs that open them, where most people know some: "LibreOffice or Word".
+    pub opened_by: Option<&'static str>,
+}
+
+impl Called {
+    /// What files of this media type are called, where this client has words for them. Parameters and case don't count.
+    pub fn of(media_type: &str) -> Option<Self> {
+        let essence = media_type.split(';').next().unwrap_or_default();
+        let essence = essence.trim().to_ascii_lowercase();
+        let (one, many, opened_by) = match essence.as_str() {
+            "text/plain" => ("Plain text", "Plain texts", None),
+            "text/markdown" => ("Markdown text", "Markdown texts", None),
+            "text/csv" => ("CSV table", "CSV tables", None),
+            "text/html" => ("Web page", "Web pages", None),
+            "application/json" => ("JSON file", "JSON files", None),
+            "application/xml" | "text/xml" => ("XML file", "XML files", None),
+            "application/yaml" | "application/x-yaml" | "text/yaml" => {
+                ("YAML file", "YAML files", None)
+            }
+            "application/pdf" => ("PDF document", "PDF documents", None),
+            "application/rtf" | "text/rtf" => {
+                ("RTF document", "RTF documents", Some("LibreOffice or Word"))
+            }
+            "application/msword"
+            | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => (
+                "Word document",
+                "Word documents",
+                Some("LibreOffice or Word"),
+            ),
+            "application/vnd.ms-excel"
+            | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => (
+                "Excel spreadsheet",
+                "Excel spreadsheets",
+                Some("LibreOffice or Excel"),
+            ),
+            "application/vnd.ms-powerpoint"
+            | "application/vnd.openxmlformats-officedocument.presentationml.presentation" => (
+                "PowerPoint presentation",
+                "PowerPoint presentations",
+                Some("LibreOffice or PowerPoint"),
+            ),
+            "application/vnd.oasis.opendocument.text" => (
+                "OpenDocument text",
+                "OpenDocument texts",
+                Some("LibreOffice or Word"),
+            ),
+            "application/epub+zip" => ("EPUB book", "EPUB books", None),
+            "application/zip" => ("ZIP archive", "ZIP archives", None),
+            "message/rfc822" => ("Email message", "Email messages", None),
+            "image/png" => ("PNG picture", "PNG pictures", None),
+            "image/jpeg" => ("JPEG picture", "JPEG pictures", None),
+            "image/gif" => ("GIF picture", "GIF pictures", None),
+            "image/webp" => ("WebP picture", "WebP pictures", None),
+            "image/tiff" => ("TIFF picture", "TIFF pictures", None),
+            "image/bmp" => ("BMP picture", "BMP pictures", None),
+            "image/heic" => ("HEIC picture", "HEIC pictures", None),
+            "image/svg+xml" => ("SVG picture", "SVG pictures", None),
+            "audio/mpeg" => ("MP3 recording", "MP3 recordings", None),
+            "audio/wav" => ("WAV recording", "WAV recordings", None),
+            "audio/flac" => ("FLAC recording", "FLAC recordings", None),
+            "audio/ogg" => ("Ogg recording", "Ogg recordings", None),
+            "audio/mp4" => ("M4A recording", "M4A recordings", None),
+            "audio/aac" => ("AAC recording", "AAC recordings", None),
+            "video/mp4" => ("MP4 video", "MP4 videos", None),
+            "video/quicktime" => ("QuickTime video", "QuickTime videos", None),
+            "video/x-matroska" => ("Matroska video", "Matroska videos", None),
+            "video/webm" => ("WebM video", "WebM videos", None),
+            "video/x-msvideo" => ("AVI video", "AVI videos", None),
+            _ => return None,
+        };
+        Some(Self {
+            one,
+            many,
+            opened_by,
+        })
+    }
+}
+
 /// The media type that a file's name suggests, by its ending. A service that looks at the content itself may
 /// still find another.
 pub fn media_type_of(name: &str) -> &'static str {

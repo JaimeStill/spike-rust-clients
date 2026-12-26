@@ -172,7 +172,14 @@ impl<F: Feed> Screen<F> {
                 // Send looks as any other button, as the web's does.
                 let goes_on = *id == Id::Dialog(InDialog::Confirm)
                     && !self.goes_to_missing(&Focus::Dialog(InDialog::Confirm));
-                let kind = if goes_on { Kind::Primary } else { Kind::Plain };
+                // The one thing to do with a file that can't be shown.
+                let hands_over =
+                    *id == Id::View(InView::Save) && self.has_card() && !self.is_saving();
+                let kind = if goes_on || hands_over {
+                    Kind::Primary
+                } else {
+                    Kind::Plain
+                };
                 if let Some(said) = self.short(id) {
                     button_saying(ui, &theme, kind, (id, said), rect.width(), at);
                     return;

@@ -73,6 +73,13 @@ pub enum Preview {
     Unshown(Option<String>),
 }
 
+impl Preview {
+    /// Whether nothing of it can be shown, whatever a person asks for: saving it is all there is to do.
+    pub fn is_unshown(&self) -> bool {
+        matches!(self, Self::NotYet(_) | Self::Unshown(_))
+    }
+}
+
 /// Text to show.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Text {

@@ -114,6 +114,11 @@ impl Place {
 }
 
 impl Place {
+    /// The step that it shows, by the state's number for it.
+    pub(super) fn step(&self) -> u64 {
+        self.step
+    }
+
     /// Notes what the items are that show.
     pub(super) fn turn_to(&mut self, shows: Option<Shows>) {
         if self.shows != shows {
