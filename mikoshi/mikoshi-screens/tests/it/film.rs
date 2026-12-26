@@ -410,6 +410,7 @@ fn a_video_that_probably_wont_play_says_so_beside_play() {
         for turn in ["before", "stopped"] {
             assert!(says(&window, more), "{size:?}, {turn}");
             assert!(says(&window, "Play") && says(&window, "Download"));
+            support::let_turn(&mut window);
             window.click(support::whole(&window, &PLAY).center());
             assert_eq!(reads(&mut window).map(|it| it.1), Some(Asked::ByPerson));
             for _ in 0..60 {
