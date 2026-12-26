@@ -349,7 +349,6 @@ fn a_press_finds_what_the_paint_was_told_and_nothing_else<D: Driver<Asks>>() {
     window.stand();
     assert_eq!(press(&mut window, AT, false), []);
     window.app_mut().app.asks = true;
-    window.frame();
-    pass(&mut window, 0.4);
-    assert_eq!(press(&mut window, AT, false), [1], "it has stood there");
+    window.stand();
+    assert_eq!(press(&mut window, AT, false), [1]);
 }
