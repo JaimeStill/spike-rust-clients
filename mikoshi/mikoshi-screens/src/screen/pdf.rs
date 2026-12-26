@@ -12,8 +12,10 @@ use mikoshi_domain::content::pdf::{Pdf, Room, Sight};
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::focus::InView;
 use native_components::layout::{Align, Part};
-use native_components::{Contents, Leaf as Shown, Over, Sheaf, Sheet, Theme};
-use native_interface::{Control, Key, Kind};
+use native_components::{
+    Contents, Enlarge, Leaf as Shown, LeafRoom, Over, Sheaf, Sheet, Theme, glyph_button_size,
+};
+use native_interface::{Control, Key, Kind, Modifiers, Press};
 use native_surface::{Job, Level, Picture, Rect};
 use native_view::{Page, Ui};
 use std::time::{Duration, Instant};
@@ -29,6 +31,13 @@ const LACKS: &str = "Letters may be missing from this page: the file names a fon
 /// What is said of a file that is damaged, for as long as it shows.
 pub(super) const DAMAGED: &str = "This file is damaged or cut off. Pages may be missing.";
 
+/// The key that a command is held with, as a keyboard names it.
+const COMMAND: &str = if cfg!(target_os = "macos") {
+    "\u{2318}"
+} else {
+    "Ctrl"
+};
+
 /// What a person does with the pages.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Leaf {
@@ -38,6 +47,8 @@ pub enum Leaf {
     Go,
     /// Takes back what was typed.
     PutBack,
+    /// Has the pages another size.
+    Enlarge(Enlarge),
 }
 
 /// What was typed for the number of a page.
@@ -59,6 +70,8 @@ fn is_foot(id: &Id) -> bool {
         Id::Region(
             Region::Damage | Region::PageNote | Region::Saved | Region::NoPage | Region::PageRead
         ) | Id::PageNumber
+            | Id::Larger
+            | Id::Smaller
             | Id::View(InView::TryPage | InView::Save)
     )
 }
@@ -83,11 +96,10 @@ impl<F: Feed> Screen<F> {
     /// What the last frame showed of the PDF.
     fn sight(&self) -> Sight {
         let leaves = &self.here.leaves;
-        let (wide, scale) = leaves.room();
         Sight {
             seen: leaves.shown(),
             read: leaves.read(),
-            room: Room { wide, scale },
+            room: room(leaves.room()),
         }
     }
 
@@ -108,7 +120,13 @@ impl<F: Feed> Screen<F> {
 
     /// The same as a tool is told it, once a person stays at one.
     pub(super) fn page_told(&self) -> String {
-        self.page_said(self.here.leaves.rests_at())
+        let read = self.page_said(self.here.leaves.rests_at());
+        let size = (self.here.leaves.rests_size() * 100.0).round() / 100.0;
+        if size == 1.0 {
+            read
+        } else {
+            format!("{read}, {size} times as large as it fits")
+        }
     }
 
     /// What a tool is told of all the pages: what they are, and that it can't read them.
@@ -164,6 +182,58 @@ impl<F: Feed> Screen<F> {
             page.close();
         }
         self.declare_said(page, [(Region::PageRead, has_pages)]);
+        if has_pages {
+            self.declare_sizes(page);
+        }
+    }
+
+    /// Declares what makes the pages larger and smaller: a button each, and the keys that a browser has for it.
+    fn declare_sizes(&self, page: &mut Page<'_, Id, Command>) {
+        let command = |to| Command::Pages(Leaf::Enlarge(to));
+        for (id, to, name, sign, end) in [
+            (
+                Id::Smaller,
+                Enlarge::Smaller,
+                "Show the pages smaller",
+                "\u{2212}",
+                "They fit as they are.",
+            ),
+            (
+                Id::Larger,
+                Enlarge::Larger,
+                "Show the pages larger",
+                "+",
+                "They can't be shown larger.",
+            ),
+        ] {
+            let can = self.here.leaves.can(to);
+            let own = Control {
+                refused: (!can).then(|| end.to_owned()),
+                about: can.then(|| format!("{COMMAND}+{sign}")),
+                ..Control::button(name, command(to))
+            };
+            page.add(id, own);
+        }
+        for (typed, to) in [
+            ('+', Enlarge::Larger),
+            // The same key without Shift, where they share one.
+            ('=', Enlarge::Larger),
+            ('-', Enlarge::Smaller),
+            ('0', Enlarge::Fit),
+        ] {
+            for shift in [false, true] {
+                let press = Press {
+                    modifiers: Modifiers {
+                        shift,
+                        control: true,
+                        ..Modifiers::NONE
+                    },
+                    repeated: true,
+                    ..Key::Char(typed).into()
+                };
+                page.hear(press, command(to));
+            }
+        }
     }
 
     /// Whether there is another page to go to.
@@ -197,6 +267,7 @@ impl<F: Feed> Screen<F> {
                 });
             }
             Leaf::PutBack => self.here.typed = None,
+            Leaf::Enlarge(to) => self.here.leaves.enlarge(to),
             Leaf::Go => {
                 let Some(typed) = &mut self.here.typed else {
                     return;
@@ -262,6 +333,9 @@ impl<F: Feed> Screen<F> {
         } else {
             plain(&self.page_said(self.here.leaves.read())).key(told)
         };
+        let glyph = glyph_button_size(ui, theme, None);
+        let sizes = [Id::Smaller, Id::Larger].map(|id| Part::sized(id, glyph).shrink(0.0));
+        let sizes = Part::row().gap(theme.space.xs3).with(sizes);
         let does = [InView::TryPage, InView::Save].map(Id::View);
         let does = does.into_iter().filter(|id| has(id));
         let does = does.map(|id| Part::named(id).shrink(0.0));
@@ -276,7 +350,7 @@ impl<F: Feed> Screen<F> {
             .with(note)
             .with(saved)
             .with(no_page)
-            .with([line.with([read, does])]);
+            .with([line.with([read, sizes, does])]);
         let mut measures = self.measures(ui, (width, f32::INFINITY));
         Placed::of(&self.laid(foot, &page, &mut measures, width))
     }
@@ -339,6 +413,12 @@ impl<F: Feed> Screen<F> {
             ui.backend.wake_after(at.saturating_duration_since(now));
         }
     }
+}
+
+/// The room for a page, as what draws it takes it.
+pub(super) fn room(room: LeafRoom) -> Room {
+    let LeafRoom { wide, scale, size } = room;
+    Room { wide, scale, size }
 }
 
 /// What the technical words of an error are told as.

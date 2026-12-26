@@ -63,7 +63,6 @@ use self::places::Place;
 use self::search::Results;
 use crate::{Feed, follow};
 use mikoshi_domain::content::Preview;
-use mikoshi_domain::content::pdf::Room as PageRoom;
 use mikoshi_domain::id::{ContextId, MessageId, RuleId};
 use mikoshi_domain::signals::LaneKind;
 use mikoshi_domain::time::Timestamp;
@@ -79,7 +78,9 @@ use mikoshi_state::view::View;
 use native_catalog::{Event, Themes};
 use native_components::layout::Breadth;
 use native_components::tokens::Scheme;
-use native_components::{Body, Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Tree};
+use native_components::{
+    Body, Command as Reading, Destination, Grip, Lead, LeafRoom, LinkKey, Theme, Tree,
+};
 use native_frame::Effect;
 use native_surface::{Backend, Files, Input, Point, Rect};
 use native_view::{Page, Ui};
@@ -119,6 +120,10 @@ pub enum Id {
     Event(u64),
     /// The number of the page of a PDF that is read, in which another can be typed.
     PageNumber,
+    /// Shows the pages of a PDF larger.
+    Larger,
+    /// Shows them smaller.
+    Smaller,
     /// What selects by touch.
     Grip(Grip),
     /// What happened last, told to an accessibility tool and drawn nowhere; each is another, so that the same
@@ -588,9 +593,9 @@ impl<F: Feed> Screen<F> {
             let content = view.content();
             if let Some((pdf, content)) = state.pdf().zip(content) {
                 let sizes = Arc::clone(pdf.sizes());
-                let shape = move |page: usize, (wide, scale)| {
+                let shape = move |page: usize, room: LeafRoom| {
                     sizes.get(page).map_or((1, 1), |size| {
-                        let wide = size.wide_in(PageRoom { wide, scale });
+                        let wide = size.wide_in(pdf::room(room));
                         (wide, size.high_at(wide))
                     })
                 };

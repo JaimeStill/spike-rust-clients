@@ -174,6 +174,14 @@ impl<F: Feed> Screen<F> {
             Does::Button(()) if matches!(id, Id::Dialog(InDialog::RemoveRule(_))) => {
                 glyph_button(ui, &theme, id, (octicons::TRASH, None), rect);
             }
+            Does::Button(()) if matches!(id, Id::Larger | Id::Smaller) => {
+                let sign = if *id == Id::Larger {
+                    octicons::PLUS
+                } else {
+                    octicons::DASH
+                };
+                glyph_button(ui, &theme, id, (sign, None), rect);
+            }
             Does::Button(()) if removes(id) => {
                 glyph_button(ui, &theme, id, (octicons::X, None), rect);
             }

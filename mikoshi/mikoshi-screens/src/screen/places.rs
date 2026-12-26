@@ -135,7 +135,7 @@ fn content_name(state: &State) -> Option<String> {
 /// Whether a control is the main view's, which is another at each step.
 fn is_in_view(id: &Id) -> bool {
     match id {
-        Id::View(_) | Id::Link(_) | Id::Fold(_) | Id::PageNumber => true,
+        Id::View(_) | Id::Link(_) | Id::Fold(_) | Id::PageNumber | Id::Larger | Id::Smaller => true,
         Id::Region(region) => {
             matches!(
                 region,

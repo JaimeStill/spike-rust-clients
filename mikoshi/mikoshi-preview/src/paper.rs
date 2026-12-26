@@ -4,8 +4,10 @@
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::pdf::{Came, Drawn, Page, PageError, Pdf, Size};
 use mikoshi_domain::content::{FETCHED_BY_ITSELF, Preview};
+use std::cell::RefCell;
 use std::env;
 use std::fs::File;
+use std::sync::Arc;
 
 /// How a PDF stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,13 +84,31 @@ impl Paper {
                 page.came(Err(PageError::Failed(why.to_owned())))
             }
             _ => {
-                let drawn = lines(page.ask().pixels());
+                let drawn = drawn(page.ask().pixels());
                 let lacks_letters = self == Self::Lacking && is_first;
-                let drawn = Drawn::new(page.ask().pixels(), drawn.into(), lacks_letters);
+                let drawn = Drawn::new(page.ask().pixels(), drawn, lacks_letters);
                 page.came(drawn.ok_or(PageError::Damaged))
             }
         })
     }
+}
+
+thread_local! {
+    /// The last pages that were drawn, each by how large it is, so that a bench counts what showing them takes.
+    static DRAWN: RefCell<Vec<((u32, u32), Arc<[u8]>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The page of this size, as it was drawn before where it was.
+fn drawn(size: (u32, u32)) -> Arc<[u8]> {
+    DRAWN.with_borrow_mut(|all| {
+        if let Some((_, pixels)) = all.iter().find(|it| it.0 == size) {
+            return Arc::clone(pixels);
+        }
+        all.truncate(3);
+        let pixels: Arc<[u8]> = lines(size).into();
+        all.insert(0, (size, Arc::clone(&pixels)));
+        pixels
+    })
 }
 
 /// A page of what might be lines of words, as gray bars, so that how sharp and how large it is can be seen.

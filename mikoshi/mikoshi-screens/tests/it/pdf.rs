@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::support::{self, Answers, Shown, go_to, open_at, press, rest, says, start, state};
-use mikoshi_domain::content::pdf::{Drawn, PageError, Pdf, Size};
+use mikoshi_domain::content::pdf::{Drawn, KEPT, PageError, Pdf, Size};
 use mikoshi_domain::content::{Preview, kind::Kind};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
@@ -19,8 +19,8 @@ use mikoshi_state::state::Start;
 use mikoshi_state::tree::RowKey;
 use native_contract::{Driver, Mark, shows_whole};
 use native_frame::App as _;
-use native_interface::Key;
 use native_interface::aria::Role;
+use native_interface::{Key, Modifiers};
 use native_surface::{Point, Rect, Wheel};
 use std::cell::RefCell;
 use std::fs::File;
@@ -207,7 +207,7 @@ fn by_the_keyboard_alone_a_person_goes_through_the_pages_and_is_told_which_they_
         press(&mut window, Key::PageUp);
         assert_eq!(read(&window), "Page 1 of 10000");
         // What there is to do is what comes next.
-        for next in [Id::PageNumber, SAVE] {
+        for next in [Id::PageNumber, Id::Smaller, Id::Larger, SAVE] {
             window.tab(false);
             rest(&mut window);
             assert_eq!(window.app().focus(), Some(&next));
@@ -616,9 +616,11 @@ fn number(window: &Shown) -> String {
 /// Goes on from the field to what follows it, and comes back, with all of it selected.
 fn to_download_and_back(window: &mut Shown) {
     support::tab_to(window, &SAVE);
-    window.tab(true);
-    rest(window);
-    assert_eq!(window.app().focus(), Some(&Id::PageNumber));
+    for before in [Id::Larger, Id::Smaller, Id::PageNumber] {
+        window.tab(true);
+        rest(window);
+        assert_eq!(window.app().focus(), Some(&before));
+    }
 }
 
 fn no_page(window: &Shown) -> Option<String> {
@@ -717,4 +719,137 @@ fn the_field_for_a_page_can_be_used_in_every_window_at_every_text_size() {
         support::is_gone(&only, &Id::PageNumber),
         "there is nowhere to go"
     );
+}
+
+/// Holds the key of a command with this one.
+fn command(window: &mut Shown, typed: char, shift: bool) {
+    let held = Modifiers {
+        shift,
+        ..Shown::<Answers>::COMMAND
+    };
+    window.key(Key::Char(typed), held, true);
+    window.key(Key::Char(typed), held, false);
+    window.frame();
+    rest(window);
+}
+
+fn wide(window: &Shown) -> f32 {
+    pictures(window)[0].width()
+}
+
+fn is_refused(window: &Shown, id: &Id) -> bool {
+    window.app().page().find(id).unwrap().refused.is_some()
+}
+
+#[test]
+fn a_button_each_makes_the_pages_larger_and_smaller_and_says_where_that_ends() {
+    for size in SIZES {
+        let mut window = open(412, size, WHOLE);
+        let fit = wide(&window);
+        assert!(is_refused(&window, &Id::Smaller) && !is_refused(&window, &Id::Larger));
+        let mut before = fit;
+        let mut presses = 0;
+        while !is_refused(&window, &Id::Larger) {
+            window.click(support::whole(&window, &Id::Larger).center());
+            rest(&mut window);
+            assert!(wide(&window) > before, "it is stretched until it is drawn");
+            // Then it is as sharp as it shows, and no other size is drawn.
+            let drawn = draw(&mut window, WHOLE);
+            assert!(drawn.iter().all(|it| it.1 == wide(&window).round() as u32));
+            assert!(!drawn.is_empty());
+            before = wide(&window);
+            presses += 1;
+        }
+        // Four times as large where that is still sharp, and else as large as is: 16 million pixels, at three high for two wide.
+        let sharp = (KEPT as f32 / 1.5).sqrt().floor();
+        assert_eq!((presses, before), (5, sharp.min(4.0 * fit)));
+        let times = (before / fit * 100.0).round() / 100.0;
+        let said = format!("Page 1 of 412, {times} times as large as it fits");
+        assert_eq!(read(&window), said);
+        for _ in 0..presses {
+            window.click(support::whole(&window, &Id::Smaller).center());
+            rest(&mut window);
+        }
+        assert_eq!(wide(&window), fit);
+        assert_eq!(read(&window), "Page 1 of 412");
+        assert!(is_refused(&window, &Id::Smaller));
+    }
+}
+
+#[test]
+fn the_keys_of_a_browser_make_the_pages_larger_wherever_the_focus_is() {
+    let mut window = open(412, SIZES[0], WHOLE);
+    let fit = wide(&window);
+    for from in [Id::Header(InHeader::Help), PAGES, Id::PageNumber] {
+        support::tab_to(&mut window, &from);
+        command(&mut window, '=', false);
+        assert_eq!(wide(&window), (fit * 1.25).round(), "{from:?}");
+        command(&mut window, '+', true);
+        assert_eq!(wide(&window), (fit * 1.5).round(), "{from:?}");
+        command(&mut window, '-', false);
+        assert_eq!(wide(&window), (fit * 1.25).round(), "{from:?}");
+        command(&mut window, '0', false);
+        assert_eq!(wide(&window), fit, "{from:?}");
+        assert_eq!(window.app().focus(), Some(&from));
+    }
+    assert_eq!(number(&window), "1", "and the field has none of it");
+    // Beneath a dialog they stay as they are.
+    support::tab_to(&mut window, &Id::Header(InHeader::Help));
+    press(&mut window, Key::Enter);
+    command(&mut window, '=', false);
+    press(&mut window, Key::Escape);
+    assert_eq!(wide(&window), fit);
+}
+
+#[test]
+fn a_person_who_comes_back_finds_the_pages_as_large_as_they_had_them() {
+    let mut window = open(41, SIZES[0], WHOLE);
+    turn(&mut window, 9000.0);
+    command(&mut window, '=', false);
+    command(&mut window, '=', false);
+    draw(&mut window, WHOLE);
+    let (before, places) = (read(&window), pictures(&window));
+    assert!(
+        before.ends_with("1.5 times as large as it fits"),
+        "{before}"
+    );
+    let root = Id::Pane(InPane::Row(RowKey::Context(ContextId::ROOT)));
+    window.click(support::whole(&window, &root).center());
+    rest(&mut window);
+    window.travel(true, false);
+    rest(&mut window);
+    give(&mut window, pages(41));
+    let drawn = draw(&mut window, WHOLE);
+    assert!(
+        drawn
+            .iter()
+            .all(|it| it.1 == places[0].width().round() as u32)
+    );
+    assert_eq!((read(&window), pictures(&window)), (before, places));
+}
+
+#[test]
+fn what_makes_the_pages_larger_can_be_used_in_every_window_at_every_text_size() {
+    for size in [
+        (390.0, 844.0),
+        (1280.0, 720.0),
+        (320.0, 400.0),
+        (1280.0, 320.0),
+    ] {
+        for text in TextSize::ALL {
+            let mut window = empty(size, *text);
+            give(&mut window, pages(412));
+            draw(&mut window, WHOLE);
+            for id in [Id::Larger, Id::Smaller] {
+                support::tab_to(&mut window, &id);
+                shows_whole(&window, &id).unwrap();
+                let place = support::whole(&window, &id);
+                // What a finger needs, as WCAG 2.2 has it.
+                assert!(place.width() >= 24.0 && place.height() >= 24.0, "{place:?}");
+                let before = read(&window);
+                press(&mut window, Key::Enter);
+                assert_ne!(read(&window), before, "{size:?} {text:?}");
+            }
+        }
+    }
 }
