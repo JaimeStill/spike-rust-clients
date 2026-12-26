@@ -231,7 +231,8 @@ fn the_key_leads_to_a_line_out_of_view_before_it_takes_back() {
 /// The signal flow paints no part that is out of view, so where the line leaves it at once the next frame has none.
 #[test]
 fn the_key_takes_nothing_back_of_a_line_that_the_last_frame_did_not_show() {
-    let mut window = at(TOUR);
+    let path = format!("/contexts/{}", numbered(TOUR));
+    let mut window = opened(&path, (1280.0, 720.0), TextSize::Largest);
     go_to(&mut window, &Id::Header(InHeader::Signals));
     press(&mut window, Key::Enter);
     rename(&mut window, "new");
