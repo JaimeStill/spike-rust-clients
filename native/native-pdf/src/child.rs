@@ -84,7 +84,7 @@ fn say(work: Work, file: Vec<u8>) -> io::Result<()> {
     let mut out = io::stdout().lock();
     match work {
         Work::Sizes => match decoder::sizes(file) {
-            Ok(sizes) => out.write_all(&words::sizes(&sizes))?,
+            Ok((sizes, is_damaged)) => out.write_all(&words::sizes(&sizes, is_damaged))?,
             Err(why) => out.write_all(&words::refused(&why))?,
         },
         Work::Draw(ask) => match decoder::draw(file, ask) {

@@ -459,6 +459,19 @@ impl<F: Feed> Screen<F> {
                 let saved = self.saving_said().map(|(said, _)| said);
                 (saved.unwrap_or_default(), Role::Text)
             }
+            Region::Pages => {
+                let (said, about) = self.pages_told();
+                return Control {
+                    about: Some(about.to_owned()),
+                    ..Control::inert(said, Role::Region)
+                };
+            }
+            Region::PageRead => (self.page_told(), Role::Status),
+            Region::Damage => (super::pdf::DAMAGED.to_owned(), Role::Status),
+            Region::PageNote => {
+                let said = self.page_note().map(|it| it.0);
+                (said.unwrap_or_default(), Role::Status)
+            }
             Region::Picture => (self.item_name(), Role::Image),
             // It says what is told over the text already, so this is no status.
             Region::Below => (self.below_told().unwrap_or_default(), Role::Text),
@@ -543,8 +556,8 @@ impl<F: Feed> Screen<F> {
                 let why = self.feed.state().unreachable();
                 return Control {
                     about: why.map(|error| match error.technical() {
-                        Some(detail) => format!("Why: {error} {detail}"),
-                        None => format!("Why: {error}"),
+                        Some(detail) => super::pdf::why(&format!("{error} {detail}")),
+                        None => super::pdf::why(&error.to_string()),
                     }),
                     ..Control::inert(STOPPED, Role::Alert)
                 };
@@ -578,10 +591,15 @@ impl<F: Feed> Screen<F> {
         } else {
             Stop::Never
         };
-        let about = (region == Region::File).then(|| self.signals_which());
+        let about = match region {
+            Region::File => self.signals_which(),
+            Region::PageNote => self.page_why(),
+            Region::Failure => self.content_why(),
+            _ => None,
+        };
         Control {
             stop,
-            about: about.flatten(),
+            about,
             ..Control::inert(label, access)
         }
     }

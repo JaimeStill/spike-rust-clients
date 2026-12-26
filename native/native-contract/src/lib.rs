@@ -1766,6 +1766,9 @@ impl Backend for Eyes<'_> {
     fn fonts(&self) -> u64 {
         self.backend.fonts().wrapping_add(self.anew << 32)
     }
+    fn scale(&self) -> f32 {
+        self.backend.scale()
+    }
     fn clip(&mut self, rect: Rect) {
         self.clip = rect;
         self.backend.clip(rect);

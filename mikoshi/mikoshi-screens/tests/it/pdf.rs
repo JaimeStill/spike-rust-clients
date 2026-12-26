@@ -1,0 +1,603 @@
+//! A PDF in an item: that its pages are drawn for the place they show at, that a person stays at the page they read, and what
+//! is said where one can't be shown.
+
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+use crate::support::{self, Answers, Shown, go_to, open_at, press, rest, says, start, state};
+use mikoshi_domain::content::pdf::{Drawn, PageError, Pdf, Size};
+use mikoshi_domain::content::{Preview, kind::Kind};
+use mikoshi_domain::error::Error;
+use mikoshi_domain::id::ContextId;
+use mikoshi_domain::items::ItemDetail;
+use mikoshi_fixture::answers::{DIGEST, SHARE, item};
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::focus::{InHeader, InPane, InView};
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Heard, Listen, Request, Source};
+use mikoshi_state::settings::TextSize;
+use mikoshi_state::state::Start;
+use mikoshi_state::tree::RowKey;
+use native_contract::{Driver, Mark, shows_whole};
+use native_frame::App as _;
+use native_interface::Key;
+use native_interface::aria::Role;
+use native_surface::{Point, Rect, Wheel};
+use std::cell::RefCell;
+use std::fs::File;
+
+const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
+const SIZES: [(f32, f32); 2] = [(1280.0, 720.0), (390.0, 844.0)];
+const PAGES: Id = Id::Region(Region::Pages);
+const SAVE: Id = Id::View(InView::Save);
+const TRY: Id = Id::View(InView::TryPage);
+
+thread_local! {
+    /// What the item's content sums up to, once that isn't what it was.
+    static CHANGED: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+fn answer(request: &Request) -> Option<Answer> {
+    let Request::Item(_) = request else {
+        return None;
+    };
+    let own = item(ITEM, "the bill of lading of the harbor's warehouse.pdf");
+    let own = CHANGED.with_borrow(|it| match it {
+        Some(digest) => own.replace(DIGEST, digest),
+        None => own,
+    });
+    let detail: ItemDetail = serde_json::from_str(&own).unwrap();
+    Some(Answer::Item(Box::new(Ok(detail))))
+}
+
+fn empty(size: (f32, f32), text: TextSize) -> Shown {
+    let place = Location::read(&format!("/contexts/{SHARE}/items/{ITEM}"));
+    let start = Start {
+        downloads: Some("/downloads".into()),
+        ..start(place, text)
+    };
+    open_at(start, answer as Answers, size)
+}
+
+/// So many pages, each three units high for two wide.
+fn pages(count: usize) -> Preview {
+    // It has to be some file. Nothing reads it.
+    let file = File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
+    let sizes = vec![Size::new(800.0, 1200.0).unwrap(); count];
+    Preview::Pdf(Box::new(Pdf::new(file, sizes)))
+}
+
+fn listen(window: &Shown, is_it: impl Fn(&Source) -> bool) -> Option<Listen> {
+    let mut listens = state(window).listens().into_iter();
+    listens.find(|it| is_it(&it.source))
+}
+
+fn give(window: &mut Shown, preview: Preview) {
+    let content = listen(window, |it| matches!(it, Source::Content(..))).unwrap();
+    let state = &mut window.app_mut().app.feed_mut().state;
+    state.hear(&content, Heard::Preview(preview));
+    rest(window);
+}
+
+/// What comes of a page: its letters may be missing, or it fails.
+type Comes = fn(usize) -> Result<bool, PageError>;
+
+const WHOLE: Comes = |_| Ok(false);
+
+/// Draws what is wanted until nothing is, and returns which pages that were and how wide.
+fn draw(window: &mut Shown, comes: Comes) -> Vec<(usize, u32)> {
+    let mut asked = Vec::new();
+    while let Some(own) = listen(window, |it| matches!(it, Source::Page(_))) {
+        let Source::Page(page) = &own.source else {
+            panic!("{own:?}");
+        };
+        let (wide, high) = page.ask().pixels();
+        asked.push((page.ask().index(), wide));
+        assert!(asked.len() < 100, "it never ends: {asked:?}");
+        let drawn = comes(page.ask().index()).map(|lacks_letters| {
+            let pixels = vec![200; (wide * high * 4) as usize];
+            Drawn::new((wide, high), pixels.into(), lacks_letters).unwrap()
+        });
+        let came = Heard::Page(page.came(drawn));
+        window.app_mut().app.feed_mut().state.hear(&own, came);
+        rest(window);
+    }
+    asked
+}
+
+/// A window at rest with so many pages, each drawn that shows.
+fn open(count: usize, size: (f32, f32), comes: Comes) -> Shown {
+    let mut window = empty(size, TextSize::default());
+    give(&mut window, pages(count));
+    draw(&mut window, comes);
+    window
+}
+
+/// The pictures that show, whole.
+fn pictures(window: &Shown) -> Vec<Rect> {
+    let marks = window.app().marks().iter();
+    let pictures = marks.filter_map(|mark| match mark {
+        Mark::Picture(place, _) => Some(*place),
+        _ => None,
+    });
+    pictures.collect()
+}
+
+fn read(window: &Shown) -> String {
+    support::declared(window, Region::PageRead).unwrap()
+}
+
+fn turn(window: &mut Shown, by: f32) {
+    window.point(support::shows(window, &PAGES).center());
+    window.frame();
+    window.wheel(Wheel {
+        points: -by,
+        ..Wheel::default()
+    });
+    rest(window);
+}
+
+#[test]
+fn pages_are_drawn_as_wide_as_they_show_and_anew_once_another_width_has_settled() {
+    for size in SIZES {
+        let mut window = empty(size, TextSize::default());
+        give(&mut window, pages(9));
+        let asked = draw(&mut window, WHOLE);
+        let wide = pictures(&window)[0].width();
+        assert!(wide > 0.6 * size.0 && wide.fract() == 0.0, "{wide}");
+        assert!(asked.iter().all(|it| it.1 == wide as u32), "{asked:?}");
+        assert!(asked.len() < 6, "only those near are drawn: {asked:?}");
+        // While the width changes nothing is drawn, and the pages are stretched.
+        for less in 1..5 {
+            window.resize((size.0 - 9.0 * less as f32, size.1));
+            window.frame();
+            assert!(!pictures(&window).is_empty());
+            assert_eq!(listen(&window, |it| matches!(it, Source::Page(_))), None);
+        }
+        // Then the window asks for the frame in which that has settled, by itself.
+        window.rest();
+        let asked = draw(&mut window, WHOLE);
+        let wide = pictures(&window)[0].width() as u32;
+        assert!(!asked.is_empty(), "they stay stretched");
+        assert!(asked.iter().all(|it| it.1 == wide), "{asked:?}, not {wide}");
+    }
+}
+
+#[test]
+fn a_window_that_goes_to_another_display_has_its_pages_drawn_for_that() {
+    let mut window = open(9, SIZES[0], WHOLE);
+    let wide = pictures(&window)[0].width();
+    window.move_to_scale(2.0);
+    rest(&mut window);
+    let asked = draw(&mut window, WHOLE);
+    let now = pictures(&window)[0].width();
+    assert!((wide - now).abs() <= 1.0);
+    assert!(!asked.is_empty(), "they stay blurred");
+    assert!(asked.iter().all(|it| it.1 as f32 == 2.0 * now), "{asked:?}");
+}
+
+/// The room for the bar is kept whether it shows or not, so its coming can't have the width go back and forth.
+#[test]
+fn a_page_is_as_wide_where_all_of_it_shows_as_where_it_scrolls() {
+    let high = (1280.0, 3000.0);
+    let low = open(1, SIZES[0], WHOLE);
+    let whole = open(1, high, WHOLE);
+    assert!(pictures(&whole)[0].bottom < 2500.0);
+    assert_eq!(pictures(&low)[0].width(), pictures(&whole)[0].width());
+}
+
+#[test]
+fn by_the_keyboard_alone_a_person_goes_through_the_pages_and_is_told_which_they_are_at() {
+    for size in SIZES {
+        let mut window = open(10_000, size, WHOLE);
+        assert_eq!(read(&window), "Page 1 of 10000");
+        go_to(&mut window, &PAGES);
+        press(&mut window, Key::End);
+        assert_eq!(read(&window), "Page 10000 of 10000");
+        assert!(says(&window, "Page 10000 of 10000"));
+        press(&mut window, Key::Home);
+        assert_eq!(read(&window), "Page 1 of 10000");
+        press(&mut window, Key::PageDown);
+        press(&mut window, Key::PageDown);
+        press(&mut window, Key::PageDown);
+        assert_ne!(read(&window), "Page 1 of 10000");
+        assert_eq!(window.app().focus(), Some(&PAGES));
+        press(&mut window, Key::PageUp);
+        press(&mut window, Key::PageUp);
+        press(&mut window, Key::PageUp);
+        assert_eq!(read(&window), "Page 1 of 10000");
+        // What there is to do is what comes next.
+        window.tab(false);
+        rest(&mut window);
+        assert_eq!(window.app().focus(), Some(&SAVE));
+    }
+}
+
+#[test]
+fn a_tool_hears_that_it_is_a_pdf_and_that_its_text_isnt_told() {
+    let mut window = open(41, SIZES[0], WHOLE);
+    let pages = support::heard(&window, &PAGES).unwrap();
+    assert_eq!(pages.role, Role::Region);
+    assert_eq!(pages.label.as_deref(), Some("PDF, 41 pages"));
+    let about = pages.description.unwrap();
+    assert!(about.starts_with("The text of a PDF can't be read here."));
+    let page = support::heard(&window, &Id::Region(Region::PageRead)).unwrap();
+    assert!(page.live.is_some(), "it isn't told as it changes");
+    // Of the pages that go by it is told none.
+    let mut told = support::Announced::default();
+    told.hear(&window);
+    told.said.clear();
+    go_to(&mut window, &PAGES);
+    window.key(Key::End, native_interface::Modifiers::NONE, true);
+    window.frame();
+    for _ in 0..200 {
+        if window.wakes().is_none() {
+            break;
+        }
+        window.frame();
+        told.hear(&window);
+    }
+    assert_eq!(window.wakes(), None, "it never rests");
+    assert_eq!(told.said, ["Page 41 of 41"]);
+}
+
+/// One leaves by the tree and one by the keyboard, whose focus was in the pages.
+#[test]
+fn a_person_who_comes_back_finds_the_page_they_left() {
+    for by_keyboard in [false, true] {
+        let mut window = open(41, SIZES[0], WHOLE);
+        if by_keyboard {
+            go_to(&mut window, &PAGES);
+        }
+        turn(&mut window, 9000.0);
+        draw(&mut window, WHOLE);
+        let (before, places) = (read(&window), pictures(&window));
+        assert_ne!(before, "Page 1 of 41");
+        let root = Id::Pane(InPane::Row(RowKey::Context(ContextId::ROOT)));
+        if by_keyboard {
+            support::focus_on(&mut window, &root);
+            press(&mut window, Key::Enter);
+        } else {
+            window.click(support::whole(&window, &root).center());
+            rest(&mut window);
+        }
+        assert_eq!(state(&window).location(), Location::HOME);
+        assert_eq!(state(&window).pdf(), None, "its pages are let go of");
+        assert_eq!(listen(&window, |it| matches!(it, Source::Page(_))), None);
+        window.travel(true, true);
+        rest(&mut window);
+        // It is read again by then, with the same pages.
+        give(&mut window, pages(41));
+        draw(&mut window, WHOLE);
+        assert_eq!(read(&window), before, "by keyboard: {by_keyboard}");
+        assert_eq!(pictures(&window), places, "by keyboard: {by_keyboard}");
+    }
+}
+
+#[test]
+fn another_content_with_as_many_pages_starts_at_the_first() {
+    let mut window = open(41, SIZES[0], WHOLE);
+    turn(&mut window, 9000.0);
+    draw(&mut window, WHOLE);
+    assert_ne!(read(&window), "Page 1 of 41");
+    let root = Id::Pane(InPane::Row(RowKey::Context(ContextId::ROOT)));
+    window.click(support::whole(&window, &root).center());
+    rest(&mut window);
+    CHANGED.set(Some("0".repeat(64)));
+    window.travel(true, true);
+    rest(&mut window);
+    give(&mut window, pages(41));
+    draw(&mut window, WHOLE);
+    assert_eq!(read(&window), "Page 1 of 41");
+}
+
+#[test]
+fn another_width_and_what_opens_over_the_pages_leave_the_page_that_is_read() {
+    let mut window = open(41, SIZES[0], WHOLE);
+    turn(&mut window, 9000.0);
+    let before = read(&window);
+    for wide in [390.0, 1900.0, 700.0, 1280.0] {
+        window.resize((wide, 720.0));
+        rest(&mut window);
+        assert_eq!(read(&window), before, "at {wide}");
+    }
+    draw(&mut window, WHOLE);
+    let places = pictures(&window);
+    let help = Id::Header(InHeader::Help);
+    window.click(support::whole(&window, &help).center());
+    rest(&mut window);
+    press(&mut window, Key::Escape);
+    assert_eq!((read(&window), pictures(&window)), (before, places));
+}
+
+/// The first page and no other can't be drawn, for its own reason.
+const TORN: Comes = |page| match page {
+    0 => Err(PageError::Shapeless),
+    _ => Ok(false),
+};
+/// The same, since it takes too long.
+const SLOW: Comes = |page| match page {
+    0 => Err(PageError::TooSlow),
+    _ => Ok(false),
+};
+
+#[test]
+fn a_page_that_cant_be_shown_says_why_and_the_others_stay() {
+    for size in SIZES {
+        let mut window = open(9, size, TORN);
+        assert!(says(&window, "This page can't be shown."));
+        let why = "Page 1 can't be shown. It is far too long or too wide.";
+        assert_eq!(support::declared(&window, Region::PageNote).unwrap(), why);
+        assert!(says(&window, why));
+        assert!(support::is_gone(&window, &TRY), "trying again can't help");
+        let save = support::whole(&window, &SAVE);
+        go_to(&mut window, &PAGES);
+        press(&mut window, Key::End);
+        draw(&mut window, TORN);
+        assert!(!pictures(&window).is_empty());
+        assert!(support::is_gone(&window, &Id::Region(Region::PageNote)));
+        assert_eq!(support::whole(&window, &SAVE), save, "the button moved");
+    }
+}
+
+#[test]
+fn a_page_that_took_too_long_is_tried_again_where_a_person_asks_and_the_focus_stays_with_the_pages()
+{
+    let mut window = open(9, SIZES[1], SLOW);
+    assert!(says(&window, "Page 1 can't be shown. It takes longer"));
+    assert_eq!(listen(&window, |it| matches!(it, Source::Page(_))), None);
+    let save = support::whole(&window, &SAVE);
+    go_to(&mut window, &TRY);
+    press(&mut window, Key::Enter);
+    assert!(support::is_gone(&window, &TRY));
+    assert_eq!(window.app().focus(), Some(&PAGES));
+    let asked = draw(&mut window, WHOLE);
+    assert_eq!(asked.iter().map(|it| it.0).collect::<Vec<_>>(), [0]);
+    assert!(!says(&window, "can't be shown"));
+    assert_eq!(support::whole(&window, &SAVE), save, "the button moved");
+}
+
+/// A program that is missing, and a page that one couldn't draw.
+#[test]
+fn why_a_program_failed_is_told_to_who_looks_closer_and_isnt_in_the_words() {
+    let failed: Comes = |page| match page {
+        0 => Err(PageError::Failed("os error 2".to_owned())),
+        _ => Ok(false),
+    };
+    let mut page = open(9, SIZES[0], failed);
+    let mut file = empty(SIZES[0], TextSize::default());
+    let content = listen(&file, |it| matches!(it, Source::Content(..))).unwrap();
+    let error = Error::Undrawn(PageError::Failed("os error 2".to_owned()));
+    let state = &mut file.app_mut().app.feed_mut().state;
+    state.hear(&content, Heard::Failed(error));
+    rest(&mut file);
+    for (window, region) in [(&mut page, Region::PageNote), (&mut file, Region::Failure)] {
+        let id = Id::Region(region);
+        assert!(says(window, "The program that draws it failed."));
+        assert!(!says(window, "os error 2"));
+        let told = support::heard(window, &id).unwrap();
+        assert_eq!(told.description.as_deref(), Some("Why: os error 2"));
+        // Who has no such tool rests the pointer on it.
+        window.point(support::whole(window, &id).center());
+        rest(window);
+        assert!(says(window, "Why: os error 2"), "{region:?}");
+    }
+}
+
+/// On the words, and where there is nothing.
+#[test]
+fn the_wheel_over_the_line_beneath_the_pages_turns_them() {
+    for size in SIZES {
+        for beside in [0.0, 90.0] {
+            let mut window = open(9, size, WHOLE);
+            let foot = support::whole(&window, &Id::Region(Region::PageRead));
+            let before = pictures(&window)[0].top;
+            window.point(foot.center().moved(beside, 0.0));
+            window.frame();
+            window.wheel(Wheel {
+                points: -60.0,
+                ..Wheel::default()
+            });
+            rest(&mut window);
+            assert_eq!(
+                pictures(&window)[0].top,
+                before - 60.0,
+                "{size:?}, {beside}"
+            );
+        }
+    }
+}
+
+/// The line stands over them there and scrolls away, for beneath them it would leave next to nothing.
+#[test]
+fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them() {
+    let largest = *TextSize::ALL.last().unwrap();
+    for size in [(390.0, 360.0), (1280.0, 300.0)] {
+        let mut window = empty(size, largest);
+        give(&mut window, pages(9));
+        // Near the top of the pane, so that what they are in is scrolled before them.
+        let main = support::extent(&window, &Id::Region(Region::View));
+        window.point(Point::new(0.6 * size.0, main.top + 30.0));
+        // To the end of the pane at once, and then through the pages.
+        for points in [-5000.0].into_iter().chain([-60.0; 40]) {
+            window.frame();
+            window.wheel(Wheel {
+                points,
+                ..Wheel::default()
+            });
+            rest(&mut window);
+            draw(&mut window, TORN);
+        }
+        assert_ne!(read(&window), "Page 1 of 9", "{size:?}: the wheel stopped");
+        let shown = support::shows(&window, &PAGES);
+        let left = main.height().min(size.1 - main.top);
+        assert!(
+            shown.height() > left - 30.0,
+            "{size:?}: {shown:?} of {left}"
+        );
+        // What there is to do is still there, and leads nobody away from their page.
+        let page = read(&window);
+        go_to(&mut window, &SAVE);
+        assert_eq!(shows_whole(&window, &SAVE).map(|_| ()), Ok(()), "{size:?}");
+        assert_eq!(read(&window), page);
+    }
+}
+
+#[test]
+fn a_file_that_is_damaged_says_so_once_for_as_long_as_it_shows() {
+    for size in SIZES {
+        let mut window = empty(size, TextSize::default());
+        let Preview::Pdf(pdf) = pages(9) else {
+            panic!("it is a PDF");
+        };
+        give(&mut window, Preview::Pdf(Box::new(pdf.damaged())));
+        let mut told = support::Announced::default();
+        draw(&mut window, |page| match page {
+            1 => Err(PageError::Unreadable),
+            _ => Ok(false),
+        });
+        let words = "This file is damaged or cut off. Pages may be missing.";
+        assert_eq!(support::declared(&window, Region::Damage).unwrap(), words);
+        assert!(says(&window, words));
+        told.hear(&window);
+        go_to(&mut window, &PAGES);
+        press(&mut window, Key::PageDown);
+        while read(&window) != "Page 2 of 9" {
+            press(&mut window, Key::Down);
+        }
+        told.hear(&window);
+        let said = told.said.iter().filter(|it| *it == words).count();
+        assert!(said <= 1, "{:?}", told.said);
+        assert!(says(
+            &window,
+            "Page 2 can't be shown. What is on it is damaged."
+        ));
+        assert!(says(&window, words));
+        assert!(support::is_gone(&window, &TRY), "trying again can't help");
+        support::whole(&window, &SAVE);
+    }
+    let window = open(9, SIZES[0], WHOLE);
+    assert!(support::is_gone(&window, &Id::Region(Region::Damage)));
+}
+
+#[test]
+fn on_a_wide_window_a_page_is_no_larger_than_a_quarter_over_its_size_on_paper_and_in_the_middle() {
+    let mut window = open(9, (2560.0, 900.0), WHOLE);
+    let page = pictures(&window)[0];
+    assert_eq!(page.width(), 1333.0);
+    let pane = support::shows(&window, &PAGES);
+    let sides = (page.left - pane.left, pane.right - page.right);
+    assert!(
+        (sides.0 - sides.1).abs() <= 1.0 && sides.0 > 100.0,
+        "{sides:?}"
+    );
+    // Another display's own pixels are finer, and it is as large there.
+    window.move_to_scale(2.0);
+    rest(&mut window);
+    let asked = draw(&mut window, WHOLE);
+    assert!(asked.iter().all(|it| it.1 == 2667), "{asked:?}");
+}
+
+#[test]
+fn a_page_that_may_lack_letters_says_so_in_whole_words_at_every_size() {
+    let lacks: Comes = |page| Ok(page == 0);
+    for size in [SIZES[0], SIZES[1], (320.0, 844.0)] {
+        for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
+            let mut window = empty(size, text);
+            give(&mut window, pages(9));
+            // At the largest text the first page may stand beneath the view.
+            go_to(&mut window, &PAGES);
+            draw(&mut window, lacks);
+            let note = support::extent(&window, &Id::Region(Region::PageNote));
+            assert!(note.left >= 0.0 && note.right <= size.0, "{note:?}");
+            assert!(says(&window, "once the file is downloaded."));
+            support::apart(&window, &format!("{size:?}, {text:?}"));
+        }
+    }
+}
+
+/// In a low window all of it scrolls as one, so that the line beneath never leaves less than a few lines of the page.
+#[test]
+fn the_line_beneath_the_pages_is_in_view_and_leaves_enough_of_the_page() {
+    for size in [
+        (1280.0, 720.0),
+        (390.0, 844.0),
+        (1280.0, 300.0),
+        (390.0, 420.0),
+    ] {
+        for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
+            let mut window = empty(size, text);
+            give(&mut window, pages(9));
+            go_to(&mut window, &PAGES);
+            draw(&mut window, SLOW);
+            let listed = support::extent(&window, &Id::Region(Region::Listed));
+            let least = 5.0 * window.app().app.theme().reading(Default::default()).line;
+            assert!(
+                listed.height() >= least.min(0.3 * size.1),
+                "{size:?}, {text:?}: {listed:?}"
+            );
+            go_to(&mut window, &PAGES);
+            for id in [TRY, SAVE] {
+                go_to(&mut window, &id);
+                assert_eq!(
+                    shows_whole(&window, &id).map(|_| ()),
+                    Ok(()),
+                    "{size:?}, {text:?}"
+                );
+            }
+            go_to(&mut window, &PAGES);
+            let pages = support::shows(&window, &PAGES);
+            assert!(pages.height() > 20.0, "{size:?}, {text:?}: {pages:?}");
+        }
+    }
+}
+
+#[test]
+fn there_is_one_download_whether_pages_show_or_not() {
+    let whats = [
+        (|| pages(9)) as fn() -> Preview,
+        || Preview::Unshown(Some(PageError::Locked.to_string())),
+        || Preview::Large(Kind::Pdf),
+    ];
+    for size in SIZES {
+        for (at, what) in whats.iter().enumerate() {
+            let mut window = empty(size, TextSize::default());
+            give(&mut window, what());
+            let ids = window.app().page().ids().into_iter();
+            let count = ids.filter(|(_, id)| *id == SAVE).count();
+            assert_eq!(count, 1);
+            let shown = support::texts(&window).filter(|it| it.text.starts_with("Download"));
+            assert_eq!(shown.count(), 1, "{at}");
+            let page = window.app().page();
+            let name = &page.find(&SAVE).unwrap().name;
+            assert_eq!(
+                name,
+                "Download the bill of lading of the harbor's warehouse.pdf"
+            );
+            if at == 1 {
+                let said = support::declared(&window, Region::Standing).unwrap();
+                let words = "This file can't be shown. It is locked, as by a password.";
+                assert_eq!(said, words);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_download_says_how_it_stands_over_its_button_which_stays() {
+    let mut window = open(9, SIZES[1], WHOLE);
+    let before = support::whole(&window, &SAVE);
+    window.click(before.center());
+    rest(&mut window);
+    assert!(
+        says(&window, "Saving: 0"),
+        "{:?}",
+        support::texts(&window)
+            .map(|it| &it.text)
+            .collect::<Vec<_>>()
+    );
+    let saved = support::extent(&window, &Id::Region(Region::Saved));
+    let now = support::whole(&window, &SAVE);
+    assert!(saved.bottom <= now.top);
+    assert_eq!((now.right, now.top), (before.right, before.top));
+    assert!(says(&window, "Stop saving"));
+}

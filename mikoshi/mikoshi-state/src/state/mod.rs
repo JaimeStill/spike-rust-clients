@@ -577,6 +577,8 @@ impl State {
             Command::Clear(id) => self.uploads.check_clear(*id),
             Command::Fetch => self.check_fetch(),
             Command::StopFetching => self.check_stop_fetching(),
+            Command::SeePages(..) => self.pdf().map(|_| ()).ok_or(Refusal::NotThere),
+            Command::TryPage(page) => self.check_try_page(*page),
             Command::ShowStages(_) => self.check_stages(),
             Command::ShowJob(job) => self.check_show_job(job),
             Command::TogglePrompt => self.check_prompt(),
@@ -688,6 +690,8 @@ impl State {
             }
             Command::Fetch => self.fetch(),
             Command::StopFetching => self.stop_fetching(),
+            Command::SeePages(sight, now) => self.see_pages(sight, now),
+            Command::TryPage(page) => self.try_page(page),
             Command::ShowStages(shows) => self.show_stages(shows),
             Command::ShowJob(job) => self.show_job(&job),
             Command::TogglePrompt => self.toggle_prompt(),
@@ -748,6 +752,7 @@ impl State {
                 self.take_upload_events(event);
             }
             (Source::Content(..), heard) => self.hear_content(heard),
+            (Source::Page(..), heard) => self.hear_page(listen, heard),
             (Source::Save(..), heard) => self.hear_save(listen, heard),
             (Source::Stages(_), heard) => self.hear_stage(heard),
             (Source::Signals, heard) => self.hear_signal(heard),

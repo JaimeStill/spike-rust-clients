@@ -20,8 +20,17 @@ fn wrong(name: &str) -> Program {
     ))
 }
 
-/// The processes that this one, or another, started and that aren't gone, those among them that ended and weren't
-/// waited for.
+/// The processes that this thread started and that aren't gone, those among them that ended and weren't waited for. Other
+/// tests, on other threads of this process, have their own. The kernel lists them where it was built with
+/// `CONFIG_PROC_CHILDREN`, as those of the common distributions are.
+#[cfg(target_os = "linux")]
+fn own_children() -> Vec<u32> {
+    let all = std::fs::read_to_string("/proc/thread-self/children").unwrap();
+    let ids = all.split_whitespace().map(|id| id.parse().unwrap());
+    ids.collect()
+}
+
+/// The processes that another process started and that aren't gone.
 #[cfg(target_os = "linux")]
 fn children(of: u32) -> Vec<u32> {
     let parent = |id: u32| -> Option<u32> {
@@ -85,11 +94,7 @@ fn one_that_does_wrong_ends_in_an_error() {
         let page = program.draw(file.open(), ask(9), || true);
         assert_eq!(page, Err(expected), "{name}");
         #[cfg(target_os = "linux")]
-        assert_eq!(
-            children(std::process::id()),
-            Vec::<u32>::new(),
-            "{name} is left behind"
-        );
+        assert_eq!(own_children(), Vec::<u32>::new(), "{name} is left behind");
     }
 }
 
@@ -109,18 +114,17 @@ fn one_that_never_reads_holds_up_nobody() {
 #[cfg(target_os = "linux")]
 #[test]
 fn it_is_gone_once_nobody_waits_for_it() {
-    let own = std::process::id();
     let file = endless();
     let asked = std::cell::Cell::new(0);
     let came = program().draw(file.open(), ask(200), || {
         asked.set(asked.get() + 1);
         if asked.get() == 2 {
-            assert_eq!(children(own).len(), 1, "it was started");
+            assert_eq!(own_children().len(), 1, "it was started");
         }
         asked.get() < 3
     });
     assert_eq!(came, Err(Error::Unwanted));
-    assert_eq!(children(own), Vec::<u32>::new());
+    assert_eq!(own_children(), Vec::<u32>::new());
 }
 
 /// A panic is one way out of the work that no line of it chose.
@@ -137,7 +141,7 @@ fn it_is_gone_though_who_waited_panicked() {
         })
     }));
     assert!(came.is_err());
-    assert_eq!(children(std::process::id()), Vec::<u32>::new());
+    assert_eq!(own_children(), Vec::<u32>::new());
 }
 
 /// The program is killed as it draws, so nothing of its own can end what it started.
@@ -218,7 +222,37 @@ fn a_file_is_read_from_its_start_wherever_it_stands() {
     let kept = Kept::of(&plain());
     let mut file = kept.open();
     file.seek(SeekFrom::End(0)).unwrap();
-    assert_eq!(program().sizes(file, || true).map(|it| it.len()), Ok(1));
+    assert_eq!(
+        program().sizes(file, || true).map(|it| it.sizes.len()),
+        Ok(1)
+    );
+}
+
+/// Pages of one PDF are drawn from one open file, and one that is dropped may still be read for a while.
+#[test]
+fn a_file_is_read_whole_while_another_reads_it_too() {
+    use std::io::{Seek as _, SeekFrom};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    // Much more than a pipe holds, so that it goes in many reads.
+    let mut bytes = plain();
+    bytes.resize(8 << 20, b' ');
+    let kept = Kept::of(&bytes);
+    let file = Arc::new(kept.open());
+    let is_over = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut other = &*file;
+            while !is_over.load(Ordering::Relaxed) {
+                other.seek(SeekFrom::End(0)).unwrap();
+            }
+        });
+        let came: Vec<_> = (0..5)
+            .map(|_| program().draw(Arc::clone(&file), ask(20), || true))
+            .collect();
+        is_over.store(true, Ordering::Relaxed);
+        assert!(came.iter().all(Result::is_ok), "{came:?}");
+    });
 }
 
 /// The kernel says of its own files that they are 4096 bytes long, whatever they hold: so such a one is a file that got
@@ -250,6 +284,6 @@ fn it_sees_nothing_of_its_starters_environment() {
 #[test]
 fn a_page_that_it_says_is_too_small_to_see_has_no_size() {
     let sizes = wrong("tiny").sizes(Kept::of(&plain()).open(), || true);
-    let is_known = sizes.map(|it| it.iter().map(native_pdf::Size::is_known).collect());
+    let is_known = sizes.map(|it| it.sizes.iter().map(native_pdf::Size::is_known).collect());
     assert_eq!(is_known, Ok(vec![false]));
 }

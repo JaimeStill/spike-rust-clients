@@ -5,6 +5,7 @@ use crate::bench::{Bench, Measure};
 use crate::contexts::{REFUSED, Service, Stock};
 use crate::item::{Held, Shows};
 use crate::keeping::Keeping;
+use crate::paper::Paper;
 use crate::rules::Ruling;
 use crate::search::Went;
 use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
@@ -153,12 +154,17 @@ pub(crate) struct Options {
     pub measure: Option<Measure>,
 }
 
+/// How many pages are drawn before a frame at the most.
+const PAGES: usize = 32;
+
 /// The made-up service, which answers what the state waits for at once.
 pub struct Fixture {
     /// Everything the screen shows.
     state: State,
     /// What answers it.
     service: Service,
+    /// How the PDF stands in the item that shows, where that has one.
+    paper: Option<Paper>,
 }
 
 impl Feed for Fixture {
@@ -173,6 +179,20 @@ impl Feed for Fixture {
     fn settle(&mut self) {
         let service = &self.service;
         self.state.settle_with(|request| service.answer(request));
+        // More pages than are ever wanted at once.
+        for _ in 0..PAGES {
+            let is_page = |it: &Listen| matches!(it.source, Source::Page(_));
+            let Some(listen) = self.state.listens().into_iter().find(is_page) else {
+                return;
+            };
+            let Source::Page(page) = &listen.source else {
+                return;
+            };
+            let Some(came) = self.paper.and_then(|it| it.draw(page)) else {
+                return;
+            };
+            self.state.hear(&listen, Heard::Page(came));
+        }
     }
 
     fn events(&mut self) -> Vec<Happened> {
@@ -245,6 +265,10 @@ impl Client {
         let feed = Fixture {
             state: State::new(start),
             service: Service::talking(options.stock, options.talk, (held, went), (ruling, keeping)),
+            paper: match held {
+                Some(Held::Pdf(paper)) => Some(paper),
+                _ => None,
+            },
         };
         if options.open == Open::Agent(Shown::Lost) {
             feed.service.lose_side();

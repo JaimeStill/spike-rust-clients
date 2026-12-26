@@ -53,6 +53,7 @@
 //! }
 //! // What the window knows comes in as commands, which no dialog covers.
 //! if app.state().is_wide() != (width >= WIDE) { app.run(Command::SetWide(width >= WIDE)); }
+//! // And as another page of a PDF comes into view, or its width has settled: app.run(Command::SeePages(sight, now)).
 //! for press in toolkit.presses(ui) { app.press(&toolkit.focus(), &press); }
 //! if let Some(control) = app.state().control(&focus) { /* draw it; when clicked: */ app.click(&focus); }
 //! ```

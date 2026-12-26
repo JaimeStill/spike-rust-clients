@@ -59,6 +59,8 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::Dialog(InDialog::SavedAs(seq)) => vec![Id::Dialog(InDialog::AnswerName(*seq))],
         // Once all of the text is there, which was asked for by it.
         Id::View(InView::Fetch | InView::FetchBelow) => vec![Id::Region(Region::Conversation)],
+        // The page is drawn again.
+        Id::View(InView::TryPage) => vec![Id::Region(Region::Pages)],
         // As the ingest starts again, how it goes opens there. A second press on the same key is to do nothing: not to hide it.
         Id::View(InView::Retry) => vec![Id::Region(Region::Stages), Id::View(InView::Stages)],
         // They close by themselves as it completes, and the button that opens them stays.

@@ -8,7 +8,7 @@ use crate::Feed;
 use mikoshi_domain::items::size_in_words;
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::dialog::Dialog;
-use mikoshi_state::focus::{Focus, InDialog};
+use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::handed::{Handed, Listed, ListedFile, ListedId, NotTaken};
 use mikoshi_state::uploads::{Stage, Upload, UploadId};
 use native_components::{flow, glyph_button_size, label_size, link_size, progress_height};
@@ -226,8 +226,17 @@ impl<F: Feed> Screen<F> {
     /// What a button says whose name has that of a file or an answer in it, which stands beside it.
     pub(super) fn short(&self, id: &Id) -> Option<&'static str> {
         let state = self.feed.state();
-        let Id::Dialog(control) = id else {
-            return None;
+        let control = match id {
+            // The item's name stands over its pages.
+            Id::View(InView::Save) if self.pdf().is_some() => {
+                return Some(if self.is_saving() {
+                    "Stop saving"
+                } else {
+                    "Download"
+                });
+            }
+            Id::Dialog(control) => control,
+            _ => return None,
         };
         Some(match control {
             InDialog::Pause(id) => match state.upload(*id)?.stage() {

@@ -3,8 +3,10 @@
 use std::fmt;
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
+use std::time::Instant;
 
 use mikoshi_domain::chat::{Decided, NewMessage, Pending};
+use mikoshi_domain::content::pdf::Sight;
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::id::{ContextId, ItemId, RuleId, SessionId, SubagentId};
@@ -146,6 +148,11 @@ pub enum Command {
     Fetch,
     /// Stop reading all of a text. Its beginning stays.
     StopFetching,
+    /// This shows of the PDF, as of this moment. The UI tells it when that changes, and once more when the width has
+    /// [settled](mikoshi_domain::content::pdf::Pdf::settles).
+    SeePages(Sight, Instant),
+    /// Draw this page of the PDF again, which couldn't be drawn.
+    TryPage(usize),
     /// Show the stages of the item's ingest, or hide them.
     ShowStages(bool),
     /// Show this job of the signal flow from now on, in place of the latest.
@@ -246,6 +253,8 @@ impl Command {
             | Self::Clear(_)
             | Self::Fetch
             | Self::StopFetching
+            | Self::SeePages(..)
+            | Self::TryPage(_)
             | Self::ShowStages(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
@@ -309,6 +318,10 @@ impl Command {
             Self::Settings(told) => node_id(&(kind, std::mem::discriminant(told))),
             Self::Dismiss(notice) => node_id(&(kind, notice)),
             Self::GoToSetting(control) => node_id(&(kind, control)),
+            // No press sends it: the window tells it.
+            Self::SeePages(..) => node_id(&kind),
+            // Another page may be the one that is read by then.
+            Self::TryPage(page) => node_id(&(kind, page)),
             // The stages open and close by themselves too.
             Self::SetWide(way) | Self::ShowStages(way) => node_id(&(kind, way)),
             Self::Expand(tree, context)
@@ -402,6 +415,8 @@ impl Command {
             | Self::Cancel(_)
             | Self::Clear(_)
             | Self::Fetch
+            | Self::SeePages(..)
+            | Self::TryPage(_)
             | Self::ShowStages(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt

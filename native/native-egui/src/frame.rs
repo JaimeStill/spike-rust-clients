@@ -175,6 +175,10 @@ impl Backend for Frame<'_> {
         bridge::with(self.ui.ctx(), |bridge| bridge.fonts)
     }
 
+    fn scale(&self) -> f32 {
+        self.ui.ctx().pixels_per_point()
+    }
+
     fn clip(&mut self, rect: Rect) {
         self.painter = self.ui.painter().with_clip_rect(area(rect));
     }
@@ -214,7 +218,7 @@ impl Backend for Frame<'_> {
         let Some(level) = picture.level(wide, most) else {
             return;
         };
-        let texture = bridge::with(ctx, |bridge| bridge.pictures.of(ctx, level));
+        let texture = bridge::with(ctx, |bridge| bridge.pictures.of(ctx, level, most));
         let all = Box2::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         self.painter.image(texture, place, all, Color32::WHITE);
     }

@@ -1,6 +1,7 @@
 //! An item of the made-up service's, by what is in it.
 
 use crate::keeping::Made;
+use crate::paper::Paper;
 use crate::stages::Ingest;
 use mikoshi_domain::content::json::format_json;
 use mikoshi_domain::content::kind::Kind;
@@ -29,6 +30,8 @@ pub(crate) enum Held {
     /// A long text, of which this shows.
     Long(Shows),
     Picture,
+    /// A PDF, which stands like this.
+    Pdf(Paper),
     /// What this client can't show.
     Unshown,
     /// The service hasn't said yet.
@@ -68,6 +71,10 @@ impl Held {
             }
             Self::Json => ("waybill-of-the-harbor-warehouse.json", "application/json"),
             Self::Picture => ("harbor.gif", "image/gif"),
+            Self::Pdf(_) => (
+                "bill-of-lading-of-the-harbor-warehouse-1900.pdf",
+                "application/pdf",
+            ),
             Self::Unshown => ("goods.xlsx", "application/vnd.ms-excel"),
             Self::Analysis(_) => ("Retention.md", "text/markdown"),
         };
@@ -76,6 +83,7 @@ impl Held {
         match self {
             Self::Long(Shows::TooLong) => detail.item.size = 48_200_000,
             Self::Long(_) => detail.item.size = 7_400_000,
+            Self::Pdf(paper) => detail.item.size = paper.size(),
             Self::Ingest(ingest) => detail.item.ingest = ingest.read(),
             Self::Analysis(made) => {
                 detail.item.item_type = ItemType::Analysis;
@@ -103,6 +111,7 @@ impl Held {
             Self::Long(_) => text(Kind::Markdown, MARKDOWN.repeat(40)).ok()?,
             Self::Json => text(Kind::Json, format_json(JSON, usize::MAX).ok()?).ok()?,
             Self::Picture => Preview::Picture(native_picture::read(DOT).ok()?),
+            Self::Pdf(paper) => return paper.preview(),
             Self::Unshown => Preview::Unshown(None),
             Self::Unread => return None,
             Self::Analysis(_) => text(Kind::Markdown, KEPT.to_owned()).ok()?,
@@ -113,7 +122,7 @@ impl Held {
 /// Long texts: stress tests (STANDARDS C10), run in release by `mise run stress`.
 #[cfg(test)]
 mod stress {
-    use super::{Held, Kind, Part, Preview, Text, format_json};
+    use super::{Held, Kind, Paper, Part, Preview, Text, format_json};
     use crate::client::{Client, Open, Options, shipped};
     use mikoshi_domain::content::WHOLE_BY_ITSELF;
     use native_contract::{Driver, Watched, time_limit};
@@ -127,6 +136,8 @@ mod stress {
         the_longest_text_opens_before_a_person_notices,
         #[ignore = "a measure, in release"]
         all_of_a_long_text_scrolls_in_time,
+        #[ignore = "a measure, in release"]
+        ten_thousand_pages_open_and_scroll_in_time,
     );
 
     /// Within this what follows a click is felt to follow at once (Nielsen, "Usability Engineering", 1993).
@@ -207,6 +218,46 @@ mod stress {
                 slow.push(what);
             }
         }
+        assert!(slow.is_empty(), "too slow: {slow:?}");
+    }
+
+    /// As many pages as a PDF may have open, are resized and scroll with each frame within that of one, though each has a row,
+    /// and the window comes to rest within a second after the last of each.
+    fn ten_thousand_pages_open_and_scroll_in_time<D: Driver<Client>>() {
+        let options = Options {
+            open: Open::Item(Held::Pdf(Paper::Most)),
+            ..Options::default()
+        };
+        let app = Watched::new(Client::new(options, shipped(), "none"));
+        let mut window = D::open((1280.0, 720.0), app);
+        window.set_budget(Budget::default());
+        let mut slow = Vec::new();
+        let mut say = |what: &str, window: &mut D, wheel: f32| {
+            let mut worst = Duration::ZERO;
+            let mut frames = 0;
+            loop {
+                if wheel < 0.0 && frames < 30 {
+                    window.wheel(Wheel {
+                        points: wheel,
+                        ..Wheel::default()
+                    });
+                }
+                worst = worst.max(took(window));
+                frames += 1;
+                if (window.is_resting() && frames > 30) || frames > 90 {
+                    break;
+                }
+            }
+            eprintln!("{what}: the worst of {frames} frames took {worst:?}");
+            if worst > time_limit(FRAME) || frames > 90 {
+                slow.push(what.to_owned());
+            }
+        };
+        say("opened", &mut window, 0.0);
+        window.point(Point::new(900.0, 500.0));
+        say("scrolled", &mut window, -900.0);
+        window.resize((1000.0, 720.0));
+        say("another width", &mut window, 0.0);
         assert!(slow.is_empty(), "too slow: {slow:?}");
     }
 
