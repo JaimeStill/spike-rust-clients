@@ -130,7 +130,8 @@ fn trouble(why: Why) -> Trouble {
 }
 
 impl Video {
-    /// Opens a file from its beginning, wherever its descriptor stands, by a helper of its own. This blocks its thread until
+    /// Opens a file from its beginning, wherever its descriptor stands, by a helper of its own. It is to be open read-only: what
+    /// the descriptor may do the helper may too, whatever the kernel holds it to otherwise. This blocks its thread until
     /// it is known what the file has: some 100 milliseconds, and [`SLOWEST`](crate::SLOWEST) at the most for each of the
     /// helper's first two words. The system's sound server is asked for nothing before the first play.
     ///

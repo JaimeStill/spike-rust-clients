@@ -2,7 +2,7 @@
 //!
 //! # Purpose
 //!
-//! What a program's composition root runs its parts by, in layer 2 (`docs/layers.md`), on the standard library, and on `libc` to start a child.
+//! What a program's composition root runs its parts by, in layer 2 (`docs/layers.md`), on the standard library, and on `libc` for what a child is given.
 //! The [`lifecycle::Lifecycle`] starts the subsystems that the root declares and shuts them down again, and an
 //! [`instance::Instance`] is the subsystem that lets one copy run for each person. By [`orders::orders`], the threads that
 //! wait on something outside, the program's Reactors, ask it to act, in its own words. A [`worker::Worker`] is a
@@ -46,7 +46,8 @@
 //!   has a full queue of launches.
 //! - An inbox holds what is sent until it is taken, with no limit on how much: a Reactor sends seldom, and the program
 //!   takes everything each time it wakes.
-//! - A child is given nothing that is open here, on Unix. On macOS, and before Linux 5.11, descriptors above 65,535 aren't
+//! - A child is given nothing that is open here, on Unix, but for what a library opens unmarked on another thread in the very
+//!   moment of its start. On macOS, and before Linux 5.11, descriptors above 65,535 aren't
 //!   looked at. On Windows the standard library hands on what is marked to be, and what another marked so isn't held back.
 //! - Dropping a child waits until it is gone. One that the system can't end, as while it waits for a disk, holds that up.
 //! - A handover is read up to a stated length and within 2 seconds.

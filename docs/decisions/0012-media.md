@@ -179,23 +179,34 @@ play. Built, both sides of each are a test, TCP's too, and so is a kernel withou
 
 **The system calls that it may make,** and why. Those in *italics* weren't seen on the development laptop, by `strace` over nine files and a
 seek in each; they are there for another version of the C library, of GLib or of the kernel. What isn't here is answered "not allowed",
-and doesn't end it.
+and doesn't end it. Each is looked at by what else its arguments could do, and not only by what we use it for: the filter sees numbers, and never
+what an address points to.
 
 | For | Calls | Why, and what it leaves open |
 |---|---|---|
-| Memory | `brk`, `madvise`, `mmap`, `mprotect`, *`mremap`*, `munmap` | A decoder makes machine code for the processor it finds (Orc, in GStreamer's converters), and a library's own code is mapped: so memory may be made executable |
-| Files | `close`, *`faccessat`*, *`faccessat2`*, *`fcntl`*, `fstat`, `lseek`, `newfstatat`, `openat`, *`pread64`*, `read`, *`readlinkat`*, `statx` | The one file, the libraries, the loader's list. Which files is Landlock's to say, not this list's |
-| The socket | `recvfrom`, `sendto`, `write`, *`writev`* | What is said and asked. `sendto` could name an address, but no socket can be made or named: only the pair that it was given, and pairs of its own |
+| Memory | `brk`, `madvise`, `mmap`, `mprotect`, *`mremap`*, `munmap` | `mmap` of a file, or of its own: memory that is shared and of no file isn't counted by the limit. A decoder makes machine code for the processor it finds (Orc, in GStreamer's converters), and a library's own code is mapped: so memory may be made executable |
+| Files | `close`, *`faccessat`*, *`faccessat2`*, `fstat`, `lseek`, `newfstatat`, `openat`, *`pread64`*, `read`, *`readlinkat`*, `statx` | The one file, the libraries, the loader's list. Which files are opened is Landlock's to say, not this list's. Neither hides that a file is there, its size and its times, from who knows its name |
+| Descriptors | *`fcntl`* | By five commands: whether one is closed when a program starts, a second number for it, and its flags, without the one that asks for a signal (`O_ASYNC`). The others could have a signal sent to any process of the person's |
+| The socket | `recvfrom`, `sendto`, `write`, *`writev`* | What is said and asked. `sendto` only without an address: by one it could write to the system's log and to the session's manager |
 | Threads | `clone`, `exit`, *`exit_group`*, `futex`, `gettid`, `rseq`, `sched_getaffinity`, *`sched_yield`*, `set_robust_list` | Decoders run on several. `clone` is let through for a thread and never for a process. The filter can't look into what `clone3` points to, so that is answered as by a kernel without it, and the C library takes `clone` |
-| Waking | *`eventfd2`*, *`pipe2`*, `ppoll`, `socketpair` | GStreamer's bus wakes who waits by a pair of sockets, GLib by an `eventfd` or a pipe |
+| Waking | *`eventfd2`*, *`pipe2`*, `ppoll`, `socketpair` | GStreamer's bus wakes who waits by a pair of sockets, GLib by an `eventfd` or a pipe. The pair is of streams, which reach nobody else; one of packets could |
 | Time | *`clock_getres`*, *`clock_gettime`*, *`clock_nanosleep`*, *`nanosleep`*, *`restart_syscall`* | Mostly read without a call; where the machine has no such way, by these |
 | Signals | `rt_sigaction`, `rt_sigprocmask`, *`rt_sigreturn`*, `sigaltstack` | Its own handlers. It can send one to nobody else: `kill` isn't there, and `tgkill` is for its own number alone |
-| The machine | `getpid`, `getrandom`, `prctl`, *`sysinfo`*, `uname` | `prctl` names a thread; it can't take back `no_new_privs` or a filter |
+| The machine | `getpid`, `getrandom`, `prctl`, *`sysinfo`*, `uname` | `prctl` names a thread, and nothing else of it is let through |
 | The same on an older x86 | *`open`*, *`poll`*, `readlink`, *`stat`* | Files as above, and waiting |
 | With its own number alone | *`tgkill`*, *`prlimit64`* | `abort`, and a library that asks for the size of its stack. A limit can be lowered and never raised |
 
 `execve`, `socket`, `connect`, `ptrace`, `kill`, `ioctl`, `unlink`, `rename`, `mount`, `setsid`, `io_uring_setup`, `bpf`, `userfaultfd`,
-`process_vm_readv` and all others are refused. On the way it was seen to try, and to be refused by Landlock: `/proc/self/cmdline`,
+`process_vm_readv` and all others are refused.
+
+**What a helper that was taken over can still do,** on any kernel from 5.13, where Landlock begins: read its file and what is under `/usr`, learn of any file
+whose name it knows that it is there and how large it is, and show or play what it likes in the video's place, or nothing. It can take the processor, start threads
+without a number, and hold more than its 1 GB, by filling memory and then giving up the right to write to it: that limit is for a decoder that asks for too much. It
+ends with its video. It can't write a file, start a program, reach a network, a socket that has a name or another process, by a signal neither: the list
+holds these by itself, where Landlock learned some of them later (6.7 and 6.12). What is open in the app never reaches it
+(`native_lifecycle::child`), and the file is to be given to it read-only, since Landlock doesn't hold what is open already.
+
+ On the way it was seen to try, and to be refused by Landlock: `/proc/self/cmdline`,
 `/proc/stat`, two files of the processor's under `/sys`, a library's settings under `/etc`, and a file under `/tmp` for Orc's machine code, which
 then goes to memory.
 
@@ -204,14 +215,18 @@ then goes to memory.
 | The helper | The app sees | Tried |
 |---|---|---|
 | Can't start, for GStreamer is missing | It exits with 127 before *ready* | Yes: at once |
+| Finds damage | *Failed*, and it leaves at once, without taking GStreamer's pipeline down: its threads may be at work, and then two of them waited for each other for ever, in 3 to 6 of 100 starts with one damaged file on a busy machine | 800 starts with that file |
 | Dies | The socket closes | Yes |
-| Hangs, starting or playing | Nothing for 10 s though credit is out: it is killed. The probe took 3 s, which a slow disk may need to load it | Yes: gone in 1 to 3 ms |
+| Hangs, starting or playing | Nothing for 10 s though credit is out, or no sound for as long though whoever plays it waits and it has credit: it is killed. The probe took 3 s, which a slow disk may need to load it | Yes: gone in 1 to 3 ms |
 | Floods | More than its credit | By a bound on bytes: ended 16 ms after its start |
 | Takes too much memory | A limit of the helper's own, 1 GB; H.264 by FFmpeg fails at 512 MB | A picture of 16,000 by 9,000 pixels failed cleanly at 512 MB; at 1 GB it sent nothing for 3 s and was killed |
 
 **Which plugins, and their licenses.** The helper turns GStreamer's own search off and loads plugin files by a list in
 our code (`plugins.rs`). What isn't on the list is never in the process, and no cache is written. Where nothing decodes a file, the
 person is told the kind, and the package that has it on Arch, Debian and Fedora and what is made from them.
+
+**A second executor, `futures-executor`,** comes with `glib` 0.22, which has no feature to leave it out. Nothing of ours runs on it, and
+`native/deny.toml` allows it there alone.
 
 **A plugin can't be asked for its license.** `libav` says LGPL here, and the FFmpeg it loads says "GPL version 3 or
 later" of itself. Arch, Debian and Fedora all build FFmpeg so. The plugin's word is about its own file. So a person

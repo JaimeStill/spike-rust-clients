@@ -34,18 +34,16 @@ fn it_is_given_no_variable_of_ours_and_keeps_what_it_ended_with() {
 fn it_is_given_nothing_that_is_open_here() {
     use std::os::fd::AsRawFd as _;
     let left = rustix::io::dup(std::fs::File::open("/").unwrap()).unwrap();
-    let mut child = shell(&format!(
-        "[ -e /dev/fd/{} ] || echo closed",
-        left.as_raw_fd()
-    ));
+    let looks = format!("[ -e /dev/fd/{} ] || echo closed", left.as_raw_fd());
+    let mut other = std::process::Command::new("/bin/sh");
+    let said = other.args(["-c", &looks]).output().unwrap().stdout;
+    assert!(said.is_empty(), "a program that is started otherwise is");
+    let mut child = shell(&looks);
     let (_input, mut output) = child.pipes().unwrap();
     let mut said = String::new();
     output.read_to_string(&mut said).unwrap();
     assert_eq!(said, "closed\n");
-    // It is open here still, and to a program that is started otherwise.
-    let mut other = std::process::Command::new("/bin/sh");
-    let is_open = format!("[ -e /dev/fd/{} ]", left.as_raw_fd());
-    assert!(other.args(["-c", &is_open]).status().unwrap().success());
+    assert!(rustix::fs::fstat(left).is_ok(), "it is open here still");
 }
 
 #[test]
