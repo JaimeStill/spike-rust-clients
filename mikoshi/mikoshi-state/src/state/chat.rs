@@ -224,7 +224,7 @@ impl State {
                 chat.origin = origin;
                 chat.stale = None;
             }
-            (Err(error), Load::Reading(Some(thread))) if !error.is_gone() => {
+            (Err(error), Load::Reading(Some(thread))) if error.is_transient() => {
                 chat.thread = Load::Ready(thread.clone());
                 chat.stale = Some(error);
             }

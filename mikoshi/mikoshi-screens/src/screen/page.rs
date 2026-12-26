@@ -35,7 +35,10 @@ pub(super) type Leave<'l> = Option<&'l Command>;
 const STOPPED: &str =
     "Live updates have stopped. The client tries again by itself; what shows may be out of date.";
 /// The same in the header, and what pressing that does, as a tool is told it: the alert says the rest once.
-pub(super) const NOT_UPDATING: &str = "Not updating";
+pub(super) const SIGNS: [&str; 2] = [NOT_UPDATING, NOT_CONNECTED];
+const NOT_UPDATING: &str = "Not updating";
+/// The same where nothing was read yet, so that nothing shows that could be old.
+const NOT_CONNECTED: &str = "Not connected";
 const SHOW_WHY: &str = "Shows why.";
 /// What a banner says while the client only reads.
 const READ_ONLY: &str = "Read only: this client looks at this service, and changes nothing there.";
@@ -579,7 +582,7 @@ impl<F: Feed> Screen<F> {
             Region::Unreachable => {
                 // What the library said of it shows here. A tool finds it, and isn't told it by itself.
                 let why = self.feed.state().unreachable();
-                // Nothing that this client tries by itself helps there, so what does is said instead.
+                // That it tries again by itself helps only once somebody has mended the certificate, so that is said instead.
                 let said = why.filter(|it| it.is_untrusted()).map(ToString::to_string);
                 let why = why.map(|it| it.technical().unwrap_or_else(|| it.to_string()));
                 return Control {
@@ -590,9 +593,16 @@ impl<F: Feed> Screen<F> {
                 };
             }
             Region::NotUpdating => {
+                // Every place has a way down to it, so where that wasn't read nothing was.
+                let has_read = self.feed.state().path().shown().is_some();
+                let sign = if has_read {
+                    NOT_UPDATING
+                } else {
+                    NOT_CONNECTED
+                };
                 return Control {
                     about: Some(SHOW_WHY.to_owned()),
-                    ..Control::button(NOT_UPDATING, Command::ShowUnreachable)
+                    ..Control::button(sign, Command::ShowUnreachable)
                 };
             }
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),

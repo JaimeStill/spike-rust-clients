@@ -2,7 +2,7 @@
 //! of the system: its clipboard, and its dialog for files.
 
 use super::names::{name, offered};
-use super::{Command, Id, Region, Screen};
+use super::{Command, Id, Screen};
 use crate::Feed;
 use mikoshi_domain::id::SessionId;
 use mikoshi_state::command::{Command as Asked, Pick, Refusal};
@@ -241,10 +241,7 @@ impl<F: Feed> Screen<F> {
         if !told.is_empty() {
             self.said.add(&told.join(" "));
         }
-        asked.extend(self.events.takes_to().map(Effect::Focus));
-        if std::mem::take(&mut self.goes_atop) {
-            asked.push(Effect::Focus(Id::Region(Region::Unreachable)));
-        }
+        asked.extend(self.goes_to.take().map(Effect::Focus));
         asked.extend(self.returned.take().map(Effect::Restore));
         asked
     }

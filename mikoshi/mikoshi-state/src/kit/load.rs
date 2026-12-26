@@ -58,7 +58,7 @@ impl<T, E> Load<T, E> {
     }
 
     /// Takes the answer, if one is awaited. Where that failed, what was read before goes on showing if `keeps` says so of
-    /// why: not where the thing is gone, or isn't this person's to read. Whoever shows it says beside it that it is old.
+    /// why: what may pass, so not where the thing is gone or is refused. Whoever shows it says beside it that it is old.
     pub fn settle_or_keep(&mut self, answer: Result<T, E>, keeps: impl FnOnce(&E) -> bool) {
         if let Self::Reading(shown) = self {
             *self = match answer {

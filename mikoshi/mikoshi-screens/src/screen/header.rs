@@ -7,7 +7,9 @@ use crate::Feed;
 use mikoshi_state::focus::{BINDINGS, Binding, InHeader};
 use native_components::glyph::octicons;
 use native_components::layout::Breadth;
-use native_components::{Theme, field_height, glyph_button, glyph_button_size, ring};
+use native_components::{
+    Kind, Theme, field_height, glyph_button, glyph_button_size, small_button, small_button_width,
+};
 use native_surface::{Point, Rect, Segment};
 use native_view::Ui;
 
@@ -70,11 +72,8 @@ impl<F: Feed> Screen<F> {
         let (gap, close) = (theme.space.xs, theme.space.xs2);
         let title = ui.words(TITLE, theme.title(theme.size.xl));
         // Small enough to stand where the title does, so that this makes room for nothing more.
-        let mut quiet = theme.small(theme.ink);
-        quiet.size = theme.size.xs;
-        let sign = ui.words(NOT_UPDATING, quiet);
-        let about = 2.0 * theme.space.xs3;
-        let named = title.width.max(sign.width + about).ceil();
+        let sign = small_button_width(ui, &theme, NOT_UPDATING);
+        let named = title.width.ceil().max(sign);
         let mut all: Vec<Button> = Vec::new();
         for binding in BINDINGS {
             if let Some(icon) = icon(binding.control) {
@@ -158,24 +157,7 @@ impl<F: Feed> Screen<F> {
         }
         let not_updating = Id::Region(Region::NotUpdating);
         if ui.control(&not_updating).is_some() {
-            // In the colors of what it leads to.
-            ui.place(&not_updating, name);
-            let is_under = ui.pointer_on(&not_updating).is_some();
-            let ground = if is_under {
-                theme.bg.hover
-            } else {
-                theme.warning.tint
-            };
-            ui.backend.fill(name, theme.radius.s, ground);
-            let thin = theme.width.thin;
-            ui.backend
-                .edge(name, theme.radius.s, thin, theme.warning.stroke);
-            let middle = name.center();
-            let at = Point::new(middle.x - sign.width / 2.0, middle.y - sign.height / 2.0);
-            ui.backend.text(at, &sign, None);
-            if ui.is_marked(&not_updating) {
-                ring(ui, &theme, name);
-            }
+            small_button(ui, &theme, Kind::Notice, &not_updating, name);
         } else {
             let at = Point::new(name.left, name.center().y - title.height / 2.0);
             ui.backend.text(at, &title, None);

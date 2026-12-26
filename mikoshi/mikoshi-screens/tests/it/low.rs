@@ -3,18 +3,20 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::support::{self, Answers, Shown, apart, open_at, press, rest, start, tab_to};
+use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::items::ItemDetail;
 use mikoshi_fixture::answers::{SHARE, item, occurrence};
 use mikoshi_fixture::chat::{Held, answered, asked, numbered as chat, session, transcript, turn};
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::command::Change;
+use mikoshi_state::command::{Change, Command};
 use mikoshi_state::focus::{BINDINGS, InDialog, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Heard as Listened, Names, Outcome, Request, Source};
 use mikoshi_state::settings::TextSize;
 use mikoshi_state::state::Start;
 use native_contract::{Driver, Ink};
+use native_core::error::Error as ServiceError;
 use native_core::page::Page;
 use native_interface::aria::Role;
 use native_interface::{Key, Modifiers};
@@ -403,16 +405,21 @@ fn the_header_says_that_nothing_updates_and_leads_to_why() {
     let header = header.chain(BINDINGS.iter().map(|it| Id::Header(it.control)));
     let header: Vec<Id> = header.collect();
     let last = Id::View(InView::NextPage);
+    let list = format!("/contexts/{SHARE}");
+    let own = format!("{list}/items/{}", numbered(3));
+    let talk = format!("{list}/chat/{}", chat(1));
     for (path, size, text, is_away) in [
-        ("", (390.0, 844.0), TextSize::Largest, false),
-        ("", (390.0, 500.0), TextSize::Largest, true),
-        ("", (390.0, 844.0), TextSize::default(), false),
-        ("", (1280.0, 800.0), TextSize::default(), false),
+        (&*list, (390.0, 844.0), TextSize::Largest, false),
+        (&list, (390.0, 500.0), TextSize::Largest, true),
+        (&list, (390.0, 844.0), TextSize::default(), false),
+        (&list, (1280.0, 800.0), TextSize::default(), false),
         ("/signals", (390.0, 844.0), TextSize::default(), false),
+        (&own, (390.0, 844.0), TextSize::default(), false),
+        (&own, (390.0, 500.0), TextSize::Largest, true),
+        (&talk, (390.0, 844.0), TextSize::default(), false),
+        (&talk, (390.0, 500.0), TextSize::Largest, true),
     ] {
         let case = format!("{path:?} at {size:?}, {text:?}");
-        let list = format!("/contexts/{SHARE}");
-        let path = if path.is_empty() { &list } else { path };
         let mut window = open_at(start(Location::read(path), text), service as Answers, size);
         if path == list {
             tab_to(&mut window, &last);
@@ -442,16 +449,77 @@ fn the_header_says_that_nothing_updates_and_leads_to_why() {
         let told = support::heard(&window, &sign).unwrap();
         assert_eq!((told.role, told.live), (Role::Button, None), "{case}");
 
+        window.click(own.center());
+        rest(&mut window);
+        assert_eq!(window.app().focus(), Some(&why), "{case}: by the pointer");
+        support::in_view(&window, &why);
         tab_to(&mut window, &sign);
         press(&mut window, Key::Enter);
         assert_eq!(window.app().focus(), Some(&why), "{case}");
         support::in_view(&window, &why);
 
-        crate::telling::find_again(&mut window);
-        assert!(support::is_gone(&window, &sign), "{case}");
+        // Whoever is on the notice, or on its sign, as it goes comes to the heading of what it stood over.
+        for held in [&why, &sign] {
+            tab_to(&mut window, held);
+            crate::telling::find_again(&mut window);
+            let top = Id::View(InView::Top);
+            assert_eq!(window.app().focus(), Some(&top), "{case}: from {held:?}");
+            assert!(support::is_gone(&window, &sign), "{case}");
+            if held == &why {
+                crate::telling::lose(&mut window, "connection refused");
+            }
+        }
         assert_eq!(places(&window), before, "{case}: the header moved back");
         assert!(support::says(&window, "Mikoshi"), "{case}");
     }
+}
+
+/// Where nothing was read yet nothing shows that could be old, so the header doesn't say that it isn't updated: also while a
+/// certificate that is refused is why. What it says needs no more room than the title at any size.
+#[test]
+fn at_a_first_start_that_never_connects_the_header_says_so() {
+    let sign = Id::Region(Region::NotUpdating);
+    for (width, text) in [(390.0, TextSize::Largest), (1280.0, TextSize::default())] {
+        let begin = || start(Location::read("/"), text);
+        let before = support::open_at(begin(), support::silent as Answers, (width, 844.0));
+        let header = support::whole(&before, &Id::Region(Region::Header));
+        let mut window = support::open_at(begin(), support::silent as Answers, (width, 844.0));
+        crate::telling::distrust(&mut window);
+        assert!(support::says(&window, "Not connected"), "at {width}");
+        assert_eq!(support::whole(&window, &Id::Region(Region::Header)), header);
+        let place = support::whole(&window, &sign);
+        let words = support::painted(&window, "Not connected").unwrap();
+        assert!(words.left >= place.left && words.right <= place.right);
+    }
+}
+
+/// While the service is away a list that was read stays, with why it couldn't be read again and the way to try it over it. A tool
+/// hears why once, as an alert, and reads the rows as before: that they may be old is what the alert is for.
+#[test]
+fn rows_that_were_read_stay_beneath_why_they_are_old() {
+    let list = format!("/contexts/{SHARE}");
+    let begin = start(Location::read(&list), TextSize::default());
+    let mut window = open_at(begin, service as Answers, (1280.0, 844.0));
+    let first = Id::View(InView::Item(numbered(1).parse().unwrap()));
+    let before = support::heard(&window, &first).unwrap();
+    let error = Error::Service(ServiceError::Timeout);
+    let state = &mut window.app_mut().app.feed_mut().state;
+    state.run(Command::Reload).unwrap();
+    state.settle_with(|it| match it {
+        Request::Covered(..) => Some(it.failed(error.clone())),
+        _ => service(it),
+    });
+    rest(&mut window);
+    let why = support::whole(&window, &Id::Region(Region::Unlisted));
+    let again = support::whole(&window, &Id::View(InView::Reload));
+    let row = support::shows(&window, &first);
+    assert!(why.bottom <= row.top && again.bottom <= row.top, "{row:?}");
+    let told = support::heard(&window, &Id::Region(Region::Unlisted)).unwrap();
+    let said = told.label.as_deref().unwrap_or_default();
+    assert_eq!(told.role, Role::Alert);
+    assert_eq!(said, format!("Couldn't load the documents. {error}"));
+    let after = support::heard(&window, &first).unwrap();
+    assert_eq!((after.role, after.label), (before.role, before.label));
 }
 
 /// A press under way as the service goes away, or comes back, does what it was for or nothing: the banner moves what stands

@@ -283,6 +283,16 @@ fn lose_by(window: &mut Shown, error: ServiceError) {
     rest(window);
 }
 
+/// The listening finds a certificate that the system refuses.
+pub fn distrust(window: &mut Shown) -> ServiceError {
+    let refused = ServiceError::Untrusted {
+        why: Distrust::UnknownAuthority,
+        detail: Unlogged("invalid peer certificate: UnknownIssuer".to_owned()),
+    };
+    lose_by(window, refused.clone());
+    refused
+}
+
 /// The listening has the service again, and missed nothing.
 pub fn find_again(window: &mut Shown) {
     let state = &mut window.app_mut().app.feed_mut().state;
@@ -353,11 +363,7 @@ fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
 fn a_certificate_that_the_system_refuses_is_said_with_what_to_do_whole_at_every_width() {
     for width in [1280.0, 390.0] {
         let mut window = open(Start::in_zone(Zone::UTC), silent, width);
-        let refused = ServiceError::Untrusted {
-            why: Distrust::UnknownAuthority,
-            detail: Unlogged("invalid peer certificate: UnknownIssuer".to_owned()),
-        };
-        lose_by(&mut window, refused.clone());
+        let refused = distrust(&mut window);
         let alerts = told_of(&window, Role::Alert);
         let [(said, _, about)] = &alerts[..] else {
             panic!("at {width}, alerts: {alerts:?}");
