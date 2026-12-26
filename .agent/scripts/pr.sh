@@ -21,9 +21,13 @@ branch=$(git symbolic-ref --short HEAD)
 # a pull request in conflict, and says nothing. git is asked, and not GitHub, which works it out later and answers UNKNOWN
 # until then.
 merges() {
-  local said
-  git fetch --quiet origin main
-  said=$(git merge-tree --write-tree --name-only --no-messages FETCH_HEAD "$1") && return 0
+  local main said
+  # Each step says that it failed: bash passes over a failure in a function that is called before `||`.
+  if ! { timeout 60 git fetch --quiet origin main && main=$(git rev-parse --verify FETCH_HEAD); }; then
+    echo "pr: main couldn't be fetched, so whether $1 merges with it isn't known" >&2
+    return 1
+  fi
+  said=$(git merge-tree --write-tree --name-only --no-messages "$main" "$1") && return 0
   [ $? -eq 1 ] || { echo "pr: git can't say whether $1 merges with main" >&2; return 1; }
   echo "pr: $1 conflicts with main, so GitHub runs no checks on it and can't merge it: merge origin/main first" >&2
   tail -n +2 <<<"$said" | sed 's/^/pr:   /' >&2

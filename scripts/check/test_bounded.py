@@ -193,6 +193,15 @@ class Bounded(unittest.TestCase):
         self.assertGreaterEqual(int(runs[1][1]), 1, "it waited for the first")
         self.assertEqual([ran.isdigit() for _, _, ran, _ in runs], [True, True, False])
 
+    def test_the_runs_noted_are_the_last_ones(self):
+        noted = self.top / ".git/mikoshi-runs.tsv"
+        noted.write_text("".join(f"{line}\n" for line in range(11000)))
+        self.assertEqual(self.bounds()[0], 0)
+        lines = noted.read_text().splitlines()
+        self.assertEqual((len(lines), lines[0]), (10000, "1001"))
+        self.assertEqual(lines[-1].split("\t")[1], "build")
+        self.assertEqual(list(noted.parent.glob("mikoshi-runs.tsv.*")), [])
+
     def test_no_answer_from_systemd_lets_nothing_in(self):
         self.shown.write_text("\n")
         self.assertEqual(self.bounds(), (75, ""))

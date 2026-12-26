@@ -83,6 +83,17 @@ class Pr(unittest.TestCase):
         for marks in ("statuses", "pr ready", "pr merge"):
             self.assertIn(marks, asked)
 
+    def test_ready_marks_nothing_when_main_cannot_be_fetched(self):
+        self.write("told", "ours")
+        self.git("push", "-q", "origin", "slice")
+        # The branch is still fetched, and its commit is what git fetched last.
+        self.git("-C", str(self.top / "hub"), "update-ref", "-d", "refs/heads/main")
+        code, told, asked = self.pr("ready", self.git("rev-parse", "HEAD"))
+        self.assertEqual(code, 1, told)
+        self.assertIn("main couldn't be fetched", told)
+        for marks in ("statuses", "pr ready", "pr merge"):
+            self.assertNotIn(marks, asked)
+
     def test_a_push_warns_of_a_conflict_and_is_made(self):
         self.write("told", "ours")
         self.main_moves("told")

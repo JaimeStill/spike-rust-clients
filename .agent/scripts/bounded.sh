@@ -21,7 +21,7 @@
 #   Called by a command it already bounds, it runs the new one as it is, so that a wrapped script may use it too.
 #   --help prints this, and waits for nothing.
 #   Each run adds a line to mikoshi-runs.tsv beside the locks: when it asked, its lane, the seconds it waited, the
-#   seconds it ran, or nothing where it never did, and its exit.
+#   seconds it ran, or nothing where it never did, and its exit. The last 10,000 or so are kept.
 #   exit 75: it didn't run, for the lock was held or too little memory was free. 124: the time ran out.
 #   Otherwise the command's own; 137 when the command itself was killed, mostly for its memory.
 set -euo pipefail
@@ -49,11 +49,14 @@ policy="continue"
 locks="$(git rev-parse --path-format=absolute --git-common-dir)"
 lock="$locks/mikoshi-build.lock" other="$locks/mikoshi-light.lock"
 [ "$lane" != light ] || { lock="$locks/mikoshi-light.lock" other="$locks/mikoshi-build.lock"; }
+runs="$locks/mikoshi-runs.tsv"
 asked=$EPOCHSECONDS began=
 note() {
   local code=$?
   printf '%s\t%s\t%s\t%s\t%s\n' "$asked" "$lane" $((${began:-$EPOCHSECONDS} - asked)) "${began:+$((EPOCHSECONDS - began))}" "$code" \
-    >>"$locks/mikoshi-runs.tsv" || true
+    >>"$runs" || true
+  # Its last 10,000 lines are kept. A line that the other lane adds just then may be lost.
+  [ "$(wc -l <"$runs")" -le 11000 ] || { tail -n 10000 "$runs" >"$runs.$$" && mv "$runs.$$" "$runs"; } || true
 }
 trap note EXIT
 refuse() { echo "bounded: $1; it didn't run" >&2; exit 75; }
