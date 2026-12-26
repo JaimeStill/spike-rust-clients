@@ -129,8 +129,20 @@ fn from_play_to_the_picture_nothing_moves_whatever_its_shape() {
                 .chain([(SHAPES[0], Some(missing().into()))])
             {
                 let case = format!("{size:?}, {text:?}, {shape:?}, {doubt:?}");
+                let begun = |then: Made| {
+                    let mut window = opened(size, text);
+                    let playable = Preview::Playable(Kind::Video, doubt.clone());
+                    hear(&mut window, Heard::Preview(playable));
+                    rest(&mut window);
+                    window.ask(Action::Click, node_id(&PLAY));
+                    window.frame();
+                    let own = Recording::made(then);
+                    hear(&mut window, Heard::Preview(Preview::Recording(own)));
+                    window.frame();
+                    window
+                };
                 let mut window = opened(size, text);
-                let playable = Preview::Playable(Kind::Video, doubt);
+                let playable = Preview::Playable(Kind::Video, doubt.clone());
                 hear(&mut window, Heard::Preview(playable));
                 rest(&mut window);
                 // Where they are in the page, however little of it shows.
@@ -155,11 +167,11 @@ fn from_play_to_the_picture_nothing_moves_whatever_its_shape() {
                     assert_eq!(ours, before, "{case}, {read:?}");
                 }
                 support::apart(&window, &case);
-                let own = Recording::made(film(shape).unseen());
-                hear(&mut window, Heard::Preview(Preview::Recording(own)));
-                window.frame();
+                let window = begun(film(shape).unseen());
                 assert_eq!(places(&window), before, "{case}: before its first picture");
                 assert_eq!(painted(&window), None, "{case}");
+                let window = begun(film(shape));
+                assert_eq!(places(&window), before, "{case}: once it plays");
             }
         }
     }

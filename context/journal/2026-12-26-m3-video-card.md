@@ -25,8 +25,8 @@ leaves the bar in what shows (`film::a_picture_leaves_room_for_its_bar_in_every_
 in the lower part of theirs.
 
 **What most of a kind need is said before the fetch, and Play stays** (review): by the media type alone it is known that the system lacks H.264, and not that
-this file holds it (`content::the_decoder_that_most_of_its_kind_need_is_said_to_be_missing_before_the_fetch`). It stays said while the file is fetched
-and where a person stops that.
+this file holds it (`content::the_decoder_that_most_of_its_kind_need_is_said_to_be_missing_before_the_fetch`). As the file is
+fetched the card says how far that is, and where a person stops that, this again.
 
 **AAC on Linux is played by the same helper,** as a video without a picture. Where nothing plays it, a file by the type of AAC is refused
 before a byte is fetched, and an m4a, which may hold something else, by its first 128 kB. **One whose description stands at its end is still fetched

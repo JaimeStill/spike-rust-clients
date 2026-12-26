@@ -4,6 +4,7 @@
 //! What is said stands in regions that the page is declared from and the layout is held to. The stages of its ingest come
 //! last, beneath the button that opens them, so that it moves nothing over it.
 
+use super::copying::OPEN;
 use super::item::Far;
 use super::page::Leave;
 use super::recording::is_playing;
@@ -20,7 +21,7 @@ use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::{ContentView, ItemView};
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Part};
-use native_components::{Contents, Marked, Theme, glyph, said};
+use native_components::{Content, Contents, Marked, Theme, glyph, label_size_within, said};
 use native_surface::{Job, Point, Rect, Segment, Style, TextAlign};
 use native_view::{Page, Ui};
 
@@ -30,8 +31,9 @@ const WORDS: f32 = 36.0;
 const PASSAGE: f32 = 48.0;
 
 const CARD: Id = Id::Region(Region::Card);
-/// The one button of the card.
+/// The first of what hands the file over, and what it says.
 const SAVE: Id = Id::View(InView::Save);
+pub(super) const SAVES: [&str; 2] = ["Download", "Stop saving"];
 
 /// What the card says.
 pub(super) struct Card {
@@ -234,6 +236,8 @@ impl<F: Feed> Screen<F> {
         self.declare_controls(page, play, leave);
         self.declare_bar(page);
         self.declare_controls(page, save, leave);
+        let is_told = self.copying_said(Far::Exact).is_some();
+        self.declare_said(page, [(Region::Copied, is_told)]);
         self.declare_said(page, [(Region::Saved, self.saving_said().is_some())]);
         self.declare_said(page, [(Region::CardNote, self.recording_note().is_some())]);
         page.close();
@@ -248,6 +252,35 @@ impl<F: Feed> Screen<F> {
         }
         self.declare_controls(page, ingest, leave);
         self.declare_stages(page);
+    }
+
+    /// What hands the file over: the download, and a copy opened in another program beside it, beneath it where there is no
+    /// room. Each is in a place as wide as the widest of what it says, so that neither moves the other.
+    fn lay_handing(&self, ui: &mut Ui<'_, Id>, theme: &Theme, ids: &[Id], width: f32) -> Piece {
+        let space = theme.space;
+        let mut widths = Vec::new();
+        let mut parts = Vec::new();
+        if ids.contains(&SAVE) {
+            let first = Content {
+                icon: Some(octicons::DOWNLOAD),
+                words: Some(SAVES[0]),
+                key: None,
+            };
+            let sizes = [first, SAVES[1].into()];
+            let sizes = sizes.map(|it| label_size_within(ui, theme, it, width).0);
+            let wide = sizes[0].max(sizes[1]);
+            let place = Part::column().align_items(Align::Center).width(wide);
+            widths.push(wide);
+            parts.push(place.with([Part::named(SAVE)]));
+        }
+        if ids.contains(&OPEN) {
+            let wide = self.open_width(ui, theme, width);
+            widths.push(wide);
+            parts.push(self.lay_open(wide, Align::Center));
+        }
+        let fits = widths.iter().sum::<f32>() + space.xs <= width;
+        let all = if fits { Part::row() } else { Part::column() };
+        all.gap(space.xs).margin_top(space.s).with(parts)
     }
 
     /// Finds the place of all of it but the stages, from its own corner, where it is this wide.
@@ -310,8 +343,13 @@ impl<F: Feed> Screen<F> {
             .with([told]);
         own = own.with([parts]);
         own = own.with(self.lay_playing(ui, theme, page.ids(), inner));
-        let save = page.ids().contains(&SAVE);
-        own = own.with(save.then(|| Part::named(SAVE).margin_top(space.s)));
+        own = own.with([self.lay_handing(ui, theme, page.ids(), inner)]);
+        let copied = has(Region::Copied).and_then(|_| {
+            let told = self.lay_copying(theme, (words, TextAlign::Center))?;
+            // Clear of the ring around what was pressed.
+            Some(told.margin_top(theme.focus_reach))
+        });
+        own = own.with(copied);
         if let Some(saved) = has(Region::Saved) {
             let saved = middle(ui, &saved, self.saving_style(theme), words);
             // Clear of the ring around what was pressed.
@@ -412,11 +450,12 @@ fn is_here(id: &Id) -> bool {
                 | Region::CardNote
                 | Region::Picture
                 | Region::Saved
+                | Region::Copied
                 | Region::FoundBy
                 | Region::AsRead
                 | Region::Passage
                 | Region::Unwhole
         )
     );
-    is_said || *id == SAVE || is_playing(id) || is_ingest(id)
+    is_said || *id == SAVE || *id == OPEN || is_playing(id) || is_ingest(id)
 }

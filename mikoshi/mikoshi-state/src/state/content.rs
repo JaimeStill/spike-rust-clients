@@ -203,7 +203,7 @@ impl State {
         {
             if content.is_coming() {
                 let kind = Kind::of(&content.of.media_type);
-                content.shown = Load::Ready(Preview::Playable(kind, content.doubt.clone()));
+                content.shown = Load::Ready(Preview::Playable(kind, None));
             }
             content.rest = Remainder::Unasked;
             let text = format!("Stopped reading {}.", content.of.name);
@@ -514,7 +514,7 @@ impl State {
         let Some(content) = &mut view.content else {
             return;
         };
-        let shown = match heard {
+        let mut shown = match heard {
             Heard::Read(read) => {
                 content.read = read;
                 return;
@@ -524,8 +524,8 @@ impl State {
             Heard::Lost => Err(ServiceError::Ended.into()),
             _ => return,
         };
-        if let Ok(Preview::Playable(_, doubt)) = &shown {
-            content.doubt.clone_from(doubt);
+        if let Ok(Preview::Playable(_, doubt)) = &mut shown {
+            content.doubt = doubt.take();
         }
         let is_rest = content.rest() == Some(&Remainder::Reading);
         // Nobody else asks for one: it was fetched since a person pressed Play, and goes on from that.

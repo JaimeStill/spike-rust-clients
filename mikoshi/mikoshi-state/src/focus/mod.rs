@@ -271,6 +271,8 @@ pub enum InView {
     SaveBelow,
     /// The button that writes the item's content to the disk, or stops that.
     Save,
+    /// The button that opens a copy of the item's file in another program, or stops that.
+    OpenCopy,
     /// The button that plays a recording, which has it fetched first, or stops that. Once it is here, a player has its place.
     Play,
     /// The button that draws the page again that is read, where that failed.

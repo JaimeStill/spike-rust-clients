@@ -4,6 +4,7 @@ mod agents;
 mod allocated;
 mod card;
 mod chrome;
+mod copying;
 mod decisions;
 mod film;
 mod focus;

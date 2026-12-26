@@ -154,9 +154,11 @@ impl<F: Feed> Screen<F> {
         // In place of what can't be shown there is a card, with the download first.
         let has_card = self.has_card();
         let (save, rest) = self.before(rest, |id| {
-            !has_card || !matches!(id, Id::View(InView::Play | InView::Save))
+            !has_card || !matches!(id, Id::View(InView::Play | InView::Save | InView::OpenCopy))
         });
         let (ingest, rest) = self.before(rest, |id| !is_ingest(id));
+        // Over what is said of the content, and the download with that.
+        let (open, rest) = self.before(rest, |id| *id != Id::View(InView::OpenCopy));
         let (tools, rest) = self.before(rest, is_after);
         // The button for the rest of a text stands over it.
         let (fetch, rest) = self.before(rest, |id| *id != Id::View(InView::Fetch));
@@ -181,6 +183,9 @@ impl<F: Feed> Screen<F> {
         } else {
             self.declare_controls(page, ingest, leave);
             self.declare_stages(page);
+            self.declare_controls(page, open, leave);
+            let is_told = self.copying_said(Far::Exact).is_some();
+            self.declare_said(page, [(Region::Copied, is_told)]);
             self.declare_controls(page, tools, leave);
             self.content_said(page);
         }
@@ -545,6 +550,13 @@ impl<F: Feed> Screen<F> {
         if let Some(stages) = self.arrange_stages(ui, theme, across) {
             own.take_in(&stages, (left, top));
             top += stages.bottom + space.s;
+        }
+        if let Some(copying) = self
+            .arrange_copying(ui, theme, across)
+            .filter(|_| !has_card)
+        {
+            own.take_in(&copying, (left, top));
+            top += copying.bottom + space.s;
         }
         let says = self.says(Far::Exact);
         // Where there is nothing to show, what is said of that offers the file.

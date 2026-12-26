@@ -491,6 +491,10 @@ impl<F: Feed> Screen<F> {
                 let saved = self.saving_said().map(|(said, _)| said);
                 (saved.unwrap_or_default(), Role::Text)
             }
+            Region::Copied => {
+                let said = self.copying_said(super::item::Far::Quarters);
+                (said.map(|it| it.0).unwrap_or_default(), Role::Text)
+            }
             Region::Pages => {
                 let (said, about) = self.pages_told();
                 return Control {
