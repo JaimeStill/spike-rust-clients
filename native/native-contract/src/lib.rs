@@ -401,8 +401,26 @@ where
     covered::nothing_reaches_what_is_covered::<D, A>(&open);
     covered::a_lost_release_ends_it::<D, A>(&open);
     used.alike += select::a_list_takes_what_is_done_on_it::<D, A>(&open);
-    used.rested = rest::all_of_it_comes::<D, A>(&open);
+    used.rested = rest::all_of_it_comes::<D, A>(&open, |_| true);
     used
+}
+
+/// Keeps the one rule that all that comes of an act shows by itself, at the stops that `is_tried` says, where all of
+/// [`keep_page`] would cost too much. Returns how many acts it followed.
+///
+/// # Panics
+///
+/// Where something shows only by a frame that nothing asked for.
+pub fn keep_rest<D, A>(
+    width: f32,
+    open: impl Fn(Look) -> A,
+    is_tried: impl Fn(&A::Id) -> bool,
+) -> usize
+where
+    D: Driver<A>,
+    A: App<Id: Debug>,
+{
+    rest::all_of_it_comes::<D, A>(&Open { app: &open, width }, is_tried)
 }
 
 /// Keeps the rules of what a backend draws and tells of a page, in a window that starts this wide, or panics.

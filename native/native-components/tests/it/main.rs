@@ -7,6 +7,7 @@ mod arriving;
 mod away;
 mod buttons;
 mod choice;
+mod chosen;
 mod contract;
 mod copying;
 mod cutting;

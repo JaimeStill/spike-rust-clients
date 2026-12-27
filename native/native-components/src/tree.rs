@@ -11,6 +11,8 @@ use std::rc::Rc;
 
 /// The space for the marker that opens a level, in em: layout, not a token.
 const MARKER: f32 = 1.2;
+/// How often a row's words are laid out narrower, at most, to take as many lines as in bold: once is enough for one line.
+const NARROWER: usize = 8;
 
 /// What a row is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,40 +128,45 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
             Tone::Note => theme.muted,
             Tone::Trouble => theme.danger.ink,
         });
-        let line = style.line;
-        let family = style.family.clone();
+        let quiet = Style {
+            line: style.line,
+            family: style.family.clone(),
+            ..theme.notes()
+        };
+        let note = if note.is_empty() {
+            String::new()
+        } else {
+            format!("  {note}")
+        };
         let left = self.indent(&branch) + theme.em(MARKER);
         let width = (self.width - left - theme.space.xs2).max(1.0);
-        let mut lay = |weight| {
-            let mut job = Job::new(
-                &*name,
-                Style {
-                    weight,
-                    ..style.clone()
-                },
-            );
+        let strong = Style {
+            weight: theme.strong,
+            ..style.clone()
+        };
+        let mut lay = |style, width| {
+            let mut job = Job::new(&*name, style);
             if !note.is_empty() {
-                let quiet = theme.notes();
-                let family = family.clone();
-                job.push(
-                    &format!("  {note}"),
-                    Style {
-                        line,
-                        family,
-                        ..quiet
-                    },
-                );
+                job.push(&note, quiet.clone());
             }
             job.width = width;
             backend.lay(job)
         };
-        // Its name is wider once it is chosen, and may take a line more. The row has room for either, so that choosing one
-        // moves none of those under it, where the next click is to go.
-        let (plain, strong) = (lay(style.weight), lay(theme.strong));
-        let high = plain.height.max(strong.height);
+        // A chosen row's name is bold, so wider, and may take a line more. Another row takes as many lines as it would if it
+        // were chosen, so that choosing one moves none of those under it, where the next click is to go. It has words on each
+        // of them: it is laid out narrower, as CSS's `text-wrap: balance` does it, each time by just what makes a line break
+        // earlier. The words stay as they are, for whoever looks for them.
+        let strong = lay(strong, width);
+        let mut plain = lay(style.clone(), width);
+        for _ in 0..NARROWER {
+            if plain.count >= strong.count {
+                break;
+            }
+            plain = lay(style.clone(), (plain.width.min(width) - 1.0).max(1.0));
+        }
+        let height = plain.height.max(strong.height) + 2.0 * theme.space.xs3;
         let laid = if branch.is_chosen { strong } else { plain };
-        let height = (high + 2.0 * theme.space.xs3).ceil();
-        (laid, height)
+        (laid, height.ceil())
     }
 
     fn paint(&self, ui: &mut Ui<'_, I>, index: usize, rect: Rect, laid: &Laid) {

@@ -7,6 +7,7 @@
 //! It changes only the contexts it makes, which it removes again. It needs the demo tree. None asks
 //! the agent, which may cost money: what does is in `live_ask` and `live_agents`.
 
+use std::cell::Cell;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -45,6 +46,8 @@ use native_core::request::Access;
 use native_fixture::server::once;
 use native_markdown::Block;
 
+/// How many lines the text has whose ingest is watched.
+const LINES: usize = 1_000;
 /// The longest a small text's ingest may take, which waits for a model of another machine.
 const INGEST: Duration = Duration::from_secs(120);
 
@@ -394,7 +397,8 @@ fn a_file_that_was_half_sent_goes_on_after_a_restart_is_placed_and_is_read() {
     assert_eq!(held, [item], "it is there once");
 }
 
-/// A small text's ingest is heard to its end, each stage with its time. It can be over before the item is read.
+/// A text's ingest is heard to its end, each stage with its time. The stages stay open for whoever watched it end, and are
+/// closed for whoever comes after. The text is long enough that its ingest goes on still as the item is read.
 #[test]
 #[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn a_files_stages_are_heard_as_they_come() {
@@ -406,11 +410,10 @@ fn a_files_stages_are_heard_as_they_come() {
     _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).unwrap();
     let path = folder.join("a note of the test.txt");
-    fs::write(
-        &path,
-        format!("{made}: the lighthouse keeper counted the boats.\n"),
-    )
-    .unwrap();
+    let lines = (0..LINES).map(|it| format!("{made}: the lighthouse keeper counted {it} boats.\n"));
+    fs::write(&path, lines.collect::<String>()).unwrap();
+    let mut app = app(Access::ReadOnly);
+    run(&mut app, Command::Open(Location::Context(into)));
     // That one listens to nothing, so another app watches.
     let mut sends = app_in(&folder, client(Access::ReadWrite));
     run(&mut sends, Command::Open(Location::Context(into)));
@@ -425,19 +428,27 @@ fn a_files_stages_are_heard_as_they_come() {
             other => panic!("{other:?}"),
         }
     }
-    let mut app = app(Access::ReadOnly);
     let place = Location::Item {
         context: into,
         item,
     };
-    run(&mut app, Command::Open(place));
+    // To open it alone, for `run` waits until nothing goes on.
+    assert_eq!(app.run(Command::Open(place.clone())), Ok(()));
+    let has_watched = Cell::new(false);
+    let begin = Instant::now();
     app.wait_until(INGEST, |state| {
         let view = shown(state);
+        let goes_on = view.ingest().is_some_and(|it| !it.is_ended());
+        has_watched.set(has_watched.get() || goes_on);
         let stages = view.steps().into_iter().flatten();
         let stages: Vec<_> = stages
             .map(|it| (it.name, it.standing, it.attempt, it.note))
             .collect();
-        println!("open: {}, {stages:?}", view.shows_stages());
+        println!(
+            "{:?}, open: {}, {stages:?}",
+            begin.elapsed(),
+            view.shows_stages()
+        );
         // Its read says that it is over, a moment after its events do.
         let is_over = view.ingest().is_some_and(|it| it.is_ended());
         is_over && view.stages().is_some_and(|it| it.stages().is_over())
@@ -446,7 +457,13 @@ fn a_files_stages_are_heard_as_they_come() {
     let steps = view.steps().unwrap();
     let is_done = |it: &Stage| it.standing == Standing::Complete && it.ended.is_some();
     assert!(steps.iter().all(is_done), "{steps:?}");
+    assert!(has_watched.get(), "it was over before it was read");
     assert!(view.shows_stages(), "it was watched as it ended");
+    let mut late = app_on(client(Access::ReadOnly));
+    run(&mut late, Command::Open(place));
+    let view = shown(late.state());
+    assert!(view.ingest().is_some_and(|it| it.is_ended()));
+    assert!(!view.shows_stages(), "it was over as they came");
 }
 
 /// The signal flow is read from the relay's end and never from its beginning, and a connection that broke is taken up where it
