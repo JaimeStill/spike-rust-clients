@@ -5,9 +5,9 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
-**Next action:** M3's close: its written report ([reports](reports.md)), and then the review that Jaime gives it, with all of
-their feedback on the client at once (their choice, 2026-12-26). **Work pauses from the close until
-that review** (Jaime, 2026-12-26; probably Monday the 28th): nothing of M4 begins, and no issue is taken, before it. Checkpoint 9, "Finish", the last of M3, is done (2026-12-26).
+**Next action:** wait for Jaime's review of M3, with all of their feedback on the client at once (their choice, 2026-12-26;
+probably Monday the 28th). **Work pauses until then:** nothing of M4 begins, and no issue is taken. M3's work is done
+(2026-12-26), and its [report](reports.md) is made.
 
 93 of 94 rows pass and one differs with its reason, which Jaime accepted ([parity](parity.md)). What is in flight is the list of
 [open pull requests](https://github.com/JaimeStill/spike-rust-clients/pulls), and why each piece came is in the [journal](journal/).
