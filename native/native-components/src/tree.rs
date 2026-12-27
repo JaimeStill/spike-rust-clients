@@ -126,39 +126,46 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
             Tone::Note => theme.muted,
             Tone::Trouble => theme.danger.ink,
         });
-        let line = style.line;
-        let family = style.family.clone();
+        let quiet = Style {
+            line: style.line,
+            family: style.family.clone(),
+            ..theme.notes()
+        };
+        let note = if note.is_empty() {
+            String::new()
+        } else {
+            format!("  {note}")
+        };
         let left = self.indent(&branch) + theme.em(MARKER);
         let width = (self.width - left - theme.space.xs2).max(1.0);
-        let mut lay = |weight| {
-            let mut job = Job::new(
-                &*name,
-                Style {
-                    weight,
-                    ..style.clone()
-                },
-            );
+        let strong = Style {
+            weight: theme.strong,
+            ..style.clone()
+        };
+        let mut lay = |name: &str, note: &str, style| {
+            let mut job = Job::new(name, style);
             if !note.is_empty() {
-                let quiet = theme.notes();
-                let family = family.clone();
-                job.push(
-                    &format!("  {note}"),
-                    Style {
-                        line,
-                        family,
-                        ..quiet
-                    },
-                );
+                job.push(note, quiet.clone());
             }
             job.width = width;
             backend.lay(job)
         };
-        // Its name is wider once it is chosen, and may take a line more. The row has room for either, so that choosing one
-        // moves none of those under it, where the next click is to go.
-        let (plain, strong) = (lay(style.weight), lay(theme.strong));
-        let high = plain.height.max(strong.height);
-        let laid = if branch.is_chosen { strong } else { plain };
-        let height = (high + 2.0 * theme.space.xs3).ceil();
+        let strong = lay(&name, &note, strong);
+        // A chosen row's name is bold, so wider, and may take a line more. Each row breaks where it would if it were chosen:
+        // so choosing one moves none of those under it, where the next click is to go, and leaves no line of it empty before.
+        let laid = if branch.is_chosen {
+            strong
+        } else if strong.count == 1 {
+            lay(&name, &note, style)
+        } else {
+            let lines = strong.lines().iter().skip(1);
+            let breaks: Vec<usize> = lines
+                .filter_map(|line| Some(line.stops.first()?.0))
+                .collect();
+            let after = broken(&note, name.len(), &breaks);
+            lay(&broken(&name, 0, &breaks), &after, style)
+        };
+        let height = (laid.height + 2.0 * theme.space.xs3).ceil();
         (laid, height)
     }
 
@@ -202,4 +209,17 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
                 .edge(ring, 0.0, theme.width.thick, theme.primary.ink);
         }
     }
+}
+
+/// A part of a text, which begins at `from` in it, with its lines broken before these offsets of the text, but where it
+/// breaks itself.
+fn broken(part: &str, from: usize, breaks: &[usize]) -> String {
+    let mut broken = String::with_capacity(part.len() + breaks.len());
+    for (at, letter) in part.char_indices() {
+        if breaks.contains(&(from + at)) && !broken.ends_with('\n') {
+            broken.push('\n');
+        }
+        broken.push(letter);
+    }
+    broken
 }
