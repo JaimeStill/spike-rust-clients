@@ -25,7 +25,7 @@ walk's steps are the demo of Mikoshi's own `docs/client.md`. The pictures went t
 `.state/shots/x6-final/`.
 
 **The wait for a build,** on the laptop's build lane, by `.git/mikoshi-runs.tsv` (the start, the lane, the wait and the run in
-seconds, how it ended): from its first entries to 09:00 on 2026-12-26, 21 runs waited 516 s at the mean; from then to 21:08, with
+seconds, how it ended): from its first entries at 04:59 to 09:00 on 2026-12-26, 21 runs waited 516 s at the mean, a thin base; from then to 21:08, with
 the second machine taking the long ones, 392 runs waited 95 s. The day's early hours had two long series in them.
 
 **After the walk:** the mend of the tree's row put breaks into its words, which the preview's contract refused; the second way

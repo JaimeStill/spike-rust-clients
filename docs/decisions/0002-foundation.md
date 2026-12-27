@@ -64,14 +64,14 @@ with `12-19`. Milliseconds of the whole process unless it says drawing; M2's are
 | 5,000 rows open with a tool: the drawing thread within 16.7 | 13.1 | **Met, thinly:** 13.4 in both, and 17.7 once in the run without the line below | 26.7 | **Missed:** 22.3 and 23.4. The process takes up to 99, where it was 505 |
 
 The answers' "Save answer" buttons are in a dialog now, so the screen that streams is the fair one. Low-power cores weren't
-measured. A page of 100 items and the conversation again, which these limits don't name, miss them too: with no tool up to
+measured. The table leaves out a page of 100 items and the conversation again, which these limits don't name. They miss them too: with no tool up to
 5.1 on performance cores and 7.3 on efficiency cores, and with a tool 29.4 and 52.6 (`items` and `back`).
 
 **Where the time goes:**
 
 - **The dialog and the drawer: telling the tool, and it is M2's stall again.** What a dialog covers has been hidden from a tool since
   `40b3ae31` (2026-12-21), which undid what [the toolkit's page](../toolkit-layer.md#what-an-accessibility-tool-is-told-of)
-  chose the day before for this very cost, and that page still says otherwise. Our own part tells of a few nodes, but AccessKit's adapter for
+  chose the day before for this very cost, and that page said otherwise until 2026-12-26. Our own part tells of a few nodes, but AccessKit's adapter for
   Linux then takes each node beneath away, and puts it back. With that one line out and all else the same, on performance cores, one
   run: 2.9 at worst for the dialog and 3.4 for the drawer, none over 4. In exchange a tool could again walk out of the dialog.
 - **5,000 rows opening, on efficiency cores,** split by a clock around each step: of 21 to 22 on the drawing thread, the page's drawing takes 10, what comes

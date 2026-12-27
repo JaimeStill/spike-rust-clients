@@ -63,6 +63,8 @@ By a second agent, at `103f110`, with the toolkit between the components and egu
 
 ### The whole screen, after the stall was mended
 
+The stall came back on 2026-12-21, for a dialog and the drawer with a tool listening: [0002](decisions/0002-foundation.md), at the end of M3.
+
 At `e6e744f`, on the same laptop and graphics, nothing else running, each run in the build lock. After 200 earlier answers.
 Commands: `mise run measure-demo -- 2 screen CORES` with CORES `0-11` (performance) and `12-19` (efficiency), and
 `mise run measure-demo -- 1 screen 20-21` (low power). The dialog and the drawer open and close eight times, with 91 frames
