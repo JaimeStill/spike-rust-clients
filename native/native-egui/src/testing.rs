@@ -471,9 +471,9 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         let families = fonts::families(&self.window.ctx);
         let window = self.window.ctx.content_rect();
         for shown in &self.window.output().shapes {
-            // egui is handed what is out of view too, and leaves it out by this as it draws: none of it is on the screen.
+            // egui is handed what is out of view too, and leaves that out as it draws: none of it is on the screen.
             let seen = shown.clip_rect.intersect(window);
-            if !seen.intersects(shown.shape.visual_bounding_rect()) {
+            if !seen.intersects(place_of(&shown.shape)) {
                 continue;
             }
             let clip = rect(shown.clip_rect);
@@ -606,6 +606,15 @@ fn read(shape: &Shape, families: &Families, add: &mut impl FnMut(Ink)) {
         Shape::Noop => {}
         // Let be, it would hide what the contract asks about.
         other => panic!("the contract can't tell what this is: {other:?}"),
+    }
+}
+
+/// Where a shape stands. A text has all of its lines, as a page that places it goes by, and not its ink alone.
+fn place_of(shape: &Shape) -> egui::Rect {
+    let ink = shape.visual_bounding_rect();
+    match shape {
+        Shape::Text(it) => ink.union(it.galley.rect.translate(it.pos.to_vec2())),
+        _ => ink,
     }
 }
 

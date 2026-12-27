@@ -282,10 +282,9 @@ fn what_comes_to_stand_out_of_view_leaves_nothing_to_show<D: Driver<Asks>>() {
     });
     window.frame();
     let shows = window.screen();
-    assert_eq!(press(&mut window, Point::new(AT.x, 120.0), false), [1]);
-    window.point(Point::new(290.0, 5.0));
-    window.rest();
+    window.stand();
     assert!(window.screen() == shows, "it looked as if it took no press");
+    assert_eq!(press(&mut window, Point::new(AT.x, 120.0), false), [1]);
 }
 
 /// Only what showed less than half of itself, and only where a press can't be taken back.
