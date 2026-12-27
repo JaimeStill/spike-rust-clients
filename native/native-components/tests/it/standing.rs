@@ -2,7 +2,7 @@
 
 use crate::reading::usual;
 use native_components::{Kind, button};
-use native_contract::{Driver, Mark, Watched};
+use native_contract::{Driver, Mark, PAST, WITHIN, Watched};
 use native_frame::App;
 use native_interface::aria::{Action, Role};
 use native_interface::{Control, Key, Modifiers, node_id};
@@ -17,6 +17,7 @@ on_each_backend!(
     who_scrolls_by_less_than_what_shows_has_not_aimed_at_it,
     what_another_takes_the_place_of_is_another,
     what_lay_over_it_was_pressed_and_not_it,
+    who_scrolls_it_under_a_double_click_has_not_aimed_at_it,
     a_tool_names_what_it_means,
     it_looks_as_the_next_press_finds_it,
     a_press_finds_what_the_paint_was_told_and_nothing_else,
@@ -330,6 +331,31 @@ fn what_another_takes_the_place_of_is_another<D: Driver<Asks>>() {
     assert_eq!(press(&mut window, AT, false), []);
     window.stand();
     assert_eq!(press(&mut window, AT, false), [2]);
+}
+
+/// Who presses, and scrolls while the second press of a double click can still come, brings it under that press, which was for
+/// what lay there before. Once none can come, they have aimed at it as by any scrolling.
+fn who_scrolls_it_under_a_double_click_has_not_aimed_at_it<D: Driver<Asks>>() {
+    for is_finger in [false, true] {
+        for (frames, is_new) in [(2, true), (WITHIN, true), (PAST, false)] {
+            let mut window: D = open();
+            window.app_mut().app.top = 260.0;
+            window.stand();
+            assert_eq!(press(&mut window, AT, is_finger), [], "nothing is there");
+            // The press itself took two.
+            for _ in 2..frames {
+                window.frame();
+            }
+            window.point(AT);
+            window.wheel(Wheel {
+                points: -150.0,
+                ..Wheel::default()
+            });
+            window.frame();
+            let approved = press(&mut window, AT, is_finger);
+            assert_eq!(approved.is_empty(), is_new, "{is_finger}, {frames} frames");
+        }
+    }
 }
 
 fn what_lay_over_it_was_pressed_and_not_it<D: Driver<Asks>>() {
