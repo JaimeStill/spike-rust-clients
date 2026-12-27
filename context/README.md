@@ -14,8 +14,9 @@ that review** (Jaime, 2026-12-26; probably Monday the 28th): nothing of M4 begin
 
 - **First in M4:** the process that reads a PDF isn't locked up, as the video's is (issue 315).
 - **For the review:** the player's controls are half as wide as the picture; and a press on Stop within a double click's time of
-  Send does nothing (A24); and a waiting call's target outside the context (issue 314).
-- **Nothing in M3 waits for Jaime.** What the lead decided alone since 2026-12-25 is A29 to A46 in [questions](questions.md).
+  Send does nothing (A24); and a waiting call's target outside the context (issue 314); and
+  a dialog that opens slowly while a screen reader listens (A47).
+- **Nothing in M3 waits for Jaime.** What the lead decided alone since 2026-12-25 is A29 to A47 in [questions](questions.md).
 
 A screen begins at "To add a view", the page of `mikoshi-screens`. Heavy jobs one at a time in each of two lanes, by
 `.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are
