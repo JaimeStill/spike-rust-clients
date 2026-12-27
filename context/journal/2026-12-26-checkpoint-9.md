@@ -19,3 +19,7 @@
   hardly anyone meets it, and a look at the code would have said so.
 
 **What isn't tried** is named in the rows. The most of it needs a person's own desktop, a Mac or a Windows machine.
+
+**To try it:** `mise run build --video --release` builds the client and the program that plays videos, into `target/release/`. The
+walk's steps are the demo of Mikoshi's own `docs/client.md`. The pictures went to Jaime by message; those of the walk are in
+`.state/shots/x6-final/`.

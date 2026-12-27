@@ -11,9 +11,9 @@ their feedback on the client at once (their choice, 2026-12-26). Checkpoint 9, "
 93 of 94 rows pass and one differs with its reason, which Jaime accepted ([parity](parity.md)). What is in flight is the list of
 [open pull requests](https://github.com/JaimeStill/spike-rust-clients/pulls), and why each piece came is in the [journal](journal/).
 
-- **After the walk, before the report:** what was read stays on after a failed re-read (issue 259).
+- **After the walk, before the report:** what was read stays on after a failed re-read (issue 259, pull request 304).
 - **For the review:** the player's controls are half as wide as the picture; and a press on Stop within a double click's time of
-  Send does nothing (A22, A46).
+  Send does nothing (A24).
 - **Nothing in M3 waits for Jaime.** What the lead decided alone since 2026-12-25 is A29 to A46 in [questions](questions.md).
 
 A screen begins at "To add a view", the page of `mikoshi-screens`. Heavy jobs one at a time in each of two lanes, by
