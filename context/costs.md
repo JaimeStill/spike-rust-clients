@@ -32,6 +32,7 @@ Wall time is from commit timestamps. Tokens are recorded only when the session r
 | M0 | 2026-12-19 | 2026-12-19 | 1, the handoff test | None reviewed; the handoff test's gaps were fixed |
 | M1 | 2026-12-19 | 2026-12-19 | 20: 5 scouts, 6 builders, 4 verifiers, 4 reviewers, 1 for the progress report. About 4.4 million tokens, adding each agent's largest report; every report added together, resumed agents included, gives 7.3 million. The lead session isn't counted | Every sample that claimed to work had faults, found by use. Harness: ten faults, two of them escapes. 0002: sent back twice |
 | M2 | 2026-12-19 | 2026-12-20 | About 20: builders, reviewers, and verifiers for each slice, two for the phones, and one for the progress report. About 4.7 million tokens, adding each agent's largest report; approximate. The lead session isn't counted. About 22 hours from pull request 10 to 19 | Every slice was sent back once by its review. 0002 was reopened by its own check and settled again. One round held 13 items and ran four hours, which led to the rules in CLAUDE.md. The phone checks lost six CI rounds of 10 to 18 minutes to their test scripts |
+| M3 | 2026-12-20 | 2026-12-26 | About 200 agents' logs, most of them of standing agents that were resumed. At least 25 million tokens written by them and 2.7 million by the lead, by their logs; what was read isn't counted, so these don't compare with the rows above | Every slice went to a reviewer, and every checkpoint to a tester, who found faults in each. The foundation was rebuilt between checkpoints 7 and 8 |
 
 ## Three checkpoints of M3 compared
 
@@ -112,3 +113,24 @@ screen shorter by themselves.
 **What it is judged by** (Jaime, 2026-12-25, on these numbers): that it scales, can be maintained, and lets further applications be built
 in one consistent manner is well worth the little that it gave at once. Nothing measured here shows those three yet. What
 would: a second application on the same crates, and what a change costs in a few months.
+
+## Checkpoint 9, "Finish"
+
+Ten rows: PDF (I4), sound and video (I5), every dialog's focus (S7), and what holds on every screen (X1 to X7). From checkpoint
+8's merge, 2026-12-25 19:04, to its own, the next day at 20:42. Counted on 2026-12-26 from the agents' logs, every token written
+between two merges, mends and groundwork among it; checkpoint 8 is counted anew by the same rule, so that the two compare. The
+tables above count what was named for a row alone, and don't compare with this one.
+
+| | Watch it work | Finish |
+|---|---|---|
+| From merge to merge | 12 hours | 26 hours |
+| Tokens written: builders, reviewers, testers | 1,863k, 274k, 181k | 5,011k, 720k, 669k |
+| Together, and a row | 2,317k; 290k | 6,401k; 640k |
+
+**It is the dearest by far, and most of it wasn't for its rows.** Some 44 pull requests came in while it ran. About a third
+were for its own rows. The others were mends that use had asked for (approvals, where the focus shows, Undo, a double click,
+what stays after a failed read) and the factory (the build machine, smaller builds, the locks). A row costs what it turns up,
+and this checkpoint had the last look at every screen.
+
+**What the lead would do otherwise:** say beforehand which finds go in before a milestone's end and which are issues. Each of
+these was worth mending, and nobody weighed them together.
