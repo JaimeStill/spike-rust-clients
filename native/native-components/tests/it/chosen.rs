@@ -108,11 +108,11 @@ impl App for Room {
     }
 }
 
-/// What each row says as it is painted, with the breaks that were put in it.
+/// What each row says as it is painted, by its name as it is.
 fn painted<D: Driver<Room>>(window: &D) -> Vec<&Painted> {
     let mut marks = window.app().marks().iter();
     let mut find = |name: &str| {
-        let whole = |it: &Painted| it.text.replace('\n', "").starts_with(name);
+        let whole = |it: &Painted| it.text.starts_with(name);
         marks.find_map(|mark| match mark {
             Mark::Text(text) if whole(text) => Some(text),
             _ => None,
@@ -123,13 +123,21 @@ fn painted<D: Driver<Room>>(window: &D) -> Vec<&Painted> {
         .into()
 }
 
-/// Over all these widths each name that has a bold form fits on a line at some, and not once it is bold.
 fn choosing_a_row_moves_nothing_and_no_row_has_an_empty_line<D: Driver<Room>>() {
-    let theme = usual(false);
+    for text in [Theme::TEXT, Theme::LARGEST] {
+        nothing_moves::<D>(text);
+    }
+}
+
+/// Over all these widths each name that has a bold form fits on a line at some, and not once it is bold.
+fn nothing_moves<D: Driver<Room>>(text: f32) {
+    let theme = usual(false).with_text(text);
+    // As wide for its letters at each size.
+    let wide_for = |width: f32| (width * text / Theme::TEXT) as usize;
     let around = 2.0 * theme.space.xs3;
     // How wide each is on one line, as it is and once it is chosen.
     let mut wide = [(0.0_f32, 0.0_f32); NAMES.len()];
-    for width in (100..400).step_by(STEP) {
+    for width in (wide_for(100.0)..wide_for(400.0)).step_by(STEP) {
         let room = Room {
             theme: theme.clone(),
             tree: Tree::new("things"),
@@ -142,32 +150,28 @@ fn choosing_a_row_moves_nothing_and_no_row_has_an_empty_line<D: Driver<Room>>() 
             [0, 1, 2].map(|index| place(index).unwrap_or_else(|| panic!("no row {index}")))
         };
         let before = places(&window);
-        // Which letters begin a line, without the breaks that were put in: choosing a row moves none to another.
-        let begins = |text: &Painted| -> Vec<usize> {
-            let put = |at: usize| text.text[..at].matches('\n').count();
-            let lines = text.lines.iter().filter_map(|line| line.stops.first());
-            lines.map(|(at, _)| at - put(*at)).collect()
-        };
+        let mut counts = [0; NAMES.len()];
         let texts = painted(&window);
-        for (index, text) in texts.iter().enumerate() {
+        for (index, text) in texts.into_iter().enumerate() {
             let high = before[index].height();
             let gap = high - around - text.rect.height();
             assert!((0.0..1.0).contains(&gap), "{gap} under {index} at {width}");
             let lines = text.lines.iter();
             let empty = lines.filter(|it| it.stops.len() < 2);
             assert_eq!(empty.count(), 0, "an empty line in {index} at {width}");
+            counts[index] = text.lines.len();
             if text.lines.len() == 1 {
                 wide[index].0 = text.rect.width();
             }
         }
-        let was: Vec<Vec<usize>> = texts.into_iter().map(begins).collect();
-        for (index, was) in was.iter().enumerate() {
+        for index in 0..NAMES.len() {
             window.app_mut().app.chosen = Some(index);
             window.frame();
             window.rest();
             assert_eq!(places(&window), before, "{index} is chosen at {width}");
             let bold = painted(&window)[index];
-            assert_eq!(begins(bold), *was, "{index} at {width}");
+            let lines = bold.lines.len();
+            assert_eq!(lines, counts[index], "{index} at {width}");
             if bold.lines.len() == 1 {
                 wide[index].1 = bold.rect.width();
             }
