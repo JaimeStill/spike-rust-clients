@@ -47,6 +47,46 @@ measured again after M3's first slice.
 measured again against these limits. What still misses at the end of M3 goes to Jaime with the measurements, split into
 the page, the drawing, telling the tool, and egui. The limits aren't loosened again.
 
+### Check 2 measured again, 2026-12-26, at the end of M3
+
+At `df35be95`, by M2's own bench, on the same laptop and graphics card, with 200 earlier answers, two runs on each kind of core, in
+the lane where nothing else of ours runs. **It is `mikoshi-preview`,** the client's own screen on made-up data in a window
+of its own: what `mikoshi-app`'s network and files take isn't in it. Commands: `mise run measure-demo -- 1 screen 0-11`, and
+with `12-19`. Milliseconds of the whole process unless it says drawing; M2's are of `1510ef5`, above.
+
+| Limit | Performance cores: M2 | M3 | Efficiency cores: M2 | M3 |
+|---|---|---|---|---|
+| No tool: no frame over 4 | 2 over, 4.11 at worst | **Met:** none of 8,866, 3.63 at worst | 15 over, 5.59 at worst | **Missed:** 10 of 8,851, 5.45 at worst; 8 of them as 5,000 rows open |
+| A tool listening, the dialog and the drawer: 99 of 100 within 4, none over 8 | 3.46 at worst | **Missed:** 669 of 5,764 over 4, 649 over 8, 30.9 at worst | 5.01 at worst | **Missed:** 858 of 5,764 over 4, 848 over 8, 51.7 at worst |
+| The same, while an answer streams | 3.82 at worst | **Met:** none of 970 over 4, 3.04 at worst | not on a fair screen | **Met, just:** 9 of 970 over 4, 4.61 at worst |
+| The same, while the view scrolls | 3.75 at worst | **Met:** none of 915 over 4, 3.53 at worst | not on a fair screen | **Missed:** 20 of 910 over 4, 5.12 at worst |
+| A tool connects: one frame, at most 50 | 32 | 14.5 at worst, but 18 frames in a row over 8 | 50.0 and 44.1 | 19.1 at worst, but 19 in a row over 8 |
+| 5,000 rows open with a tool: the drawing thread within 16.7 | 13.1 | **Met, thinly:** 13.4 in both, and 17.7 once in the run without the line below | 26.7 | **Missed:** 22.3 and 23.4. The process takes up to 99, where it was 505 |
+
+The answers' "Save answer" buttons are in a dialog now, so the screen that streams is the fair one. Low-power cores weren't
+measured. A page of 100 items and the conversation again, which these limits don't name, miss them too: with no tool up to
+5.1 on performance cores and 7.3 on efficiency cores, and with a tool 29.4 and 52.6 (`items` and `back`).
+
+**Where the time goes:**
+
+- **The dialog and the drawer: telling the tool, and it is M2's stall again.** What a dialog covers has been hidden from a tool since
+  `40b3ae31` (2026-12-21), which undid what [the toolkit's page](../toolkit-layer.md#what-an-accessibility-tool-is-told-of)
+  chose the day before for this very cost, and that page still says otherwise. Our own part tells of a few nodes, but AccessKit's adapter for
+  Linux then takes each node beneath away, and puts it back. With that one line out and all else the same, on performance cores, one
+  run: 2.9 at worst for the dialog and 3.4 for the drawer, none over 4. In exchange a tool could again walk out of the dialog.
+- **5,000 rows opening, on efficiency cores,** split by a clock around each step: of 21 to 22 on the drawing thread, the page's drawing takes 10, what comes
+  before it 1.3, our telling of 5,002 nodes 1.5, and all after that, egui's end of the frame and the adapter, 8 to 9. Closing takes 12 to 17, of which ours is under 2.
+- **A tool that comes** is told in shares now, some 560 nodes a frame. Ours is 1.3 of each frame, on efficiency cores, the drawing
+  thread 4 to 8, and the adapter's other threads the rest.
+- Scrolling with a tool, and the single frames with none, weren't split.
+
+**A tree of long names as its width moves,** which since `a7fa9df6` may lay a row out up to eight times more. The docked pane is
+320 wide where the window has room and nothing on it can be dragged, so this is the drawer, as wide as its window, on 5,000 contexts
+of 6 to 19 words, 240 frames with a new width in each, `c4530ff4` beside `df35be95` by turns, by a test that isn't kept, with no graphics card. **No
+difference:** the page takes 9.1 and 9.0 in the median on performance cores, five turns each, and 14.1 and 14.1 on efficiency cores.
+After one change of width it takes 159 frames and some 640 ms of work until each row is measured again, in both. How many of the
+rows were laid out more than twice wasn't counted. The 9 to 14 a frame aren't new, and are over 4.
+
 **Why egui, though check 2 isn't all met:**
 
 - The overrun is under 3 ms, and a frame at 60 a second has 16.7. It counts against egui's score all the same: check 2
