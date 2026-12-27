@@ -1708,3 +1708,52 @@ fn a_double_click_on_stop_sends_no_draft() {
         }
     }
 }
+
+/// A list and a session say that they are tried again where the button stands, which stays with the focus and all beneath it.
+#[test]
+fn what_reads_a_list_or_a_session_again_stays_as_it_is_while_it_tries() {
+    let largest = *TextSize::ALL.last().unwrap();
+    let again = Id::View(InView::Reload);
+    let list = Location::read(&format!("/contexts/{SHARE}"));
+    let whole: Answers = |request| match request {
+        Request::Session(..) => service(request),
+        _ => crate::items::many(request),
+    };
+    let away: Answers = |request| {
+        let is_own = matches!(request, Request::Session(..) | Request::Covered(..));
+        is_own.then(|| request.failed(Error::Service(ServiceError::Timeout)))
+    };
+    keeps(&Held {
+        turns: vec![fixture::turn(1, &[asked("go"), answered("done")])],
+        ..Held::default()
+    });
+    for (width, text) in [(1280.0, TextSize::default()), (390.0, largest)] {
+        for (location, name) in [
+            (list.clone(), "Try again"),
+            (on_session().location, "Read the session again"),
+        ] {
+            let mut window = open(start(location, text), whole, width);
+            window.resize((width, 900.0));
+            window.app_mut().app.feed_mut().answer = away;
+            window.app_mut().app.ask(Command::Reload);
+            rest(&mut window);
+            support::tries_again(&window, &again, name, false);
+            go_to(&mut window, &again);
+            let places = |window: &Shown| -> Vec<(Id, Rect)> {
+                let all = window.app().places().map(|it| (it.0.clone(), it.1));
+                all.collect()
+            };
+            let before = places(&window);
+            for (service, tries) in [(silent as Answers, true), (away, false)] {
+                window.app_mut().app.feed_mut().answer = service;
+                if tries {
+                    press(&mut window, Key::Enter);
+                }
+                rest(&mut window);
+                support::tries_again(&window, &again, name, tries);
+                assert_eq!(window.app().focus(), Some(&again), "{name} at {width}");
+                assert_eq!(places(&window), before, "{name} at {width}");
+            }
+        }
+    }
+}

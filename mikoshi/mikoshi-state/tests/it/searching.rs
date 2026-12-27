@@ -322,7 +322,7 @@ impl Life {
         let words = self.here.shows.map(|(words, _)| Query::new(words).unwrap());
         assert_eq!(found.map(|it| &it.query), words.as_ref(), "{done:?}");
         let stands = view.asked().map(|it| match it.found {
-            Load::Reading(_) => Stands::Reading,
+            Load::Reading(_) | Load::Retrying(..) => Stands::Reading,
             Load::Ready(_) => Stands::Ready,
             Load::Failed(..) => Stands::Failed,
         });

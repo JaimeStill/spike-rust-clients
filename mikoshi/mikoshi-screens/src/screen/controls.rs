@@ -9,15 +9,18 @@ use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_domain::chat::Session;
 use mikoshi_state::command::Field;
-use mikoshi_state::focus::{Bound, Focus, InDialog, InHeader, InView};
+use mikoshi_state::focus::{
+    AGAIN, Bound, Focus, InDialog, InHeader, InView, SESSION_AGAIN, TRYING,
+};
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::state::State;
 use mikoshi_state::view::Playback;
 use native_components::glyph::octicons;
 use native_components::{
-    Content, Kind, Label, Prompt, Theme, button_saying, button_within, check, check_size, choice,
-    choice_height, field, field_height, glyph_button, label_size_within, named_height, select,
-    select_height, select_size, select_width, slider, stepper, stepper_height, stepper_inline,
+    Content, Kind, Label, Prompt, Theme, button_filling, button_saying, button_within, check,
+    check_size, choice, choice_height, field, field_height, glyph_button, label_size_within,
+    named_height, select, select_height, select_size, select_width, slider, stepper,
+    stepper_height, stepper_inline,
 };
 use native_interface::Kind as Does;
 use native_surface::{Job, Point, Rect, Segment, Style};
@@ -103,6 +106,11 @@ impl<F: Feed> Screen<F> {
         let Some(control) = ui.control(id) else {
             return (0.0, 0.0);
         };
+        if let Some(names) = self.names_of_again(id) {
+            // As large as whatever it may say, so that nothing moves as it tries.
+            let [one, two] = names.map(|it| label_size_within(ui, theme, it, width));
+            return (one.0.max(two.0), one.1.max(two.1));
+        }
         match control.kind {
             Does::Check { .. } => check_size(ui, theme, label_of(id, &control.name), width),
             Does::Choice { .. } if is_row(id) => (width, stepper_height(ui, theme, id, width)),
@@ -192,6 +200,17 @@ impl<F: Feed> Screen<F> {
         self.theme.heading(self.theme.size.l, self.theme.ink)
     }
 
+    /// All that the button may say that reads again what couldn't be read, where `id` is that button.
+    fn names_of_again(&self, id: &Id) -> Option<[&'static str; 2]> {
+        match id {
+            Id::View(InView::Reload) if self.feed.state().shown_chat().is_some() => {
+                Some([SESSION_AGAIN, TRYING])
+            }
+            Id::View(InView::Reload) | Id::Dialog(InDialog::Reload) => Some([AGAIN, TRYING]),
+            _ => None,
+        }
+    }
+
     /// Shows a control by what it is to a person.
     pub(super) fn put(&self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
         let theme = self.theme.clone();
@@ -210,6 +229,10 @@ impl<F: Feed> Screen<F> {
                     octicons::DASH
                 };
                 glyph_button(ui, &theme, id, (sign, None), rect);
+            }
+            Does::Button(()) if self.names_of_again(id).is_some() => {
+                let content = (id, control.name.as_str());
+                button_filling(ui, &theme, Kind::Plain, content, rect);
             }
             Does::Button(()) if removes(id) => {
                 glyph_button(ui, &theme, id, (octicons::X, None), rect);

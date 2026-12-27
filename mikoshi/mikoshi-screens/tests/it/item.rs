@@ -636,6 +636,39 @@ fn a_place_that_is_taken_back_saves_nothing_and_holds_nothing_up() {
     assert_eq!(window.picks().len(), 1);
 }
 
+/// The dialog for a place stays open while the item is read again. Refused, or gone, nothing is saved of it, and the person is
+/// told which file that was. Where the service was only away, the save goes on.
+#[test]
+fn a_place_that_comes_once_the_item_is_refused_or_gone_saves_nothing_and_says_so() {
+    fn refused(request: &Request, status: u16) -> Option<Answer> {
+        let problem = format!(r#"{{"title":"No","status":{status},"detail":"no"}}"#);
+        let refused = ServiceError::Refused(serde_json::from_str(&problem).unwrap());
+        let is_item = matches!(request, Request::Item(_));
+        is_item.then(|| request.failed(Error::Service(refused)))
+    }
+    let cases: [(Answers, bool); 4] = [
+        (|it| refused(it, 401), false),
+        (|it| refused(it, 403), false),
+        (|it| refused(it, 404), false),
+        (|it| refused(it, 503), true),
+    ];
+    for (at, (service, is_saved)) in cases.into_iter().enumerate() {
+        let mut window = without_downloads(SIZES[0]);
+        support::go_to(&mut window, &Id::View(InView::Save));
+        press(&mut window, Key::Enter);
+        assert_eq!(window.picks().len(), 1, "case {at}");
+        window.app_mut().app.feed_mut().answer = service;
+        window.app_mut().app.ask(Command::Reload);
+        rest(&mut window);
+        window.answer(0, FileList::new([Ok(a_place())]));
+        rest(&mut window);
+        let places = is_saved.then(a_place).into_iter().collect::<Vec<_>>();
+        assert_eq!(saves_to(&window), places, "case {at}");
+        let said = "notes.md wasn't saved: it can't be read any more.";
+        assert_eq!(says(&window, said), !is_saved, "case {at}");
+    }
+}
+
 /// Dismissed, or where there is no dialog, or it fails, nothing is saved, and the person is told so and why. They may ask again.
 #[test]
 fn a_file_that_gets_no_place_is_not_saved_and_says_so() {
@@ -1001,6 +1034,103 @@ fn an_item_that_cant_be_read_offers_to_try_again_beneath_why() {
         .rect;
     let again = support::whole(&window, &Id::View(InView::Reload));
     assert!(again.top >= why.bottom, "{why:?} {again:?}");
+}
+
+/// Where the service is away for a while, why stands with what was read, and neither moves as it is tried again. Where the
+/// item is refused, all that was read of it goes, and what can be done with that.
+#[test]
+fn an_item_that_can_t_be_read_again_says_why_beside_what_was_read_until_it_is_refused() {
+    /// Who answers for it, what is in it, where that shows, and whether that is a card.
+    type Case = (Answers, fn() -> Heard, Id, bool);
+    // Of the item alone, or a banner would say so over the page too.
+    let away: Answers = |request| {
+        let is_item = matches!(request, Request::Item(_));
+        is_item.then(|| request.failed(Error::Service(ServiceError::Timeout)))
+    };
+    let refused: Answers = |request| {
+        let problem = r#"{"title":"Forbidden","status":403,"detail":"not yours"}"#;
+        let problem = serde_json::from_str(problem).unwrap();
+        let refused = ServiceError::Refused(problem);
+        Some(request.failed(Error::Service(refused)))
+    };
+    let (save, again) = (Id::View(InView::Save), Id::View(InView::Reload));
+    let (failure, listed) = (Id::Region(Region::Failure), Id::Region(Region::Listed));
+    let shown = || text(Kind::Markdown, "what it says", Part::Whole, None);
+    let unshown = || Heard::Preview(Preview::Unshown(None));
+    let kinds: [Case; 3] = [
+        (answer::<0>, shown, Id::Region(Region::Conversation), false),
+        (answer::<1>, picture, Id::Region(Region::Picture), false),
+        (answer::<2>, unshown, Id::Region(Region::Card), true),
+    ];
+    for size in SIZES {
+        for (service, content, place, is_card) in &kinds {
+            let case = format!("{size:?}, {place:?}");
+            let mut window = holding(*service, size, content());
+            let before = support::extent(&window, place);
+            window.app_mut().app.feed_mut().answer = away;
+            window.app_mut().app.ask(Command::Reload);
+            rest(&mut window);
+            let said = support::declared(&window, Region::Failure).unwrap();
+            assert!(
+                said.starts_with("Couldn't load this artifact again. "),
+                "{case}: {said}"
+            );
+            assert_eq!(support::declared(&window, Region::Standing), None, "{case}");
+            let why = support::extent(&window, &failure);
+            let button = support::extent(&window, &again);
+            let now = support::extent(&window, place);
+            assert!(why.height() > 0.0 && button.top >= why.bottom, "{case}");
+            if *is_card {
+                assert_eq!(now, before, "{case}: it is said beneath the card");
+                assert!(why.top >= now.bottom, "{case}");
+            } else {
+                assert!(now.top >= button.bottom, "{case}: {now:?} {button:?}");
+            }
+            assert!(support::extent(&window, &save).height() > 0.0, "{case}");
+            assert!(
+                says(&window, "Couldn't load this artifact again."),
+                "{case}: aloud"
+            );
+
+            // Another try, which is under way for a while, and then fails too.
+            go_to(&mut window, &again);
+            window.app_mut().app.feed_mut().answer = support::silent;
+            press(&mut window, Key::Enter);
+            for (service, tries) in [(support::silent as Answers, true), (away, false)] {
+                window.app_mut().app.feed_mut().answer = service;
+                rest(&mut window);
+                assert_eq!(window.app().focus(), Some(&again), "{case}");
+                support::tries_again(&window, &again, "Try again", tries);
+                let whole = support::extent(&window, &listed);
+                assert!(whole.height() > 0.0, "{case}");
+                let height = |id| support::extent(&window, id).height();
+                assert_eq!(height(&failure), why.height());
+                let now_again = support::extent(&window, &again);
+                assert_eq!(
+                    (now_again.left, now_again.width(), now_again.height()),
+                    (button.left, button.width(), button.height()),
+                    "{case}: it stays as large"
+                );
+                let gap =
+                    support::extent(&window, place).top - support::extent(&window, &again).top;
+                assert_eq!(gap, now.top - button.top, "{case}: nothing moved");
+            }
+
+            window.app_mut().app.feed_mut().answer = refused;
+            press(&mut window, Key::Enter);
+            rest(&mut window);
+            let said = support::declared(&window, Region::Failure).unwrap();
+            assert!(
+                said.starts_with("Couldn't load this artifact. "),
+                "{case}: {said}"
+            );
+            let page = window.app().page();
+            for id in [&save, place] {
+                assert!(page.find(id).is_none(), "{case}: {id:?} stays");
+            }
+            assert!(page.find(&again).is_some(), "{case}");
+        }
+    }
 }
 
 #[test]

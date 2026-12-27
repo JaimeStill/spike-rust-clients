@@ -36,7 +36,8 @@ pub enum Command {
     Back,
     /// Go forward again.
     Forward,
-    /// Read what shows again, the tree included.
+    /// Read what shows again, the tree included. While all that failed is tried again already, this ends the rests between the
+    /// tries, and leaves a request that is out as it is.
     Reload,
     /// Show or hide the side pane.
     ToggleContexts,

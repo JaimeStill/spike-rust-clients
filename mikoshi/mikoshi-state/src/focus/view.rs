@@ -4,13 +4,12 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use mikoshi_domain::signals::Job;
 
-use super::{Control, InView, path_label};
+use super::{AGAIN, Control, InView, path_label};
 use crate::command::{Change, Command, Refusal, Task};
 use crate::kit::controls::{Key, Kind, OwnKey, SelectOption, Short, node_id};
 use crate::location::Location;
 use crate::request::Names;
 use crate::signals::{NO_JOB, SignalsView};
-use crate::state::Live;
 use crate::state::State;
 use crate::view::{ContentView, ItemView, Lead, SearchView, View};
 
@@ -78,9 +77,12 @@ impl State {
             kind: Kind::Inert,
         };
         // The way down failing is every view's trouble too, and says why, as a tree's failed row does.
-        let reload = |has_failed: bool| match self.path().error() {
-            Some(error) => Some(self.button(format!("Try again. {error}"), Command::Reload)),
-            None => has_failed.then(|| self.button("Try again", Command::Reload)),
+        let reload = || {
+            let mut button = self.again(AGAIN, self.view_tries_again())?;
+            if let Some(error) = self.path().error() {
+                button.label = format!("{}. {error}", button.label);
+            }
+            Some(button)
         };
         match (self.view(), control) {
             (_, InView::Undo) => self.altered().map(|_| self.button("Undo", Command::Undo)),
@@ -99,16 +101,13 @@ impl State {
                 let detail = view.detail().shown();
                 Some(top(detail.map_or("Item", |detail| &detail.item.name)))
             }
-            (View::Context(view), InView::Reload) => reload(view.covered().error().is_some()),
-            (View::Item(view), InView::Reload) => reload(view.detail().error().is_some()),
-            (View::Search(view), InView::Reload) => reload(
-                view.asked()
-                    .is_some_and(|asked| asked.found.error().is_some()),
-            ),
+            (
+                View::Context(_) | View::Item(_) | View::Search(_) | View::Signals(_),
+                InView::Reload,
+            ) => reload(),
             (View::Unknown(_), InView::Home) => {
                 Some(self.link("Go to the root context", Location::HOME))
             }
-            (View::Signals(view), InView::Reload) => reload(*view.live() == Live::Ended),
             (View::Signals(view), control) => self.signals_control(view, control),
             (View::Context(_), control) => self.list_control(control),
             (View::Item(view), control) => self.item_control(view, control),

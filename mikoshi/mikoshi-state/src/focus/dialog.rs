@@ -3,7 +3,7 @@
 use mikoshi_domain::filter::{Arity, FieldKind};
 use mikoshi_domain::rules::Effect;
 
-use super::{Control, Focus, InDialog, InFilter, Offer};
+use super::{AGAIN, Control, Focus, InDialog, InFilter, Offer};
 use crate::command::{Change, Command, Field, FilterEdit, Kind, Refusal, RuleEdit};
 use crate::dialog::Dialog;
 use crate::filter::FilterDraft;
@@ -139,8 +139,7 @@ impl State {
         };
         let edit = |edit| self.offer(Command::EditRule(edit));
         if control == InDialog::Reload {
-            read.error()?;
-            return Some(self.button("Try again", Command::Reload));
+            return self.again(AGAIN, read.tries_again());
         }
         let ruled = read.shown()?;
         Some(match control {

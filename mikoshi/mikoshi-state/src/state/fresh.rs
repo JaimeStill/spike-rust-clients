@@ -469,9 +469,9 @@ impl State {
         concerns.then_some(on.id)
     }
 
-    /// Whether a context is the selected one or above it. While that isn't known it may be.
+    /// Whether a context is the selected one or above it. While that isn't known it may be, as where the way down is old.
     fn is_on_path(&self, context: ContextId) -> bool {
-        let Some(path) = self.path.shown() else {
+        let Some(path) = self.path.current() else {
             return true;
         };
         context == self.selected || path.passes(context)
@@ -482,19 +482,15 @@ impl State {
         matches!(&self.view, View::Item(view) if view.names_context(context))
     }
 
-    /// Whether what shows has this content. While that isn't read it may have.
+    /// Whether what shows has this content. While that isn't read it may have: what is old says nothing of what is there now.
     fn shows_content(&self, sha256: Sha256) -> bool {
         match &self.view {
             View::Item(view) => {
-                let detail = view.detail.shown();
+                let detail = view.detail.current();
                 detail.is_none_or(|detail| detail.item.sha256 == sha256)
             }
             View::Context(view) => {
-                // What was kept of a read that failed says nothing of what is there now.
-                let read = view
-                    .covered
-                    .shown()
-                    .filter(|_| view.covered.error().is_none());
+                let read = view.covered.current();
                 read.is_none_or(|covered| {
                     let mut items = covered.page.items.iter().flatten();
                     items.any(|item| item.sha256 == sha256)

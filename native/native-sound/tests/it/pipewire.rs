@@ -256,23 +256,29 @@ fn followed(heard: &[[f32; 2]], sound: &[[f32; 2]], volume: f32) -> usize {
     }
 }
 
-/// How often an end is played. After the last cycle nothing shows whether the server missed it, and it misses few: a player that
-/// leaves something out does so each time.
-const TRIES: usize = 3;
+/// How often an end is played. After the last cycle nothing shows whether the server missed it, and it misses few, so one of
+/// these may be cut. A player that leaves something out each time, or every other time, cuts two or more.
+const TRIES: usize = 4;
 
-/// Whether one of the times that it was played is heard to its very last frame.
+/// Whether each time that it was played, but for one, is heard to its very last frame.
 fn is_heard_whole(heard: &[[f32; 2]], sound: &[[f32; 2]], volume: f32) -> bool {
     let mut from = 0;
-    (0..TRIES).any(|_| {
+    let whole = (0..TRIES).filter(|_| {
         let Some(at) = find(heard, from, sound, volume) else {
             return false;
         };
-        from = at + sound.len();
-        followed(&heard[at..], sound, volume) == sound.len()
-    })
+        let own = followed(&heard[at..], sound, volume);
+        // The next may begin soon after one that was cut.
+        from = at + own;
+        own == sound.len()
+    });
+    let whole = whole.count();
+    println!("{whole} of {TRIES} heard to the end");
+    whole + 1 >= TRIES
 }
 
-/// How often the server had no more to play of a stream that it was to play.
+/// How often the server had no more to play of a stream that it was to play, in its own word. That it has this word still is
+/// what [`the_server_s_log_says_that_a_stream_ran_dry`] asserts.
 fn dry() -> usize {
     let said = std::fs::read_to_string("/tmp/pulse.log").unwrap();
     said.lines().filter(|it| it.contains("UNDERFLOW")).count()
@@ -356,6 +362,31 @@ fn a_recorder_hears_each_sample_from_the_place_that_the_player_tells() {
             assert!(is_heard_whole(&heard[quiet..], &sound[220_800..], 0.5));
         },
     );
+}
+
+/// The count of [`dry`] says something only while the server words it so. A client that isn't ours leaves it waiting here.
+#[test]
+fn the_server_s_log_says_that_a_stream_ran_dry() {
+    sandboxed("the_server_s_log_says_that_a_stream_ran_dry", || {
+        let mut pacat = Command::new("pacat");
+        pacat.args(["--playback", "--raw", "--latency-msec=20"]);
+        let mut pacat = pacat.stdin(Stdio::piped()).spawn().unwrap();
+        let mut sound = pacat.stdin.take().unwrap();
+        // A fifth of a second of it, and then nothing, though it hasn't ended.
+        sound.write_all(&[1; 44_100 * 4 / 5]).unwrap();
+        sound.flush().unwrap();
+        let begin = Instant::now();
+        while dry() == 0 {
+            assert!(
+                begin.elapsed() < Duration::from_secs(5),
+                "it has no word for it, or another"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+        drop(sound);
+        pacat.kill().unwrap();
+        pacat.wait().unwrap();
+    });
 }
 
 #[test]

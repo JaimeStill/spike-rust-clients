@@ -133,11 +133,14 @@ impl<F: Feed> Screen<F> {
     fn lines_of_rules(&self) -> Vec<Line> {
         use Line::{Control, Rule, Said};
         let mut lines = vec![Said(Region::Subject, Look::Text)];
+        // Over what was read before too, where that shows on.
+        let is_failed = self.unruled().is_some();
+        if is_failed {
+            lines.push(Said(Region::Unruled, Look::Trouble));
+            lines.push(Control(InDialog::Reload));
+        }
         let Some(ruled) = self.ruled() else {
-            if self.unruled().is_some() {
-                lines.push(Said(Region::Unruled, Look::Trouble));
-                lines.push(Control(InDialog::Reload));
-            } else {
+            if !is_failed {
                 lines.push(Said(Region::ReadingRules, Look::Note));
             }
             return lines;
@@ -176,11 +179,13 @@ impl<F: Feed> Screen<F> {
         lines
     }
 
-    /// Why the rules can't be read.
+    /// Why the rules can't be read, or can't be read again where those that were read stand beneath it.
     fn unruled(&self) -> Option<String> {
         match self.feed.state().dialog()? {
             Dialog::Rules { read, .. } => {
-                Some(format!("Couldn't read the rules. {}", read.error()?))
+                let error = read.error()?;
+                let again = if read.shown().is_some() { " again" } else { "" };
+                Some(format!("Couldn't read the rules{again}. {error}"))
             }
             _ => None,
         }

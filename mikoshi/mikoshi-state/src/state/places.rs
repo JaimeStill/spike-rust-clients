@@ -356,12 +356,25 @@ impl State {
         self.visits += 1;
     }
 
+    /// Reads all that shows again. Where all that failed is tried again already, what is under way is let go on: whoever runs
+    /// the state ends the rest that a read may be in, and one that is out is neither cancelled nor sent twice.
     pub(super) fn reload(&mut self) {
+        let tries = match self.dialog() {
+            Some(Dialog::Rules { read, .. }) => read.tries_again(),
+            _ => self.view_tries_again(),
+        };
+        self.reload_item();
+        self.reload_signals();
+        if self.live == Live::Ended {
+            self.live = Live::Waiting;
+        }
+        // The way down is no matter of a session's button, nor of the rules', but failed alone it is read again all the same.
+        if tries == Some(true) && self.path.tries_again() != Some(false) {
+            return;
+        }
         self.path.again();
         self.tree.read_again();
         self.view.ask_again();
-        self.reload_item();
-        self.reload_signals();
         if let View::Session(view) = self.view {
             self.read_chat_again(view.session);
         }
@@ -371,9 +384,6 @@ impl State {
         let kept: Vec<Keep> = self.doubts.kept().collect();
         for keep in kept {
             self.doubts.look_at_kept(keep);
-        }
-        if self.live == Live::Ended {
-            self.live = Live::Waiting;
         }
         self.ask_anew();
     }
@@ -433,7 +443,7 @@ impl State {
         if let View::Context(view) = &mut self.view {
             (view.typed, view.is_instead) = (None, false);
             view.page.at = At::Number(number);
-            view.covered.again();
+            view.covered.another();
         }
     }
 
@@ -444,7 +454,7 @@ impl State {
                 at: At::Number(NonZeroU64::MIN),
                 size: Some(size),
             };
-            view.covered.again();
+            view.covered.another();
         }
     }
 
@@ -453,7 +463,7 @@ impl State {
             return;
         }
         let is_gone = path.as_ref().is_err_and(Error::is_gone);
-        self.path.settle(path);
+        self.path.settle_again(path);
         self.see_undo();
         if let Some(name) = self.path_shown() {
             let context = self.selected;
@@ -499,9 +509,11 @@ impl State {
                     view.last = Some(covered.paging());
                 }
                 // Another page that was asked for isn't the one that shows, which would stand under its number.
-                let is_same = !view.is_turning();
-                let keeps = |error: &Error| is_same && error.is_transient();
-                view.covered.settle_or_keep(covered, keeps);
+                if view.is_turning() {
+                    view.covered.settle(covered);
+                } else {
+                    view.covered.settle_again(covered);
+                }
             }
         }
     }

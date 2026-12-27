@@ -24,7 +24,7 @@ use mikoshi_state::decisions::Chosen;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Calls, Heard, Request, Source, Trouble};
+use mikoshi_state::request::{Answer, Calls, Heard, Listen, Request, Source, Trouble};
 use mikoshi_state::state::{Start, State};
 
 fn approve(call: InteractionId) -> Command {
@@ -743,11 +743,11 @@ fn a_read_that_fails_makes_no_call_another_and_brings_no_notice_back() {
         Request::Session(..) => Some(it.failed(silence())),
         _ => world.answer(it),
     });
-    assert!(state.shown_chat().unwrap().stale().is_some());
+    assert!(state.shown_chat().unwrap().thread().error().is_some());
     assert_eq!(calls().map(|call| number(&state, call)), before);
     state.told();
     world.run(&mut state, Command::Reload);
-    assert!(state.shown_chat().unwrap().stale().is_none());
+    assert!(state.shown_chat().unwrap().thread().error().is_none());
     assert_eq!(calls().map(|call| number(&state, call)), before);
     assert_eq!(state.notices().get(&key), None);
     assert_eq!(state.told(), [""; 0]);
@@ -863,11 +863,68 @@ fn a_doubt_about_decisions_stays_while_the_session_cannot_be_read() {
     run(&mut state, [Command::Dismiss(key)]);
     assert_eq!(state.trouble_of_decisions(waiting()), None);
     // What shows may still be old, and they go only once it was read.
-    assert!(state.shown_chat().unwrap().stale().is_some());
+    assert!(state.shown_chat().unwrap().thread().error().is_some());
     run(&mut state, [again]);
     assert_eq!(posts(&state), []);
     world.settle(&mut state);
     assert_eq!(posts(&state).len(), 1);
+}
+
+/// What was read before is old until a read comes through, also while one is tried again, so nothing goes by it.
+#[test]
+fn an_approval_goes_by_no_session_that_is_old_whatever_try_is_under_way() {
+    let world = World::new();
+    let away = |state: &mut State| {
+        state.settle_with(|it| match it {
+            Request::Session(..) => Some(it.failed(silence())),
+            _ => world.answer(it),
+        });
+    };
+    let is_old = |state: &State| {
+        let thread = state.shown_chat().unwrap().thread();
+        thread.shown().is_some() && thread.error().is_some()
+    };
+    let is_offered = |state: &State| {
+        let again = state.control(&Focus::View(InView::Reload));
+        again.is_some_and(|it| it.label == "Read the session again")
+    };
+    let mut state = world.open(&chat_path(waiting()));
+    run(&mut state, [Command::Reload]);
+    away(&mut state);
+    assert!(is_old(&state) && is_offered(&state));
+    // The next try is on its way: why stands there still, and what tries it says so.
+    run(&mut state, [Command::Reload]);
+    assert!(is_old(&state) && !is_offered(&state));
+    let again = Focus::View(InView::Reload);
+    assert_eq!(state.control(&again).unwrap().label, "Trying again\u{2026}");
+    run(&mut state, calls().map(approve));
+    let decided = state.shown_chat().unwrap().decisions().unwrap();
+    state.told();
+    run(&mut state, [Command::Decide(waiting(), decided.clone())]);
+    assert_eq!(posts(&state), []);
+
+    // A message takes the place of the read, which makes what shows no newer.
+    let mut written = state.clone();
+    run(&mut written, [Command::Say(here(waiting()), message("w"))]);
+    assert!(is_old(&written));
+    let is_decided = |it: &Listen| matches!(it.source, Source::Decisions(..));
+    assert!(!posts(&written).iter().any(is_decided));
+
+    let mut failed = state.clone();
+    away(&mut failed);
+    assert!(is_old(&failed));
+    assert_eq!(posts(&failed), []);
+    let old = Trouble::Withheld(Refusal::CallsOld);
+    assert_eq!(failed.trouble_of_decisions(waiting()), Some(&old));
+    assert_eq!(approved(&failed), [Some(true); 2], "they stay chosen");
+
+    world.settle(&mut state);
+    assert!(!is_old(&state) && !is_offered(&state));
+    let gone: Vec<_> = posts(&state).into_iter().map(|it| it.source).collect();
+    let [Source::Decisions(.., went)] = &gone[..] else {
+        panic!("{gone:?}")
+    };
+    assert_eq!(*went, decided);
 }
 
 #[test]

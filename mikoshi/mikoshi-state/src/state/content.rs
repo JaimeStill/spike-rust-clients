@@ -440,7 +440,28 @@ impl State {
         }
     }
 
+    /// A place is asked for from the item's own page, while that shows it.
+    pub(super) fn check_pick_place(&self, item: &Item) -> Result<(), Refusal> {
+        self.readable(item.id).ok_or(Refusal::NotThere)?;
+        self.check_save(item)
+    }
+
+    /// By the time the person has chosen a place they may be elsewhere, and the save goes on from there. Where the item's page
+    /// shows and the service refused the item, or has it no more, nothing is saved of it, whoever asks.
     pub(super) fn check_save(&self, item: &Item) -> Result<(), Refusal> {
+        let is_let_go = match &self.view {
+            View::Item(view) if view.id == item.id => {
+                view.detail.error().is_some_and(|it| !it.is_transient())
+            }
+            View::Unknown(lost) => matches!(
+                Location::read(&lost.to_string()),
+                Location::Item { item: gone, .. } if gone == item.id
+            ),
+            _ => false,
+        };
+        if is_let_go {
+            return Err(Refusal::NotThere);
+        }
         let is_free = self.saves.iter().all(|save| save.item.id != item.id);
         is_free.then_some(()).ok_or(Refusal::Saving)
     }

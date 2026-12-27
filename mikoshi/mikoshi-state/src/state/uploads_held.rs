@@ -37,7 +37,8 @@ impl State {
     pub(crate) fn check_target(&self, context: ContextId) -> Result<(), Refusal> {
         let way = self.adding().and_then(|adding| adding.way(context));
         // The selected one's is the client's own.
-        let is_unreadable = context == self.selected && self.path.error().is_some();
+        let is_unread = self.path.shown().is_none() && self.path.error().is_some();
+        let is_unreadable = context == self.selected && is_unread;
         if is_unreadable || matches!(way, Some(Err(_))) {
             return Err(Refusal::Unreadable);
         }

@@ -224,14 +224,19 @@ impl State {
             let Some(held) = chat.to_send.take() else {
                 continue;
             };
-            let kept_back = match (&chat.trouble, chat.thread.error()) {
+            // Old until a read comes through, also while one is tried again.
+            let is_old = chat.thread.error().is_some();
+            let unread = chat
+                .thread
+                .error()
+                .filter(|_| chat.thread.shown().is_none());
+            let kept_back = match (&chat.trouble, unread) {
                 (Some(trouble), _) if trouble.says_withheld() => continue,
                 (Some(trouble), _) => Some(Trouble::WithheldToo(Box::new(trouble.clone()))),
                 (None, Some(error)) if error.is_gone() => Some(Trouble::NoSession),
                 (None, Some(_)) => Some(Trouble::Withheld(Refusal::CallsOld)),
                 (None, None) => None,
             };
-            let is_old = chat.stale.is_some();
             let is_its = chat.makers() == held.makers;
             let kept_back = kept_back.or_else(|| match self.check_decide(session, &held.decided) {
                 Err(why) => Some(Trouble::Withheld(why)),
@@ -453,14 +458,15 @@ impl State {
             return false;
         };
         if let Some(error) = chat.thread.error() {
-            // The session is gone, or can't be read at all; that is said in its place.
+            // The session is gone, or can't be read at all; that is said in its place. Or what shows of it is old, and says
+            // nothing of what became of them.
             if is_in_doubt && error.is_gone() {
                 chat.choices.taken();
                 self.doubts.end(&aim);
             }
             return false;
         }
-        if is_busy || chat.stale.is_some() {
+        if is_busy {
             return false;
         }
         if !is_in_doubt {

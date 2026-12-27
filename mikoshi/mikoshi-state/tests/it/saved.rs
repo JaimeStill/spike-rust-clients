@@ -16,6 +16,7 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::events::{self, Happening};
 use mikoshi_domain::id::SessionId;
 use mikoshi_fixture::chat::{answered, asked, turn};
+use mikoshi_state::chat::Chat;
 use mikoshi_state::command::{Change, Command, Field, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::kit::controls::{Key, Kind, Press, route};
@@ -546,6 +547,40 @@ fn a_session_whose_save_got_no_answer_shows_as_the_service_has_it() {
             let now = state.shown_chat().unwrap().edition();
             assert_eq!(now, edition, "what streams isn't read over");
         }
+    }
+}
+
+/// Such a read is for the doubt alone, so however that went the session shows what it showed.
+#[test]
+fn a_read_for_a_doubt_leaves_the_session_that_an_answer_streams_into_as_it_is() {
+    let world = World::new();
+    let mut opened = world.open(&chat_path(plain()));
+    run(&mut opened, [say(here(plain()), "go")]);
+    let post = posts(&opened).remove(0);
+    let stream = [Heard::Started, took(61, "go"), text(None, "one ")];
+    hear(&mut opened, &post, stream);
+    let save = press(&opened, &KEEP).unwrap();
+    run(&mut opened, [save]);
+    lose_answer(&world, &mut opened, true);
+    let is_read = |wait: &&Wait| matches!(wait.request, Request::Session(..));
+    let read = opened.waits_for().iter().find(is_read).unwrap().clone();
+    let before = opened.shown_chat().unwrap().clone();
+    // Whether it is saved is what the read is for.
+    let said = |chat: &Chat| chat.thread().shown().unwrap().lane(None).unwrap().clone();
+    let whys = [silence(), refusal(403, "no")];
+    let answers = whys.map(|why| read.request.failed(why));
+    for answer in answers
+        .into_iter()
+        .chain([world.answer(&read.request).unwrap()])
+    {
+        let told = format!("{answer:?}");
+        let mut state = opened.clone();
+        state.answer(&read, answer);
+        let chat = state.shown_chat().unwrap();
+        assert_eq!(said(chat), said(&before), "{told}");
+        assert_eq!(chat.thread().error(), None, "{told}");
+        assert!(!chat.thread().is_reading(), "{told}");
+        assert_eq!((chat.edition(), posts(&state).len()), (before.edition(), 1));
     }
 }
 

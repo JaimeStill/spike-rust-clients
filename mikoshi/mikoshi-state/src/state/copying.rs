@@ -78,7 +78,7 @@ impl State {
 
     /// The item, where it is the one that shows, as the service last gave it to this person. One that was refused since, or is
     /// gone, doesn't show, so no copy of it is handed out again though one may lie on the disk.
-    fn readable(&self, item: ItemId) -> Option<&Item> {
+    pub(super) fn readable(&self, item: ItemId) -> Option<&Item> {
         let View::Item(view) = &self.view else {
             return None;
         };

@@ -7,7 +7,7 @@ use super::page::Leave;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::items::size_in_words;
-use mikoshi_state::command::Command as Asked;
+use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::handed::{Handed, Listed, ListedFile, ListedId, NotTaken};
@@ -123,7 +123,15 @@ impl<F: Feed> Screen<F> {
         };
         let name = &item.name;
         let said = match place {
-            Ok(to) => return self.ask(Asked::Save(item, to)),
+            Ok(to) => {
+                let name = name.clone();
+                let save = Asked::Save(item, to);
+                if self.feed.state().check(&save) != Err(Refusal::NotThere) {
+                    return self.ask(save);
+                }
+                // It was refused, or went, while the dialog was open, which says nothing of it.
+                format!("{name} wasn't saved: it can't be read any more.")
+            }
             // The program did it, and no person.
             Err(NoFiles::TakenBack) => return,
             Err(NoFiles::Cancelled) => format!("{name} wasn't saved: no place was chosen."),

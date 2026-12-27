@@ -24,6 +24,8 @@ use std::rc::Rc;
 
 /// How the ingest stands, among what is said of an item, which is told when it changes.
 const INGEST: &str = "Ingest";
+/// Over why, where what was read shows on.
+const UNREAD_AGAIN: &str = "Couldn't load this artifact again.";
 
 /// What is said where the content would be, or over it.
 struct Says {
@@ -35,6 +37,15 @@ struct Says {
     is_trouble: bool,
     /// Whether it stands in a box of its own, for there is nothing else.
     is_all: bool,
+}
+
+impl Says {
+    /// The same as a tool is told it.
+    fn told(&self) -> String {
+        let both = [self.strong, &self.more].into_iter();
+        let both: Vec<_> = both.filter(|it| !it.is_empty()).collect();
+        both.join(" ")
+    }
 }
 
 /// How it is said how far a text is read.
@@ -165,8 +176,9 @@ impl<F: Feed> Screen<F> {
         });
         let (ingest, rest) = self.before(rest, |id| !is_ingest(id));
         let (tools, rest) = self.before(rest, is_after);
-        // The button for the rest of a text stands over it.
-        let (fetch, rest) = self.before(rest, |id| *id != Id::View(InView::Fetch));
+        // What reads the item again, and the button for the rest of a text, stand over that.
+        let is_over = |id: &Id| matches!(id, Id::View(InView::Reload | InView::Fetch));
+        let (over, rest) = self.before(rest, |id| !is_over(id));
         let (after, _) = self.before(rest, |id| {
             matches!(id, Id::View(InView::Origin(_) | InView::Prompt))
         });
@@ -185,6 +197,8 @@ impl<F: Feed> Screen<F> {
         self.facts_said(page);
         if has_card {
             self.declare_file(page, (save, ingest), leave);
+            // Beneath it, that the item couldn't be read again.
+            self.declare_said(page, [(Region::Failure, self.content_told(true).is_some())]);
         } else {
             self.declare_controls(page, ingest, leave);
             let is_told = self.copying_said(Far::Exact).is_some();
@@ -193,7 +207,7 @@ impl<F: Feed> Screen<F> {
             self.declare_controls(page, tools, leave);
             self.content_said(page);
         }
-        self.declare_controls(page, fetch, leave);
+        self.declare_controls(page, over, leave);
         self.text_said(page);
         self.declare_pages(page);
         self.declare_controls(page, after, leave);
@@ -265,8 +279,10 @@ impl<F: Feed> Screen<F> {
 
     /// What a tool is told at the end of a beginning: what it was told over it.
     pub(super) fn below_told(&self) -> Option<String> {
-        let told = || self.content_told(false).or_else(|| self.content_told(true));
-        self.is_cut().then(told).flatten()
+        let says = self
+            .says_of_content(Far::Quarters)
+            .filter(|_| self.is_cut());
+        says.map(|it| it.told())
     }
 
     /// Why the program that opens the content failed, for who looks closer. What the connection's errors leave out is said
@@ -277,9 +293,28 @@ impl<F: Feed> Screen<F> {
         technical.flatten().as_deref().map(super::pdf::why)
     }
 
+    /// What is said of the item and its content. Where it couldn't be read again, that stands before all else that is said of what
+    /// was read, which shows on.
+    fn says(&self, far: Far) -> Option<Says> {
+        let own = self.says_of_content(far);
+        let view = self.item()?;
+        let Some(error) = view.detail().shown().and(view.detail().error()) else {
+            return own;
+        };
+        let (rest, is_all) = own.map_or((String::new(), false), |it| {
+            (format!(" {}", it.told()), it.is_all)
+        });
+        Some(Says {
+            strong: UNREAD_AGAIN,
+            more: format!("{error}{rest}"),
+            is_trouble: true,
+            is_all,
+        })
+    }
+
     /// What is said of the content, in the web client's words where it has the same to say. How far it is read is said as
     /// `far` says it.
-    fn says(&self, far: Far) -> Option<Says> {
+    fn says_of_content(&self, far: Far) -> Option<Says> {
         let view = self.item()?;
         let says = |strong, more: String| Says {
             strong,
@@ -291,11 +326,11 @@ impl<F: Feed> Screen<F> {
             is_trouble: true,
             ..says("Couldn't load this artifact.", error)
         };
-        if let Some(error) = view.detail().error() {
-            return Some(failed(error.to_string()));
-        }
         let Some(detail) = view.detail().shown() else {
-            return Some(says("", "Loading\u{2026}".to_owned()));
+            return Some(match view.detail().error() {
+                Some(error) => failed(error.to_string()),
+                None => says("", "Loading\u{2026}".to_owned()),
+            });
         };
         let item = &detail.item;
         // The card says it.
@@ -441,9 +476,7 @@ impl<F: Feed> Screen<F> {
         let says = self
             .says(Far::Quarters)
             .filter(|it| it.is_trouble == is_trouble)?;
-        let both = [says.strong, &says.more].into_iter();
-        let both: Vec<_> = both.filter(|it| !it.is_empty()).collect();
-        Some(both.join(" "))
+        Some(says.told())
     }
 
     /// Finds the place of everything, from the top left of `inside` down.
@@ -621,7 +654,7 @@ impl<F: Feed> Screen<F> {
         if is_around {
             own.bottom = top;
             top = space.s;
-            if let Some(says) = says.filter(|_| self.is_cut()) {
+            if let Some(says) = self.says_of_content(Far::Exact).filter(|_| self.is_cut()) {
                 let place = (top, left, right);
                 let bottom = say(ui, theme, place, (&says, (None, None)), &mut under);
                 under.stands(ui, Region::Below, Rect::new(left, top, right, bottom));

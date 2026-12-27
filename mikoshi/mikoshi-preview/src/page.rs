@@ -569,6 +569,9 @@ fn cases() -> Vec<Case> {
         ruling(lists.chain(foot.iter().cloned()).collect())
     };
     let confirm = || dialog(InDialog::Confirm);
+    let mut ruled_old = ruled(&[]);
+    let why = [said(Said::Unruled), dialog(InDialog::Reload)];
+    ruled_old.splice(4..4, why);
     let none = [
         said(Said::OwnRules),
         said(Said::NoOwnRules),
@@ -730,6 +733,12 @@ fn cases() -> Vec<Case> {
             open(Open::Rules(Ruling::Failed)),
             Part::Dialog,
             ruling(vec![said(Said::Unruled), dialog(InDialog::Reload)]),
+        ),
+        (
+            "tool rules that couldn't be read again",
+            open(Open::Rules(Ruling::Old)),
+            Part::Dialog,
+            ruled_old,
         ),
         (
             "the signals, while they come",
@@ -1067,6 +1076,34 @@ fn cases() -> Vec<Case> {
                     .chain(facts())
                     .chain([Said::Card, Said::CardHead, Said::CardMore].map(said))
                     .chain([view(Save), view(InView::Stages)])
+                    .collect(),
+            ),
+        ),
+        (
+            "a file that couldn't be read again, whose card stays",
+            open(Open::OldItem(Held::Unshown)),
+            Part::View,
+            within(
+                [said(Said::Listed), view(InView::Delete)]
+                    .into_iter()
+                    .chain(facts())
+                    .chain([Said::Card, Said::CardHead, Said::CardMore].map(said))
+                    .chain([view(Save), view(InView::Stages)])
+                    .chain([said(Said::Failure), view(Reload)])
+                    .collect(),
+            ),
+        ),
+        (
+            "a text that couldn't be read again",
+            open(Open::OldItem(Held::Long(Shows::Beginning))),
+            Part::View,
+            within(
+                [said(Said::Listed), view(InView::Delete)]
+                    .into_iter()
+                    .chain(facts())
+                    .chain([view(InView::Stages), view(Save), said(Said::Failure)])
+                    .chain([view(Reload), view(InView::Fetch), said(Said::Conversation)])
+                    .chain([said(Said::Below), view(InView::FetchBelow)])
                     .collect(),
             ),
         ),

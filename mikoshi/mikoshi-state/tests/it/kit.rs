@@ -401,6 +401,39 @@ fn what_is_read_again_shows_until_its_answer_comes() {
     assert_eq!((load.shown(), load.error()), (None, Some(&"gone")));
 }
 
+/// Another try makes nothing new: only a read that comes through does.
+#[test]
+fn what_couldn_t_be_read_again_is_old_until_a_read_comes_through() {
+    let keeps = |why: &&str| *why == "away";
+    let mut old: Load<u8, &str> = Load::Ready(1);
+    assert_eq!(old.current(), Some(&1));
+    old.again();
+    assert_eq!(old.current(), Some(&1), "nothing speaks against it");
+    old.settle_or_keep(Err("away"), keeps);
+    old.again();
+    old.again();
+    assert_eq!(old, Load::Retrying("away", 1));
+    assert!(old.is_reading());
+    assert_eq!((old.shown(), old.current()), (Some(&1), None));
+    assert_eq!(old.error(), Some(&"away"));
+
+    let mut stopped = old.clone();
+    stopped.stop();
+    assert_eq!(stopped, Load::Failed("away", Some(1)));
+    let mut read = old.clone();
+    read.settle_or_keep(Ok(2), keeps);
+    assert_eq!(read, Load::Ready(2));
+    read.again();
+    read.stop();
+    assert_eq!(read, Load::Ready(2));
+    let mut refused = old.clone();
+    refused.settle_or_keep(Err("gone"), keeps);
+    assert_eq!(refused, Load::Failed("gone", None));
+    // Another asked for in its place has nothing to do with why.
+    old.another();
+    assert_eq!(old, Load::Reading(Some(1)));
+}
+
 #[test]
 fn a_notice_is_new_once_and_keeps_its_place() {
     let notice = |text: &str| Notice {

@@ -259,7 +259,7 @@ fn a_rule_whose_answer_was_lost_is_looked_for_before_another_is_added() {
         };
         assert!(held_back(&state).starts_with("Nobody knows yet"));
         state.settle_with(|request| Some(request.failed(silence())));
-        assert_eq!(held_back(&state), "The rules aren't read yet.");
+        assert_eq!(held_back(&state), "The rules have to be read again first.");
         state.take();
         run(&mut state, [Command::Reload]);
         world.settle(&mut state);
@@ -981,4 +981,47 @@ fn a_change_in_doubt_stays_so_until_something_says_what_became_of_it() {
     let said = "The context of the rule deny search is gone, and its rules with it.";
     assert!(state.told().contains(&said.to_owned()));
     assert_eq!(notices(&state), [""; 0]);
+}
+
+/// None is added by a list that is old: another person may have added the same since, and the service would add it twice.
+#[test]
+fn the_rules_that_were_read_stay_while_the_service_is_away_and_none_is_added_by_them() {
+    let world = World::new();
+    for (why, stays) in [
+        (silence(), true),
+        (refusal(503, "it restarts"), true),
+        (refusal(403, "not yours"), false),
+    ] {
+        let mut state = world.open(&at(PSYOPS));
+        let add = writing(&world, &mut state);
+        let before = own(&state);
+        run(&mut state, [Command::Reload]);
+        assert_eq!(confirm(&state), Ok(add.clone()), "{why}: read behind it");
+        state.settle_with(|it| match it {
+            Request::Rules(_) => Some(it.failed(why.clone())),
+            _ => world.answer(it),
+        });
+        let Some(Dialog::Rules { read, .. }) = state.dialog() else {
+            panic!("{:?}", state.dialog());
+        };
+        assert_eq!(read.error(), Some(&why));
+        assert_eq!(read.shown().is_some(), stays, "{why}");
+        let tool = state.control(&Focus::Dialog(InDialog::Tool));
+        assert_eq!(tool.is_some(), stays, "{why}");
+        let held_back = if stays {
+            "The rules have to be read again first."
+        } else {
+            "The rules aren't read yet."
+        };
+        let held_back = Err(Refusal::Unfinished(held_back.to_owned()));
+        assert_eq!(confirm(&state), held_back, "{why}");
+        run(&mut state, [Command::Reload]);
+        assert_eq!(
+            confirm(&state),
+            held_back,
+            "{why}: another try makes it no newer"
+        );
+        world.settle(&mut state);
+        assert_eq!((own(&state), confirm(&state)), (before, Ok(add)), "{why}");
+    }
 }

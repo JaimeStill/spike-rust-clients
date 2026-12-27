@@ -51,7 +51,7 @@ impl State {
             }
             // What was read for a change in doubt is as new for the dialog.
             read.again();
-            read.settle(ruled);
+            read.settle_again(ruled);
         }
         if is_gone {
             for doubt in self.doubts.end_rules_of(context) {

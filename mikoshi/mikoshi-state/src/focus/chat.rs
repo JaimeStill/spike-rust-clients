@@ -5,7 +5,7 @@ use mikoshi_domain::chat::{NewMessage, Pending, Session};
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 
-use super::{Act, Control, InView, Offer};
+use super::{AGAIN, Act, Control, InView, Offer, SESSION_AGAIN};
 use crate::agents::{self, AgentName};
 use crate::always::{Allows, Called};
 use crate::chat::{Chat, Standing};
@@ -97,7 +97,7 @@ impl State {
                 self.link(format!("Session of {made}"), self.side(*id, None))
             }
             InView::Reload if has_failed && list.entries().is_empty() => {
-                self.button("Try again", Command::Reload)
+                self.button(AGAIN, Command::Reload)
             }
             InView::Older if !list.entries().is_empty() => match list.rest() {
                 Rest::More(_) => self.button(MORE, Command::ReadOlder),
@@ -177,10 +177,7 @@ impl State {
     pub(super) fn session_control(&self, view: &SessionView, control: &InView) -> Option<Control> {
         let chat = self.shown_chat()?;
         if *control == InView::Reload {
-            let side = chat.side().and_then(|side| side.error());
-            let has_failed = chat.thread().error().or(chat.stale()).or(side).is_some();
-            // It stands over the conversation, far from what says why, so it says itself what it tries.
-            return has_failed.then(|| self.button("Read the session again", Command::Reload));
+            return self.again(SESSION_AGAIN, self.view_tries_again());
         }
         if let InView::Unsent(id, act) = control {
             return self.unsent_control(*id, *act);
