@@ -275,7 +275,8 @@ fn what_comes_to_stand_out_of_view_leaves_nothing_to_show<D: Driver<Asks>>() {
             "it looks otherwise after {frames}"
         );
     }
-    window.point(AT);
+    // Not on it, where it would look as what a press is about to be for.
+    window.point(Point::new(200.0, 60.0));
     window.wheel(Wheel {
         points: -290.0,
         ..Wheel::default()
