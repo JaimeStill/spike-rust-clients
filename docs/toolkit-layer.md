@@ -126,8 +126,8 @@ decides what the window holds, so that no component solves this again.
 - **The window is derived and read-only.** A second copy that something could write to would drift from the first.
 - **What works on everything reads the state,** and not the window: copying, searching, and sending.
 - **Accessibility is above the state and the UI, and derives from both** (Jaime, 2026-12-20). Names, roles, order, and
-  counts come from the state, and places from the layout. What changes in neither has nothing to tell. That mended the
-  stall: a conversation that a dialog opens over stays as it was told, and the dialog is marked modal.
+  counts come from the state, and places from the layout. What changes in neither has nothing to tell. A dialog is
+  the exception today: what it covers is hidden, and the stall is back ([below](#what-an-accessibility-tool-is-told-of)).
 - **Its tree isn't narrowed to the window.** By their source, Orca's navigation never asks for more rows and its
   reading stops where the tree does, and the macOS adapter passes on no position or count.
 
@@ -175,6 +175,11 @@ toolkit has the rest, by ARIA's select-only combobox:
 - **It is a `List`,** so the wheel and a finger scroll it as any other.
 
 ## What an accessibility tool is told of
+
+**This choice doesn't hold today.** Since `40b3ae31` (2026-12-21) the page hides what a dialog covers, the first row of the table, so
+that a dialog is all that a tool reads. The stall came back with it: up to 30.9 ms on performance cores and 51.7 on efficiency cores
+([0002](decisions/0002-foundation.md), 2026-12-26). Which of the two holds is A47 in [questions](../context/questions.md). What
+follows is the choice of 2026-12-20, as it was made.
 
 Decided for the stall that the second verifier found: with 200 answers and a tool, opening or closing a dialog took up to
 54 ms. **The cause, measured** for each part (release, cores 0-11, 9,642 nodes): covering hid every node beneath.

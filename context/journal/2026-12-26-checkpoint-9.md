@@ -23,3 +23,15 @@
 **To try it:** `mise run build --video --release` builds the client and the program that plays videos, into `target/release/`. The
 walk's steps are the demo of Mikoshi's own `docs/client.md`. The pictures went to Jaime by message; those of the walk are in
 `.state/shots/x6-final/`.
+
+**The wait for a build,** on the laptop's build lane, by `.git/mikoshi-runs.tsv` (the start, the lane, the wait and the run in
+seconds, how it ended): from its first entries at 04:59 to 09:00 on 2026-12-26, 21 runs waited 516 s at the mean, a thin base; from then to 21:08, with
+the second machine taking the long ones, 392 runs waited 95 s. The day's early hours had two long series in them.
+
+**After the walk:** the mend of the tree's row put breaks into its words, which the preview's contract refused; the second way
+narrows the row instead. The stress run on main failed on six pages with calls: egui's test window counted what is scrolled out of
+view as on the screen ([journal](2026-12-26-m3-fold-rest.md)). Nobody could have seen it. The whole stress run went before the
+merge this time; one of its tests waits for a race that a fast machine doesn't show (issue 313).
+
+**The build that Jaime has** (df35be95) was tried whole by the tester. They found that a call that waits doesn't say that its
+target lies outside the context a person works in (issue 314).

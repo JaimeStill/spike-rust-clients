@@ -10,7 +10,8 @@ Each milestone ends with a progress report for general readers, a Claude artifac
 | Agent R&D: Milestone 1 | [4cAXG1AZdLmTMdVxjFxfTg](https://claude.ai/artifact/4cAXG1AZdLmTMdVxjFxfTg) | Jaime | 2026-12-20 |
 | Agent R&D: Milestone 2 | [YJAMwjKwyxK8rmhfd68K1Z](https://claude.ai/artifact/YJAMwjKwyxK8rmhfd68K1Z) | Jaime | 2026-12-20 |
 | Agent R&D: Two Days In, a progress brief for a colleague | [7tSUbMjgEFJyjUAcCFbYam](https://claude.ai/artifact/7tSUbMjgEFJyjUAcCFbYam) | Jaime | 2026-12-21 |
-| Agent R&D: Milestone 3 | Not made | | When M3 ends |
+| Agent R&D: Milestone 3 | [UrXPB5HBcLFXEL6wkiEVSJ](https://claude.ai/artifact/UrXPB5HBcLFXEL6wkiEVSJ) | Jaime | 2026-12-26 |
+| Agent R&D: Milestone 4 | Not made | | When M4 ends |
 
 "Who can open it" is as of 2026-12-20. Only Jaime changes that, so ask the artifact tools and don't trust this table.
 
