@@ -173,6 +173,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     a_field_that_is_refused_keeps_its_text::<D>();
     what_is_typed_shows_as_it_was_typed::<D>();
     a_field_shows_only_where_what_is_around_it_does::<D>();
+    what_is_out_of_view_is_not_on_the_screen::<D>();
     a_field_s_lines_break_between_words::<D>();
     a_caret_goes_by_whole_letters::<D>();
     a_key_takes_what_a_person_means_of_a_letter::<D>();
@@ -196,6 +197,45 @@ fn form<D: Driver<Form>>(long: Option<Job>) -> D {
     let mut window = D::open((400.0, 300.0), Watched::new(form));
     settle(&mut window);
     window
+}
+
+/// The screen has what a person can see and no more: what lies out of its clip or of the window isn't there, whatever a backend
+/// hands on, so that no change of it counts as one that a person was left without.
+fn what_is_out_of_view_is_not_on_the_screen<D: Driver<Form>>() {
+    const OWN: Color = Color::new(1, 2, 3);
+    const ALL: Rect = Rect::new(0.0, 0.0, 400.0, 300.0);
+    const CUT: Rect = Rect::new(0.0, 170.0, 400.0, 220.0);
+    fn three(backend: &mut dyn Backend, clip: Rect, top: f32) {
+        backend.clip(clip);
+        let place = Rect::sized(Point::new(120.0, top), 60.0, 20.0);
+        backend.fill(place, 0.0, OWN);
+        backend.edge(place, 0.0, 1.0, OWN);
+        let word = backend.lay(Job::new("word".to_owned(), INK));
+        backend.text(Point::new(120.0, top), &word, Some(OWN));
+    }
+    let count = |say: fn(&mut dyn Backend)| {
+        let mut window = form::<D>(None);
+        window.app_mut().app.say = Some(say);
+        settle(&mut window);
+        let screen = window.screen().into_iter();
+        let own = screen.filter(|it| match &it.what {
+            Ink::Fill(_, color) | Ink::Edge(_, _, color) => *color == OWN,
+            Ink::Letters(letters) => letters.color == OWN,
+            _ => false,
+        });
+        own.count()
+    };
+    type Case = (&'static str, usize, fn(&mut dyn Backend));
+    let cases: [Case; 4] = [
+        ("in view", 3, |it| three(it, ALL, 200.0)),
+        ("part of it in view", 3, |it| three(it, CUT, 210.0)),
+        ("out of its clip", 0, |it| three(it, CUT, 250.0)),
+        ("out of the window", 0, |it| three(it, ALL, 400.0)),
+    ];
+    for (case, due, say) in cases {
+        let shows = count(say);
+        assert!(shows == due, "screen: {shows} of 3 are on it, {case}");
+    }
 }
 
 /// A field that is scrolled part out of view is cut there like all else, its text, caret and marks too.

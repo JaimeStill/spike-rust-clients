@@ -22,7 +22,9 @@ use crate::upload::Adding;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use native_components::tokens::Scheme;
-use native_contract::{Driver, Look, Told, Used, WIDTH, keep_drawn, keep_low, keep_page};
+use native_contract::{
+    Driver, Look, Told, Used, WIDTH, keep_drawn, keep_low, keep_page, keep_rest,
+};
 
 /// The backend that the page's rules are kept on.
 type Headless = native_headless::Window<Client>;
@@ -286,6 +288,16 @@ each_state! {
     a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;
     a_dialog_on_a_phone: screen(PHONE, Open::Dialog), |it| it.sent > 0, |it| it.controls > 0;
+}
+
+/// The one rule that needs egui as well as a screen of calls, without the other rules, which are among the stress tests.
+#[test]
+fn all_that_comes_of_a_fold_beside_calls_shows_by_itself() {
+    type OnEgui = native_egui::testing::Contract<Client>;
+    let state = talking(PHONE, Open::Nothing, Talk::Asking);
+    let is_fold = |id: &client::Id| matches!(id, client::Id::Fold(_));
+    let followed = keep_rest::<OnEgui, _>(PHONE, |look| state.client(look), is_fold);
+    assert!(followed > 0, "no fold was tried");
 }
 
 /// Makes a test on each backend of what a low window shows of each state.

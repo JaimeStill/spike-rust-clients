@@ -36,8 +36,12 @@ fn known(heard: &Heard) -> Known {
 }
 
 /// Whatever is done at a stop, by one key, one letter or one click, all that comes of it shows by itself: a frame more, which
-/// nothing asked for, shows and tells no more. Returns how many were done.
-pub fn all_of_it_comes<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usize {
+/// nothing asked for, shows and tells no more. Only the stops that
+/// `is_tried` says are. Returns how many were done.
+pub fn all_of_it_comes<D: Driver<A>, A: App<Id: Debug>>(
+    open: &Open<'_, A>,
+    is_tried: impl Fn(&A::Id) -> bool,
+) -> usize {
     type Act<'a, D> = (&'static str, &'a dyn Fn(&mut D, Point));
     let acts: [Act<'_, D>; 4] = [
         ("Enter", &|window, _| {
@@ -54,7 +58,8 @@ pub fn all_of_it_comes<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> u
     ];
     let first = start::<D, A>(open);
     let mut done = 0;
-    for stop in stops(&first).into_iter().take(TRIED) {
+    let all = stops(&first).into_iter().filter(|it| is_tried(it));
+    for stop in all.take(TRIED) {
         for (what, act) in &acts {
             let mut window = start::<D, A>(open);
             go(&mut window, &stop);
