@@ -112,9 +112,14 @@ jobs:
         run: scripts/check/layered.sh docs "$RUNNER_TEMP/plan"
 
   # The stress tests, of load, scale and endurance (STANDARDS C10), once each push to main, in release. Not required:
-  # it doesn't run on a pull request.
+  # it doesn't run on a pull request. A job for each workspace, since both in one took over its hour (2026-12-26): each
+  # builds everything in release, and what a failed run built isn't kept.
   stress:
     if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace: [native, mikoshi]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -125,8 +130,8 @@ jobs:
       - run: scripts/ci/linux.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: stress
-          workspaces: |
-            native -> ../target
-            mikoshi -> ../target
+          key: stress-${{ matrix.workspace }}
+          workspaces: ${{ matrix.workspace }} -> ../target
       - run: scripts/check/stress.sh --no-fail-fast
+        env:
+          CHECK_WORKSPACE: ${{ matrix.workspace }}

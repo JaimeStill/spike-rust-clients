@@ -29,9 +29,10 @@ count_left_out() {
 
 # Runs "$@" in native/, then in mikoshi/, whether the first failed or not, and fails if either did: a failure in one
 # doesn't hide what the other has to say. The first failure's code is kept: 137 says that the run was killed.
+# CHECK_WORKSPACE names one of them, for a job that has only its own half to do. Another name fails, by its missing folder.
 each_workspace() {
   local workspace failed=
-  for workspace in native mikoshi; do
+  for workspace in ${CHECK_WORKSPACE:-native mikoshi}; do
     echo "== $workspace: $*" >&2
     (cd "$workspace" && "$@") || failed=${failed:-$?}
   done
