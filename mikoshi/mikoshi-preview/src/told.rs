@@ -4,7 +4,7 @@ use crate::client::{Client, Id, Open, Options};
 use crate::session::Talk;
 use mikoshi_state::focus::InView;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
-use native_contract::{Driver, Watched};
+use native_contract::{Driver, PAST, WITHIN, Watched};
 use native_frame::App as _;
 use native_interface::{Key, Kind, Modifiers};
 use native_surface::{Files, NoFiles, Point, Rect, Wheel};
@@ -117,7 +117,7 @@ fn what_is_told_lies_over_no_control<D: Driver<Client>>() {
             let near = near.min_by(|one, two| far(one.1).total_cmp(&far(two.1)));
             let (id, at) = near.unwrap_or_else(|| panic!("nothing can be pressed: {case}"));
             assert_eq!(under(&window, *at).as_ref(), Some(id), "{case}");
-            stand(&mut window, 20);
+            stand(&mut window, PAST);
             window.click(*at);
             window.rest();
             assert_eq!(told(&window), None, "{id:?}, {case}");
@@ -145,7 +145,7 @@ fn where_there_is_no_room_it_lies_over_none_of_the_message<D: Driver<Client>>() 
             let on = over.iter().find(|it| is_message(&it.0));
             assert_eq!(on, None, "{place:?}, {case}");
             if let Some((id, at)) = over.first() {
-                stand(&mut window, 20);
+                stand(&mut window, PAST);
                 window.click(*at);
                 window.rest();
                 assert_eq!(told(&window), None, "{case}");
@@ -198,7 +198,7 @@ fn a_press_on_what_is_told_only_ends_it<D: Driver<Client>>() {
         let mut names = Vec::new();
         for _ in 0..2 {
             refuse(&mut window);
-            stand(&mut window, 20);
+            stand(&mut window, PAST);
             let at = told(&window).unwrap().center();
             names.extend(window.app().places().map(|it| it.0.clone()).filter(is_told));
             for is_down in [true, false] {
@@ -223,7 +223,7 @@ fn a_press_on_what_is_told_only_ends_it<D: Driver<Client>>() {
 
 /// A press that was on its way as it came can't be by who has read it.
 fn what_came_as_a_press_was_on_its_way_stays<D: Driver<Client>>() {
-    for (frames, stays) in [(1, true), (16, true), (20, false)] {
+    for (frames, stays) in [(1, true), (WITHIN, true), (PAST, false)] {
         let mut window: D = open(SIZES[0], TextSize::default(), Open::Nothing, Talk::Some);
         let files = Err(NoFiles::TooMany);
         window.files(Files::Dropped { files, at: None });
@@ -241,9 +241,9 @@ fn what_came_as_a_press_was_on_its_way_stays<D: Driver<Client>>() {
 fn escape_takes_it_before_what_it_lies_over<D: Driver<Client>>() {
     for (of, frames, stays) in [
         (Open::Nothing, 1, false),
-        (Open::Nothing, 20, false),
-        (Open::Dialog, 16, false),
-        (Open::Dialog, 20, true),
+        (Open::Nothing, PAST, false),
+        (Open::Dialog, WITHIN, false),
+        (Open::Dialog, PAST, true),
     ] {
         let mut window: D = open(SIZES[0], TextSize::default(), of, Talk::Some);
         let is_open = |window: &D| window.app().app.state().dialog().is_some();

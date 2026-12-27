@@ -122,7 +122,8 @@ impl Plays for Made {
     }
 
     fn seek(&mut self, to: Duration) {
-        if self.is_over() {
+        // A video that stopped may still be moved, and a sound that broke may not.
+        if self.is_over() && self.now.film.is_none() {
             return;
         }
         self.now.place = self.now.length.map_or(to, |length| to.min(length));

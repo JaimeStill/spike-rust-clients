@@ -208,6 +208,7 @@ pub fn themes() -> Themes {
 /// A start at a place, with letters of this size. How wide the window is the screen tells the state itself.
 pub fn start(location: Location, text: TextSize) -> Start {
     let mut start = Start {
+        opens_copies: true,
         location,
         ..Start::in_zone(Zone::UTC)
     };
@@ -387,6 +388,13 @@ enum Way {
 /// [names it](native_interface::Page::alternate): a person sees that first.
 pub fn let_turn<S: Service>(window: &mut Shown<S>) {
     for _ in 0..10 {
+        window.frame();
+    }
+}
+
+/// Lets the time pass in which a second press on the same control is that of a double click.
+pub fn let_click_pass<S: Service>(window: &mut Shown<S>) {
+    for _ in 0..60 {
         window.frame();
     }
 }

@@ -117,7 +117,9 @@ fn a_copy_goes_on_elsewhere_and_its_answer_is_kept_and_told_once() {
     );
     assert_eq!(
         told(&mut state),
-        ["Your system has a copy of plan.pdf to open."]
+        [
+            "Your system has a copy of plan.pdf to open. A copy that was changed before is kept: /copies/plan.pdf"
+        ]
     );
     assert_eq!(opens(&state), []);
     // What comes after the end, or twice, is nobody's.
@@ -209,8 +211,16 @@ fn a_person_is_told_what_came_of_it_and_no_more() {
             "a.pdf holds something else than its name says, so it isn't opened.",
         ),
         (
+            Heard::Handed(answered(Answer::Macro)),
+            "a.pdf holds a macro, so it isn't opened.",
+        ),
+        (
             Heard::Handed(answered(Answer::Failed("It broke.".to_owned()))),
             "a.pdf wasn't opened. It broke.",
+        ),
+        (
+            Heard::Handed(answered(Answer::Unable("Install it.".to_owned()))),
+            "a.pdf wasn't opened. Install it.",
         ),
         (
             Heard::Failed(ServiceError::File("no room".to_owned()).into()),
@@ -461,7 +471,7 @@ mod over_a_desktop {
         finished(&mut app, SOON);
         assert_eq!(app.run(Command::OpenCopy(item(&app))), Ok(()));
         finished(&mut app, SOON);
-        let none = Answer::Failed("Copies can't be opened here.".to_owned());
+        let none = Answer::Unable("Copies can't be opened here.".to_owned());
         let none = Copying::Ended(Ok(answered(none)));
         assert_eq!(app.state().copying_of(id), Some(&none));
         drop(app);

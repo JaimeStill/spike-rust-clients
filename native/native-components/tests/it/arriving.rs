@@ -8,7 +8,7 @@ use native_contract::{Driver, Watched};
 use native_frame::{App, Effect};
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Many, Modifiers};
-use native_surface::{Backend, Point, Rect, Wheel};
+use native_surface::{Backend, DOUBLE_CLICK, Point, Rect, Wheel};
 use native_view::{List, Page, Painter, Ui, width_inside};
 use std::rc::Rc;
 
@@ -221,6 +221,7 @@ fn while_rows_arrive<D: Driver<Rows>>(window: &mut D, time: f32) {
 /// However the press goes: slow, within one frame, twice, and on a text, which no focus goes to.
 fn at_its_end_a_list_waits_for_a_second_press_and_then_goes_on<D: Driver<Rows>>() {
     let newest = |window: &D| window.app().whole(&(window.app().app.to - 1)).is_some();
+    let soon = DOUBLE_CLICK as f32 * 2.0 / 3.0;
     for (is_slow, y) in [(true, 95.0), (false, 95.0), (true, 120.0), (false, 120.0)] {
         let what = format!("slow: {is_slow}, at {y}");
         let mut window = open::<D>(true);
@@ -233,7 +234,7 @@ fn at_its_end_a_list_waits_for_a_second_press_and_then_goes_on<D: Driver<Rows>>(
             row
         };
         let stood = top(&window, row).to_bits();
-        while_rows_arrive(&mut window, 0.2);
+        while_rows_arrive(&mut window, soon);
         assert_eq!(
             top(&window, row).to_bits(),
             stood,
@@ -243,13 +244,13 @@ fn at_its_end_a_list_waits_for_a_second_press_and_then_goes_on<D: Driver<Rows>>(
         window.button(at, false, true);
         while_rows_arrive(&mut window, 0.5);
         window.button(at, false, false);
-        while_rows_arrive(&mut window, 0.2);
+        while_rows_arrive(&mut window, soon);
         assert_eq!(top(&window, row).to_bits(), stood, "{what}: twice");
         let clicked = if row == TEXT { vec![] } else { vec![row; 2] };
         assert_eq!(window.app().app.clicked, clicked, "{what}");
         let has_focus = window.app().focus() == Some(&row);
         assert_eq!(has_focus, row != TEXT, "{what}");
-        while_rows_arrive(&mut window, 0.2);
+        while_rows_arrive(&mut window, soon);
         assert!(newest(&window), "{what}: it goes on");
         while_rows_arrive(&mut window, 0.2);
         assert!(newest(&window), "{what}: it follows");

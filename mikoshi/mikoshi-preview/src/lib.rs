@@ -8,7 +8,8 @@
 //! `reading`, `unread-rest` and `too-long`), a PDF's (`pdf`, `pdf-letters`, `pdf-slow`, `pdf-failed`, `pdf-damaged`, `pdf-awaited`, `pdf-most`,
 //! `pdf-locked` and `pdf-large`), a recording's (`tape`, `tape-coming`, `tape-lost`, `tape-playing`, `tape-waiting`, `tape-paused`,
 //! `tape-ended`, `tape-unheard`, `tape-damaged` and `tape-too-large`), none of which is ever heard, a video's (the same with `film`,
-//! `film-tall`, `film-tiny`, `film-doubted` and all else that `tape::Reel::of` reads), and a search's
+//! `film-tall`, `film-tiny`, `film-doubted` and all else that `tape::Reel::of` reads), a copy's
+//! for another program (`copy-coming` and all else that `copying::Copy::of` reads, which nothing is ever opened by), and a search's
 //! (`results`, `most`, `prompt`, `none`, `searching`,
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `not-updating`,
 //! what shows as the service goes away, or `refused-session`, one that is refused since a message was begun in it, or `kept`, a
@@ -57,6 +58,7 @@ pub mod client;
 mod contexts;
 #[cfg(test)]
 mod contract;
+mod copying;
 mod item;
 mod keeping;
 #[cfg(test)]
@@ -83,6 +85,7 @@ mod upload;
 use bench::Measure;
 use client::{Open, Options, Shown, Since};
 use contexts::{DEEP, Stock, name_of};
+use copying::Copy;
 use item::{Held, Shows};
 use keeping::{Keeping, Made};
 use mikoshi_screens::scheme_named;
@@ -190,6 +193,9 @@ fn options() -> Result<Options, String> {
         "pdf-locked" => options.open = Open::Item(Held::Pdf(Paper::Locked)),
         "pdf-large" => options.open = Open::Item(Held::Pdf(Paper::Large)),
         name if let Some(reel) = Reel::of(name) => options.open = Open::Item(reel.held()),
+        name if let Some(copy) = Copy::of(name) => {
+            options.open = Open::Item(Held::Copied(copy));
+        }
         "unshown" => options.open = Open::Item(Held::Unshown),
         "word" => options.open = Open::Item(Held::Word(None)),
         "word-found" => options.open = Open::Found(Texts::Passage),

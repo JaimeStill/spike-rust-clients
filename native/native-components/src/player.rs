@@ -158,8 +158,8 @@ impl PlayerBar {
             ("Play", PlayerAct::Play)
         };
         let play = Control {
-            // Whichever it is, the second press of a double click would undo the first.
-            is_stop: true,
+            starts: !player.plays,
+            is_stop: player.plays,
             meaning: Some(player.which.wrapping_mul(2) | u64::from(player.plays)),
             ..Control::button(label, act(press))
         };

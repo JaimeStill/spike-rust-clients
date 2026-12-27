@@ -4,7 +4,8 @@ usage: python3 -I rules_names.py FOLDER, which holds the sources
 
 By its manifest the crate reaches native-interface and native-surface alone, which deps.sh holds. The first is the document,
 and may be named whole. Of the second it names what is in NAMED below, what a person did and where, so no `Backend` and no
-adapter. Every place where `native_surface` stands is read, one in a comment too, and must be written as
+adapter; and `DOUBLE_CLICK`, which is a number of seconds, and no clock. Once that is the person's own setting (issue 306) it is no
+constant any longer: then whoever drives the rules hands it in, and the name leaves the list again. Every place where `native_surface` stands is read, one in a comment too, and must be written as
 `native_surface::Name` or as `native_surface::{Name, Name}`. A glob, a rename by `as`, and whatever this doesn't foresee are
 refused. So are the standard library's clocks, files, network and threads, with any list of its modules, which could hold
 them. It reads text: a value of another type that is used without being named isn't seen.
@@ -15,7 +16,7 @@ import re
 import sys
 
 NAMED = {
-    "Doing", "Drag", "Edited", "Event", "Files", "Input", "Point", "Rect", "Wheel",
+    "DOUBLE_CLICK", "Doing", "Drag", "Edited", "Event", "Files", "Input", "Point", "Rect", "Wheel",
 }  # fmt: skip
 PLACES = re.compile(
     r"\bnative_surface\b|\b(?:Instant|SystemTime)\b|\bstd\s*::\s*(?:(?:fs|net|thread)\b|\{)"

@@ -1,7 +1,9 @@
 //! The one interface that a backend has to fill, and the field that it lets a person edit.
 
 use crate::adapter::Update;
-use crate::{Color, Drag, Event, Job, Laid, Paint, Path, Picture, Point, Rect, Style, WebAddress};
+use crate::{
+    Color, Dialog, Drag, Event, Job, Laid, Paint, Path, Picture, Point, Rect, Style, WebAddress,
+};
 use native_interface::aria::{Node, NodeId};
 use std::rc::Rc;
 use std::time::Duration;
@@ -48,13 +50,15 @@ pub trait Backend {
     /// Opens a page of the web in the person's own browser: [`WebAddress::as_str`] and nothing else, since that is what
     /// they were shown. The system does it, and says nothing of how it went.
     fn visit(&mut self, page: &WebAddress);
-    /// Asks the person to pick files, several at once, in the system's own dialog, which this title names. The answer
-    /// comes as an [`Event::Files`] that says that they were [picked](crate::Files::Picked), or why none were. Frames go on
-    /// meanwhile. With no title, the ask is taken back, and the dialog closes where the system can close it. A second ask
+    /// Asks the person in the system's own [dialog](Dialog) which files to take, or where to save one. The answer comes as an
+    /// [`Event::Files`] that says that they were [picked](crate::Files::Picked), or the [place](crate::Files::Placed), or why
+    /// there is none. Frames go on meanwhile. With no dialog, the ask is taken back, and the dialog closes where the system can close it. A second ask
     /// while one is open does nothing, and so does taking back none.
-    fn pick(&mut self, title: Option<&str>);
+    fn pick(&mut self, dialog: Option<Dialog>);
     /// Whether such an ask waits: until the frame that hears its answer, so that a program needs no note of its own.
     fn is_picking(&self) -> bool;
+    /// Whether that ask is for a place to save a file, and not for files to take.
+    fn is_placing(&self) -> bool;
     /// Asks for another frame after a time, or earlier.
     fn wake_after(&mut self, time: Duration);
     /// Asks for another frame.

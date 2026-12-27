@@ -300,6 +300,8 @@ impl Client {
             _ => None,
         };
         let mut start = Start {
+            // By nothing: what a copy came to is made up.
+            opens_copies: true,
             location: held
                 .filter(|_| !matches!(options.open, Open::Found(_)))
                 .and_then(|_| Held::location())
@@ -330,6 +332,10 @@ impl Client {
             service: Service::talking(options.stock, options.talk, (held, went), (ruling, keeping)),
             paper: match held {
                 Some(Held::Pdf(paper)) => Some(paper),
+                Some(Held::Copied(copy)) => match copy.held() {
+                    Held::Pdf(paper) => Some(paper),
+                    _ => None,
+                },
                 _ => None,
             },
         };
@@ -480,6 +486,9 @@ impl Client {
         }
         if let Some(reel) = held.and_then(Held::reel) {
             reel.play(&mut client);
+        }
+        if let Some(Held::Copied(copy)) = held {
+            copy.open(&mut client);
         }
         if let Some(Held::Ingest(ingest) | Held::Word(Some(ingest))) = held {
             let is_stages = |it: &Listen| matches!(it.source, Source::Stages(_));

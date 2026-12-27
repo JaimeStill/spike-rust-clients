@@ -164,7 +164,9 @@ impl Reel {
     fn doubt(self) -> Option<Trouble> {
         (self.tape == Tape::Doubted).then(|| {
             let mut missing = missing(vec!["gst-libav"]);
-            missing.name = "H.264 decoder".to_owned();
+            if self.picture.is_some() {
+                missing.name = "H.264 decoder".to_owned();
+            }
             missing.into()
         })
     }

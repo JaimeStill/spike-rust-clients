@@ -406,11 +406,13 @@ impl Start for Keeper {
         let is_read_only = disk.client().access() == Access::ReadOnly;
         let location = self.location.clone();
         let location = location.unwrap_or_else(|| left.place.clone());
+        let opener = Opener::here();
         let opening = Opening {
             left,
             is_read_only,
             location,
             downloads: self.downloads.take(),
+            opens_copies: opener.is_some(),
             zone: Zone::system(),
             is_wide: true,
             is_live: true,
@@ -419,7 +421,7 @@ impl Start for Keeper {
         let options = mikoshi_state::service::Options {
             // This very program, which is asked for a page before all else in its `main`.
             pdfs: Some(Pdfs::new(Program::own())),
-            opener: Some(Opener::new()),
+            opener,
             // It looks for the sound server only as something is first played.
             recordings: Some(
                 Recordings::new(|| native_sound::System::new("Mikoshi"))

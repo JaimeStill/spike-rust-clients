@@ -130,6 +130,8 @@ done
 
 # A feature `testing` puts in what is made up, such as a player that plays nothing. The preview is made of that; the app that a
 # person is given has none of it. By that name in every crate of this repository, so that a new one is held to it too.
+# This holds for a build of `-p mikoshi-app` alone. One of the whole workspace has the preview's features in the app's crates
+# as well, so nothing is shipped from that.
 echo "== mikoshi: the app is shipped with no feature testing" >&2
 tree=$(cd mikoshi && cargo tree --locked --package mikoshi-app --target all --edges normal,build --prefix none \
   --format '{p}|{f}')

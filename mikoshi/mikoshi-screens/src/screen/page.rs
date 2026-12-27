@@ -60,7 +60,7 @@ const NOWHERE: &str = "Nothing in the app lives at this address.";
 const KEPT: &str = "What you wrote stays, to copy.";
 /// What is said of a session that is gone, and of one that may not be read before why; and where to go from there.
 const SESSION_GONE: &str = "This session is gone.";
-const SESSION_REFUSED: &str = "This session can\u{2019}t be shown.";
+const SESSION_REFUSED: &str = "This session can't be shown.";
 const OTHER_SESSIONS: &str = "The others of this context are under Chat.";
 /// What a tool is told the calls that wait for a person are.
 const DECISIONS: &str = "Decisions";
@@ -406,6 +406,7 @@ impl<F: Feed> Screen<F> {
         };
         let click = own.kind.click();
         let meaning = click.and_then(|it| self.feed.state().meaning(at, it.as_ref().ok()?));
+        let starts = matches!(click, Some(Ok(command)) if command.starts());
         let is_stop = matches!(click, Some(Ok(command)) if command.stops());
         // Of a choice the first option says it for them all.
         let first = click.or_else(|| own.kind.pick(0));
@@ -449,6 +450,7 @@ impl<F: Feed> Screen<F> {
             about,
             is_invalid,
             is_current: name(at) == self.current_tab() && self.current_tab().is_some(),
+            starts,
             is_stop,
             is_final,
             meaning,
@@ -516,6 +518,10 @@ impl<F: Feed> Screen<F> {
             Region::Saved => {
                 let saved = self.saving_said().map(|(said, _)| said);
                 (saved.unwrap_or_default(), Role::Text)
+            }
+            Region::Copied => {
+                let said = self.copying_said(super::item::Far::Quarters);
+                (said.map(|it| it.0).unwrap_or_default(), Role::Text)
             }
             Region::Pages => {
                 let (said, about) = self.pages_told();

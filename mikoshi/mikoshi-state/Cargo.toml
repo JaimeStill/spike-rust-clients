@@ -17,6 +17,7 @@ native-open.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+mikoshi-domain = { workspace = true, features = ["testing"] }
 mikoshi-fixture.workspace = true
 native-fixture.workspace = true
 native-markdown.workspace = true

@@ -61,7 +61,7 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::Dialog(InDialog::SavedAs(seq)) => vec![Id::Dialog(InDialog::AnswerName(*seq))],
         // Once all of the text is there, which was asked for by it.
         Id::View(InView::Fetch | InView::FetchBelow) => vec![Id::Region(Region::Conversation)],
-        // The bar has its place once the sound is here.
+        // The bar has its place once the recording is here.
         Id::View(InView::Play) => vec![Id::Player(InPlayer::Play)],
         // How loud it is goes where the window has no room for it.
         Id::Player(_) => vec![Id::Player(InPlayer::Play), Id::View(InView::Play)],
@@ -150,29 +150,8 @@ impl<F: Feed> Screen<F> {
             page.layer(Id::Region(Region::Notices), 0, first);
         }
         page.alternate([Id::View(InView::Send), Id::View(InView::Stop)]);
-        self.declare_turning(page);
         page.fallback = Some(fallbacks);
         page.on_focus = Some(|id, from| Some(Command::Focused(id.clone(), from.cloned())));
-    }
-
-    /// Names each control that starts something and then stops it, which stays where it is meanwhile: a second press on it so soon
-    /// is for what it did before, by a key as by a click. Each is a group of its own, since none takes another's place.
-    fn declare_turning(&self, page: &mut Page<'_, Id, Command>) {
-        for own in [
-            InView::Save,
-            InView::SaveBelow,
-            InView::Fetch,
-            InView::FetchBelow,
-        ] {
-            page.alternate([Id::View(own)]);
-        }
-        if !self.has_bar() {
-            // Else it is named with the bar, which takes its place.
-            page.alternate([Id::View(InView::Play)]);
-        }
-        for upload in self.feed.state().rows_of_files().uploads {
-            page.alternate([Id::Dialog(InDialog::Pause(upload.id()))]);
-        }
     }
 
     /// What a control does as the focus lands on it, or falls there from what is gone.

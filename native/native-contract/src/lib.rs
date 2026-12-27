@@ -37,8 +37,8 @@ use native_interface::{
 };
 use native_surface::adapter::Update;
 use native_surface::{
-    Backend, Color, Doing, Edited, Event, Field, FileList, Files, Input, Job, Laid, Line, NoFiles,
-    Paint, Path, Picture, Point, Rect, Shape, Style, WebAddress, Wheel,
+    Backend, Color, Dialog, Doing, Edited, Event, Field, FileList, Files, Input, Job, Laid, Line,
+    NoFiles, Paint, Path, Picture, Point, Rect, Shape, Style, WebAddress, Wheel,
 };
 use native_view::{Budget, Page, Pressing, Ui};
 use std::collections::HashSet;
@@ -135,9 +135,9 @@ pub trait Driver<A: App>: Sized {
     /// The system's dialog answers an ask: the one that opened a dialog as the first since the window opened, by 0, and so
     /// on.
     fn answer(&mut self, ask: usize, files: Result<FileList, NoFiles>);
-    /// The titles by which dialogs were opened to pick files since this was asked last, and `None` for each that was
+    /// The dialogs that were opened since this was asked last, and `None` for each that was
     /// closed by the program. No dialog opens.
-    fn picks(&mut self) -> Vec<Option<String>>;
+    fn picks(&mut self) -> Vec<Option<Dialog>>;
     /// Whether the window was told to close.
     fn is_closed(&self) -> bool;
     /// Counts what each frame has for work that can wait by `budget`, from the next frame on. A driver opens with
@@ -619,6 +619,36 @@ pub fn names_are_one<I: Clone + PartialEq + Hash + Debug, C: Clone>(page: &Page<
     }
 }
 
+/// Holds that no row that shows stops something. A press on what has just come to stop something is for nothing at first, and
+/// the toolkit sees that of no row.
+fn rows_stop_nothing<A: App>(page: &Page<'_, A::Id, A::Command>, drawn: &[Seen<A::Id>]) {
+    for (entry, _) in page.entries() {
+        let Entry::List(name, many) = entry else {
+            continue;
+        };
+        let mut rows = drawn.iter().filter_map(|it| many.index(&it.id));
+        if let Some(row) = rows.find(|row| many.control(*row).is_stop) {
+            panic!(
+                "stops: row {row} of the list {name:?} stops something, and a second press on it isn't held"
+            );
+        }
+    }
+}
+
+/// Holds that nothing but a button or a link says that it starts something, or panics. The second press of a double click on what
+/// does is for nothing, and one on a check box turns it back.
+fn only_buttons_start<A: App>(page: &Page<'_, A::Id, A::Command>, drawn: &[Seen<A::Id>]) {
+    let shown = drawn.iter().filter_map(|it| page.find(&it.id));
+    for control in shown.filter(|it| it.starts) {
+        let is_button = matches!(control.kind, Kind::Button(_) | Kind::Link(_));
+        assert!(
+            is_button,
+            "starts: {:?} is no button, and the second of two quick clicks on it is lost",
+            control.name
+        );
+    }
+}
+
 /// Where a window opens with the focus where no person, program or dialog put it, nothing shows that. So the first Tab marks that
 /// very control, as a browser's goes to the first, and Enter or Space marks it and sends nothing. A tool hears so as it is marked,
 /// and until then that the focus is on the window.
@@ -920,7 +950,11 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
             repeated,
             ..key.into()
         };
-        let turns = window.used().takes_turns(&now);
+        let (turns, is_stop) = {
+            let page = window.used();
+            let is_stop = page.find(&now).is_some_and(|it| it.is_stop);
+            (page.takes_turns(&now) || is_stop, is_stop)
+        };
         if turns && !repeated {
             // The press before may have put this in the place of another, and one on it is for nothing at first.
             wait(window);
@@ -949,6 +983,10 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
         if ran > 0 {
             leads_to_a_ring(window, &now, &format!("{what} {key:?} on {now:?}"));
             shows_as_anew(window, &format!("{what} {key:?} on {now:?}"));
+            if is_stop {
+                // What started it again may stand there, and a press on that is for nothing at first.
+                wait(window);
+            }
         }
         sent += ran;
     }
@@ -1096,14 +1134,23 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     }
 }
 
-/// After how many frames a press is no longer the second of a double click.
-const DOUBLE: usize = 30;
+/// How many frames of a sixtieth of a second a double click takes on the system that this runs on.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "it is some 30"
+)]
+const DOUBLE: usize = (native_surface::DOUBLE_CLICK * 60.0) as usize;
+/// A press that comes this many frames after a click is just still the second of a double click.
+pub const WITHIN: usize = DOUBLE - 3;
+/// A press that comes this many frames after a click is just no longer the second of a double click.
+pub const PAST: usize = DOUBLE + 2;
 /// After how many frames a control that can't be undone has stood long enough to be pressed.
 const STOOD: usize = 32;
 
 /// Shows frames until a press is neither the second of a double click, nor for what stood there before.
 fn wait<A: App>(window: &mut impl Driver<A>) {
-    for _ in 0..DOUBLE {
+    for _ in 0..PAST {
         window.frame();
     }
 }
@@ -1160,8 +1207,8 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         let layers = page.layers().len();
         drop(page);
         let takes_focus = control.takes_focus();
-        if control.is_stop || turns {
-            // The click before may have started what this one stops, and a double click leaves that going.
+        if control.starts || control.is_stop || turns {
+            // The click before may have started what this one stops, or would start again, and a double click does neither.
             wait(&mut window);
         }
         if control.is_final {
@@ -1219,6 +1266,9 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
             a_key_shows_where_it_fell(&mut window, &now);
             // The key marked it, which the next click isn't to be blamed for.
             window = start::<D, A>(open);
+        }
+        if control.is_stop && ran > 0 {
+            wait(&mut window);
         }
     }
     for part in 0..24_u8 {
@@ -1901,6 +1951,8 @@ impl<A: App> App for Watched<A> {
             let is_final = ui.control(&it.id).is_some_and(|it| it.is_final);
             it.is_held = is_final && !ui.is_told_ready(&it.id);
         }
+        rows_stop_nothing::<A>(&self.app.page(), &self.drawn);
+        only_buttons_start::<A>(&self.app.page(), &self.drawn);
     }
 
     fn landed(&mut self, command: A::Command, backend: &mut dyn Backend) {
@@ -2041,11 +2093,14 @@ impl Backend for Eyes<'_> {
     fn visit(&mut self, page: &WebAddress) {
         self.backend.visit(page);
     }
-    fn pick(&mut self, title: Option<&str>) {
-        self.backend.pick(title);
+    fn pick(&mut self, dialog: Option<Dialog>) {
+        self.backend.pick(dialog);
     }
     fn is_picking(&self) -> bool {
         self.backend.is_picking()
+    }
+    fn is_placing(&self) -> bool {
+        self.backend.is_placing()
     }
     fn wake_after(&mut self, time: Duration) {
         self.backend.wake_after(time);

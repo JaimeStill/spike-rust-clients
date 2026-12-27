@@ -157,50 +157,50 @@ fn each_file_that_can_t_show_says_what_it_is_and_is_handed_over() {
             "plan.docx",
             WORD,
             Preview::Unshown(None),
-            "Word documents don\u{2019}t show in Mikoshi",
-            "Download it to open it in a program that reads it, such as LibreOffice or Word.",
+            "Word documents don't show in Mikoshi",
+            "Open it in a program that reads it, such as LibreOffice or Word.",
         ),
         (
             "all.zip",
             "application/zip",
             Preview::Unshown(None),
-            "ZIP archives don\u{2019}t show in Mikoshi",
+            "ZIP archives don't show in Mikoshi",
             "Download it to open it in a program that reads it.",
         ),
         (
             "crane.dat",
             "application/octet-stream",
             Preview::Unshown(None),
-            "Files of this kind don\u{2019}t show in Mikoshi",
+            "Files of this kind don't show in Mikoshi",
             "Download it if you know what opens it.",
         ),
         (
             "night.mp4",
             "video/mp4",
             Preview::NotYet(Kind::Video),
-            "Videos don\u{2019}t play in Mikoshi",
-            "Download it to open it in a program that plays it.",
+            "Videos don't play in Mikoshi",
+            "Open it in a program that plays it.",
         ),
         (
             "tape.xyz",
             "audio/x-odd",
             Preview::NotYet(Kind::Audio),
-            "Recordings don\u{2019}t play in Mikoshi",
+            "Recordings don't play in Mikoshi",
             "Download it to open it in a program that plays it.",
         ),
         (
             "bill.pdf",
             "application/pdf",
             why(&locked),
-            "This PDF can\u{2019}t be shown",
-            "It is locked, as by a password. Download it to open it in another program.",
+            "This PDF can't be shown",
+            "It is locked, as by a password. Open it in another program.",
         ),
         (
             "quay.heic",
             "image/heic",
             why("it is no PNG, JPEG, GIF, or WebP"),
-            "This picture can\u{2019}t be shown",
-            "It is no PNG, JPEG, GIF, or WebP. Download it to open it in another program.",
+            "This picture can't be shown",
+            "It is no PNG, JPEG, GIF, or WebP. Open it in another program.",
         ),
     ];
     for size in SIZES {
@@ -240,8 +240,14 @@ fn each_file_that_can_t_show_says_what_it_is_and_is_handed_over() {
             let room = word.left - save.left;
             assert!(room > save.right - word.right + 10.0, "{name}: no icon");
             // It says nothing twice, and promises nothing that isn't there.
+            let offers = support::painted(&window, "Open a copy").is_some();
+            assert_eq!(
+                offers,
+                !["crane.dat", "tape.xyz", "all.zip"].contains(&name),
+                "{name}"
+            );
             assert_eq!(support::declared(&window, Region::Standing), None);
-            for word in ["Open a copy", "Play", "yet", "Changes to a copy"] {
+            for word in ["Play", "yet", "Changes to a copy"] {
                 let shown = support::texts(&window).any(|it| it.text.contains(word));
                 assert!(!shown, "{name}: {word}");
             }
@@ -462,7 +468,7 @@ fn a_reading_that_isn_t_whole_says_what_a_search_may_miss() {
         (IngestState::Completed, None),
         (
             IngestState::Pending,
-            Some("Mikoshi hasn\u{2019}t begun to read this file."),
+            Some("Mikoshi hasn't begun to read this file."),
         ),
         (
             IngestState::Running,
@@ -470,9 +476,7 @@ fn a_reading_that_isn_t_whole_says_what_a_search_may_miss() {
         ),
         (
             IngestState::Failed,
-            Some(
-                "Mikoshi couldn\u{2019}t read all of this file, so a search may miss what is in it.",
-            ),
+            Some("Mikoshi couldn't read all of this file, so a search may miss what is in it."),
         ),
         (
             IngestState::Incomplete,

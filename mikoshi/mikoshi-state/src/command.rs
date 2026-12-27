@@ -373,8 +373,9 @@ impl Command {
         Some(meaning.0)
     }
 
-    /// Whether it stops what the same control started a moment ago, so that the second press of a double click leaves that
-    /// going. Every command answers, so a new one decides.
+    /// Whether it stops something: what the same control started a moment ago, so that the second press of a double click leaves that
+    /// going, or what may end by itself and leave the control for something else, which a press on its way isn't for either. Every
+    /// command answers, so a new one decides.
     pub fn stops(&self) -> bool {
         match self {
             Self::Stop(_)
@@ -382,8 +383,10 @@ impl Command {
             | Self::StopFetching
             | Self::StopSaving(_)
             | Self::StopOpening(_)
+            | Self::Cancel(_)
             | Self::Recording(Playing::Pause) => true,
-            Self::Change(_)
+            Self::OpenCopy(_)
+            | Self::Change(_)
             | Self::Undo
             | Self::Say(..)
             | Self::SendAgain(_)
@@ -437,17 +440,97 @@ impl Command {
             | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
-            | Self::Cancel(_)
             | Self::Clear(_)
             | Self::Fetch
             | Self::SeePages(..)
             | Self::TryPage(_)
-            | Self::Recording(_)
             | Self::ShowStages(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Save(..)
-            | Self::OpenCopy(_) => false,
+            | Self::Recording(_) => false,
+        }
+    }
+
+    /// Whether it starts what goes on by itself: a read, a download, an answer, a change that is sent, a dialog of the system's.
+    /// The second press of a double click would do it twice, or meet something else by then, and is for nothing. What a press does
+    /// at once says no, since there each click counts: a choice, a check box, a page, a row, a setting. So
+    /// [`ReadMore`](Self::ReadMore) says no, which is a row of a tree, and [`ReadOlder`](Self::ReadOlder) yes, whose button stands
+    /// where it was once more sessions have come, and is "Try again" where they haven't. Every command answers, so a new one
+    /// decides.
+    pub fn starts(&self) -> bool {
+        match self {
+            Self::Reload
+            | Self::ReadOlder
+            | Self::Say(..)
+            | Self::SendAgain(_)
+            | Self::SendAnew(_)
+            | Self::Decide(..)
+            | Self::Pick(_)
+            | Self::Upload(..)
+            | Self::GoOn(_)
+            | Self::Fetch
+            | Self::TryPage(_)
+            | Self::Recording(Playing::Play)
+            | Self::Save(..)
+            | Self::OpenCopy(_)
+            | Self::Undo => true,
+            Self::Change(change) => change.starts(),
+            Self::Stop(_)
+            | Self::Pause(_)
+            | Self::StopFetching
+            | Self::StopSaving(_)
+            | Self::StopOpening(_)
+            | Self::Cancel(_)
+            | Self::EditUnsent(_)
+            | Self::HoldDraft
+            | Self::Discard(_)
+            | Self::PutBack(_)
+            | Self::CopyUnsent(_)
+            | Self::Choose(..)
+            | Self::Take(_)
+            | Self::LeaveOut(_)
+            | Self::LeaveAllOut
+            | Self::ClearRefused
+            | Self::ShowMoreFiles
+            | Self::ShowMoreUploads
+            | Self::ChooseKind(_)
+            | Self::ChooseParent(_)
+            | Self::ChooseTarget(_)
+            | Self::EditRule(_)
+            | Self::Write(..)
+            | Self::Begin(_)
+            | Self::Open(_)
+            | Self::OpenMatch(..)
+            | Self::Back
+            | Self::Forward
+            | Self::ToggleContexts
+            | Self::ToggleNotices
+            | Self::Dismiss(_)
+            | Self::ShowHelp
+            | Self::ShowSettings
+            | Self::GoToSetting(_)
+            | Self::GoToMissing
+            | Self::Settings(_)
+            | Self::SetWide(_)
+            | Self::EditSearch
+            | Self::LeaveSearch
+            | Self::Expand(..)
+            | Self::Collapse(..)
+            | Self::ReadMore(..)
+            | Self::GoToRow(..)
+            | Self::ShowPage(_)
+            | Self::ShowTypedPage
+            | Self::ShowPageSize(_)
+            | Self::Close
+            | Self::Leave(_)
+            | Self::EditFilter(_)
+            | Self::Clear(_)
+            | Self::SeePages(..)
+            | Self::ShowStages(_)
+            | Self::ShowJob(_)
+            | Self::TogglePrompt
+            | Self::Recording(_) => false,
         }
     }
 
@@ -672,6 +755,23 @@ impl Change {
                 now.parent() == Some(to.parent) && is_named
             }
             _ => false,
+        }
+    }
+
+    /// Its part of [`Command::starts`].
+    fn starts(&self) -> bool {
+        match self {
+            Self::CreateContext(_)
+            | Self::RenameContext(..)
+            | Self::MoveContext(..)
+            | Self::DeleteContext { .. }
+            | Self::DeleteItem(_)
+            | Self::RetryIngest(_)
+            | Self::SaveAnswer { .. }
+            | Self::AddRule(..)
+            | Self::RemoveRule(..) => true,
+            // It is a check box, which the second of two quick clicks turns back.
+            Self::SaveSession(..) => false,
         }
     }
 

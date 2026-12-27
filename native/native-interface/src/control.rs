@@ -33,8 +33,14 @@ pub struct Control<C> {
     pub is_invalid: bool,
     /// Whether it leads to the page that shows, among those that lead to others: `aria-current="page"`.
     pub is_current: bool,
-    /// Whether it stops what the same control started, under another name. The second press of a double click that started it
-    /// is no wish to stop it. Where the second would undo the first either way, as on Play and Pause, both names say so.
+    /// Whether a press on it starts what goes on outside the app, or by itself, as a download. The second press of a double click
+    /// on it is then for nothing, also where what the first started is over by then, and it stands there as it did. What a press
+    /// does at once says no, as a check box, a step, a page or a row does: there each click counts. A key has no double click.
+    pub starts: bool,
+    /// Whether it stops what the same control [started](Self::starts). The second press of a double click that started it
+    /// is no wish to stop it, nor is one that stopped it a wish to start it again. And for a
+    /// moment after a frame has shown that a control became a stop, or was one and [means](Self::meaning) something else now, a
+    /// press on it does nothing, by a key either. Not for a row of a list, of which that isn't seen: the contract refuses it.
     pub is_stop: bool,
     /// Whether what a press on it asks for acts for the person and can't be taken back, as an approval. Then a press does nothing
     /// until it has stood where it is for as long as it takes to see it: one that comes sooner was for what stood there before.
@@ -90,6 +96,7 @@ impl<C> Control<C> {
             about: None,
             is_invalid: false,
             is_current: false,
+            starts: false,
             is_stop: false,
             is_final: false,
             meaning: None,
@@ -225,6 +232,7 @@ impl<C: Clone> Control<C> {
             about: self.about.clone(),
             is_invalid: self.is_invalid,
             is_current: self.is_current,
+            starts: self.starts,
             is_stop: self.is_stop,
             is_final: self.is_final,
             meaning: self.meaning,

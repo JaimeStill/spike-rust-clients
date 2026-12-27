@@ -21,7 +21,7 @@ use mikoshi_state::settings::TextSize;
 use native_components::InPlayer;
 use native_contract::{Driver, Mark};
 use native_interface::aria::{Action, Role};
-use native_interface::node_id;
+use native_interface::{Key, Modifiers, node_id};
 use native_surface::{Rect, Wheel};
 use std::time::Duration;
 
@@ -129,8 +129,20 @@ fn from_play_to_the_picture_nothing_moves_whatever_its_shape() {
                 .chain([(SHAPES[0], Some(missing().into()))])
             {
                 let case = format!("{size:?}, {text:?}, {shape:?}, {doubt:?}");
+                let begun = |then: Made| {
+                    let mut window = opened(size, text);
+                    let playable = Preview::Playable(Kind::Video, doubt.clone());
+                    hear(&mut window, Heard::Preview(playable));
+                    rest(&mut window);
+                    window.ask(Action::Click, node_id(&PLAY));
+                    window.frame();
+                    let own = Recording::made(then);
+                    hear(&mut window, Heard::Preview(Preview::Recording(own)));
+                    window.frame();
+                    window
+                };
                 let mut window = opened(size, text);
-                let playable = Preview::Playable(Kind::Video, doubt);
+                let playable = Preview::Playable(Kind::Video, doubt.clone());
                 hear(&mut window, Heard::Preview(playable));
                 rest(&mut window);
                 // Where they are in the page, however little of it shows.
@@ -155,11 +167,11 @@ fn from_play_to_the_picture_nothing_moves_whatever_its_shape() {
                     assert_eq!(ours, before, "{case}, {read:?}");
                 }
                 support::apart(&window, &case);
-                let own = Recording::made(film(shape).unseen());
-                hear(&mut window, Heard::Preview(Preview::Recording(own)));
-                window.frame();
+                let window = begun(film(shape).unseen());
                 assert_eq!(places(&window), before, "{case}: before its first picture");
                 assert_eq!(painted(&window), None, "{case}");
+                let window = begun(film(shape));
+                assert_eq!(places(&window), before, "{case}: once it plays");
             }
         }
     }
@@ -229,9 +241,7 @@ fn the_picture_stays_and_words_stand_over_it_where_there_are_any() {
             (Role::Image, Some(NAME))
         );
         assert!(support::is_gone(&window, &Id::Region(Region::CardHead)));
-        for _ in 0..60 {
-            window.frame();
-        }
+        support::let_click_pass(&mut window);
         window.click(support::whole(&window, &OWN).center());
         assert_eq!(own.now().state, Stands::Paused);
         rest(&mut window);
@@ -246,7 +256,7 @@ fn the_picture_stays_and_words_stand_over_it_where_there_are_any() {
             (film(SHAPES[0]).waits(), "Waiting\u{2026}"),
             (
                 film(SHAPES[0]).fails(Fault::Damaged),
-                "The file is damaged. Download it to open it in another program.",
+                "The file is damaged. Open it in another program.",
             ),
             (
                 film(SHAPES[0]).fails(Unwatched::Lost),
@@ -270,8 +280,12 @@ fn the_picture_stays_and_words_stand_over_it_where_there_are_any() {
 fn a_video_without_its_sound_plays_and_says_why() {
     for size in SIZES {
         let made = film(SHAPES[0]).lacking(missing());
-        let (window, own) = played((size.0, 2_400.0), TextSize::default(), made);
+        let (mut window, own) = played((size.0, 2_400.0), TextSize::default(), made);
         assert_eq!(own.now().state, Stands::Playing);
+        // The note came with the bar, and what is beneath it stands from then on.
+        let save = support::whole(&window, &SAVE);
+        support::let_click_pass(&mut window);
+        assert_eq!(support::whole(&window, &SAVE), save, "{size:?}");
         let (whole, _) = played((size.0, 2_400.0), TextSize::default(), film(SHAPES[0]));
         let stand = |window: &Shown| [&PICTURE, &BAR].map(|it| support::whole(window, it));
         assert_eq!(stand(&window), stand(&whole), "{size:?}");
@@ -323,6 +337,78 @@ fn a_video_without_its_picture_says_why_where_that_would_be() {
     }
 }
 
+/// Its bar and what is beneath it are where they are with a picture. Only where the words don't fit in the picture's place, as on
+/// a narrow phone or with the largest letters, are they lower, by what the words take.
+#[test]
+fn a_video_without_its_picture_has_its_bar_where_one_with_it_does() {
+    for size in SIZES.map(|it| (it.0, 2_400.0)) {
+        for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
+            let stands = |made: Made| {
+                let (window, _) = played(size, text, made);
+                support::apart(&window, "its bar");
+                if support::heard(&window, &MORE).is_some() {
+                    let words = support::whole(&window, &MORE);
+                    assert!(words.bottom <= support::whole(&window, &BAR).top);
+                }
+                [&BAR, &SAVE, &CARD].map(|it| support::whole(&window, it))
+            };
+            let bare = stands(Made::sound(LONG).lacking(missing()));
+            let whole = stands(film(SHAPES[0]));
+            if size.0 > 1_000.0 || (size.0 > 350.0 && text == TextSize::default()) {
+                assert_eq!(bare, whole, "{size:?}, {text:?}");
+                continue;
+            }
+            let lower = bare[0].top - whole[0].top;
+            assert!((0.0..200.0).contains(&lower), "{size:?}: {lower}");
+            assert!((bare[1].top - whole[1].top - lower).abs() < 0.01);
+        }
+    }
+}
+
+/// The keys move the bar of a video that stopped, as those of one that plays.
+#[test]
+fn the_keys_move_the_bar_of_a_video_that_stopped() {
+    let made = film(SHAPES[0]).fails(Unwatched::Lost);
+    let (mut window, own) = played(SIZES[0], TextSize::default(), made);
+    go_to(&mut window, &Id::Player(InPlayer::Place));
+    let before = own.now().place;
+    window.press(Key::Right, Modifiers::NONE);
+    let after = own.now().place;
+    assert!(after > before, "{after:?}");
+    window.press(Key::End, Modifiers::NONE);
+    assert_eq!(own.now().place, LONG);
+    window.press(Key::Home, Modifiers::NONE);
+    assert_eq!(own.now().place, Duration::ZERO);
+}
+
+/// The words over a picture stand on a ground of their own, which leaves the card's edge whole.
+#[test]
+fn the_words_over_a_picture_leave_the_cards_edge() {
+    for size in SIZES.map(|it| (it.0, 2_400.0)) {
+        for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
+            let (window, _) = played(size, text, film(SHAPES[0]).fails(Unwatched::Lost));
+            let (card, words) = (
+                support::whole(&window, &CARD),
+                support::whole(&window, &MORE),
+            );
+            let mut grounds = window.app().marks().iter().filter_map(|it| match it {
+                Mark::Fill(at, ..)
+                    if at.contains(words.center()) && !at.contains(card.corner()) =>
+                {
+                    Some(*at)
+                }
+                _ => None,
+            });
+            let ground = grounds.next_back().expect("a ground of their own");
+            let inside = card.inset(1.0, 1.0);
+            assert!(
+                ground.left > inside.left && ground.top > inside.top && ground.right < inside.right,
+                "{size:?}, {text:?}: {ground:?} in {card:?}"
+            );
+        }
+    }
+}
+
 fn missing() -> Missing {
     Missing {
         kind: "audio/mpeg".to_owned(),
@@ -342,11 +428,11 @@ fn a_missing_package_is_named_and_a_person_may_try_again() {
         (
             library(&["gst-plugins-base", "gst-plugins-good", "gst-libav"]),
             "It takes GStreamer, which this system lacks. Install the packages gst-plugins-base, \
-             gst-plugins-good and gst-libav and try again, or download the file to open it in another program.",
+             gst-plugins-good and gst-libav and try again, or open it in another program.",
         ),
         (
             library(&[]),
-            "It takes GStreamer, which this system lacks. Install it and try again, or download the file to open it in another \
+            "It takes GStreamer, which this system lacks. Install it and try again, or open it in another \
              program.",
         ),
     ] {
@@ -372,9 +458,7 @@ fn a_video_whose_program_ended_is_opened_again_by_play() {
         TextSize::default(),
         film(SHAPES[0]).fails(Unwatched::Lost),
     );
-    for _ in 0..60 {
-        window.frame();
-    }
+    support::let_click_pass(&mut window);
     window.click(support::whole(&window, &OWN).center());
     assert_eq!(reads(&mut window).map(|it| it.1), Some(Asked::ByPerson));
     let own = Recording::made(film(SHAPES[0]));
@@ -400,7 +484,7 @@ fn a_length_that_nobody_decoded_yet_is_the_services() {
 /// person stops that.
 #[test]
 fn a_video_that_probably_wont_play_says_so_beside_play() {
-    let more = "Most videos of this kind won\u{2019}t play here: this system has no MPEG-4 AAC decoder. Install the package \
+    let more = "Most videos of this kind won't play here: this system has no MPEG-4 AAC decoder. Install the package \
                 gst-libav, then press Play. Play fetches all of it first: 48.2\u{a0}MB.";
     for size in SIZES {
         let mut window = opened((size.0, 2_400.0), TextSize::default());
@@ -410,12 +494,10 @@ fn a_video_that_probably_wont_play_says_so_beside_play() {
         for turn in ["before", "stopped"] {
             assert!(says(&window, more), "{size:?}, {turn}");
             assert!(says(&window, "Play") && says(&window, "Download"));
-            support::let_turn(&mut window);
+            support::let_click_pass(&mut window);
             window.click(support::whole(&window, &PLAY).center());
             assert_eq!(reads(&mut window).map(|it| it.1), Some(Asked::ByPerson));
-            for _ in 0..60 {
-                window.frame();
-            }
+            support::let_click_pass(&mut window);
             assert!(says(&window, "Stop"), "{size:?}, {turn}");
             window.click(support::whole(&window, &PLAY).center());
             rest(&mut window);

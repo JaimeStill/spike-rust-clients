@@ -438,6 +438,7 @@ fn a_refusal_shows_beside_the_button_and_the_form_keeps_what_was_written() {
             "{size:?}: it stays"
         );
         // The same again goes, once the service takes it.
+        support::let_click_pass(&mut window);
         window.click(before.center());
         rest(&mut window);
         assert_eq!(support::words(&window, Region::Trouble), None);

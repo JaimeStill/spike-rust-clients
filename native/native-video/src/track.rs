@@ -14,6 +14,9 @@ pub struct Track {
     pub shared: Arc<Shared>,
     pub shape: Shape,
     pub length: Option<Duration>,
+    /// What the player calls its last seek. The helper knows it by a number of its own, since it is also sent
+    /// elsewhere while the player rests.
+    pub asked: u32,
 }
 
 impl Source for Track {
@@ -28,7 +31,8 @@ impl Source for Track {
     fn seek(&mut self, number: u32, to: Duration) -> Result<(), Fault> {
         let mut inner = self.shared.lock();
         if !inner.is_left {
-            let asked = inner.held.seek(number, to);
+            self.asked = number;
+            let asked = inner.held.seek(to);
             self.shared.ask(&mut inner, asked);
         }
         Ok(())
@@ -52,6 +56,11 @@ impl Source for Track {
             inner = waited.unwrap_or_else(PoisonError::into_inner).0;
         }
         self.shared.pay(&mut inner);
+        match &mut read {
+            Read::Piece(piece) => piece.number = self.asked,
+            Read::End { number, .. } => *number = self.asked,
+            Read::Later => {}
+        }
         Ok(read)
     }
 }

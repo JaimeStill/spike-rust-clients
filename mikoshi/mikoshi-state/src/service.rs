@@ -361,7 +361,7 @@ impl Service {
                 let handed = match &self.desk {
                     Some(desk) => self.items.open_copy(&item, desk, cache, told).await,
                     None => Ok(Handed {
-                        answer: opener::Answer::Failed(NO_DESK.to_owned()),
+                        answer: opener::Answer::Unable(NO_DESK.to_owned()),
                         changed: Vec::new(),
                     }),
                 };
