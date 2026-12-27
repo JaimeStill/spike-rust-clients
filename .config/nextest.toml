@@ -10,12 +10,14 @@ slow-timeout = { period = "60s", terminate-after = 10 }
 default-filter = "not test(/(^|::)stress::/)"
 
 # The tests against this experiment's own Mikoshi, by scripts/live.sh: a filter in its arguments picks among these, and
-# adds none. What asks the service's agent, the modules `live_*`, is in the second alone.
+# adds none. What asks the service's agent, the modules `live_*`, is in the second alone. All of them run, whichever fails.
 [profile.live]
+fail-fast = false
 test-threads = 1
 default-filter = "test(/^live::/)"
 
 [profile.live-agent]
+fail-fast = false
 test-threads = 1
 default-filter = 'test(/^live(_\w+)?::/)'
 
