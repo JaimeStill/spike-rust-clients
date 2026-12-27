@@ -83,7 +83,7 @@ measured. A page of 100 items and the conversation again, which these limits don
 **A tree of long names as its width moves,** which since `a7fa9df6` may lay a row out up to eight times more. The docked pane is
 320 wide where the window has room and nothing on it can be dragged, so this is the drawer, as wide as its window, on 5,000 contexts
 of 6 to 19 words, 240 frames with a new width in each, `c4530ff4` beside `df35be95` by turns, by a test that isn't kept, with no graphics card. **No
-difference:** the page takes 9.1 and 9.0 in the median on performance cores, five turns each, and 14.1 and 14.1 on efficiency cores.
+difference:** the page takes 9.1 and 8.8 in the median on performance cores, five turns each, and 14.0 and 14.3 on efficiency cores.
 After one change of width it takes 159 frames and some 640 ms of work until each row is measured again, in both. How many of the
 rows were laid out more than twice wasn't counted. The 9 to 14 a frame aren't new, and are over 4.
 
