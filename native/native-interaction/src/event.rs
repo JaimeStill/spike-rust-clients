@@ -238,9 +238,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                     return Outcome::Focus(id.clone(), true);
                 }
                 let is_held = |id: &I| {
-                    is_press(&press) && self.alternates.holds(id, now)
-                        || self.standing.holds(id, page)
-                            && page.find(id).is_some_and(|it| it.kind.acts_on(&press))
+                    let does = || page.find(id).is_some_and(|it| it.kind.acts_on(&press));
+                    self.standing.holds(id, page) && does()
+                        || is_press(&press) && self.alternates.refuses(id, now)
                 };
                 if id.as_ref().is_some_and(is_held) {
                     return Outcome::Nothing;
@@ -380,7 +380,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             return Some(Outcome::Focus(id, false));
         }
         let (id, part) = hit?;
-        if self.alternates.holds(&id, time) || self.standing.holds(&id, page) {
+        if self.standing.holds(&id, page) || self.alternates.refuses(&id, time) {
             return None;
         }
         self.hush_at(id.clone());

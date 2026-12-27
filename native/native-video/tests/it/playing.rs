@@ -200,6 +200,41 @@ fn a_sound_server_that_goes_away_leaves_the_picture_playing_from_its_place() {
     assert_eq!(bench.ends().last().unwrap().place, ms(1_600));
 }
 
+/// Play tries the server again: the picture goes on without it where it is still away, and with it once it is back.
+#[test]
+fn play_brings_the_sound_back_once_its_server_is_there() {
+    let room = Room::default();
+    let mut bench = open("plays 60000", room.clone()).unwrap();
+    bench.video.play();
+    bench.until("it plays", |now| now.place > ms(300));
+    room.is_away(true);
+    room.leaves();
+    let silent = |now: &Now| now.sound != Sound::Plays;
+    bench.until("it is silent", |now| silent(now) && now.place > ms(700));
+    // A person goes elsewhere meanwhile, which asks the helper by numbers of its own.
+    for to in [5_000, 9_000, 7_000] {
+        bench.video.seek(ms(to));
+    }
+    bench.until("it plays there", |now| now.place > ms(7_100));
+    let before = room.heard().len();
+    bench.video.pause();
+    bench.video.play();
+    let looks = bench.until("it goes on in silence", |now| now.place > ms(7_500));
+    assert!(looks.iter().all(silent), "it said that it was heard");
+    room.is_away(false);
+    bench.video.pause();
+    let from = bench.video.now().place;
+    bench.video.play();
+    bench.until("it is heard", |now| now.sound == Sound::Plays);
+    let looks = bench.until("it plays on", |now| now.place > from + ms(400));
+    in_time(&looks);
+    let heard = room.heard();
+    let first = heard[before..].iter().find(|it| **it > 0.0).unwrap();
+    // Each hundredth of a second sounds as itself.
+    let past = (first - from.as_secs_f32()).rem_euclid(1.0);
+    assert!(!(0.03..0.98).contains(&past), "{first} at {from:?}");
+}
+
 #[test]
 fn a_sound_that_is_shorter_than_its_pictures_ends_in_silence_and_they_play_on() {
     let room = Room::default();

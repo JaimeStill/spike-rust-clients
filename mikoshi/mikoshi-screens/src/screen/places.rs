@@ -63,7 +63,7 @@ pub(super) struct Place {
     pub(super) read: Option<Arc<Document>>,
     /// The pages of the PDF in an item, where it has one.
     pub(super) leaves: Leaves<Id, (ItemId, Sha256)>,
-    /// The bar of the sound in an item, where one is open.
+    /// The bar of the recording in an item, where one is open.
     pub(super) bar: PlayerBar,
     /// What was typed for the number of a page, until they go there.
     pub(super) typed: Option<Typed>,

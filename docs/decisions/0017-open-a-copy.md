@@ -1,6 +1,6 @@
 # 0017: Opening a copy in a person's own program
 
-State: Built beneath the screen, 2026-12-26 (m3-open-copy), and proposed until Jaime has read it. The card's button comes after.
+State: Built beneath the screen, 2026-12-26 (m3-open-copy), and proposed until Jaime has read it. The button came with m3-open-button, and isn't there on a phone, which opens nothing yet.
 It was run on Linux alone, over a bus with a made-up portal; what stands here of macOS and Windows is compiled and read in
 their documentation, and nobody has seen it.
 
@@ -57,7 +57,7 @@ file has a macro that runs as the file opens and writes a file:
 | .docm called .docx, .xlsm called .xlsx | Nothing written | Written |
 
 The right column shows that the macros work, so the left one means something. The last row is what the content types are read for: such a
-file is refused whatever it is called. So .doc and .xls are allowed.
+file is refused whatever it is called, and the person is told that it holds a macro. So .doc and .xls are allowed.
 
 And .ppt: one with six macros by the names that run on opening, on a slide and at the end wrote nothing, opened or shown, at either setting.
 LibreOffice makes no macro of a .ppt's project: it carries the bytes along (`SeekOle` in its `svdfppt.cxx`), and they were in the file that it

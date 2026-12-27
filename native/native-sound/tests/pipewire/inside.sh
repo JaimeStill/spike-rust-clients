@@ -18,6 +18,8 @@ await "${DBUS_SESSION_BUS_ADDRESS#unix:path=}"
 pipewire &
 await "$XDG_RUNTIME_DIR/pipewire-0"
 wireplumber &
+# The server and each program that asks for it make this folder where it isn't there, and a server that is second ends.
+mkdir -m 700 "$XDG_RUNTIME_DIR/pulse"
 "$(dirname "$0")/server.sh"
 # The session's manager may be slower than the way out is, and until it is there no stream is answered: so one is played
 # through first, of a twentieth of a second.

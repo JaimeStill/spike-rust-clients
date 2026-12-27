@@ -187,9 +187,7 @@ fn a_press_as_the_bar_comes_is_for_nothing_on_it() {
         let mut window = unasked(size, TextSize::default());
         window.click(support::whole(&window, &PLAY).center());
         if !is_kept {
-            for _ in 0..60 {
-                window.frame();
-            }
+            support::let_click_pass(&mut window);
             assert!(says(&window, "Stop"), "{case}");
         }
         let at = support::whole(&window, &PLAY).center();
@@ -205,9 +203,7 @@ fn a_press_as_the_bar_comes_is_for_nothing_on_it() {
             let is_begun = now.state == Stands::Playing && now.place < SOON;
             assert!(is_begun, "{case}, {part:?}: {now:?}");
         }
-        for _ in 0..60 {
-            window.frame();
-        }
+        support::let_click_pass(&mut window);
         window.click(support::whole(&window, &OWN).center());
         assert_eq!(sound.now().state, Stands::Paused, "{case}");
     }
@@ -220,9 +216,7 @@ fn space_after_a_click_on_play_pauses_it() {
     window.click(support::whole(&window, &PLAY).center());
     let sound = tone(Quiet::still());
     give(&mut window, &sound);
-    for _ in 0..60 {
-        window.frame();
-    }
+    support::let_click_pass(&mut window);
     assert_eq!(window.app().focus(), Some(&OWN));
     press_still(&mut window, Key::Space);
     assert_eq!(sound.now().state, Stands::Paused);
@@ -245,9 +239,7 @@ fn it_is_played_by_the_keyboard_alone() {
             window.frame();
             assert_eq!(window.app().focus(), Some(&OWN), "{case}");
             // A key as quick as the second press of a double click would be for nothing.
-            for _ in 0..60 {
-                window.frame();
-            }
+            support::let_click_pass(&mut window);
             window.key(Key::Space, native_interface::Modifiers::NONE, true);
             window.key(Key::Space, native_interface::Modifiers::NONE, false);
             window.frame();
@@ -365,7 +357,7 @@ fn what_went_wrong_says_why_and_what_helps() {
         hear(&mut window, Heard::Failed(lost.clone()));
         rest(&mut window);
         let (head, more) = card(&window);
-        assert_eq!(head, "This recording couldn\u{2019}t be played");
+        assert_eq!(head, "This recording couldn't be played");
         assert_eq!(more, Some(lost.to_string()));
         let own = support::heard(&window, &Id::Region(Region::CardMore)).unwrap();
         assert_eq!((own.role, own.live), (Role::Alert, Some(Live::Assertive)));
@@ -383,7 +375,7 @@ fn what_went_wrong_says_why_and_what_helps() {
                 Then::Fails,
                 Quiet::instant(),
                 "The recording stopped",
-                "The file is damaged. Download it to open it in another program.",
+                "The file is damaged. Open it in another program.",
                 false,
             ),
         ] {
@@ -412,7 +404,7 @@ fn what_went_wrong_says_why_and_what_helps() {
             let refused = Preview::Unshown(Some(Trouble::from(why).to_string()));
             let window = opened(size, TextSize::default(), refused);
             let (head, said) = card(&window);
-            assert_eq!(head, "This recording can\u{2019}t be played");
+            assert_eq!(head, "This recording can't be played");
             let said = said.unwrap();
             assert!(said.starts_with(more), "{said}");
             assert!(support::is_gone(&window, &PLAY) && support::is_gone(&window, &BAR));

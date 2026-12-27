@@ -3,7 +3,7 @@
 
 use crate::reading::{arrive, usual};
 use native_components::{Kind, button};
-use native_contract::{Driver, Watched};
+use native_contract::{Driver, PAST, WITHIN, Watched};
 use native_frame::App;
 use native_interface::aria::{Action, Role};
 use native_interface::{Control, Key, Modifiers, node_id};
@@ -18,6 +18,8 @@ on_each_backend!(
     the_press_after_one_for_nothing_is_a_first_one,
     a_press_as_another_takes_its_place_is_for_nothing,
     a_double_click_is_never_for_both_that_take_turns,
+    what_stops_what_it_started_is_for_nothing_at_first_though_no_page_names_it,
+    a_stop_that_turns_all_the_time_takes_a_press_all_the_same,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -244,7 +246,7 @@ fn a_key_is_for_what_it_meant_as_a_frame_showed_it<D: Driver<Views>>() {
 }
 
 /// Of three quick presses the second comes before a frame has shown what the first started, so it is for nothing, and the third
-/// is for what shows, though that stops it.
+/// is for what shows, though that stops it, and though it comes as soon after as that of a double click.
 fn the_press_after_one_for_nothing_is_a_first_one<D: Driver<Views>>() {
     let (_, at) = PLACES[0];
     let mut window: D = open();
@@ -255,6 +257,8 @@ fn the_press_after_one_for_nothing_is_a_first_one<D: Driver<Views>>() {
     }
     window.frame();
     assert_eq!(window.app().app.did, [(Id::In, 0)]);
+    // What has just come to stop it takes no press for 120 ms.
+    stay(&mut window, 8);
     half(&mut window, at, false, true);
     half(&mut window, at, false, false);
     window.frame();
@@ -318,11 +322,11 @@ fn a_double_click_is_never_for_both_that_take_turns<D: Driver<Views>>() {
     let (_, at) = PLACES[0];
     for from in [0, 1] {
         for is_unseen in [false, true] {
-            for (frames, is_double) in [(12, true), (20, false)] {
+            for (frames, is_double) in [(12, true), (WITHIN, true), (PAST, false)] {
                 let mut window: D = open();
                 let app = &mut window.app_mut().app;
                 (app.takes_turns, app.meaning) = (true, from);
-                stay(&mut window, 20);
+                stay(&mut window, PAST);
                 let mut done = Vec::new();
                 if is_unseen {
                     window.app_mut().app.meaning = 1 - from;
@@ -359,4 +363,76 @@ fn click_once<D: Driver<Views>>(window: &mut D, at: Point) {
 
 fn did<D: Driver<Views>>(window: &D) -> Vec<Id> {
     window.app().app.did.iter().map(|it| it.0).collect()
+}
+
+/// The same button starts and stops it, or stops what then ends by itself. A button that is neither is for a press as soon as a
+/// frame has shown what it means now.
+fn what_stops_what_it_started_is_for_nothing_at_first_though_no_page_names_it<D: Driver<Views>>() {
+    let (id, at) = PLACES[0];
+    for by in ["the pointer", "a finger", "a key"] {
+        for from in [0, 1] {
+            for (starts, frames, acts) in [
+                (true, 1, false),
+                (true, 7, false),
+                (true, 8, true),
+                (false, 1, true),
+            ] {
+                let mut window: D = open();
+                assert_eq!(window.app().focus(), Some(&id));
+                let app = &mut window.app_mut().app;
+                (app.starts, app.meaning) = (starts, from);
+                stay(&mut window, PAST);
+                window.app_mut().app.meaning = 1 - from;
+                stay(&mut window, frames);
+                if by == "a key" {
+                    window.key(Key::Enter, Modifiers::NONE, true);
+                } else {
+                    half(&mut window, at, by == "a finger", true);
+                    half(&mut window, at, by == "a finger", false);
+                }
+                window.frame();
+                let due = acts.then_some((id, 1 - from));
+                let case = format!("{starts}, from {from} by {by}, {frames} frames");
+                assert_eq!(window.app().app.did, Vec::from_iter(due), "{case}");
+            }
+        }
+    }
+}
+
+/// It turns by itself in every other frame, and a press comes in each frame between. The first is held for 120 ms and no longer,
+/// though it never stands still that long; and once one gets through, what comes of that is held for as long again.
+fn a_stop_that_turns_all_the_time_takes_a_press_all_the_same<D: Driver<Views>>() {
+    let (_, at) = PLACES[0];
+    for by_key in [false, true] {
+        let mut window: D = open();
+        window.app_mut().app.starts = true;
+        stay(&mut window, PAST);
+        let mut acted = Vec::new();
+        for frame in 0..60 {
+            if frame % 2 == 0 {
+                let meaning = window.app().app.meaning;
+                window.app_mut().app.meaning = 1 - meaning;
+            } else if by_key {
+                window.key(Key::Enter, Modifiers::NONE, true);
+                window.key(Key::Enter, Modifiers::NONE, false);
+            } else {
+                half(&mut window, at, false, true);
+                half(&mut window, at, false, false);
+            }
+            let before = window.app().app.did.len();
+            window.frame();
+            if window.app().app.did.len() > before {
+                acted.push(frame);
+            }
+        }
+        assert!(acted.len() >= 5, "by a key: {by_key}: {acted:?}");
+        let mut last = 0;
+        for frame in &acted {
+            assert!(
+                (8..=10).contains(&(frame - last)),
+                "by a key: {by_key}: {acted:?}"
+            );
+            last = *frame;
+        }
+    }
 }

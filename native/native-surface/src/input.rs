@@ -7,6 +7,25 @@ use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 
+/// How long after a press another in the same place is the second of a double click, or of a double tap, in seconds: what the
+/// system that this runs on takes where a person has set nothing else.
+///
+/// | System | Seconds | By |
+/// |---|---|---|
+/// | Windows | 0.5 | [`SetDoubleClickTime`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setdoubleclicktime) |
+/// | macOS | 0.5 | Apple's pages name no number, only [where to ask](https://developer.apple.com/documentation/appkit/nsevent/doubleclickinterval); it is what is commonly taken, as by [Ghostty](https://github.com/ghostty-org/ghostty) where it can't ask |
+/// | Android | 0.3 | [`DOUBLE_TAP_TIMEOUT`](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/view/ViewConfiguration.java) |
+/// | Linux, and any other | 0.4 | [GTK](https://docs.gtk.org/gtk4/property.Settings.gtk-double-click-time.html), and [Qt](https://github.com/qt/qtbase/blob/dev/src/gui/kernel/qplatformtheme.cpp) |
+///
+/// It is the one place that says so: a backend whose framework counts clicks too gives it this.
+pub const DOUBLE_CLICK: f64 = if cfg!(any(target_os = "windows", target_os = "macos")) {
+    0.5
+} else if cfg!(target_os = "android") {
+    0.3
+} else {
+    0.4
+};
+
 /// What happened since the last frame, and how things stand.
 #[derive(Clone, Debug, Default)]
 pub struct Input {

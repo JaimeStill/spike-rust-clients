@@ -4,6 +4,7 @@
 //! What is said stands in regions that the page is declared from and the layout is held to. The stages of its ingest come
 //! last, beneath the button that opens them, so that it moves nothing over it.
 
+use super::copying::OPEN;
 use super::item::Far;
 use super::page::Leave;
 use super::recording::is_playing;
@@ -20,7 +21,7 @@ use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::{ContentView, ItemView};
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Part};
-use native_components::{Contents, Marked, Theme, glyph, said};
+use native_components::{Content, Contents, Marked, Theme, glyph, label_size_within, said};
 use native_surface::{Job, Point, Rect, Segment, Style, TextAlign};
 use native_view::{Page, Ui};
 
@@ -30,8 +31,18 @@ const WORDS: f32 = 36.0;
 const PASSAGE: f32 = 48.0;
 
 const CARD: Id = Id::Region(Region::Card);
-/// The one button of the card.
+/// The first of what hands the file over, and what it says.
 const SAVE: Id = Id::View(InView::Save);
+pub(super) const SAVES: [&str; 2] = ["Download", "Stop saving"];
+
+/// How a person gets it open in another program: at once where the button for a copy stands beside the download, or by that.
+pub(super) fn to_open(opens: bool) -> &'static str {
+    if opens {
+        "Open it"
+    } else {
+        "Download it to open it"
+    }
+}
 
 /// What the card says.
 pub(super) struct Card {
@@ -41,8 +52,10 @@ pub(super) struct Card {
 }
 
 impl Card {
-    /// The card of content of this media type that shows so. Nothing where some of it shows, or could.
-    fn of(media_type: &str, preview: &Preview) -> Option<Self> {
+    /// The card of content of this media type that shows so, and that this system `opens` a copy of or not. Nothing where some of it shows, or
+    /// could.
+    fn of(media_type: &str, preview: &Preview, opens: bool) -> Option<Self> {
+        let open = to_open(opens);
         let kind = Kind::of(media_type);
         let (heading, more) = match preview {
             Preview::NotYet(kind @ (Kind::Audio | Kind::Video)) => {
@@ -51,8 +64,8 @@ impl Card {
                     _ => "Videos",
                 };
                 (
-                    format!("{many} don\u{2019}t play in Mikoshi"),
-                    "Download it to open it in a program that plays it.".to_owned(),
+                    format!("{many} don't play in Mikoshi"),
+                    format!("{open} in a program that plays it."),
                 )
             }
             // Its kind can be shown, and this one can't.
@@ -66,8 +79,8 @@ impl Card {
                 };
                 let why = sentence(why);
                 (
-                    format!("This {what} can\u{2019}t be {done}"),
-                    format!("{why} Download it to open it in another program."),
+                    format!("This {what} can't be {done}"),
+                    format!("{why} {open} in another program."),
                 )
             }
             Preview::NotYet(_) | Preview::Unshown(None) => match Called::of(media_type) {
@@ -75,13 +88,13 @@ impl Card {
                     let such = called.opened_by.map(|it| format!(", such as {it}"));
                     let such = such.unwrap_or_default();
                     (
-                        format!("{} don\u{2019}t show in Mikoshi", called.many),
-                        format!("Download it to open it in a program that reads it{such}."),
+                        format!("{} don't show in Mikoshi", called.many),
+                        format!("{open} in a program that reads it{such}."),
                     )
                 }
                 // Mikoshi may well have read it: it is this client that has no word for its kind.
                 None => (
-                    "Files of this kind don\u{2019}t show in Mikoshi".to_owned(),
+                    "Files of this kind don't show in Mikoshi".to_owned(),
                     "Download it if you know what opens it.".to_owned(),
                 ),
             },
@@ -141,12 +154,12 @@ impl Sign {
 /// Where the reading isn't whole, what that means for who searches. Nothing of a state that this client doesn't know.
 fn reading(state: &IngestState) -> Option<&'static str> {
     Some(match state {
-        IngestState::Pending => "Mikoshi hasn\u{2019}t begun to read this file.",
+        IngestState::Pending => "Mikoshi hasn't begun to read this file.",
         IngestState::Running => {
             "Mikoshi is still reading this file. A search finds all of it once that is done."
         }
         IngestState::Failed => {
-            "Mikoshi couldn\u{2019}t read all of this file, so a search may miss what is in it."
+            "Mikoshi couldn't read all of this file, so a search may miss what is in it."
         }
         IngestState::Incomplete => {
             "Mikoshi read only part of this file, so a search may miss some of it."
@@ -173,7 +186,8 @@ impl<F: Feed> Screen<F> {
         if self.is_recording() {
             return self.recording_card(Far::Exact);
         }
-        Card::of(&item.media_type, view.content()?.shown().shown()?)
+        let opens = self.feed.state().may_be_opened(item);
+        Card::of(&item.media_type, view.content()?.shown().shown()?, opens)
     }
 
     /// Whether the item that shows has the card in place of its content.
@@ -235,6 +249,8 @@ impl<F: Feed> Screen<F> {
         self.declare_bar(page);
         self.declare_said(page, [(Region::CardNote, self.recording_note().is_some())]);
         self.declare_controls(page, save, leave);
+        let is_told = self.copying_said(Far::Exact).is_some();
+        self.declare_said(page, [(Region::Copied, is_told)]);
         self.declare_said(page, [(Region::Saved, self.saving_said().is_some())]);
         page.close();
         for region in [
@@ -248,6 +264,35 @@ impl<F: Feed> Screen<F> {
         }
         self.declare_controls(page, ingest, leave);
         self.declare_stages(page);
+    }
+
+    /// What hands the file over: the download, and a copy opened in another program beside it, beneath it where there is no
+    /// room. Each is in a place as wide as the widest of what it says, so that neither moves the other.
+    fn lay_handing(&self, ui: &mut Ui<'_, Id>, theme: &Theme, ids: &[Id], width: f32) -> Piece {
+        let space = theme.space;
+        let mut widths = Vec::new();
+        let mut parts = Vec::new();
+        if ids.contains(&SAVE) {
+            let first = Content {
+                icon: Some(octicons::DOWNLOAD),
+                words: Some(SAVES[0]),
+                key: None,
+            };
+            let sizes = [first, SAVES[1].into()];
+            let sizes = sizes.map(|it| label_size_within(ui, theme, it, width).0);
+            let wide = sizes[0].max(sizes[1]);
+            let place = Part::column().align_items(Align::Center).width(wide);
+            widths.push(wide);
+            parts.push(place.with([Part::named(SAVE)]));
+        }
+        if ids.contains(&OPEN) {
+            let wide = self.open_width(ui, theme, width);
+            widths.push(wide);
+            parts.push(self.lay_open(wide));
+        }
+        let fits = widths.iter().sum::<f32>() + space.xs <= width;
+        let all = if fits { Part::row() } else { Part::column() };
+        all.gap(space.xs).margin_top(space.s).with(parts)
     }
 
     /// Finds the place of all of it but the stages, from its own corner, where it is this wide.
@@ -314,8 +359,13 @@ impl<F: Feed> Screen<F> {
         let quiet = theme.small(theme.muted);
         let note = has(Region::CardNote).map(|id| middle(ui, &id, quiet, words));
         own = own.with(note.map(|it| it.margin_top(space.xs)));
-        let save = page.ids().contains(&SAVE);
-        own = own.with(save.then(|| Part::named(SAVE).margin_top(space.s)));
+        own = own.with([self.lay_handing(ui, theme, page.ids(), inner)]);
+        let copied = has(Region::Copied).and_then(|_| {
+            let told = self.lay_copying(theme, (words, TextAlign::Center))?;
+            // Clear of the ring around what was pressed.
+            Some(told.margin_top(theme.focus_reach))
+        });
+        own = own.with(copied);
         if let Some(saved) = has(Region::Saved) {
             let saved = middle(ui, &saved, self.saving_style(theme), words);
             // Clear of the ring around what was pressed.
@@ -360,10 +410,12 @@ impl<F: Feed> Screen<F> {
             let at = Point::new(left, head.top - space.xs - icon);
             if placed.film.is_some() {
                 let more = places.get(&Id::Region(Region::CardMore)).unwrap_or(head);
+                // No wider than the picture's place, beside which is the card's own edge.
+                let own = places.get(&CARD).unwrap_or(head);
                 let behind = Rect::new(
-                    head.left - space.s,
-                    at.y - space.s,
-                    head.right + space.s,
+                    (head.left - space.s).max(own.left + space.s),
+                    (at.y - space.s).max(own.top + space.s),
+                    (head.right + space.s).min(own.right - space.s),
                     more.bottom + space.s,
                 );
                 placed.signs.push((behind, Sign::Behind));
@@ -412,11 +464,12 @@ fn is_here(id: &Id) -> bool {
                 | Region::CardNote
                 | Region::Picture
                 | Region::Saved
+                | Region::Copied
                 | Region::FoundBy
                 | Region::AsRead
                 | Region::Passage
                 | Region::Unwhole
         )
     );
-    is_said || *id == SAVE || is_playing(id) || is_ingest(id)
+    is_said || *id == SAVE || *id == OPEN || is_playing(id) || is_ingest(id)
 }

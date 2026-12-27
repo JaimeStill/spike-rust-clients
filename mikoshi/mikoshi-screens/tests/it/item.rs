@@ -14,19 +14,21 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::{ItemDetail, Making, Origin, Provenance};
 use mikoshi_fixture::answers::{SHARE, item};
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::focus::{InPane, InView};
+use mikoshi_state::command::{Command, Task};
+use mikoshi_state::focus::{Focus, InDialog, InPane, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
 use mikoshi_state::settings::TextSize;
 use mikoshi_state::state::Start;
 use mikoshi_state::tree::RowKey;
 use mikoshi_state::view::Lead;
-use native_contract::{Driver, Mark};
+use native_contract::{Driver, Mark, PAST, WITHIN};
 use native_core::error::Error as ServiceError;
 use native_frame::App;
 use native_interface::aria::{Action, Role};
-use native_interface::{Key, Modifiers, node_id};
-use native_surface::{Rect, Wheel};
+use native_interface::{Key, Kind as Means, Modifiers, node_id};
+use native_surface::{Dialog, FileList, NoFiles, Rect, Wheel};
+use std::path::PathBuf;
 
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
 const SIZES: [(f32, f32); 2] = [(1280.0, 720.0), (390.0, 844.0)];
@@ -469,9 +471,7 @@ fn a_double_click_on_the_button_reads_all_of_a_text() {
     assert_eq!(name(&window), "Stop reading");
     window.click(at);
     assert_eq!(name(&window), "Stop reading");
-    for _ in 0..60 {
-        window.frame();
-    }
+    support::let_click_pass(&mut window);
     window.click(at);
     assert!(name(&window).starts_with("Show all of it"));
 }
@@ -481,7 +481,7 @@ fn a_double_click_on_the_button_reads_all_of_a_text() {
 #[test]
 fn a_click_stops_a_save_once_it_is_no_double_click() {
     for size in SIZES {
-        for (frames, stops) in [(0, false), (60, true)] {
+        for (frames, stops) in [(0, false), (WITHIN, false), (PAST, true)] {
             let mut window = holding(answer::<0>, size, Heard::Preview(Preview::Unshown(None)));
             let at = support::whole(&window, &Id::View(InView::Save)).center();
             window.click(at);
@@ -493,6 +493,177 @@ fn a_click_stops_a_save_once_it_is_no_double_click() {
             assert_eq!(says(&window, "Stop saving"), !stops);
             assert_eq!(says(&window, "Stopped saving notes.md."), stops);
         }
+    }
+}
+
+/// A small file is saved before the second press of a double click, which saves it no second time.
+#[test]
+fn a_double_click_saves_a_small_file_once() {
+    let mut window = holding(
+        answer::<0>,
+        SIZES[0],
+        Heard::Preview(Preview::Unshown(None)),
+    );
+    let at = support::whole(&window, &Id::View(InView::Save)).center();
+    let saves = |window: &Shown| {
+        let listens = window.app().app.state().listens().into_iter();
+        listens
+            .filter(|it| matches!(it.source, Source::Save(..)))
+            .count()
+    };
+    for _ in 0..2 {
+        window.click(at);
+        assert_eq!(saves(&window), 1, "a press of its own saves it");
+        let mut listens = window.app().app.state().listens().into_iter();
+        let save = listens.find(|it| matches!(it.source, Source::Save(..)));
+        let state = &mut window.app_mut().app.feed_mut().state;
+        state.hear(&save.unwrap(), Heard::Saved("/downloads/notes.md".into()));
+        for _ in 0..WITHIN {
+            window.frame();
+        }
+        window.click(at);
+        assert_eq!(saves(&window), 0, "it is saved twice");
+        support::let_click_pass(&mut window);
+    }
+}
+
+/// An item in a client whose system names no folder for downloads.
+fn without_downloads(size: (f32, f32)) -> Shown {
+    let place = Location::read(&format!("/contexts/{SHARE}/items/{ITEM}"));
+    let start = start(place, TextSize::default());
+    let mut window = open_at(start, answer::<0> as Answers, size);
+    hear(&mut window, Heard::Preview(Preview::Unshown(None)));
+    window
+}
+
+/// Where the content is on its way to now.
+fn saves_to(window: &Shown) -> Vec<PathBuf> {
+    let listens = window.app().app.state().listens().into_iter();
+    let to = listens.filter_map(|it| match it.source {
+        Source::Save(_, to) => Some(to),
+        _ => None,
+    });
+    to.collect()
+}
+
+fn a_place() -> PathBuf {
+    std::env::temp_dir().join("mine.md")
+}
+
+/// Where the system names no folder for downloads, its own dialog asks for a place, by the item's name, and the download goes
+/// there. While it is open no second one opens.
+#[test]
+fn where_no_folder_is_known_the_person_chooses_a_place() {
+    let mut window = without_downloads(SIZES[0]);
+    let save = Id::View(InView::Save);
+    support::go_to(&mut window, &save);
+    press(&mut window, Key::Enter);
+    assert_eq!(
+        window.picks(),
+        [Some(Dialog::place("Save the file", "notes.md"))]
+    );
+    assert_eq!(saves_to(&window), Vec::<PathBuf>::new());
+    press(&mut window, Key::Enter);
+    assert_eq!(window.picks(), []);
+    assert!(says(&window, "is open already"));
+
+    // The upload dialog, which came and went meanwhile, asked for no files, so the one for a place stands.
+    press(&mut window, Key::Char('u'));
+    assert!(window.app().app.state().dialog().is_some());
+    press(&mut window, Key::Escape);
+    assert!(window.app().app.state().dialog().is_none());
+    assert_eq!(window.picks(), []);
+
+    window.answer(0, FileList::new([Ok(a_place())]));
+    rest(&mut window);
+    assert_eq!(saves_to(&window), [a_place()]);
+    let name = support::heard(&window, &save).unwrap().label.unwrap();
+    assert!(name.contains("Stop saving"), "{name}");
+}
+
+/// The upload dialog may come and go within the very frame that asks for a place. The dialog for the place stands, one for files
+/// that is asked for in that frame says so, and later ones open and close as ever.
+#[test]
+fn a_place_asked_for_as_the_upload_dialog_goes_stands_and_stops_no_later_close() {
+    let mut window = without_downloads(SIZES[0]);
+    // Each as its button has it, and no frame between them.
+    let ask = |window: &mut Shown, at: Focus| {
+        let control = window.app().app.state().control(&at).unwrap();
+        let Means::Button(Ok(command)) = control.kind else {
+            panic!("{control:?}");
+        };
+        window.app_mut().app.ask(command);
+    };
+    ask(&mut window, Focus::View(InView::Save));
+    for command in [
+        Command::Begin(Task::Upload),
+        Command::Close,
+        Command::Begin(Task::Upload),
+    ] {
+        window.app_mut().app.ask(command);
+    }
+    ask(&mut window, Focus::Dialog(InDialog::Choose));
+    rest(&mut window);
+    let own = Dialog::place("Save the file", "notes.md");
+    assert_eq!(window.picks(), [Some(own)]);
+    assert!(says(&window, "is open already"));
+    window.answer(0, FileList::new([Ok(a_place())]));
+    rest(&mut window);
+    assert_eq!(saves_to(&window), [a_place()]);
+
+    let choose = Id::Dialog(InDialog::Choose);
+    support::go_to(&mut window, &choose);
+    press(&mut window, Key::Enter);
+    let files = Dialog::files("Choose files to upload");
+    assert_eq!(window.picks(), [Some(files)]);
+    window.app_mut().app.ask(Command::Close);
+    rest(&mut window);
+    assert_eq!(window.picks(), [None], "it goes with its dialog");
+}
+
+/// Whoever takes the ask for a place back leaves nothing behind, and nothing is told.
+#[test]
+fn a_place_that_is_taken_back_saves_nothing_and_holds_nothing_up() {
+    let mut window = without_downloads(SIZES[0]);
+    support::go_to(&mut window, &Id::View(InView::Save));
+    press(&mut window, Key::Enter);
+    let _ = window.picks();
+    window.answer(0, Err(NoFiles::TakenBack));
+    rest(&mut window);
+    assert!(!says(&window, "wasn't saved"));
+    assert_eq!(saves_to(&window), Vec::<PathBuf>::new());
+    press(&mut window, Key::Enter);
+    assert_eq!(window.picks().len(), 1);
+}
+
+/// Dismissed, or where there is no dialog, or it fails, nothing is saved, and the person is told so and why. They may ask again.
+#[test]
+fn a_file_that_gets_no_place_is_not_saved_and_says_so() {
+    let cases = [
+        (
+            NoFiles::Cancelled,
+            "notes.md wasn't saved: no place was chosen.",
+        ),
+        (
+            NoFiles::NoPicker("Install a portal".to_owned()),
+            "This system names no folder for downloads, and has no dialog to choose a place in. Install a portal.",
+        ),
+        (
+            NoFiles::Failed("the desktop's portal failed".to_owned()),
+            "notes.md wasn't saved: the desktop's portal failed.",
+        ),
+        (NoFiles::Empty, "notes.md wasn't saved: no place came."),
+    ];
+    let mut window = without_downloads(SIZES[1]);
+    support::go_to(&mut window, &Id::View(InView::Save));
+    for (ask, (why, said)) in cases.into_iter().enumerate() {
+        press(&mut window, Key::Enter);
+        assert_eq!(window.picks().len(), 1, "it asks anew before {why:?}");
+        window.answer(ask, Err(why));
+        rest(&mut window);
+        assert!(says(&window, said), "{said}");
+        assert_eq!(saves_to(&window), Vec::<PathBuf>::new());
+        support::let_turn(&mut window);
     }
 }
 
@@ -783,7 +954,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 ),
             ] {
                 let save = Id::View(InView::Save);
-                support::let_turn(&mut window);
+                support::let_click_pass(&mut window);
                 window.click(support::whole(&window, &save).center());
                 rest(&mut window);
                 let listens = window.app().app.state().listens().into_iter();
@@ -808,7 +979,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 assert!(ended.starts_with(said), "{ended}");
             }
             // Two clicks in one place would be a double one, whose second stops nothing.
-            support::let_turn(&mut window);
+            support::let_click_pass(&mut window);
             window.click(support::whole(&window, &Id::View(InView::Save)).center());
             support::let_turn(&mut window);
             press(&mut window, Key::Enter);

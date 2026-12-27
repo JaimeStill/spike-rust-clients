@@ -3,6 +3,7 @@
 
 use crate::client::{Client, Id, Open, Options, Region, Shown, Since, shipped};
 use crate::contexts::{DEEP, Stock, name_of};
+use crate::copying::Copy;
 use crate::item::{Held, Shows};
 use crate::keeping::{Keeping, Made};
 use crate::paper::Paper;
@@ -219,6 +220,9 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Held::Word(None),
         Held::Word(Some(Ingest::Processing)),
         Held::Word(Some(Ingest::Failed)),
+        Held::Copied(Copy::of("copy-coming").unwrap()),
+        Held::Copied(Copy::of("picture-copy-failed").unwrap()),
+        Held::Copied(Copy::of("pdf-copy-taken").unwrap()),
         Held::Strange,
         Held::Film(Tape::Unasked, WIDE_PICTURE),
         Held::Unread,
@@ -424,7 +428,7 @@ fn what_is_said_is_heard_where_it_belongs_among_the_controls() {
 type Case = (&'static str, Client, Part, Vec<Id>);
 
 fn cases() -> Vec<Case> {
-    use InView::{Chat, Context, Filters, Message, Reload, Save, Send, Top};
+    use InView::{Chat, Context, Filters, Message, OpenCopy, Reload, Save, Send, Top};
     use Region as Said;
     let said = Id::Region;
     let view = Id::View;
@@ -1074,6 +1078,7 @@ fn cases() -> Vec<Case> {
                 [said(Said::Listed), view(InView::Delete)]
                     .into_iter()
                     .chain(facts())
+                    .chain([view(OpenCopy), said(Said::Copied)])
                     .chain([view(Save), said(Said::Picture)])
                     .collect(),
             ),

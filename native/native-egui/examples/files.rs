@@ -9,7 +9,8 @@ use native_frame::App;
 use native_interface::aria::Role;
 use native_interface::{Control, Kind};
 use native_surface::{
-    Backend, Color, Family, Field, Files, Generic, Input, Job, NoFiles, Point, Rect, Style, Weight,
+    Backend, Color, Dialog, Family, Field, Files, Generic, Input, Job, NoFiles, Point, Rect, Style,
+    Weight,
 };
 use native_view::{Page, Pressing, Ui};
 
@@ -90,7 +91,8 @@ impl Sample {
                 }
                 self.lines.push(why.to_string());
             }
-            Files::Over(_) | Files::Left => {}
+            // It asks for none.
+            Files::Over(_) | Files::Left | Files::Placed(_) => {}
         }
     }
 }
@@ -146,7 +148,7 @@ impl App for Sample {
             }
             Act::Pick => {
                 self.say("asks for files");
-                backend.pick(Some("Add files"));
+                backend.pick(Some(Dialog::files("Add files")));
             }
             Act::PickBriefly => {
                 self.until = Some(self.time + 2.0);

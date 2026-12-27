@@ -1,7 +1,7 @@
 //! A phone's own way to pick, which isn't built.
 
 use crate::window::Handles;
-use native_surface::{FileList, NoFiles};
+use native_surface::{Dialog, FileList, NoFiles};
 
 /// Says that there is none.
 #[derive(Default)]
@@ -11,7 +11,7 @@ impl Picker {
     #[expect(clippy::unused_self, reason = "other systems' have a dialog to keep")]
     pub fn open(
         &mut self,
-        _title: &str,
+        _dialog: &Dialog,
         _handles: Option<Handles>,
         tell: impl FnOnce(Result<FileList, NoFiles>),
     ) {

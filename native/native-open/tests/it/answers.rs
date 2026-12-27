@@ -47,7 +47,7 @@ fn a_desktop_without_a_portal_says_what_to_install() {
         let opener = Opener::over(address);
         let _opening = opener.open(&file, "application/pdf", move |it| _ = tell.send(it));
         let told = told.recv_timeout(BOUND).unwrap();
-        let Answer::Failed(why) = told else {
+        let Answer::Unable(why) = told else {
             panic!("{address}: {told:?}");
         };
         assert!(
@@ -88,4 +88,19 @@ fn what_is_no_file_or_is_gone_reaches_nobody() {
     let gone = ask(&folder.0.join("a.pdf"));
     assert!(matches!(gone, Answer::Failed(_)), "{gone:?}");
     assert!(!desktop.was_reached());
+}
+
+/// It says the reason alone: who shows it says that nothing was opened.
+#[test]
+fn a_portal_that_goes_while_it_asks_ends_it_with_the_reason() {
+    let folder = Folder::new("gone");
+    let file = folder.file("a.pdf", PDF);
+    let desktop = Desktop::new(true);
+    let (tell, told) = mpsc::channel();
+    let opener = Opener::over(&desktop.address);
+    let _opening = opener.open(&file, "application/pdf", move |it| _ = tell.send(it));
+    desktop.asked.recv_timeout(BOUND).unwrap();
+    desktop.end_portal();
+    let gone = Answer::Failed("The desktop's portal is gone.".to_owned());
+    assert_eq!(told.recv_timeout(BOUND), Ok(gone));
 }

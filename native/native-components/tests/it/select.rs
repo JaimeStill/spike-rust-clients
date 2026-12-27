@@ -7,7 +7,7 @@ use crate::reading::{arrive, usual};
 use native_components::{
     Kind as Look, Label, Theme, button, field, field_height, select, select_height,
 };
-use native_contract::{Driver, Mark, Watched};
+use native_contract::{Driver, Mark, PAST, Watched};
 use native_frame::{App, Effect};
 use native_interface::aria::{Action, NodeId, ROOT, Role};
 use native_interface::{Control, Key, Kind, Modifiers, SelectOption, Short, Shortcut, node_id};
@@ -638,7 +638,7 @@ fn a_click_after_a_choice_acts_unless_it_is_the_second_of_a_double_click<D: Driv
     let mut window = open::<D>();
     let (_, under, at) = over_a_button(&mut window);
     strike(&mut window, at, false);
-    for _ in 0..30 {
+    for _ in 0..PAST {
         window.frame();
     }
     did(&mut window);

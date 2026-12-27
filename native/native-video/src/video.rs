@@ -23,6 +23,10 @@ pub struct Video {
     shared: Arc<Shared>,
     /// What plays its sound, while that leads.
     player: Option<Player>,
+    /// The same, while the sound server is away: the next play tries it again.
+    resting: Option<Player>,
+    /// Where it was tried again. Until more is heard than that, nothing says that there is sound.
+    tried: Option<Duration>,
     /// What a person asked for last.
     is_playing: bool,
     volume: f32,
@@ -214,6 +218,8 @@ impl Video {
         let mut video = Self {
             shared: Arc::clone(&shared),
             player: None,
+            resting: None,
+            tried: None,
             is_playing: false,
             volume: 1.0,
             length,
@@ -259,6 +265,7 @@ impl Video {
             shared: Arc::clone(&self.shared),
             shape: Shape::new(wire::RATE, 2).ok_or(Fault::Shape)?,
             length: self.length,
+            asked: 0,
         };
         let wakes = Arc::clone(&self.shared);
         Player::new(track, speaker, move |_| (wakes.wake)())
@@ -271,19 +278,48 @@ impl Video {
         inner.is_left = true;
         inner.held.mute();
         // A seek that the player hadn't come to yet would be lost, so it is done anew.
-        let number = inner.held.number().wrapping_add(1);
-        let asked = inner.held.seek(number, place);
+        let asked = inner.held.seek(place);
         self.shared.ask(&mut inner, asked);
         inner.leader = Leader::System(Clock::new(place, self.is_playing, Instant::now()));
         drop(inner);
-        self.player = None;
+        self.tried = None;
+        self.resting = self.player.take().filter(|_| fault.is_passing());
     }
 
-    /// Plays on from the place, or from the beginning after the end.
+    /// The sound leads again, from the place where the pictures are, if its server is back. Else it is left once more.
+    /// Until the server answers the picture stands: the speaker's own opening bounds that, 3 seconds in all to be let in by a
+    /// server that hangs (`PATIENCE` in `native-sound`), and one that lets it in and says nothing more is given up after as
+    /// long.
+    fn return_to(&mut self, player: Player) {
+        let now = Instant::now();
+        let mut inner = self.shared.lock();
+        let place = match inner.clock() {
+            Some(clock) if !clock.is_ended(now) => clock.place(now),
+            _ => Duration::ZERO,
+        };
+        inner.is_left = false;
+        inner.held.unmute();
+        player.volume(self.volume);
+        player.seek(place);
+        player.play();
+        inner.leader = Leader::Sound(player.watch());
+        drop(inner);
+        self.tried = Some(place);
+        self.player = Some(player);
+    }
+
+    /// Plays on from the place, or from the beginning after the end. It tries a sound server again that was away.
     pub fn play(&mut self) {
+        if self.shared.lock().trouble.is_some() {
+            return;
+        }
         self.is_playing = true;
         if let Some(player) = &self.player {
             player.play();
+            return;
+        }
+        if let Some(player) = self.resting.take() {
+            self.return_to(player);
             return;
         }
         let now = Instant::now();
@@ -317,8 +353,7 @@ impl Video {
         if let Some(clock) = inner.clock() {
             clock.seek(to, Instant::now());
         }
-        let number = inner.held.number().wrapping_add(1);
-        let asked = inner.held.seek(number, to);
+        let asked = inner.held.seek(to);
         self.shared.ask(&mut inner, asked);
     }
 
@@ -334,7 +369,8 @@ impl Video {
         }
     }
 
-    /// What there is to see now. It takes the picture that is due, so it is asked by one place alone.
+    /// What there is to see now, for whoever draws it or tells of its end. It takes the picture that is due, and that stays what
+    /// is seen until the next is.
     pub fn now(&mut self) -> Now {
         let heard = self.player.as_ref().map(Player::now);
         // Looked at after the player, which says that it is broken where this is why.
@@ -344,8 +380,23 @@ impl Video {
         {
             self.leave(heard.place, fault);
         }
+        if let Some(heard) = &heard
+            && self.tried.is_some_and(|from| heard.place > from)
+        {
+            self.tried = None;
+            self.sound = Sound::Plays;
+        }
         let now = Instant::now();
         let mut inner = self.shared.lock();
+        if trouble.is_some() {
+            // Its player broke with it and takes no seek any more, and a person still chooses where to go on from.
+            if let Some(heard) = &heard {
+                inner.leader = Leader::System(Clock::new(heard.place, false, now));
+                self.player = None;
+            } else if let Some(clock) = inner.clock() {
+                clock.play(false, now);
+            }
+        }
         let place = inner.pass(now);
         // The player tells of its own end.
         let mut end = None;

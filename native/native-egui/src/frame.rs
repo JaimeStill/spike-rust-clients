@@ -17,8 +17,8 @@ use eframe::egui::{
 use native_interface::aria::NodeId;
 use native_surface::adapter::{Update, accesskit_id};
 use native_surface::{
-    Backend, Color, Doing, Edited, Field, Job, Laid, Paint, Path, Picture, Point, Rect, Shape,
-    TextAlign, WebAddress, caret_after, text_place,
+    Backend, Color, Dialog, Doing, Edited, Field, Job, Laid, Paint, Path, Picture, Point, Rect,
+    Shape, TextAlign, WebAddress, caret_after, text_place,
 };
 use std::rc::Rc;
 use std::sync::Arc;
@@ -448,14 +448,18 @@ impl Backend for Frame<'_> {
         self.ui.ctx().copy_text(text);
     }
 
-    fn pick(&mut self, title: Option<&str>) {
-        bridge::with(self.ui.ctx(), |bridge| bridge.door.pick(title));
+    fn pick(&mut self, dialog: Option<Dialog>) {
+        bridge::with(self.ui.ctx(), |bridge| bridge.door.pick(dialog));
         // It wakes the window's loop, which opens the dialog, and brings the frame that hears an answer given at once.
         self.ui.ctx().request_repaint();
     }
 
     fn is_picking(&self) -> bool {
         bridge::with(self.ui.ctx(), |bridge| bridge.door.picking.is_open())
+    }
+
+    fn is_placing(&self) -> bool {
+        bridge::with(self.ui.ctx(), |bridge| bridge.door.picking.is_for_place())
     }
 
     fn wake_after(&mut self, time: Duration) {

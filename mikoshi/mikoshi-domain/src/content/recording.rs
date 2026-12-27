@@ -170,12 +170,11 @@ impl From<native_video::Trouble> for Trouble {
         use native_video::Trouble as Why;
         let (said, helps): (Cow<'static, str>, _) = match trouble {
             Why::NotHere => (
-                "Mikoshi doesn\u{2019}t play videos on this system".into(),
+                "Mikoshi doesn't play videos on this system".into(),
                 Helps::Nothing,
             ),
             Why::NotFound => {
-                let why =
-                    "Mikoshi didn\u{2019}t find the plugins of this system\u{2019}s GStreamer";
+                let why = "Mikoshi didn't find the plugins of this system's GStreamer";
                 (why.into(), Helps::Nothing)
             }
             Why::NoLibrary { package } => (
@@ -184,14 +183,14 @@ impl From<native_video::Trouble> for Trouble {
             ),
             Why::NoDecoder(missing) => return missing.into(),
             Why::NotPlayed => (
-                "Mikoshi doesn\u{2019}t play videos of this kind".into(),
+                "Mikoshi doesn't play videos of this kind".into(),
                 Helps::Nothing,
             ),
             Why::Unconfined => {
-                let why = "Mikoshi can\u{2019}t open videos safely on this system";
+                let why = "Mikoshi can't open videos safely on this system";
                 (why.into(), Helps::Nothing)
             }
-            Why::Unreadable => ("the file can\u{2019}t be read".into(), Helps::Opening),
+            Why::Unreadable => ("the file can't be read".into(), Helps::Opening),
             Why::TooLong => return Fault::TooLong.into(),
             Why::TooLarge => {
                 let why = "its picture is larger than those that are shown";

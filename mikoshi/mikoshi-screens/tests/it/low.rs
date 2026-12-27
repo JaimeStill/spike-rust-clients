@@ -444,7 +444,8 @@ fn the_header_says_that_nothing_updates_and_leads_to_why() {
         assert_eq!(support::is_away(&window, &why), is_away, "{case}");
         support::in_view(&window, &sign);
         assert!(support::says(&window, "Not updating"), "{case}");
-        assert!(!support::says(&window, "Mikoshi"), "{case}: over the title");
+        let title = support::painted(&window, "Mikoshi");
+        assert_eq!(title, None, "{case}: over the title");
         let own = support::whole(&window, &sign);
         for id in header.iter().skip(1) {
             let other = support::whole(&window, id);

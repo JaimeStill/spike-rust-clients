@@ -25,6 +25,9 @@ pub enum Files {
     },
     /// The answer to an ask for them ([`Backend::pick`](crate::Backend::pick)), which each has once.
     Picked(Result<FileList, NoFiles>),
+    /// The answer to an ask for a place to save a file, which each has once: the file's whole path, by the name that the person
+    /// gave it. A file may be there already, which most systems ask the person about.
+    Placed(Result<PathBuf, NoFiles>),
 }
 
 impl Files {
@@ -32,7 +35,7 @@ impl Files {
     pub fn at(&self) -> Option<Point> {
         match self {
             Self::Over(at) | Self::Dropped { at, .. } => *at,
-            Self::Left | Self::Picked(_) => None,
+            Self::Left | Self::Picked(_) | Self::Placed(_) => None,
         }
     }
 }
