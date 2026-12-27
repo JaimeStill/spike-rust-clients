@@ -469,7 +469,13 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
     fn screen(&self) -> Vec<Out> {
         let mut screen = Vec::new();
         let families = fonts::families(&self.window.ctx);
+        let window = self.window.ctx.content_rect();
         for shown in &self.window.output().shapes {
+            // egui is handed what is out of view too, and leaves it out by this as it draws: none of it is on the screen.
+            let seen = shown.clip_rect.intersect(window);
+            if !seen.intersects(shown.shape.visual_bounding_rect()) {
+                continue;
+            }
             let clip = rect(shown.clip_rect);
             let mut add = |what| screen.push(Out { clip, what });
             read(&shown.shape, &families, &mut add);

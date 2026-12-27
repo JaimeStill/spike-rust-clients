@@ -17,6 +17,7 @@ on_each_backend!(
     who_scrolls_by_less_than_what_shows_has_not_aimed_at_it,
     what_another_takes_the_place_of_is_another,
     what_lay_over_it_was_pressed_and_not_it,
+    what_comes_to_stand_out_of_view_leaves_nothing_to_show,
     a_tool_names_what_it_means,
     it_looks_as_the_next_press_finds_it,
     a_press_finds_what_the_paint_was_told_and_nothing_else,
@@ -257,6 +258,34 @@ fn who_scrolls_to_it_has_aimed_at_it<D: Driver<Asks>>() {
         let approved = press(&mut window, at, false);
         assert_eq!(approved.is_empty(), comes, "{approved:?}");
     }
+}
+
+/// The window rests before what is scrolled away has stood for its time, since nobody can see how that looks. Scrolled to, it
+/// looks as it is.
+fn what_comes_to_stand_out_of_view_leaves_nothing_to_show<D: Driver<Asks>>() {
+    let mut window: D = open();
+    window.app_mut().app.top = 400.0;
+    window.frame();
+    window.rest();
+    let shows = window.screen();
+    for frames in 0..40 {
+        window.frame();
+        assert!(
+            window.screen() == shows,
+            "it looks otherwise after {frames}"
+        );
+    }
+    window.point(AT);
+    window.wheel(Wheel {
+        points: -290.0,
+        ..Wheel::default()
+    });
+    window.frame();
+    let shows = window.screen();
+    assert_eq!(press(&mut window, Point::new(AT.x, 120.0), false), [1]);
+    window.point(Point::new(290.0, 5.0));
+    window.rest();
+    assert!(window.screen() == shows, "it looked as if it took no press");
 }
 
 /// Only what showed less than half of itself, and only where a press can't be taken back.
