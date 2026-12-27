@@ -11,6 +11,8 @@ use std::rc::Rc;
 
 /// The space for the marker that opens a level, in em: layout, not a token.
 const MARKER: f32 = 1.2;
+/// How often a row's words are laid out narrower, at most, to take as many lines as in bold: once is enough for one line.
+const NARROWER: usize = 8;
 
 /// What a row is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,31 +144,29 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
             weight: theme.strong,
             ..style.clone()
         };
-        let mut lay = |name: &str, note: &str, style| {
-            let mut job = Job::new(name, style);
+        let mut lay = |style, width| {
+            let mut job = Job::new(&*name, style);
             if !note.is_empty() {
-                job.push(note, quiet.clone());
+                job.push(&note, quiet.clone());
             }
             job.width = width;
             backend.lay(job)
         };
-        let strong = lay(&name, &note, strong);
-        // A chosen row's name is bold, so wider, and may take a line more. Each row breaks where it would if it were chosen:
-        // so choosing one moves none of those under it, where the next click is to go, and leaves no line of it empty before.
-        let laid = if branch.is_chosen {
-            strong
-        } else if strong.count == 1 {
-            lay(&name, &note, style)
-        } else {
-            let lines = strong.lines().iter().skip(1);
-            let breaks: Vec<usize> = lines
-                .filter_map(|line| Some(line.stops.first()?.0))
-                .collect();
-            let after = broken(&note, name.len(), &breaks);
-            lay(&broken(&name, 0, &breaks), &after, style)
-        };
-        let height = (laid.height + 2.0 * theme.space.xs3).ceil();
-        (laid, height)
+        // A chosen row's name is bold, so wider, and may take a line more. Another row takes as many lines as it would if it
+        // were chosen, so that choosing one moves none of those under it, where the next click is to go. It has words on each
+        // of them: it is laid out narrower, as CSS's `text-wrap: balance` does it, each time by just what makes a line break
+        // earlier. The words stay as they are, for whoever looks for them.
+        let strong = lay(strong, width);
+        let mut plain = lay(style.clone(), width);
+        for _ in 0..NARROWER {
+            if plain.count >= strong.count {
+                break;
+            }
+            plain = lay(style.clone(), (plain.width.min(width) - 1.0).max(1.0));
+        }
+        let height = plain.height.max(strong.height) + 2.0 * theme.space.xs3;
+        let laid = if branch.is_chosen { strong } else { plain };
+        (laid, height.ceil())
     }
 
     fn paint(&self, ui: &mut Ui<'_, I>, index: usize, rect: Rect, laid: &Laid) {
@@ -209,17 +209,4 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
                 .edge(ring, 0.0, theme.width.thick, theme.primary.ink);
         }
     }
-}
-
-/// A part of a text, which begins at `from` in it, with its lines broken before these offsets of the text, but where it
-/// breaks itself.
-fn broken(part: &str, from: usize, breaks: &[usize]) -> String {
-    let mut broken = String::with_capacity(part.len() + breaks.len());
-    for (at, letter) in part.char_indices() {
-        if breaks.contains(&(from + at)) && !broken.ends_with('\n') {
-            broken.push('\n');
-        }
-        broken.push(letter);
-    }
-    broken
 }
