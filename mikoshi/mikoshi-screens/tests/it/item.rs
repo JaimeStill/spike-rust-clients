@@ -636,6 +636,39 @@ fn a_place_that_is_taken_back_saves_nothing_and_holds_nothing_up() {
     assert_eq!(window.picks().len(), 1);
 }
 
+/// The dialog for a place stays open while the item is read again. Refused, or gone, nothing is saved of it, and the person is
+/// told which file that was. Where the service was only away, the save goes on.
+#[test]
+fn a_place_that_comes_once_the_item_is_refused_or_gone_saves_nothing_and_says_so() {
+    fn refused(request: &Request, status: u16) -> Option<Answer> {
+        let problem = format!(r#"{{"title":"No","status":{status},"detail":"no"}}"#);
+        let refused = ServiceError::Refused(serde_json::from_str(&problem).unwrap());
+        let is_item = matches!(request, Request::Item(_));
+        is_item.then(|| request.failed(Error::Service(refused)))
+    }
+    let cases: [(Answers, bool); 4] = [
+        (|it| refused(it, 401), false),
+        (|it| refused(it, 403), false),
+        (|it| refused(it, 404), false),
+        (|it| refused(it, 503), true),
+    ];
+    for (at, (service, is_saved)) in cases.into_iter().enumerate() {
+        let mut window = without_downloads(SIZES[0]);
+        support::go_to(&mut window, &Id::View(InView::Save));
+        press(&mut window, Key::Enter);
+        assert_eq!(window.picks().len(), 1, "case {at}");
+        window.app_mut().app.feed_mut().answer = service;
+        window.app_mut().app.ask(Command::Reload);
+        rest(&mut window);
+        window.answer(0, FileList::new([Ok(a_place())]));
+        rest(&mut window);
+        let places = is_saved.then(a_place).into_iter().collect::<Vec<_>>();
+        assert_eq!(saves_to(&window), places, "case {at}");
+        let said = "notes.md wasn't saved: it can't be read any more.";
+        assert_eq!(says(&window, said), !is_saved, "case {at}");
+    }
+}
+
 /// Dismissed, or where there is no dialog, or it fails, nothing is saved, and the person is told so and why. They may ask again.
 #[test]
 fn a_file_that_gets_no_place_is_not_saved_and_says_so() {
