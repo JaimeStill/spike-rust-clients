@@ -269,6 +269,8 @@ pub struct Client {
     answer: std::vec::IntoIter<char>,
     /// In how many frames another client decides the first call that waits, and this one reads the session again.
     reads_again: Option<u8>,
+    /// The tab at which the details of the item are to be opened, once it is known how much room there is for them.
+    details: Option<Tab>,
 }
 
 /// How many frames show a call before it goes: the first finds its place.
@@ -356,6 +358,7 @@ impl Client {
             },
             bench: options.measure.map(|measure| Bench::new(measure, adapter)),
             reads_again: None,
+            details: None,
             answer: Vec::new().into_iter(),
         };
         let opening: &[Asked] = match options.open {
@@ -503,14 +506,12 @@ impl Client {
                     client.hear(&listen, heard);
                 }
             }
-            if matches!(held, Some(Held::Ingest(_))) {
-                client.ask(Asked::ToggleDetails);
-                client.ask(Asked::ShowTab(Tab::Events));
-            }
         }
-        if let Some(Held::Details) = held {
-            client.ask(Asked::ToggleDetails);
-        }
+        client.details = match held {
+            Some(Held::Details) => Some(Tab::Metadata),
+            Some(Held::Ingest(_)) => Some(Tab::Events),
+            _ => None,
+        };
         if let Some(Held::Long(shows @ (Shows::Reading | Shows::Failed))) = held {
             client.ask(Asked::Fetch);
             client.screen.feed_mut().settle();
@@ -937,6 +938,10 @@ impl native_frame::App for Client {
             backend.wake();
         }
         self.screen.begin(input, pressing, backend);
+        if let Some(tab) = self.details.take() {
+            self.ask(Asked::ToggleDetails);
+            self.ask(Asked::ShowTab(tab));
+        }
     }
 
     fn page(&self) -> Page<'_, Id, Command> {

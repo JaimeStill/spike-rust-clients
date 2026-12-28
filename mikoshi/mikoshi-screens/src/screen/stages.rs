@@ -82,30 +82,27 @@ impl<F: Feed> Screen<F> {
         self.item()?.steps()
     }
 
-    /// What is said beneath the item's actions for as long as not all of it is read: how that stands, and why it failed.
-    pub(super) fn unwhole(&self) -> Option<String> {
-        let view = self.item()?;
-        let ingest = view.ingest()?;
-        let own = reading(&ingest)?;
-        // What came before is told again, too, and why an earlier attempt failed is no news.
-        let why = view
-            .stages()
-            .filter(|it| it.knows_history() && ingest.is_ended());
-        let why = why.and_then(|it| it.stages().reason());
-        Some(why.map_or_else(|| own.to_owned(), |why| format!("{own} {}", sentence(why))))
+    /// What is said beneath the item's actions for as long as not all of it is read. Why it failed is among what happened to
+    /// it, since it can be as long as a page.
+    pub(super) fn unwhole(&self) -> Option<&'static str> {
+        reading(&self.item()?.ingest()?)
     }
 
-    /// The same as a tool is told it: with the stage that is under way, and once all of it is read that too, which is seen as
-    /// the line goes.
+    /// The same as a tool is told it: with the stage that is under way, or why it failed, and once all of it is read that too,
+    /// which is seen as the line goes.
     pub(super) fn unwhole_told(&self) -> Option<String> {
         let ingest = self.item()?.ingest()?;
         let Some(own) = self.unwhole() else {
             let is_read = ingest == IngestState::Completed;
             return is_read.then(|| READ.to_owned());
         };
-        Some(match self.stage_told() {
-            Some(stage) => format!("{own} {stage}"),
-            None => own,
+        // What came before is told again, too, and why an earlier attempt failed is no news.
+        let stages = self.item()?.stages().filter(|it| it.knows_history());
+        let why = stages.filter(|_| ingest.is_ended());
+        let why = why.and_then(|it| it.stages().reason()).map(sentence);
+        Some(match why.or_else(|| self.stage_told()) {
+            Some(more) => format!("{own} {more}"),
+            None => own.to_owned(),
         })
     }
 

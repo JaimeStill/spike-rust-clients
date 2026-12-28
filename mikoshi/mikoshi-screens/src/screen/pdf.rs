@@ -337,9 +337,8 @@ impl<F: Feed> Screen<F> {
         let gap = theme.space.xs2;
         let does = Part::row().gap(gap).justify_end().grow(1.0).with(does);
         let line = Part::row().wrap().gap(gap).align_items(Align::Center);
-        let around = theme.focus_reach;
         let foot = Part::column()
-            .padding(around, theme.space.xs2)
+            .padding(0.0, theme.space.xs2)
             .gap(theme.space.xs3)
             .with(damage)
             .with(note)

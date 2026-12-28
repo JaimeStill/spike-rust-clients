@@ -241,7 +241,7 @@ impl State {
             | InView::Fetch
             | InView::FetchBelow => self.content_control(view, control)?,
             InView::Retry if view.ingest()?.is_retryable() => {
-                self.button("Retry", Command::Change(Change::RetryIngest(view.id())))
+                self.button("Try again", Command::Change(Change::RetryIngest(view.id())))
             }
             InView::Delete => self.button("Delete", Command::Begin(Task::DeleteItem)),
             InView::Prompt => {

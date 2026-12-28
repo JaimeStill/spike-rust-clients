@@ -420,19 +420,22 @@ impl<F: Feed> Screen<F> {
         } else {
             theme.muted
         };
-        let words = Part::words(Job::new(self.unwhole()?, theme.small(ink)));
+        let words = Part::words(Job::new(self.unwhole()?, theme.reading(ink)));
         let words = words.key(Id::Region(Region::Unwhole));
         let again = self.control(&Focus::View(InView::Retry));
         let again = again.map(|_| Part::named(Id::View(InView::Retry)).shrink(0.0));
-        let row = Part::row().gap(theme.space.xs);
+        let row = Part::row().gap(theme.space.xs).align_items(Align::Center);
         Some(row.with([words.flex_share(1.0).min_width(0.0)]).with(again))
     }
 
     /// Finds the place of the item's name, of what can be done with it beside that, and beneath of how its reading stands, and
     /// of how what was done went, at the side where it was asked for. Those come and go, and move only what is under them.
     fn arrange_head(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Placed {
+        // A tool alone is told that all of it is read.
+        let is_quiet = self.unwhole().is_none();
+        let is_there = |id: &Id| is_told(id) && !(is_quiet && *id == Id::Region(Region::Unwhole));
         let page = Contents::of(ui, &Id::Region(Region::View)).only(|id| {
-            is_told(id) || matches!(id, Id::View(InView::Top | InView::Retry)) || is_action(id)
+            is_there(id) || matches!(id, Id::View(InView::Top | InView::Retry)) || is_action(id)
         });
         let told = [self.lay_saving(theme), self.lay_copying(theme)];
         let told = told
