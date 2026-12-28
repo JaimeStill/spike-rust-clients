@@ -51,11 +51,13 @@ principles](../docs/design-principles.md):
 - **A27, where a viewer's controls stand:** on a strip below the content, for every kind of file. Download is an action of the file, beside
   its name.
 - **An item's details:** beside the content where there is space, a drawer where there isn't, and the whole screen on a phone. Closed until
-  asked for. Two tabs, Metadata and Events; Signals goes, since the events hold all that it drew.
-- **A chat:** a page, with the assistant's steps on one line, and one press on Approve or Deny.
+  asked for. Two tabs, Metadata and Events. Signals goes: it is drawn from the events and, for a file that this client uploaded, the time
+  of the upload, which the first step of Events then says.
+- **A chat:** a page, with the assistant's steps on one line, and one press on Approve or Deny. The button that sent them, which A28 and
+  A30 name, goes, and their half second stays.
 - **What the app tells:** where it happened, with nothing floating over the work. Notices are for "anything that the human should know
   about that happens in a workspace outside of what they are currently looking at".
-- **A50, whether a chat lasts until it is deleted:** yes. The experiment's own Mikoshi does so since `0f778cb`.
+- **A50, whether a chat lasts until it is deleted:** yes. Built in the clone, at `0f778cb` (S7 in [mikoshi](mikoshi.md)).
 
 Answered by Jaime on 2026-12-25:
 
