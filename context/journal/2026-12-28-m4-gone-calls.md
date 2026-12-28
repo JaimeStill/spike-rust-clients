@@ -26,6 +26,7 @@ decided.
 | What | Test | The fault planted, which it caught |
 |---|---|---|
 | What is pressed after it went moves nothing, and a press there chooses no other | `nothing_pressed_once_a_call_has_gone_brings_another_s_choice_there`, in conversations of 1 and of 20 turns | the old rule: in a sweep of 216 positions, 6 chose another call |
+| It stays also by a line at the edge | `a_call_that_is_gone_stays_while_a_line_of_it_shows` | it stays only while enough of it is in view |
 | Its room goes out of view, by the wheel either way and at both ends, and nothing moves by it, nor as the window is made another size | `a_call_that_is_gone_gives_its_room_back_out_of_view_and_moves_nothing` | the list doesn't make up for it in a frame where the person scrolls |
 | A call that changed shows what it is given now, beneath the card of the one that was read | `a_call_that_changed_shows_what_it_is_given_now_in_the_width_there_is_now`, which asked before that the old card goes | |
 
