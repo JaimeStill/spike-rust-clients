@@ -408,10 +408,13 @@ impl State {
                 view(is_list || shows).into_iter().collect()
             }
             Happening::Ingest(sha256) => view(self.shows_content(*sha256)).into_iter().collect(),
-            Happening::Turn { context, session } => {
+            Happening::Turn { context, session }
+            | Happening::SessionPut { context, session }
+            | Happening::SessionDeleted { context, session } => {
                 let lists = matches!(self.view, View::Sessions(_)) && self.selected == *context;
                 view(lists).into_iter().chain(chat(*session)).collect()
             }
+            Happening::Asks(session) => chat(*session).into_iter().collect(),
             Happening::Decided { session, rules } => {
                 // No other event tells of the rules it added, nor on which contexts these are.
                 let ruled = self.doubts.ruled().chain(self.rules_open());
@@ -436,6 +439,7 @@ impl State {
                 let answers = kept.filter(|it| matches!(it, Keep::Answer(..)));
                 answers.map(Topic::Kept).collect()
             }
+            Happening::Reset => self.all(),
             Happening::Unknown(_) => Vec::new(),
         }
     }

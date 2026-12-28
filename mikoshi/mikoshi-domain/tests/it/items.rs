@@ -11,12 +11,14 @@ use crate::support::{
 };
 use mikoshi_domain::contexts::{Contexts, Name};
 use mikoshi_domain::digest::Sha256;
-use mikoshi_domain::error::Error;
+use mikoshi_domain::error::{Error, Lack};
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::{
     IngestState, Item, ItemType, Items, Making, Origin, Provenance, Retried, size_in_words,
 };
 use mikoshi_domain::occurrence::SourceKind;
+use mikoshi_fixture::chat::TIME;
+use mikoshi_fixture::ingest::{Run, story};
 use native_core::error::Error as ServiceError;
 use native_core::page::PageRequest;
 use native_core::request::Access;
@@ -454,4 +456,81 @@ fn a_size_is_said_as_the_web_client_says_it() {
     ] {
         assert_eq!(size_in_words(bytes), said);
     }
+}
+
+#[test]
+fn what_happened_to_an_item_is_read_run_by_run() {
+    let at = |second| format!("2026-12-19T16:03:{second:02}Z");
+    let [began, done, ended] = [20, 21, 22].map(at);
+    let first = Run {
+        started: Some(&began),
+        processed: Some(&done),
+        ended: Some(&ended),
+        outcome: Some("failed"),
+        error: Some("the worker crashed"),
+        ..Run::queued(0)
+    };
+    let runs = [
+        first.json(),
+        r#"{"retry":1,"batches":"many"}"#.to_owned(),
+        Run {
+            queued: None,
+            outcome: Some("evaporated"),
+            ..Run::queued(2)
+        }
+        .json(),
+    ];
+    let service = Service::answering([(200, story(DIGEST, Some("running"), &runs))]);
+    let read = service.wait(Items::new(service.client()).story(pdf()));
+    assert_eq!(service.line(), format!("GET /api/items/{PDF}/ingest"));
+    let read = read.unwrap();
+    assert_eq!(read.state, Some(IngestState::Running));
+    assert_eq!(read.retries, 2);
+    let [first, damaged, last] = &read.runs[..] else {
+        panic!("{read:?}");
+    };
+    let first = first.as_ref().unwrap();
+    assert_eq!(first.outcome, Some(IngestState::Failed));
+    assert_eq!(first.ended, Some(ended.parse().unwrap()));
+    assert_eq!(first.error.as_deref(), Some("the worker crashed"));
+    assert_eq!(damaged.as_ref().unwrap_err().id, Some(1));
+    let last = last.as_ref().unwrap();
+    assert!((last.queued, last.started, last.ended) == (None, None, None));
+    assert!(matches!(last.outcome, Some(IngestState::Unknown(_))));
+}
+
+#[test]
+fn an_item_can_be_younger_than_all_that_happened_to_its_content() {
+    let told = |ended: Option<&str>| {
+        let run = Run {
+            ended,
+            ..Run::queued(0)
+        };
+        let service = Service::answering([(200, story(DIGEST, None, &[run.json()]))]);
+        let read = service.wait(Items::new(service.client()).story(pdf()));
+        read.unwrap().is_older_than_item()
+    };
+    assert!(told(Some("2026-12-01T00:00:00Z")));
+    // It is the moment the item was made.
+    assert!(!told(Some(TIME)));
+    assert!(!told(None));
+}
+
+/// The service's own words tell an item that is gone from a service that has no such read.
+#[test]
+fn a_service_that_has_no_story_isnt_an_item_that_is_gone() {
+    let service = Service::answering([
+        problem(404, "", ""),
+        problem(404, "the item does not exist", ""),
+        (404, "<h1>Not Found</h1>".to_owned()),
+    ]);
+    let items = Items::new(service.client());
+    let read = || service.wait(items.story(pdf())).unwrap_err();
+    assert_eq!(read(), Error::Lacks(Lack::Story));
+    assert!(read().is_gone());
+    let other = read();
+    assert!(
+        !other.is_gone() && !matches!(other, Error::Lacks(_)),
+        "{other}"
+    );
 }
