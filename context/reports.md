@@ -17,8 +17,8 @@ Each milestone ends with a progress report for general readers, a Claude artifac
 
 ## Drawings
 
-What Jaime chose from, before it was built ([leading](leading.md)). All were made on 2026-12-28, and Jaime can open them. Each shows what was
-settled, and the principles say it as rules.
+What Jaime chose from, before it was built ([leading](leading.md)). All were made on 2026-12-28, and Jaime can open them. The last
+four and the one of the shortcuts show what was settled. The others still show what was offered, and what became of it is in the principles.
 
 | Drawing | Link | What it became |
 |---|---|---|
