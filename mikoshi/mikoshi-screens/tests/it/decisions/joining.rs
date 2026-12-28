@@ -1912,3 +1912,121 @@ mod stress {
         assert!(count.chose > 30 && count.for_nothing > 200, "{count:?}");
     }
 }
+
+/// A call goes from anywhere on the page, in a conversation of one turn too, and the person clicks beside it and presses a key.
+/// Nothing that they do then moves the choice of another call that shows, and so none comes to stand where the choice was that has
+/// gone, for a press that comes long after.
+#[test]
+fn nothing_pressed_once_a_call_has_gone_moves_another_s_choice() {
+    let short = vec![fixture::turn(1, &[asked("And?"), answered("So.")])];
+    let (mut found, mut gone_in_view, mut above, mut beneath) = (Vec::new(), 0, 0, 0);
+    for (turns, lines, gone) in [
+        (short.clone(), vec![12, 2], 0),
+        (short.clone(), vec![2, 12], 0),
+        (short.clone(), vec![2, 2, 2], 1),
+        (short, vec![1, 1, 1], 0),
+        (super::whole::talk(), vec![1, 1, 1], 1),
+        (super::whole::talk(), vec![2, 8, 2], 1),
+    ] {
+        for size in sizes() {
+            for down in [0.0, 120.0, 240.0, 360.0, 480.0, 700.0] {
+                let case = format!(
+                    "{} turns, {lines:?} without {gone}, {size:?}, {down} down",
+                    turns.len()
+                );
+                let numbers = 31..31 + u32::try_from(lines.len()).unwrap();
+                let calls = numbers.clone().zip(&lines);
+                let calls: Vec<_> = calls
+                    .map(|(it, lines)| lasting(it, &format!("c{it}"), *lines))
+                    .collect();
+                let has = |pending: Vec<String>| {
+                    keeps(&Held {
+                        turns: turns.clone(),
+                        pending,
+                        ..Held::default()
+                    })
+                };
+                has(calls.clone());
+                let mut window = opened(size);
+                window.point(view(&window).center());
+                window.wheel(Wheel {
+                    points: 9000.0,
+                    lines: 0.0,
+                });
+                rest(&mut window);
+                window.wheel(Wheel {
+                    points: -down,
+                    lines: 0.0,
+                });
+                rest(&mut window);
+                window.stand();
+                let choices: Vec<_> = numbers.map(|it| (it, verdict(&window, it))).collect();
+                let own = choices[gone].clone();
+                let others: Vec<_> = choices.iter().filter(|it| it.0 != own.0).cloned().collect();
+                let is_drawn =
+                    |window: &Shown, id: &Id| is_there(window, id) && !support::is_away(window, id);
+                let placed = |window: &Shown| -> Vec<(u32, f32)> {
+                    let drawn = others.iter().filter(|it| is_drawn(window, &it.1));
+                    drawn
+                        .map(|it| (it.0, support::extent(window, &it.1).top))
+                        .collect()
+                };
+                let at = is_drawn(&window, &own.1).then(|| approve(&window, own.0));
+                let before = placed(&window);
+                gone_in_view += usize::from(at.is_some());
+                above += usize::from(at.is_some() && before.iter().any(|it| it.0 < own.0));
+                beneath += usize::from(at.is_some() && before.iter().any(|it| it.0 > own.0));
+                let mut left = calls.clone();
+                left.remove(gone);
+                has(left);
+                window
+                    .app_mut()
+                    .app
+                    .feed_mut()
+                    .state
+                    .run(Command::Reload)
+                    .unwrap();
+                window.stand();
+                let mut tell = |what: &str, window: &Shown| {
+                    let now = placed(window);
+                    let moved = before.iter().filter(|(id, top)| {
+                        !now.iter()
+                            .any(|it| it.0 == *id && (it.1 - top).abs() <= 1.0)
+                    });
+                    let came = now
+                        .iter()
+                        .filter(|(id, _)| !before.iter().any(|it| it.0 == *id));
+                    let (moved, came): (Vec<_>, Vec<_>) = (moved.collect(), came.collect());
+                    if !moved.is_empty() || !came.is_empty() {
+                        found.push(format!(
+                            "{case}: {what}: moved {moved:?}, came {came:?}, now {now:?}"
+                        ));
+                    }
+                };
+                tell("it went", &window);
+                window.click(Point::new(2.0, 2.0));
+                window.stand();
+                tell("a click elsewhere", &window);
+                window.press(Key::Char('x'), Modifiers::NONE);
+                window.stand();
+                tell("a key", &window);
+                if let Some(at) = at {
+                    window.click(at);
+                    window.stand();
+                    for (number, _) in &others {
+                        if chosen(&window, *number).is_some() {
+                            found.push(format!("{case}: CHOSEN {number}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("SWEEP {gone_in_view} in view, {above} with one above, {beneath} with one beneath");
+    assert!(
+        found.is_empty(),
+        "{} cases:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+}
