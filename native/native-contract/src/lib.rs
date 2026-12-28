@@ -1028,6 +1028,22 @@ where
     // Left opens nothing, and the last of them moves on: what one closes the next opens again.
     let letters = ['h', 'l', 'k', 'j'].map(Key::Char);
     let mut compared = 0;
+    // Where the page put the focus as it opened, the first Tab stays there, and an arrow before it changes nothing in that.
+    for window in [&mut by_arrow, &mut by_letter] {
+        window.frame();
+    }
+    let first = by_letter.app().focus.clone();
+    let arrow = first.map(|id| by_letter.used().steered(&id, letters[3].into()).key);
+    if let Some(arrow) = arrow.filter(|it| *it != letters[3]) {
+        by_arrow.press(arrow, Modifiers::NONE);
+        by_letter.press(letters[3], Modifiers::NONE);
+        for window in [&mut by_arrow, &mut by_letter] {
+            window.tab(false);
+            settle(window);
+        }
+        let (one, other) = (&by_arrow.app().focus, &by_letter.app().focus);
+        assert_eq!(one, other, "letters: Tab after the first of them");
+    }
     for stop in stops(&by_arrow) {
         for letter in letters {
             // One may be gone or refused by what the letters before did, in both alike.

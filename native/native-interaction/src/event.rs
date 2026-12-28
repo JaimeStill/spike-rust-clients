@@ -47,7 +47,12 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                 continue;
             }
             // What a letter types goes by the letter, and what it does by the arrow that it may stand for.
-            let meant = &self.steered(event, page);
+            let arrow = self.steered(event, page);
+            let meant = arrow.as_ref().unwrap_or(event);
+            if arrow.is_some() {
+                // Then it types nothing, no more than that arrow would.
+                self.typed.spend(event);
+            }
             self.hush_by(meant);
             acting.before = Some(self.focus.hear(meant));
             if self.moves_on(meant, page) {
@@ -122,13 +127,14 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         }
     }
 
-    /// What a person means by an event on the control that has the focus: [an arrow](native_interface::Page::steered) by a letter
-    /// that stands for one there.
-    fn steered<C: Clone>(&self, event: &Event, page: &Used<'_, I, C>) -> Event {
-        match (event, self.focus.id()) {
-            (Event::Key(press), Some(id)) => Event::Key(page.steered(id, *press)),
-            _ => event.clone(),
-        }
+    /// The arrow that an event [stands for](native_interface::Page::steered) on the control that has the focus, where it is a
+    /// letter that does.
+    fn steered<C: Clone>(&self, event: &Event, page: &Used<'_, I, C>) -> Option<Event> {
+        let Event::Key(press) = event else {
+            return None;
+        };
+        let meant = page.steered(self.focus.id()?, *press);
+        (meant != *press).then_some(Event::Key(meant))
     }
 
     /// Whether an event presses something that the focus came to unseen. By the next frame that would be seen, and the event was
