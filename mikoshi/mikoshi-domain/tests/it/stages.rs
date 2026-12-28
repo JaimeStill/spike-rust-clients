@@ -9,7 +9,7 @@ use crate::support::{PDF, Service, pdf};
 use mikoshi_domain::events::{Events, Heard};
 use mikoshi_domain::items::IngestState;
 use mikoshi_domain::signals::{Flow, Signal};
-use mikoshi_domain::stages::{Progress, Stages, Standing, Step};
+use mikoshi_domain::stages::{Progress, Stage, Stages, Standing, Step};
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::ingest::{J1, J2, Told, told};
 use mikoshi_fixture::server::{end, open_events, resumable};
@@ -49,15 +49,63 @@ fn after_sent(events: Vec<String>) -> Stages {
     stages
 }
 
-/// How each stage stands, in a letter: pending, active, complete, or failed.
+/// The stages after `events`, without a service to send them, for a test of very many.
+fn taken(events: &[Told]) -> Stages {
+    let mut stages = Stages::default();
+    steps(events).into_iter().for_each(|it| stages.take(it));
+    stages
+}
+
+fn steps(events: &[Told]) -> Vec<Progress> {
+    let step = |told: &Told| {
+        let reason = |it: &str| Some(it.to_owned());
+        let (job, step) = match *told {
+            Told::Created => (None, Step::Uploaded),
+            Told::Queued(job) => (Some(job), Step::Queued),
+            Told::Started(job, attempt) => {
+                let (attempt, replica) = (Some(attempt), reason("replica"));
+                (Some(job), Step::Started { attempt, replica })
+            }
+            Told::AttemptFailed(job, _, why) => (Some(job), Step::AttemptFailed(reason(why))),
+            Told::Completed(job) => (Some(job), Step::Completed),
+            Told::Failed(job, why) => (Some(job), Step::Failed(reason(why))),
+            Told::Batch(job, number) => (Some(job), Step::Committed(number.into())),
+            Told::Ingested(job) => (Some(job), Step::Ingested),
+            Told::Ended(job, outcome, why) => {
+                let outcome = IngestState::from(outcome.to_owned());
+                let reason = why.and_then(reason);
+                (job, Step::Ended { outcome, reason })
+            }
+            Told::Retried => (None, Step::Retried),
+        };
+        Progress {
+            time: "2026-12-19T16:03:00Z".parse().ok(),
+            job: job.map(str::to_owned),
+            step,
+        }
+    };
+    events.iter().map(step).collect()
+}
+
+/// How each stage stands, in a letter: pending, active, complete, failed, or unknown.
 fn letters(stages: &Stages) -> String {
+    letters_of(&going(stages))
+}
+
+fn letters_of(stages: &[Stage; 5]) -> String {
     let letter = |standing| match standing {
         Standing::Pending => 'p',
         Standing::Active => 'a',
         Standing::Complete => 'c',
         Standing::Failed => 'f',
+        Standing::Unknown => 'u',
     };
-    stages.each().iter().map(|it| letter(it.standing)).collect()
+    stages.iter().map(|it| letter(it.standing)).collect()
+}
+
+/// The stages of an ingest that was read as one that goes on.
+fn going(stages: &Stages) -> [Stage; 5] {
+    stages.each(&IngestState::Running)
 }
 
 #[test]
@@ -268,35 +316,36 @@ fn a_step_of_no_job_is_not_taken_for_the_run_that_goes_on() {
 
 #[test]
 fn they_tell_the_attempt_its_machine_the_batches_and_why_it_failed() {
-    use Told::{AttemptFailed, Batch, Ended, Failed, Queued, Started};
+    use Told::{AttemptFailed, Batch, Created, Ended, Failed, Queued, Started};
     let mut events = vec![
+        Created,
         Queued(J1),
         Started(J1, 1),
         AttemptFailed(J1, 1, "lost"),
         Started(J1, 2),
     ];
-    let [.., processing, _, _] = after(&events).each();
+    let [.., processing, _, _] = going(&after(&events));
     assert_eq!(processing.attempt, Some(2));
     assert_eq!(processing.note.as_deref(), Some("replica-2"));
     assert_eq!(processing.reason.as_deref(), Some("lost"));
     assert!(processing.began.is_some() && processing.ended.is_none());
 
     events.extend([Batch(J1, 0), Batch(J1, 1), Batch(J1, 1)]);
-    let [.., batches, _] = after(&events).each();
+    let [.., batches, _] = going(&after(&events));
     assert_eq!(batches.note.as_deref(), Some("2 batches committed"));
 
     events.extend([
         Failed(J1, "out of tries"),
         Ended(Some(J1), "incomplete", None),
     ]);
-    let [.., processing, batches, ingested] = after(&events).each();
+    let [.., processing, batches, ingested] = going(&after(&events));
     assert_eq!(processing.reason.as_deref(), Some("out of tries"));
     assert_eq!(batches.standing, Standing::Complete);
     assert_eq!(
         ingested.reason.as_deref(),
         Some("The ingest ended incomplete.")
     );
-    let [.., nothing, _, _] = after(&[]).each();
+    let [.., nothing, _, _] = going(&after(&[]));
     assert_eq!(nothing.note.as_deref(), Some("No replica yet"));
 }
 
@@ -402,10 +451,332 @@ fn an_attempt_and_a_batch_with_an_odd_number_are_taken_as_the_signal_flow_takes_
         let retried: Vec<u32> = pressure.latest.iter().map(|it| it.attempt).collect();
         assert_eq!(retried, Vec::from_iter(attempt), "{odd}");
 
-        let stages = after_sent(sent).each();
+        let stages = going(&after_sent(sent));
         assert_eq!(stages[2].standing, Standing::Active, "{odd}");
         assert_eq!(stages[2].attempt, attempt);
         assert_eq!(stages[2].note.as_deref(), Some("replica-7"));
-        assert_eq!(stages[3].note.as_deref(), Some("1 batch committed"));
+        assert_eq!(
+            stages[3].note.as_deref(),
+            Some("At least 1 batch committed")
+        );
+    }
+}
+
+/// The kinds of event of one run, in their order, and all that can be left of them.
+fn subsets(run: &[Told]) -> impl Iterator<Item = Vec<Told>> + '_ {
+    (0..1_u32 << run.len()).map(|left| {
+        let kept = run.iter().enumerate();
+        let kept = kept.filter(|(at, _)| left & (1 << at) != 0);
+        kept.map(|(_, told)| *told).collect()
+    })
+}
+
+/// The read says how it ended, and none of the events that are left says otherwise.
+#[test]
+fn whichever_events_are_left_of_an_ingest_that_is_over_no_stage_waits_or_goes_on() {
+    use Told::{
+        AttemptFailed, Batch, Completed, Created, Ended, Failed, Ingested, Queued, Started,
+    };
+    let begun = [
+        Created,
+        Queued(J1),
+        Started(J1, 1),
+        AttemptFailed(J1, 1, "lost"),
+    ];
+    let begun = [&begun[..], &[Started(J1, 2), Batch(J1, 1), Batch(J1, 2)]].concat();
+    let complete = [&begun[..], &[Completed(J1), Ingested(J1)]].concat();
+    let fails = |outcome| {
+        let ends = [
+            Failed(J1, "no model"),
+            Ended(Some(J1), outcome, Some("no model")),
+        ];
+        [&begun[..], &ends].concat()
+    };
+    let cases = [
+        (IngestState::Completed, complete.clone()),
+        (IngestState::Failed, fails("failed")),
+        (IngestState::Incomplete, fails("incomplete")),
+        (IngestState::Cancelled, fails("cancelled")),
+        // What is left is of a run before, which ended in another way.
+        (IngestState::Completed, fails("failed")),
+        (IngestState::Failed, complete),
+    ];
+    for (read, run) in &cases {
+        for left in subsets(run) {
+            let stages = taken(&left);
+            let each = stages.each(read);
+            let letters = letters_of(&each);
+            let what = format!("{read:?} after {left:?}: {letters}");
+            assert!(!letters.contains(['p', 'a']), "{what}");
+            if *read == IngestState::Completed {
+                assert_eq!(letters, "ccccc", "{what}");
+            }
+            let is_left = |it: fn(&Told) -> bool| left.iter().any(it);
+            let fails = is_left(|it| matches!(it, Failed(..) | Ended(..)));
+            assert!(
+                fails || !letters.contains('f'),
+                "nothing says which failed: {what}"
+            );
+            assert_ne!(each[2].note.as_deref(), Some("No replica yet"), "{what}");
+        }
+    }
+}
+
+/// Of one that goes on, the events are the ones that tell.
+#[test]
+fn whichever_events_are_left_of_an_ingest_that_runs_it_is_not_said_to_be_over() {
+    use Told::{Batch, Created, Queued, Retried, Started};
+    let first = [
+        Created,
+        Queued(J1),
+        Started(J1, 1),
+        Batch(J1, 1),
+        Batch(J1, 2),
+    ];
+    let again = [
+        Retried,
+        Queued(J2),
+        Started(J2, 1),
+        Batch(J2, 1),
+        Batch(J2, 2),
+    ];
+    for run in [first, again] {
+        for left in subsets(&run) {
+            let each = going(&taken(&left));
+            let letters = letters_of(&each);
+            let what = format!("{left:?}: {letters}");
+            assert!(
+                letters.ends_with('p') && !letters.contains(['f', 'u']),
+                "{what}"
+            );
+        }
+    }
+}
+
+/// What can be left of a run: each of the two streams keeps its last events, and lets go of the first. They keep them for
+/// times of their own.
+fn kept(run: &[Told]) -> impl Iterator<Item = Vec<Told>> + '_ {
+    let is_own = |told: &Told| {
+        use Told::{Batch, Created, Ended, Ingested, Retried};
+        matches!(
+            told,
+            Created | Batch(..) | Ingested(_) | Ended(..) | Retried
+        )
+    };
+    let cuts = (0..=run.len()).flat_map(|own| (0..=run.len()).map(move |theirs| (own, theirs)));
+    cuts.map(move |(own, theirs)| {
+        let all = run.iter().enumerate();
+        let left = all.filter(|(at, told)| *at >= if is_own(told) { own } else { theirs });
+        left.map(|(_, told)| *told).collect()
+    })
+}
+
+/// Ingests as they went, from the first event on, with how many batches the last job of each committed in all.
+fn ingests() -> Vec<(IngestState, Vec<Told>, usize)> {
+    use IngestState::{Completed as Complete, Failed as Lost};
+    use Told::{Batch, Completed, Created, Ended, Failed, Ingested, Queued, Retried, Started};
+    let failed = |job| Ended(Some(job), "failed", Some("no space"));
+    let refused = Ended(None, "failed", Some("too large"));
+    let begun = [Queued(J1), Started(J1, 1), Batch(J1, 4), Batch(J1, 7)];
+    let ended = [Completed(J1), Ingested(J1)];
+    let again = [
+        Created,
+        Queued(J1),
+        Started(J1, 1),
+        Batch(J1, 4),
+        failed(J1),
+        Retried,
+    ];
+    vec![
+        (Complete, [&[Created], &begun[..], &ended].concat(), 2),
+        // The item was made over content that was there, after its ingest or while that ran.
+        (Complete, [&begun[..], &ended, &[Created]].concat(), 2),
+        (
+            Complete,
+            [&begun[..3], &[Created], &begun[3..], &ended].concat(),
+            2,
+        ),
+        // The same job goes on after a retry, and what it committed before it stays.
+        (Complete, [&again[..], &[Batch(J1, 7)], &ended].concat(), 2),
+        (Complete, [&again[..], &ended].concat(), 1),
+        (
+            Complete,
+            [
+                &again[..],
+                &[Batch(J1, 7), failed(J1), Retried, Batch(J1, 9)],
+                &ended,
+            ]
+            .concat(),
+            3,
+        ),
+        // Another job commits all of them again.
+        (
+            Complete,
+            [
+                &again[..],
+                &[Queued(J2), Started(J2, 1), Batch(J2, 4), Batch(J2, 7)],
+                &[Completed(J2), Ingested(J2)],
+            ]
+            .concat(),
+            2,
+        ),
+        (
+            Lost,
+            [
+                &again[..],
+                &[Queued(J2), Failed(J2, "no model"), failed(J2)],
+            ]
+            .concat(),
+            0,
+        ),
+        (
+            Lost,
+            vec![
+                Created,
+                Queued(J1),
+                Started(J1, 1),
+                Failed(J1, "no model"),
+                failed(J1),
+            ],
+            0,
+        ),
+        (
+            Lost,
+            vec![Queued(J1), Failed(J1, "no model"), failed(J1), Created],
+            0,
+        ),
+        (Lost, vec![Created, refused], 0),
+        (Lost, vec![Created, refused, Retried, refused], 0),
+    ]
+}
+
+/// The service keeps its own events for a week, and Bunrei's of the job for longer. What is said of the batches is held
+/// against what the whole ingest did, and never against what the events that are left seem to say.
+#[test]
+fn whatever_is_left_the_batches_are_never_told_as_fewer_than_there_were() {
+    for (read, run, batches) in ingests() {
+        let whole = taken(&run).each(&read)[3].note.clone();
+        // Nothing can have gone before the item's making where that is the first of all.
+        if matches!(run[0], Told::Created) {
+            let words = whole.as_deref().unwrap_or_default().split(' ').next();
+            let expected = [batches.to_string(), "No".to_owned()];
+            assert_eq!(
+                words,
+                Some(&*expected[usize::from(batches == 0)]),
+                "{run:?}"
+            );
+        }
+        for left in kept(&run) {
+            let each = taken(&left).each(&read);
+            let what = format!(
+                "{batches} in {run:?}, of which {left:?} is left: {:?}",
+                each[3]
+            );
+            let is_end_left = left
+                .iter()
+                .any(|it| matches!(it, Told::Ingested(_) | Told::Ended(..)));
+            let words: Vec<&str> = each[3]
+                .note
+                .as_deref()
+                .unwrap_or_default()
+                .split(' ')
+                .collect();
+            match words[..] {
+                [""] => assert!(each[3].is_unkept, "it is silent: {what}"),
+                ["No", ..] => assert!(batches == 0 && is_end_left, "{what}"),
+                ["At", "least", count, ..] => {
+                    let count: usize = count.parse().unwrap();
+                    assert!(count > 0 && count <= batches, "{what}");
+                }
+                [count, ..] => assert_eq!(count, batches.to_string(), "{what}"),
+                [] => unreachable!(),
+            }
+            // Nothing that is gone is left out without a word. One that was refused has no job, and lacks none.
+            let is_all =
+                left.len() == run.len() || matches!(run.last(), Some(Told::Ended(None, ..)));
+            for stage in &each {
+                let is_told = stage.ended.or(stage.began).is_some() || stage.note.is_some();
+                assert!(is_told || stage.is_unkept || is_all, "{what}: {stage:?}");
+            }
+        }
+    }
+}
+
+/// While it runs, nobody says that there are none, and a count says that there may have been more unless it is of all.
+#[test]
+fn the_batches_of_an_ingest_that_runs_are_counted_as_the_whole_only_where_it_is() {
+    for (_, run, _) in ingests() {
+        for ends in 0..run.len() {
+            let so_far = &run[..ends];
+            let done = |job| {
+                let own = so_far
+                    .iter()
+                    .filter(|it| matches!(it, Told::Batch(own, _) if *own == job));
+                own.count()
+            };
+            let batches = if so_far.iter().any(|it| matches!(it, Told::Queued(J2))) {
+                done(J2)
+            } else {
+                done(J1)
+            };
+            for left in kept(so_far) {
+                let stage = &going(&taken(&left))[3];
+                let what = format!("{batches} in {so_far:?}, of which {left:?} is left: {stage:?}");
+                let Some(note) = &stage.note else { continue };
+                let is_end_left = left
+                    .iter()
+                    .any(|it| matches!(it, Told::Ingested(_) | Told::Ended(..)));
+                match note.split(' ').collect::<Vec<_>>()[..] {
+                    ["No", ..] => assert!(batches == 0 && is_end_left, "{what}"),
+                    ["At", "least", count, ..] => {
+                        assert!(count.parse::<usize>().unwrap() <= batches, "{what}");
+                    }
+                    [count, ..] => assert_eq!(count, batches.to_string(), "{what}"),
+                    [] => unreachable!(),
+                }
+            }
+        }
+    }
+}
+
+/// An item that was made this week over content that was ingested long ago: Bunrei's events of the job, and its own making.
+#[test]
+fn an_item_over_content_that_was_ingested_long_ago_is_not_said_to_have_no_batches() {
+    use Told::{Completed, Created, Queued, Started};
+    let left = [Queued(J1), Started(J1, 1), Completed(J1), Created];
+    let [.., batches, _] = after(&left).each(&IngestState::Completed);
+    assert_eq!((batches.note.as_deref(), batches.is_unkept), (None, true));
+}
+
+/// The answer to a person's own retry comes, and the event of it, in either order. Where the same job goes on, what it had
+/// committed counts whichever was first.
+#[test]
+fn a_retry_that_is_told_of_twice_keeps_what_its_job_had_committed() {
+    use Told::{Batch, Created, Ended, Ingested, Queued};
+    let first = [
+        Created,
+        Queued(J1),
+        Batch(J1, 4),
+        Ended(Some(J1), "failed", None),
+    ];
+    for answer_comes_first in [true, false] {
+        let mut stages = taken(&first);
+        let mut told = [Told::Retried, Ingested(J1)]
+            .into_iter()
+            .map(|it| steps(&[it]).remove(0));
+        if answer_comes_first {
+            stages.start_over();
+        }
+        stages.take(told.next().unwrap());
+        if !answer_comes_first {
+            stages.start_over();
+        }
+        stages.take(told.next().unwrap());
+        let [.., batches, _] = stages.each(&IngestState::Completed);
+        assert_eq!(
+            batches.note.as_deref(),
+            Some("1 batch committed"),
+            "{answer_comes_first}"
+        );
     }
 }

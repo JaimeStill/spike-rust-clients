@@ -135,8 +135,13 @@ fn service(request: &Request) -> Option<Answer> {
             let way: Vec<_> = way.map(|it| serde_json::from_str(&it).unwrap()).collect();
             Answer::Path(Ok(Path::try_from(way).unwrap()))
         }
-        Request::Path(_) => {
-            let way = [answers::root(), context(SHARE, ROOT, "share")];
+        Request::Path(id) => {
+            let way = if *id == context_of(ALIKE) {
+                context(&numbered(ALIKE), ROOT, "shared")
+            } else {
+                context(SHARE, ROOT, "share")
+            };
+            let way = [answers::root(), way];
             let way = way.map(|it| serde_json::from_str(&it).unwrap());
             Answer::Path(Ok(Path::try_from(way.to_vec()).unwrap()))
         }
@@ -147,6 +152,8 @@ fn service(request: &Request) -> Option<Answer> {
 /// A context whose name can't be read, and one whose name isn't answered.
 const GONE: u32 = 8;
 const SLOW: u32 = 7;
+/// One beside the session's context, whose name begins as that one's.
+const ALIKE: u32 = 9;
 /// One whose path is longer than a window, and how many are over it.
 const DEEP: (u32, u32) = (6, 60);
 
@@ -1283,17 +1290,26 @@ fn what_was_chosen_is_said_by_the_button_that_sends_it() {
     );
 }
 
-/// The arguments stay as the model wrote them, and what the client knows of an id stands apart.
+/// The arguments stay as the model wrote them, and what the client knows of an id stands apart: also that it lies outside the
+/// context of the session, or that this isn't known.
 #[test]
-fn a_target_is_said_by_its_name_beside_the_id_that_the_model_wrote() {
-    let other = [GONE, SLOW].map(numbered);
+fn a_target_is_said_by_its_name_and_where_it_lies_beside_the_id_that_the_model_wrote() {
+    let (other, outside) = ([GONE, SLOW].map(numbered), numbered(ALIKE));
     for (id, said) in [
         (SHARE, "target: share"),
+        (&*outside, "target: shared, outside share"),
         (
             &*other[0],
-            "target: a context that is gone, or whose name can't be read",
+            "target: a context that is gone, or whose name can't be read. Whether it is outside share isn't known.",
         ),
-        (&*other[1], "target: a context whose name is being read"),
+        (
+            &*other[1],
+            "target: a context whose name is being read. Whether it is outside share isn't known.",
+        ),
+        (
+            "share/psyops",
+            "target: what it names is no context's id. Whether it is outside share isn't known.",
+        ),
     ] {
         let given = format!(r#"{{"target":"{id}"}}"#);
         keeps(&Held {
@@ -1306,6 +1322,10 @@ fn a_target_is_said_by_its_name_beside_the_id_that_the_model_wrote() {
         assert_eq!(all, format!("{said}\n{whole}"));
         assert!(says(&window, said));
         assert_eq!(text_with(&window, id).unwrap().text, whole);
+        // Who comes to the choice alone is told it too.
+        let verdict = Id::View(InView::Verdict(call(&window, 31)));
+        let about = window.app().page().find(&verdict).unwrap().about;
+        assert_eq!(about.as_deref(), Some(said));
     }
 }
 
