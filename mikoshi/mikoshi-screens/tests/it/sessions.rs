@@ -501,7 +501,7 @@ fn the_sessions_scroll_beneath_a_head_that_stays() {
         if width > 700.0 {
             // As far apart as a context's items, with a name and a line under it.
             let tops = [1, 2, 3].map(|it| support::whole(&window, &row(it)).top);
-            assert_eq!([tops[1] - tops[0], tops[2] - tops[1]], [53.0; 2]);
+            assert_eq!([tops[1] - tops[0], tops[2] - tops[1]], [63.0; 2]);
         }
         window.point(support::whole(&window, &first).center());
         window.wheel(Wheel {

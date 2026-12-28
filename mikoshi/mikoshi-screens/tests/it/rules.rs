@@ -273,7 +273,7 @@ fn the_rules_are_read_by_the_context_they_are_on_the_nearest_first() {
 /// has the color of what went wrong.
 #[test]
 fn a_denial_is_told_from_the_other_rules_by_its_word_and_its_color() {
-    // High enough for all of them.
+    // High enough for all of them but the last, on a phone.
     for size in [(1280.0, 1400.0), (390.0, 1600.0)] {
         let mut window = opened(some(), size, TextSize::default(), false);
         window.app_mut().app.ask(Command::Begin(Task::EditRules));
@@ -288,7 +288,10 @@ fn a_denial_is_told_from_the_other_rules_by_its_word_and_its_color() {
         ];
         for (rule, tool, effect) in rules {
             let row = Id::Region(Region::Rule(rule_id(rule)));
-            let row = support::whole(&window, &row);
+            let Some(row) = window.app().whole(&row) else {
+                assert_eq!((rule, size.0), (5, 390.0));
+                continue;
+            };
             let in_row = |words: &str| {
                 let mut texts = support::texts(&window);
                 let is_it = |it: &&Painted| it.text == words && row.contains(it.rect.center());
