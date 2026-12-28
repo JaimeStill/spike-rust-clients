@@ -341,6 +341,8 @@ impl State {
                 let saves = self.saving(item);
                 self.button(format!("Download {}", item.name), saves)
             }
+            // Where this system opens none at all, nothing speaks of it.
+            InView::OpenCopy if !self.opens_any() => return None,
             InView::OpenCopy => {
                 let open = Command::OpenCopy(item.id);
                 match self.opens(item.id) {

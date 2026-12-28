@@ -17,6 +17,7 @@ use mikoshi_state::request::{Answer as Read, Heard, Listen, Request, Source};
 use mikoshi_state::settings::TextSize;
 use native_contract::{Driver, WITHIN};
 use native_core::error::Error as ServiceError;
+use native_frame::App as _;
 use native_interface::{Key, Modifiers};
 use native_surface::Rect;
 use std::fs::File;
@@ -24,11 +25,11 @@ use std::fs::File;
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
 const SIZE: u64 = 48_228_201;
 const OPEN: Id = Id::View(InView::OpenCopy);
-const SAVE: Id = Id::View(InView::Save);
 const CARD: Id = Id::Region(Region::Card);
 const COPIED: Id = Id::Region(Region::Copied);
 const SIZES: [(f32, f32); 3] = [(1280.0, 720.0), (390.0, 844.0), (320.0, 844.0)];
-const BEFORE: &str = "Opens a copy in another program. Changes there don't come back to Mikoshi.";
+const BEFORE: &str = "It opens in another program. Changes there don't come back to Mikoshi.";
+const WHY: &str = "Mikoshi opens no files of this kind, since they may do more than show something. Download it to open it yourself.";
 const OPENED: &str = "Your system took the copy. Changes there don't come back to Mikoshi.";
 
 /// The files, each by its name and its type.
@@ -119,30 +120,47 @@ fn handed(answer: Answer, changed: &[&str]) -> Heard {
 }
 
 fn press(window: &mut Window) {
-    support::go_to(window, &OPEN);
-    window.click(support::whole(window, &OPEN).center());
+    support::act(window, &OPEN, "Open a copy");
 }
 
-/// The card, a picture and a PDF offer it, in every window and size of letters. What may not be opened says nothing of it.
+/// Whether the button says this, or the menu has it.
+fn offers(window: &Window, word: &str) -> bool {
+    let (shown, menu) = support::actions(window);
+    menu.iter().any(|it| it.0 == word) || (shown.contains(&OPEN) && says(window, word))
+}
+
+/// Every file has the same actions in the same order, in every window and size of letters. Of what may not be opened it is said
+/// why, and nothing stands beneath them before one is used.
 #[test]
-fn a_copy_is_offered_of_what_another_program_may_open_and_of_nothing_else() {
+fn every_file_has_the_same_actions_and_says_why_it_may_not_be_opened() {
     for size in SIZES {
         for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
-            for file in [WORD, PICTURE, PAPER] {
+            let mut forms = Vec::new();
+            for file in [WORD, PICTURE, PAPER, LOG, TEXT] {
                 let case = format!("{size:?}, {text:?}, {file:?}");
                 let mut window = opened(file, size, text);
-                support::go_to(&mut window, &OPEN);
-                let told = support::words(&window, Region::Copied);
-                assert_eq!(told.as_deref(), Some(BEFORE), "{case}");
-                assert!(says(&window, "Open a copy"), "{case}");
-                assert!(says(&window, BEFORE), "{case}");
+                let (shown, menu) = support::actions(&window);
+                let own = window.app().page().find(&OPEN);
+                let mut why = own.and_then(|it| it.refused);
+                let hidden = menu.iter().find(|it| it.0 == "Open a copy");
+                why = why.or(hidden.and_then(|it| it.1.clone()));
+                let may = [WORD, PICTURE, PAPER].contains(&file);
+                assert_eq!(why.as_deref(), (!may).then_some(WHY), "{case}");
+                assert!(support::is_gone(&window, &COPIED), "{case}");
                 support::apart(&window, &case);
-                support::whole(&window, &OPEN);
+                for id in &shown {
+                    support::whole(&window, id);
+                }
+                if shown.contains(&OPEN) {
+                    support::go_to(&mut window, &OPEN);
+                    let told = support::heard(&window, &OPEN).unwrap().description;
+                    assert!(told.unwrap().contains(if may { BEFORE } else { WHY }));
+                }
+                let menu: Vec<_> = menu.into_iter().map(|(name, _)| name).collect();
+                forms.push((shown, menu));
             }
-            for file in [LOG, TEXT] {
-                let window = opened(file, size, text);
-                assert!(!says(&window, "Open a copy") && !says(&window, BEFORE));
-            }
+            forms.dedup();
+            assert_eq!(forms.len(), 1, "{size:?}, {text:?}: {forms:?}");
         }
     }
 }
@@ -165,100 +183,53 @@ fn a_system_that_opens_nothing_is_offered_none() {
     }
 }
 
-/// It stands beside what opens the stages, over its line of words, wherever both have room.
+/// From the press to the system's answer the actions stay where they are, though the words of one change and a line comes beneath
+/// them, at the side that the person pressed.
 #[test]
-fn over_a_picture_and_pages_it_is_in_the_row_of_the_stages() {
-    for size in &SIZES[..2] {
-        for file in [PICTURE, PAPER] {
-            let window = opened(file, *size, TextSize::default());
-            let of = |id: &Id| support::whole(&window, id);
-            let (stages, own) = (of(&Id::View(InView::Stages)), of(&OPEN));
-            assert_eq!(
-                (stages.top, stages.bottom),
-                (own.top, own.bottom),
-                "{size:?}"
-            );
-            assert!(own.left > stages.right);
-            let words = of(&COPIED);
-            assert!(words.left == stages.left && words.top > stages.bottom);
-        }
-    }
-}
-
-/// From the press to the system's answer the button, the download beside it and the card stay as they are, and what is said is
-/// where it was. Beneath a card's facts there is nothing else, so nothing else can move.
-#[test]
-fn nothing_moves_as_a_copy_is_fetched_and_handed_over() {
+fn no_action_moves_as_a_copy_is_fetched_and_handed_over() {
     for size in SIZES {
         for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
             for file in [WORD, PICTURE, PAPER] {
                 let case = format!("{size:?}, {text:?}, {file:?}");
                 let mut window = opened(file, size, text);
-                support::go_to(&mut window, &OPEN);
-                // The button's words change, and with them how wide it is. What stands under a pointer at its middle stays it.
                 let places = |window: &Window| -> Vec<Rect> {
-                    let own = support::extent(window, &OPEN);
-                    let line = Rect::new(0.0, own.top, 0.0, own.bottom);
-                    let words = Rect::sized(support::extent(window, &COPIED).corner(), 0.0, 0.0);
-                    let others = [
-                        &CARD,
-                        &SAVE,
-                        &Id::Region(Region::Pages),
-                        &Id::Region(Region::Picture),
-                    ];
-                    let others = others.map(|id| window.app().extent(id));
-                    [line, words]
-                        .into_iter()
-                        .chain(others.into_iter().flatten())
-                        .collect()
+                    let shown = support::actions(window).0.into_iter();
+                    let shown = shown.chain(window.app().page().find(&Id::More).map(|_| Id::More));
+                    shown.map(|id| support::extent(window, &id)).collect()
                 };
                 let before = places(&window);
-                let at = support::whole(&window, &OPEN).center();
-                window.click(at);
-                for (heard, name, more) in [
+                assert!(before.len() > 1, "{case}");
+                press(&mut window);
+                for (heard, more) in [
                     (
                         Step::Fetched(9_000),
-                        "Stop opening",
                         "Fetching a copy: 9\u{a0}kB of 48.2\u{a0}MB.",
                     ),
                     (
                         Step::Fetched(18_100_000),
-                        "Stop opening",
                         "Fetching a copy: 18.1\u{a0}MB of 48.2\u{a0}MB.",
                     ),
                     (
                         Step::Handed,
-                        "Stop opening",
                         "Your system has it now, and may ask which program opens it.",
                     ),
                 ] {
                     hear(&mut window, Heard::Copy(heard));
-                    assert!(says(&window, name) && says(&window, more), "{case}: {more}");
+                    assert!(offers(&window, "Stop opening"), "{case}: {more}");
+                    assert!(says(&window, more), "{case}: {more}");
                     assert_eq!(places(&window), before, "{case}: {more}");
-                    assert!(
-                        support::extent(&window, &OPEN).contains(at),
-                        "{case}: {more}"
-                    );
+                    let told = support::extent(&window, &COPIED);
+                    let last = before.last().unwrap();
+                    assert!(told.top >= last.bottom, "{case}: {told:?} under {last:?}");
+                    assert!((told.right - last.right).abs() < 1.0, "{case}: {told:?}");
                 }
                 hear(&mut window, handed(Answer::Opened, &[]));
-                assert!(
-                    says(&window, "Open again") && says(&window, OPENED),
-                    "{case}"
-                );
+                assert!(offers(&window, "Open again"), "{case}");
+                assert!(says(&window, OPENED), "{case}");
                 assert_eq!(places(&window), before, "{case}: taken");
                 support::apart(&window, &case);
             }
         }
-    }
-}
-
-/// What is said beneath a picture's facts and over the pages takes one line in a wide window.
-#[test]
-fn over_a_picture_and_pages_it_says_one_line_in_a_wide_window() {
-    for file in [PICTURE, PAPER] {
-        let window = opened(file, SIZES[0], TextSize::default());
-        let words = support::extent(&window, &COPIED);
-        assert!(words.height() < 24.0, "{file:?}: {words:?}");
     }
 }
 

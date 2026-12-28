@@ -725,6 +725,68 @@ fn what_cannot_be_done_on_a_context_says_why() {
     assert_eq!(usable(&query), [false, true, true, true, true]);
 }
 
+/// The same five in the same order at every width, all in sight or the last ones in a menu, and each is done from there by the
+/// keyboard. What a dialog was opened from has the focus again as that is closed.
+#[test]
+fn what_can_be_done_with_a_context_is_done_by_the_keyboard_at_every_width() {
+    let all = [
+        (Task::CreateContext, "New context"),
+        (Task::RenameContext, "Rename"),
+        (Task::MoveContext, "Move"),
+        (Task::EditRules, "Tool rules"),
+        (Task::DeleteContext, "Delete"),
+    ];
+    let path = format!("/contexts/{}", numbered(SHARE));
+    let mut menus = 0;
+    for width in [1280.0, 900.0, 640.0, 390.0, 320.0] {
+        for text in [TextSize::default(), TextSize::Largest] {
+            let case = format!("{width}, {text:?}");
+            let mut window = opened(&path, (width, 720.0), text);
+            let (shown, menu) = support::actions(&window);
+            let first = Id::View(InView::Begin(Task::CreateContext));
+            assert_eq!(
+                shown.first(),
+                Some(&first),
+                "{case}: the main one is hidden"
+            );
+            assert_ne!(menu.len(), 1, "{case}");
+            menus += usize::from(!menu.is_empty());
+            for (at, (task, word)) in all.into_iter().enumerate() {
+                let id = Id::View(InView::Begin(task));
+                let from = match shown.get(at) {
+                    Some(own) => {
+                        assert_eq!(*own, id, "{case}");
+                        support::whole(&window, own);
+                        id.clone()
+                    }
+                    None => {
+                        assert_eq!(menu[at - shown.len()], (word.to_owned(), None), "{case}");
+                        Id::More
+                    }
+                };
+                support::act(&mut window, &id, word);
+                assert!(state(&window).dialog().is_some(), "{case}: {word}");
+                press(&mut window, Key::Escape);
+                rest(&mut window);
+                assert!(state(&window).dialog().is_none(), "{case}: {word}");
+                assert_eq!(window.app().focus(), Some(&from), "{case}: {word}");
+            }
+            support::apart(&window, &case);
+        }
+    }
+    assert!((3..10).contains(&menus), "{menus}");
+}
+
+/// A window that becomes narrower while an action has the focus takes that to the menu that the action is in now.
+#[test]
+fn the_focus_stays_among_the_actions_as_the_window_becomes_narrow() {
+    let mut window = at(SHARE);
+    go_to(&mut window, &Id::View(InView::Begin(Task::DeleteContext)));
+    window.resize((390.0, 720.0));
+    rest(&mut window);
+    assert_eq!(window.app().focus(), Some(&Id::More));
+}
+
 /// The answer to what a person asked in a dialog closes it whenever it comes, also as a letter they type on is taken over,
 /// when the frame has drawn the field already. The window panics where an accessibility tool is sent what isn't a whole tree,
 /// as the system's library ends the program.

@@ -386,6 +386,37 @@ fn a_chat_is_deleted_after_what_goes_with_it_is_said() {
     }
 }
 
+/// What can be done with a chat stands beside its name, in the same order at every width, and what can't be done now says why.
+#[test]
+fn a_chat_s_actions_stand_beside_its_name_and_say_why_one_cant_be_done() {
+    for size in SIZES {
+        for text in [TextSize::default(), largest()] {
+            let case = format!("{size:?}, {text:?}");
+            let mut window = chatting(size, text);
+            let (shown, menu) = support::actions(&window);
+            let own = [InView::Citations, InView::Answers, InView::Delete].map(Id::View);
+            assert_eq!(shown[..], own[..shown.len()], "{case}");
+            assert_eq!(shown.len() + menu.len(), own.len(), "{case}");
+            let page = window.app().page();
+            let why = |id: &Id, word: &str| {
+                let hidden = menu.iter().find(|it| it.0 == word);
+                let own = page.find(id).map(|it| it.refused);
+                own.unwrap_or_else(|| hidden.unwrap().1.clone())
+            };
+            let none = "Nothing here cites a source yet.";
+            assert_eq!(why(&own[0], "Citations").as_deref(), Some(none), "{case}");
+            assert_eq!(why(&own[1], "Answers"), None, "{case}");
+            assert_eq!(why(&own[2], "Delete"), None, "{case}");
+            drop(page);
+            let head = Id::View(InView::Top);
+            assert!(support::extent(&window, &head).right > 0.0, "{case}");
+            support::act(&mut window, &own[2], "Delete");
+            let subject = support::words(&window, Region::Subject).unwrap();
+            assert_eq!(subject, "Delete the chat?", "{case}");
+        }
+    }
+}
+
 /// The origin of an analysis, with these over what all have.
 fn origin(own: Value) -> Value {
     let cited: Value = serde_json::from_str(&occurrence(PDF, "extraction")).unwrap();

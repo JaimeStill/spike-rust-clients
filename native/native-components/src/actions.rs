@@ -46,6 +46,8 @@ pub struct Actions<I> {
     worded: Vec<f32>,
     plain: (f32, f32),
     form: Form,
+    /// Whether the first is what most people come for, and looks so.
+    has_main: bool,
 }
 
 /// Which of the actions show, the first ones, and which of those have their words, the first of them again.
@@ -87,6 +89,7 @@ impl<I> Default for Actions<I> {
                 shown: 0,
                 worded: 0,
             },
+            has_main: false,
         }
     }
 }
@@ -113,6 +116,7 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
                 shown: 0,
                 worded: 0,
             },
+            has_main: always > 0,
             all,
         };
         let room = width - theme.em(NAME) - gaps(theme).0;
@@ -192,6 +196,8 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
         let word = (at < self.form.worded).then_some(action.name.as_str());
         let look = if action.destroys {
             Look::Grave
+        } else if at == 0 && self.has_main {
+            Look::Primary
         } else {
             Look::Plain
         };
