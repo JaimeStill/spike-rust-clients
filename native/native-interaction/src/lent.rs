@@ -1,6 +1,5 @@
 //! What a frame is shown by: what whoever shows it may ask, before anything of it is known.
 
-use super::Interaction;
 use super::focus::Landing;
 use super::places::Part;
 use super::pressing::Pressing;
@@ -9,6 +8,7 @@ use super::scroll::Stroke;
 use super::select::Offer;
 use super::telling::ToldIn;
 use super::typed::begins_line;
+use super::{Declared, Interaction};
 use native_interface::aria::{Node, NodeId, Role};
 use native_interface::{Control, Kind, node_id};
 use native_surface::{Doing, Drag, Event, Point, Rect};
@@ -289,10 +289,11 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
     }
 
     /// How much of the page's other controls a place would cover, as they were shown so far. Those in lists don't count: a
-    /// link in a text has a line of the text above it and below.
+    /// link in a text has a line of the text above it and below. Nor do those that a dialog lies over, which nobody can press.
     pub fn covers(&self, scene: &Scene<I>, id: &I, place: Rect) -> f32 {
         let others = self.own.controls.iter();
-        let others = others.filter(|it| it.id != *id && it.control.takes_focus());
+        let is_there = |it: &&Declared<I>| !it.is_covered && it.control.takes_focus();
+        let others = others.filter(|it| it.id != *id).filter(is_there);
         let is_other = |it: &I| others.clone().any(|own| own.id == *it);
         scene.places.covered_by(place, is_other)
     }

@@ -122,10 +122,17 @@ fn press(window: &mut Window) {
     support::act(window, &OPEN, "Open a copy");
 }
 
-/// Whether the button says this, or the menu has it.
+/// Whether one of a file's actions is this now, in the bar, where it may have no room for its word, or in the menu.
 fn offers(window: &Window, word: &str) -> bool {
     let (shown, menu) = support::actions(window);
-    menu.iter().any(|it| it.0 == word) || (shown.contains(&OPEN) && says(window, word))
+    let is_named = |id| {
+        window
+            .app()
+            .page()
+            .find(&id)
+            .is_some_and(|it| it.name.starts_with(word))
+    };
+    menu.iter().any(|it| it.0 == word) || (shown.contains(&OPEN) && is_named(OPEN))
 }
 
 /// Every file has the same actions in the same order, in every window and size of letters. Of what may not be opened it is said
