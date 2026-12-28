@@ -9,7 +9,7 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::Address;
 use mikoshi_state::focus::{Focus, InView};
-use native_components::{Asks, Row, Theme, Tone};
+use native_components::{Asks, Row, Theme, Tone, in_lines, row_inset};
 use native_surface::{Job, Point, Rect};
 use native_view::{Page, Ui, width_inside};
 use std::rc::Rc;
@@ -99,26 +99,34 @@ impl<F: Feed> Screen<F> {
         }
         top += space.m;
         let words = title(ui, &Id::Region(Region::Sessions));
-        let height = words.height;
+        let (wide, height) = (words.width, words.height);
         placed.says(ui, Region::Sessions, Point::new(0.0, top), words);
+        let title = Rect::sized(Point::new(0.0, top), wide, height);
         top += height + space.xs;
-        // As high with nothing to say, so that the list stays where it is while it is read again.
         let quiet = theme.reading(theme.muted);
         let line = quiet.line;
         // Why they can't be listed shows instead of how that stands.
-        let (region, words) = match failed(ui, theme, Region::Unlisted, width) {
-            Some(why) => (Region::Unlisted, why),
-            None => {
-                let standing = ui.control(&Id::Region(Region::Standing));
-                let mut job = Job::new(standing.map_or("", |it| it.name.as_str()), quiet);
+        if let Some(why) = failed(ui, theme, Region::Unlisted, width) {
+            let at = Point::new(0.0, top);
+            top += why.height + space.xs2;
+            placed.says(ui, Region::Unlisted, at, why);
+        } else if let Some(standing) = ui.control(&Id::Region(Region::Standing)) {
+            let said = standing.name.clone();
+            if tools.iter().any(is_row) {
+                // Beside the heading, so that the list stays where it is while it is read again.
+                let from = title.right + space.xs;
+                let (words, _) = in_lines(ui, &said, (quiet, (width - from).max(1.0)), 1);
+                let down = title.top + ((title.height() - words.height) / 2.0).round();
+                placed.says(ui, Region::Standing, Point::new(from, down), words);
+            } else {
+                let mut job = Job::new(&said, quiet);
                 job.width = width;
-                (Region::Standing, ui.backend.lay(job))
+                let words = ui.backend.lay(job);
+                let at = Point::new(0.0, top);
+                top += words.height + space.xs2;
+                placed.says(ui, Region::Standing, at, words);
             }
-        };
-        let height = words.height.max(line);
-        let at = Point::new(0.0, top);
-        placed.says(ui, region, at, words);
-        top += height + space.xs2;
+        }
         let (rows, tools): (Vec<_>, Vec<_>) = tools.into_iter().partition(is_row);
         for id in tools.into_iter().filter(|id| *id != Id::View(InView::Top)) {
             top = self.put_under(ui, theme, id, (top, width), &mut placed);
@@ -127,14 +135,13 @@ impl<F: Feed> Screen<F> {
             // From one edge of the view to the other, beside the scroll bar.
             let margin = self.margin();
             let whole = width + 2.0 * margin;
-            let across = width_inside(whole);
             let mut listed = Placed::default();
             let mut end = 0.0;
             for id in rows {
                 end = if matches!(id, Id::View(InView::Session(_))) {
-                    self.session_row(ui, theme, id, (end, across), &mut listed)
+                    self.session_row(ui, theme, id, (end, whole), &mut listed)
                 } else {
-                    self.more_row(ui, theme, id, (end, across), &mut listed)
+                    self.more_row(ui, theme, id, (end, whole), &mut listed)
                 };
             }
             listed.bottom = end;
@@ -216,10 +223,11 @@ impl<F: Feed> Screen<F> {
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
         (id, row): (Id, Row),
-        (top, width): (f32, f32),
+        (top, whole): (f32, f32),
         placed: &mut Placed,
     ) -> f32 {
-        let around = (self.margin(), theme.space.xs2);
+        let around = row_inset(theme, (whole, self.margin()));
+        let width = width_inside(whole);
         let row = row.lay(ui.backend, theme, width, around);
         let place = Rect::sized(Point::new(0.0, top), width, row.height);
         placed.rows.push((id, place, row));

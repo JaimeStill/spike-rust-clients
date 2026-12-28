@@ -62,7 +62,7 @@ pub use pieces::Each;
 pub use player::{InPlayer, Player, PlayerAct, PlayerBar};
 pub use preview::{preview, preview_height};
 pub use progress::{progress, progress_height};
-pub use row::{Asks, Row, RowLaid, Tone, row_back, row_ring};
+pub use row::{Asks, Row, RowLaid, Tone, row_back, row_inset, row_ring};
 pub use said::said;
 pub use select::{Label, select, select_height, select_size, select_width};
 pub use slider::{slider, slider_height};

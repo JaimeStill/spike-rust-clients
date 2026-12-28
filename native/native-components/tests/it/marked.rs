@@ -9,7 +9,7 @@ use native_frame::App;
 use native_interface::aria::Role;
 use native_interface::{Control, Many};
 use native_surface::{Backend, Rect};
-use native_view::{Page, Ui};
+use native_view::{Page, Ui, width_inside};
 use std::ops::Range;
 
 on_each_backend!(
@@ -240,7 +240,10 @@ fn what_sets_a_row_apart_stands_at_its_end_or_under_a_name_that_needs_the_room<D
         assert_eq!(mark.left >= own.right, is_beside, "{told}");
         assert_eq!(mark.top >= own.bottom, !is_beside, "{told}");
         if is_beside {
-            assert!((mark.right - (width - INSET)).abs() <= 1.0, "{told}");
+            // It is off the edge as the name is, or a little further where the scroll bar would touch it.
+            let off = width - mark.right;
+            let least = width - width_inside(width) + usual(false).space.xs3 - 1.0;
+            assert!(off >= least && off <= INSET + 4.0, "{told}");
         }
         assert!(more.top >= own.bottom.max(mark.bottom) - 1.0, "{told}");
         let row = window.app().extent(&0).unwrap();

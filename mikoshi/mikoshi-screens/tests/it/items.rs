@@ -712,7 +712,11 @@ fn an_address_where_nothing_lives_says_so_and_has_a_way_out() {
 #[test]
 fn a_context_is_named_once_over_what_it_holds() {
     let psyops = "00000000-0000-0000-0000-000000000002";
-    for (part, heading) in [("", "Items"), ("/chat", "Chat"), ("/search?q=ghost", "Search")] {
+    for (part, heading) in [
+        ("", "Items"),
+        ("/chat", "Chat"),
+        ("/search?q=ghost", "Search"),
+    ] {
         // Put away in a wide window, the tree says nothing either.
         for (width, has_tree) in [(1280.0, true), (1280.0, false), (390.0, false)] {
             let path = format!("/contexts/{psyops}{part}");

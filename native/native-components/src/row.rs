@@ -7,7 +7,7 @@
 use crate::{Marked, Theme};
 use native_interface::{Control, Kind};
 use native_surface::{Backend, Job, Laid, Point, Rect, Style};
-use native_view::Ui;
+use native_view::{Ui, width_inside};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -167,6 +167,13 @@ pub struct RowLaid {
     pub height: f32,
     /// Whether a person can do something with it.
     does: bool,
+}
+
+/// How far a row's words keep from its left and its right, in a list this wide whose words keep `inset` off its edges, where a
+/// row has the width beside the scroll bar. The bar's room is part of what they keep at the right, and they never touch it.
+pub fn row_inset(theme: &Theme, (whole, inset): (f32, f32)) -> (f32, f32) {
+    let bar = whole - width_inside(whole);
+    (inset, (inset - bar).max(theme.space.xs3))
 }
 
 impl RowLaid {

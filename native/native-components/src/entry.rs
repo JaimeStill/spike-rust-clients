@@ -1,6 +1,6 @@
 //! A list of things, each a [row](crate::Row) that opens it.
 
-use crate::{Row, RowLaid, Theme, Tone, look};
+use crate::{Row, RowLaid, Theme, Tone, look, row_inset};
 use native_interface::Many;
 use native_surface::{Backend, Rect};
 use native_view::{List, Look, Page, Painter, Ui, width_inside};
@@ -99,9 +99,8 @@ impl<I: Clone + PartialEq + Hash, C, E: Entries<I, C>> Painter<I> for Drawer<'_,
     fn lay(&self, backend: &mut dyn Backend, index: usize) -> (Rc<RowLaid>, f32) {
         let row = self.entries.entry(index);
         let row = row.unwrap_or_else(|why| Row::of(Tone::Note, why));
-        // The bar's room is part of what they keep off the right edge.
-        let right = (self.inset - (self.whole - self.width)).max(0.0);
-        let laid = row.lay(backend, self.theme, self.width, (self.inset, right));
+        let inset = row_inset(self.theme, (self.whole, self.inset));
+        let laid = row.lay(backend, self.theme, self.width, inset);
         let height = laid.height;
         (Rc::new(laid), height)
     }
