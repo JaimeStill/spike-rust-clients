@@ -419,7 +419,7 @@ impl<'a> Life<'a> {
     /// The context that what is to be deleted is in, or shows in, and what it is called.
     fn is_in(&self) -> Option<(ContextId, String)> {
         let truth = self.truth()?;
-        let (name, _) = truth.strip_prefix("Delete ")?.split_once('?')?;
+        let name = name_in(&truth)?;
         let parent = match self.of {
             Of::Item => context(SHARE),
             _ => {
@@ -569,18 +569,26 @@ impl<'a> Life<'a> {
             assert_eq!(self.truth(), None, "{told:?}: {trail:?}");
             assert_eq!(self.asked(), None, "{trail:?}");
             self.is_unknown = false;
-            // Whichever news came first, it is said by its name, and what it was in shows.
+            // Whichever news came first, it is said by its name, and what it was in shows. Where it was moved again and that
+            // wasn't read before it went, its name is the one that the dialog showed to the end.
             if let Some((parent, name)) = self.was.as_ref().filter(|_| self.has_stayed()) {
-                assert!(
-                    told.iter()
-                        .any(|it| it.starts_with(&format!("Deleted {name}"))),
-                    "{told:?}: {trail:?}"
-                );
-                assert_eq!(
-                    self.state.location(),
-                    Location::Context(*parent),
-                    "{trail:?}"
-                );
+                let says = |name: &str| {
+                    let deleted = format!("Deleted {name}");
+                    told.iter().any(|it| it.starts_with(&deleted))
+                };
+                let shown = before.as_ref().and_then(|(asked, _)| name_in(asked));
+                let shown = shown.filter(|it| !says(name) && says(it));
+                assert!(says(name) || shown.is_some(), "{told:?}: {trail:?}");
+                let Location::Context(here) = self.state.location() else {
+                    panic!("{:?}: {trail:?}", self.state.location());
+                };
+                if let Some((above, _)) = shown.and_then(|it| it.rsplit_once('/')) {
+                    let path = self.world.store.contexts.path(&here.to_string()).unwrap();
+                    let names: Vec<_> = path.iter().skip(1).map(|it| it.name.as_str()).collect();
+                    assert_eq!(names.join("/"), above, "{trail:?}");
+                } else {
+                    assert_eq!(here, *parent, "{trail:?}");
+                }
             }
         }
         // A dialog about something that is known to be gone says that, and offers only to close.
@@ -656,6 +664,12 @@ impl<'a> Life<'a> {
     fn was_here(&self) -> bool {
         !self.trail.contains(&Step::Go)
     }
+}
+
+/// What a dialog that asks this would delete, by name.
+fn name_in(asked: &str) -> Option<&str> {
+    let (name, _) = asked.strip_prefix("Delete ")?.split_once('?')?;
+    Some(name)
 }
 
 /// Whether a text says that nobody knows what became of a delete.
@@ -770,6 +784,34 @@ fn nothing_is_deleted_unseen_or_unasked_in_a_long_walk() {
         }
         life.end();
     });
+}
+
+/// Others move it away and back while its delete is on its way, whose answer is lost. It went as it was pressed for. The person
+/// is told of it by the name that the dialog showed last, for the last move wasn't read. A long walk found it.
+#[test]
+fn what_was_moved_twice_as_it_went_is_told_by_the_name_that_showed() {
+    use Step::*;
+    let mut world = World::new();
+    let mut life = Life::new(&mut world, Of::Branch);
+    for step in [Begin, Press, Answer, Passes, Press] {
+        life.does(step);
+    }
+    let steps = [
+        Other(Theirs::Move, false),
+        Lose { done: false },
+        Other(Theirs::Prune, false),
+        Passes,
+        Other(Theirs::Grow, false),
+        Press,
+        Read,
+        Other(Theirs::Move, true),
+        Lose { done: true },
+        Read,
+    ];
+    for step in steps {
+        life.does(step);
+    }
+    life.end();
 }
 
 /// Where the way down to a chat was let go of, nobody here can say whether what was written in it and not sent goes with

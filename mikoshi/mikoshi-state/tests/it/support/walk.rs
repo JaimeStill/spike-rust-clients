@@ -34,8 +34,9 @@ impl Draw {
 
 /// Has `walk` go `count` times from one of so many beginnings, by up to `longest` steps, and half of that on the average.
 ///
-/// The draws are the same each time, so that a pull request meets what it broke. `PROPTEST_RNG_SEED` draws others, and
-/// `PROPTEST_CASES` more of them.
+/// The draws are the same each time, so that a pull request meets what it broke. `PROPTEST_RNG_SEED` draws others, which CI
+/// does each night by the date, and `PROPTEST_CASES` more of them. A failure names its seed, for the same walks again; its
+/// steps go into a test with a name.
 ///
 /// # Panics
 ///
