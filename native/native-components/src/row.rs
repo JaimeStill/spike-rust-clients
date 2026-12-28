@@ -245,12 +245,9 @@ impl Row {
         }
         let quiet = end;
         if !self.more.is_empty() {
-            let more = &Marked::joined(&self.more, BETWEEN);
-            let mut job = more.job(&theme.small(theme.muted), theme.ink);
-            job.width = inner + 0.5;
-            let laid = backend.lay(job);
+            let (more, laid) = self.lay_more(backend, theme, inner + 0.5);
             let at = Point::new(left, end);
-            behind(more, &laid, at);
+            behind(&more, &laid, at);
             end += laid.height;
             words.push((at, laid));
         }
@@ -274,6 +271,42 @@ impl Row {
             buttons: Vec::new(),
             height,
             does: self.tone != Tone::Note,
+        }
+    }
+}
+
+impl Row {
+    /// Its quiet words, this wide. What stands between two parts stands on a line with both: a part that begins a line has
+    /// nothing before it, nor is anything left at the end of the line above.
+    fn lay_more(&self, backend: &mut dyn Backend, theme: &Theme, width: f32) -> (Marked, Rc<Laid>) {
+        let mut begins = vec![false; self.more.len()];
+        loop {
+            let between = |index: usize| if begins[index] { "\n" } else { BETWEEN };
+            let more = Marked::joined(&self.more, between);
+            let mut job = more.job(&theme.small(theme.muted), theme.ink);
+            job.width = width;
+            let laid = backend.lay(job);
+            let mut from = 0;
+            let mut found = Vec::new();
+            for (index, part) in self.more.iter().enumerate() {
+                if index > 0 && !begins[index] {
+                    // The line is broken at one of its spaces, before what stands between them or after it.
+                    let broken = from + 1..=from + BETWEEN.len();
+                    let lines = laid.lines().iter().skip(1);
+                    let mut starts = lines.filter_map(|line| line.stops.first());
+                    if starts.any(|(at, _)| broken.contains(at)) {
+                        found.push(index);
+                    }
+                }
+                from += if index > 0 { between(index).len() } else { 0 } + part.text().len();
+            }
+            // Each time around at least one more begins a line, so this ends.
+            if found.is_empty() {
+                return (more, laid);
+            }
+            for index in found {
+                begins[index] = true;
+            }
         }
     }
 }

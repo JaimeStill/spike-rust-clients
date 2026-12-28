@@ -51,8 +51,8 @@ pub(super) struct Listing {
     edition: u64,
     /// The place of each.
     at: HashMap<ItemId, usize>,
-    /// Beside the name of each and how it stands: its size, its kind with where it is placed below this context,
-    /// and when it was made. Nothing of one that can't be read.
+    /// Beside the name of each and how it stands: its size, its kind, where it is placed below this context, and the
+    /// date it was made, whose time the item itself says. Nothing of one that can't be read.
     parts: Vec<Vec<String>>,
 }
 
@@ -65,13 +65,13 @@ impl Listing {
                 return Vec::new();
             };
             at.insert(item.id, index);
-            let mut media_type = name_of(&item.media_type);
+            let mut parts = vec![size_in_words(item.size), name_of(&item.media_type)];
             if let Some(below) = covered.below.get(index).and_then(Option::as_ref) {
                 let names: Vec<_> = below.iter().map(ToString::to_string).collect();
-                media_type = format!("{media_type} \u{b7} in {}", names.join("/"));
+                parts.push(format!("in {}", names.join("/")));
             }
-            let made = item.created.local(zone).in_words();
-            vec![size_in_words(item.size), media_type, made]
+            parts.push(item.created.local(zone).date_in_words());
+            parts
         });
         let parts = parts.collect();
         Self { edition, at, parts }

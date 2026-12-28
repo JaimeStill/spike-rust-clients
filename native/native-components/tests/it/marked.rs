@@ -17,17 +17,18 @@ on_each_backend!(
     each_mark_is_behind_its_letters_on_each_line_it_is_on,
     what_sets_a_row_apart_follows_its_name_and_stands_nowhere_else,
     an_icon_stands_before_the_words_where_they_have_room_beside_it,
+    what_stands_between_two_parts_is_on_a_line_with_both,
     a_list_fills_the_row_that_a_person_is_at_from_edge_to_edge_and_moves_nothing,
 );
 
-/// What the first says, in two parts, and what it reads as.
+/// What the first says, in two parts, and what it reads as, where the second begins a line.
 const PARTS: [&str; 2] = [
     "one ghost by the harbor",
     "another ghost by the sea and the old pier",
 ];
-const SAYS: &str = "one ghost by the harbor \u{b7} another ghost by the sea and the old pier";
+const SAYS: &str = "one ghost by the harbor\nanother ghost by the sea and the old pier";
 /// The first ghost, and in the second part from within the last words of a line to the end, on the line after it.
-const MARKS: [Range<usize>; 2] = [4..9, 30..SAYS.len()];
+const MARKS: [Range<usize>; 2] = [4..9, 27..SAYS.len()];
 
 /// How far the words keep off the list's edges.
 const INSET: f32 = 14.0;
@@ -159,11 +160,11 @@ fn each_mark_is_behind_its_letters_on_each_line_it_is_on<D: Driver<Found>>() {
     );
 }
 
-/// A list one row long, whose name is this one, and whether it has an icon.
+/// A list one row long, whose name is this one, whether it has an icon, and the parts of its quiet words.
 struct Long(EntryList<usize>, One);
 
 #[derive(Clone, Copy)]
-struct One(&'static str, bool);
+struct One(&'static str, bool, &'static [&'static str]);
 
 impl Many<usize, ()> for One {
     fn count(&self) -> usize {
@@ -195,7 +196,7 @@ impl Entries<usize, ()> for One {
     fn entry(&self, _: usize) -> Result<Row, String> {
         Ok(Row {
             mark: Some((MARK.to_owned(), Asks::Action)),
-            more: vec![SAYS.into()],
+            more: self.2.iter().map(|it| (*it).into()).collect(),
             icon: self.1.then_some(octicons::DOCUMENT),
             ..Row::new(self.0)
         })
@@ -254,7 +255,7 @@ fn what_sets_a_row_apart_follows_its_name_and_stands_nowhere_else<D: Driver<Long
         (400.0, long, true),
         (150.0, "The harbor and the border.pdf", false),
     ] {
-        let list = Long(EntryList::new("one"), One(name, false));
+        let list = Long(EntryList::new("one"), One(name, false, &[SAYS]));
         let mut window = D::open((width, 600.0), Watched::new(list));
         window.frame();
         let ((own, last), (mark, _), (more, _)) = (
@@ -294,6 +295,36 @@ fn what_sets_a_row_apart_follows_its_name_and_stands_nowhere_else<D: Driver<Long
     }
 }
 
+/// However wide the list is, no line of the quiet words begins or ends with the dot that stands between two of them.
+fn what_stands_between_two_parts_is_on_a_line_with_both<D: Driver<Long>>() {
+    let parts: &'static [&'static str] =
+        &["745.8\u{a0}kB", "PDF document", "Dec\u{a0}19,\u{a0}2026"];
+    let mut counts = Vec::new();
+    for width in (120..420).step_by(10) {
+        let list = Long(EntryList::new("one"), One("plan.pdf", false, parts));
+        let mut window = D::open((width as f32, 600.0), Watched::new(list));
+        window.frame();
+        let mut marks = window.app().marks().iter();
+        let found = marks.find_map(|it| match it {
+            Mark::Text(it) if it.text.starts_with(parts[0]) => Some(it),
+            _ => None,
+        });
+        let found = found.unwrap();
+        for line in &found.lines {
+            let (first, last) = (line.stops.first().unwrap().0, line.stops.last().unwrap().0);
+            let said = found.text[first..last].trim();
+            let is_whole = !said.starts_with('\u{b7}') && !said.ends_with('\u{b7}');
+            assert!(is_whole, "{said:?} at {width}");
+        }
+        let all = found.text.replace('\n', " \u{b7} ");
+        assert_eq!(all, parts.join(" \u{b7} "), "{width}");
+        counts.push(found.text.matches('\u{b7}').count());
+    }
+    // From none on a line with another to all on one.
+    assert_eq!((counts[0], counts.last()), (0, Some(&2)), "{counts:?}");
+    assert!(counts.contains(&1), "{counts:?}");
+}
+
 /// It takes the color of what sets the row apart. In a list too narrow for it and the words, no row has one.
 fn an_icon_stands_before_the_words_where_they_have_room_beside_it<D: Driver<Long>>() {
     for (width, has_icon, is_there) in [
@@ -301,7 +332,7 @@ fn an_icon_stands_before_the_words_where_they_have_room_beside_it<D: Driver<Long
         (400.0, false, false),
         (150.0, true, false),
     ] {
-        let list = Long(EntryList::new("one"), One("plan.pdf", has_icon));
+        let list = Long(EntryList::new("one"), One("plan.pdf", has_icon, &[SAYS]));
         let mut window = D::open((width, 600.0), Watched::new(list));
         window.frame();
         let icons = window.app().marks().iter().filter_map(|it| match it {

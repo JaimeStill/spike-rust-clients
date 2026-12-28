@@ -47,12 +47,12 @@ impl Marked {
         self
     }
 
-    /// These, one after another, with this between them.
-    pub fn joined(parts: &[Self], between: &str) -> Self {
+    /// These, one after another, with what `between` says before each but the first, by its index.
+    pub fn joined(parts: &[Self], between: impl Fn(usize) -> &'static str) -> Self {
         let mut all = Self::default();
         for (index, part) in parts.iter().enumerate() {
             if index > 0 {
-                all.text.push_str(between);
+                all.text.push_str(between(index));
             }
             let from = all.text.len();
             let moved = |it: &Range<usize>| it.start + from..it.end + from;
