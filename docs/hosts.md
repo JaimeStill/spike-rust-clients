@@ -47,13 +47,13 @@ rustls's. No other TLS library is let in.
 - **What each system tells apart:** Windows has one code for a certificate that has expired and one that isn't valid yet
   (`CERT_E_EXPIRED`), and macOS says of both that they expired (`-67818`, on macOS 26), so there the client says that it is
   one or the other. Linux tells them apart.
-- **Android (M4):** an app for Android 7 or later doesn't trust an authority that a person added, unless its
+- **Android (M6):** an app for Android 7 or later doesn't trust an authority that a person added, unless its
   [network security configuration](https://developer.android.com/privacy-and-security/security-config) names
   `<certificates src="user" />` beside `src="system"` in its trust anchors. The verifier asks Android's own trust
   manager, so the package needs that file, and the verifier's Kotlin part ([0005](decisions/0005-transport.md)).
-- **iOS (M4):** an authority from a profile that a person installed by hand counts for TLS only once they turn it on, in
+- **iOS (M6):** an authority from a profile that a person installed by hand counts for TLS only once they turn it on, in
   Settings, General, About, [Certificate Trust Settings](https://support.apple.com/en-us/102390). One that a device
   management service installs is trusted at once. The app needs nothing of its own.
 
-Built: Unix signals, through the coordinator, and single-instance activation on Wayland (N8's evidence). M4 builds the
+Built: Unix signals, through the coordinator, and single-instance activation on Wayland (N8's evidence). M6 builds the
 rest, per platform, as a host layer beneath the entrypoint (layer 2), so each app gets them by composing it.

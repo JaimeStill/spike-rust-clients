@@ -14,7 +14,7 @@ interaction. A crate that re-exports a banned one is banned beneath the same lay
 dependency or a file. `mikoshi-app` and `mikoshi-preview` are held by a metadata check that nothing depends on them,
 since cargo-deny refuses a banned crate with no parent. Each crate's documentation says what it owns, derives, and keeps
 (C14). The layers are a draft from the crates as they
-are (Jaime, 2026-12-20); M5's review settles the boundaries, and M6 writes them into the standard.
+are (Jaime, 2026-12-20); M5's review settles the boundaries, and M7 writes them into the standard.
 
 ## The layers, from the ground up
 

@@ -1,5 +1,7 @@
 # 0007: The web client's layout and elements first, proposals after
 
+**Ended for layout and elements by [0018](0018-one-design.md)** on 2026-12-28, with M3 complete: what a person can do stays at parity, and how it looks is ours to design.
+
 Settled on 2026-12-21 by the lead session, from Jaime's direction the same day, on seeing the settings concept's
 captures.
 
@@ -8,7 +10,7 @@ captures.
 The native client's first layout and its interface elements match the web client's: placement, order, sizes, glyphs,
 controls, defaults, and keys. The accessibility idioms (WAI-ARIA APG, C16) go underneath, as the web client's own do:
 its settings rows look like "◄ zen ►" and are radio groups underneath. Where [interface](../interface.md) proposes a
-difference (its "Differs:" rows, 26 decided), the proposal waits: M5's review tries it as one of the variants Jaime
+difference (its "Differs:" rows, 26 decided), the proposal waits: M4 (M5's review, until 0018) tries it as one of the variants Jaime
 uses, against the parity build, and only what Jaime accepts replaces the web client's way.
 
 ## Why

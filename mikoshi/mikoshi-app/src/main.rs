@@ -134,6 +134,6 @@ fn trap(stop: &root::Stop) {
     }
 }
 
-/// Windows' end of session is M4's.
+/// Windows' end of session is M6's.
 #[cfg(not(unix))]
 fn trap(_stop: &root::Stop) {}

@@ -33,9 +33,11 @@ Each milestone ends with a progress report for general readers, a Claude artifac
 2. Build in `.agent/reports/mN/`: `index.html` with its pictures beside it as `.webp`. Pictures show demo data only.
 3. Check each figure against the records: the journal, [costs](costs.md), the decisions, and `git log`.
 4. Run the private patterns (`scripts/lint-private.sh`) over its text. It has to pass here too.
-5. Look at it in a browser, wide and narrow, light and dark.
-6. Create it with `publish_files`, titled `Agent R&D: Milestone N`, without a `slug`. Read the tool's guide first.
-7. Add its row here in the same commit as the milestone's close.
+5. Read it beside the first article, for the voice alone: whole paragraphs that explain, and none of our records' shorthand. Someone who hasn't
+   seen the project does this too, before Jaime does (Jaime, 2026-12-28, of M3's first version).
+6. Look at it in a browser, wide and narrow, light and dark.
+7. Create it with `publish_files`, titled `Agent R&D: Milestone N`, without a `slug`. Read the tool's guide first.
+8. Add its row here in the same commit as the milestone's close.
 
 For the signal flow, Jaime has made maps of this kind for other systems. `list_artifacts` finds them by "signal", and
 their form is worth reading first. They are private, so nothing from them goes into this repository.

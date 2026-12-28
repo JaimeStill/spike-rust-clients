@@ -27,9 +27,9 @@
 
 //! # Known gaps, for the slice that touches each
 //!
-//! - **Windows' end of session** (`WM_QUERYENDSESSION`, `WM_ENDSESSION`) isn't answered yet: M4's.
+//! - **Windows' end of session** (`WM_QUERYENDSESSION`, `WM_ENDSESSION`) isn't answered yet: M6's.
 //! - **The phones' lifecycle** (Android's `onStop`, iOS's `sceneDidEnterBackground`, both before the system may end
-//!   the app) isn't answered yet: M4's.
+//!   the app) isn't answered yet: M6's.
 //! - **Failures a person never sees:** shutdown failures are dropped when the window also failed or a start was
 //!   refused, and every failure goes to standard error, which a desktop launch doesn't show (review L3).
 //! - **The claim is tested on Linux alone:** the lock is the standard library's on every system, and the handover
