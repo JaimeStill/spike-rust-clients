@@ -20,6 +20,7 @@ for an answer.
 
 | # | Decision | Why | Date |
 |---|----------|-----|------|
+| A48 | The keys for going back, forward and home: Shift+H and Shift+L for back and forward, as Vimium has them, beside Alt with an arrow; `~` and Alt+Home for home. Jaime had thought of Shift+H for home | Shift+H for home would leave back and forward without a pair that is known from elsewhere. A key is one line to change | 2026-12-28 |
 | A29 | A call that is gone keeps its place, with "This call no longer waits.", and the one that comes next stands beneath it. A press on the gone card itself does nothing; it goes by "Next call", by scrolling, or by a press or a key elsewhere | Another call that slid into its place could be approved by a press meant for the first | 2026-12-26 |
 | A30 | The half second in which a button takes no press (A28) holds for Approve, Deny, their Send, and "Always allow"; not for what can be taken back | None of these can be taken back once sent. Deleting can't either, but asks in a dialog of its own first | 2026-12-25 |
 | A31 | A list, a conversation or a page that couldn't be read again keeps what it showed, and "Not updating" stands where its title does. What a person was writing stays in every case | Old words with a sign are worth more than an empty page | 2026-12-26 |
@@ -38,7 +39,7 @@ for an answer.
 | A44 | "Open a copy" stands beside Download in a file's card, and beside "Show the stages" for a picture or a PDF. A line beside it says that it's a copy, and that changes in it don't come back to Mikoshi | Beneath a PDF's pages it would take room for as long as a person reads. Who edits a copy and expects it back in Mikoshi loses work | 2026-12-26 |
 | A45 | Stages that were open as an ingest ends stay so until the person folds them or leaves. A click on a tree's row, and what is said above the tree, move no row | Nothing moves by itself under a person's pointer (N15) | 2026-12-26 |
 | A46 | The second press of a double click does nothing on a control that starts what goes on outside the app or by itself, such as opening a copy or saving a file, where the first press did something. A third press acts, and so does a second one after the double click's time | It widens what Jaime allowed for a stop alone. Without it, a double click on "Open again" opens two copies, and one on Download can save a small file twice | 2026-12-26 |
-| A47 | What a dialog or the drawer covers stays hidden from a screen reader, though that makes opening one take up to 31 ms on performance cores and 52 on efficiency cores while such a tool listens, where the limit is 8. In M4 the cause is looked for in AccessKit's adapter for Linux, with a real screen reader | Without hiding it takes 3.4 at most, by one run on performance cores, but the person can walk out of the dialog into what doesn't answer. Being lost is worse than a pause, and nobody without such a tool meets it | 2026-12-26 |
+| A47 | What a dialog or the drawer covers stays hidden from a screen reader, though that makes opening one take up to 31 ms on performance cores and 52 on efficiency cores while such a tool listens, where the limit is 8. In M6 the cause is looked for in AccessKit's adapter for Linux, with a real screen reader | Without hiding it takes 3.4 at most, by one run on performance cores, but the person can walk out of the dialog into what doesn't answer. Being lost is worse than a pause, and nobody without such a tool meets it | 2026-12-26 |
 
 ## Answered
 
@@ -102,7 +103,7 @@ Answered by Jaime on 2026-12-20, each moving the work as it says:
   better."
 - **A13, Everforest light's filled buttons:** solids deeper than the theme, so that their labels read, as body text
   already is by the middle way.
-- **B, an Apple developer account:** not now. The simulator is enough until M4.
+- **B, an Apple developer account:** not now. The simulator is enough until M6.
 - **A11, the form of token files** (2026-12-20): what matters is the schema of the token system, not the file's syntax,
   so TOML is fine. What Jaime meant by CSS: the web client should set its CSS tokens at runtime from the same kind of
   set, as the native client does, with no rebuild. So the schema is the contract, a set is applied at runtime on both

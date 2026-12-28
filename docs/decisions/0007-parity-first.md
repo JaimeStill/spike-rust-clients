@@ -1,5 +1,7 @@
 # 0007: The web client's layout and elements first, proposals after
 
+**Ended for layout and elements by [0018](0018-one-design.md)** on 2026-12-28, with M3 complete: what a person can do stays at parity, and how it looks is ours to design.
+
 Settled on 2026-12-21 by the lead session, from Jaime's direction the same day, on seeing the settings concept's
 captures.
 

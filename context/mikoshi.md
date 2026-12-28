@@ -1,8 +1,11 @@
 # Improvements for Mikoshi
 
 What building this client taught us about the web client and the services behind it, kept for whoever works on them.
-Jaime asked for it on 2026-12-22. `capstone-mikoshi` is read-only here, so each entry is a proposal. All were found
-against `ce3a365`; check the current code before acting on one.
+Jaime asked for it on 2026-12-22. All were found against `ce3a365`; check the current code before acting on one.
+
+**Since 2026-12-28 what helps the service may be built in this project** ([0018](../docs/decisions/0018-one-design.md)), in the clone under
+`.agent/repos/` and never in `capstone-mikoshi` itself. An entry that is built says so, with its branch. The web client follows once the Rust app
+is complete; until then its entries stay proposals.
 
 **Adding one:** the lead adds an entry when a slice, a review or a check by use finds it, with where it is and how it is
 known: *read* in the code, *seen* in use, or both. An entry isn't removed: when Mikoshi changes, say in it what changed

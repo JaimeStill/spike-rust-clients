@@ -145,7 +145,7 @@ viewport: the fluid factor, 0 at 360 px wide to 1 at 1280 px, as `progress(min(1
 | `focus.offset` | 2 px | 1 (+13 via reach) | the ring's gap; `focus.reach` = width.thick + offset, worked out |
 | `duration.quick` | 120 ms | 2 + 1 by hand | a color or an outline changing |
 | `duration.move` | 200 ms | 3 | a box moving in or out |
-| `duration.settle` (new) | 120 ms, Jaime tunes it in M5 | the settle rule | how long a control that appeared or changed refuses input; it fades in over the same time |
+| `duration.settle` (new) | 120 ms, Jaime tunes it in M4 | the settle rule | how long a control that appeared or changed refuses input; it fades in over the same time |
 | `duration.loop` (new) | 1.6 s | 3 by hand | an in-progress pulse or ring |
 
 `control.inset` and `control.height` are worked out in the toolkit from `space.3xs`, `width.thin` and the line
