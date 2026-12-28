@@ -38,7 +38,8 @@ fn region(part: Part) -> Region {
         Part::Header => Region::Header,
         Part::Notices => Region::Notices,
         Part::Pane => Region::Pane,
-        Part::View => Region::View,
+        // The probe's: no screen has a chat beside the view yet, so that part is never there.
+        Part::View | Part::Beside => Region::View,
         Part::Dialog => Region::Dialog,
     }
 }
@@ -46,7 +47,7 @@ fn region(part: Part) -> Region {
 /// What the screen calls a control of the state's.
 fn named(at: &Focus) -> Option<Id> {
     Some(match at {
-        Focus::Elsewhere => return None,
+        Focus::Beside(_) | Focus::Elsewhere => return None,
         Focus::Header(at) => Id::Header(*at),
         Focus::Pane(at) => Id::Pane(*at),
         Focus::View(at) => Id::View(at.clone()),
@@ -95,7 +96,7 @@ type Kind = (Part, &'static str);
 /// Which one of its kinds a part is now. A new view or dialog is named here before this builds.
 fn kind(state: &State, part: Part) -> Kind {
     let name = match part {
-        Part::Header | Part::Notices | Part::Pane => "",
+        Part::Header | Part::Notices | Part::Pane | Part::Beside => "",
         Part::View => match state.view() {
             View::Context(_) => "a context's items",
             View::Item(_) => "an item",
