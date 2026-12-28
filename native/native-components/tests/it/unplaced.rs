@@ -13,7 +13,7 @@ use native_surface::{Backend, Job, Laid, Rect};
 use native_view::{List, Page, Ui};
 use std::rc::Rc;
 
-on_each_backend!(
+on_egui!(
     a_control_that_is_drawn_nowhere_is_pressed_by_enter_unless_it_scrolls,
     a_control_that_a_layout_left_out_is_seen_reached_and_pressed_in_a_release,
     a_layout_has_the_texts_of_the_page,

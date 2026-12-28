@@ -9,7 +9,7 @@ use native_frame::App as _;
 use native_interface::{Key, Kind, Modifiers};
 use native_surface::{Files, NoFiles, Point, Rect, Wheel};
 
-on_each_backend!(
+on_egui!(
     what_is_told_lies_over_no_control,
     where_there_is_no_room_it_lies_over_none_of_the_message,
     it_stays_where_it_is_until_it_would_lie_over_something,

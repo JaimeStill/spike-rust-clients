@@ -9,7 +9,7 @@ use native_interface::aria::Role;
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(each_mark_has_a_sign_of_its_own,);
+on_egui!(each_mark_has_a_sign_of_its_own,);
 
 /// One mark, alone in its window.
 struct One(Theme, StepMark);

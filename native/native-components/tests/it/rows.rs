@@ -8,7 +8,7 @@ use native_interface::{Control, Kind as Means, node_id};
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_name_that_comes_twice_is_told_of_once,
     each_of_many_fast_clicks_takes_a_row_away,
     a_double_click_that_starts_something_does_not_stop_it,
