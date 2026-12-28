@@ -108,8 +108,11 @@ fn each_key_that_is_shown_does_what_it_says() {
             expected.click(at.center());
             expected.rest();
         } else {
-            assert_eq!(binding.does, Bound::Undo);
-            expected.app_mut().app.ask(Command::Undo);
+            expected.app_mut().app.ask(match binding.does {
+                Bound::Undo => Command::Undo,
+                Bound::Chats => Command::Open(Location::Chats),
+                Bound::Header(_) => unreachable!("it is in the header"),
+            });
             expected.rest();
         }
         let expected = found(&expected);

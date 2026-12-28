@@ -28,6 +28,8 @@ pub enum Location {
         /// What to find in it.
         terms: Terms,
     },
+    /// The chats of every context.
+    Chats,
     /// A context's chat sessions.
     Sessions(ContextId),
     /// One chat session, by what one of its agents said and did.
@@ -86,6 +88,7 @@ impl Location {
         Some(match segments[..] {
             [] => Self::HOME,
             ["signals"] => Self::Signals,
+            ["chats"] => Self::Chats,
             ["contexts", context] => Self::Context(context.parse().ok()?),
             ["contexts", context, "items", item] => Self::Item {
                 context: context.parse().ok()?,
@@ -113,6 +116,7 @@ impl Location {
             Self::Unknown(_) => Self::HOME,
             Self::Context(_)
             | Self::Item { .. }
+            | Self::Chats
             | Self::Sessions(_)
             | Self::Session { .. }
             | Self::Signals => self.clone(),
@@ -127,7 +131,7 @@ impl Location {
             | Self::Search { context, .. }
             | Self::Sessions(context)
             | Self::Session { context, .. } => Some(*context),
-            Self::Signals | Self::Unknown(_) => None,
+            Self::Chats | Self::Signals | Self::Unknown(_) => None,
         }
     }
 }
@@ -155,6 +159,7 @@ impl fmt::Display for Location {
                 write!(f, "/contexts/{context}/chat/{session}")?;
                 agent.map_or(Ok(()), |agent| write!(f, "?agent={agent}"))
             }
+            Self::Chats => f.write_str("/chats"),
             Self::Signals => f.write_str("/signals"),
             Self::Unknown(path) => path.fmt(f),
         }

@@ -518,6 +518,8 @@ impl<F: Feed> Screen<F> {
             self.arrange_items(ui, &theme, inside, tools)
         } else if self.has_search() {
             self.arrange_search(ui, &theme, inside, tools)
+        } else if self.has_chats() {
+            self.arrange_chats(ui, &theme, inside)
         } else if self.has_sessions() {
             self.arrange_sessions(ui, &theme, inside, tools)
         } else if self.is_whole() {
@@ -525,6 +527,7 @@ impl<F: Feed> Screen<F> {
         } else {
             self.arrange(ui, &theme, inside, tools)
         };
+        let placed = self.with_heading(ui, (&theme, inside.width()), placed);
         let focus = ui.focus().and_then(|id| placed.part(id));
         let focus = focus.map(|it| {
             // What is higher than the view shows from its top.
@@ -569,7 +572,9 @@ impl<F: Feed> Screen<F> {
             }
             if let Some(place) = placed.items {
                 let place = place.moved(inside.left, top);
-                if it.has_search() {
+                if it.has_chats() {
+                    it.show_chats(ui, &theme, place);
+                } else if it.has_search() {
                     it.show_matches(ui, &theme, place);
                 } else {
                     it.show_items(ui, &theme, place);
@@ -578,10 +583,35 @@ impl<F: Feed> Screen<F> {
         });
     }
 
+    /// The same with a place for the heading and for the context's path, where nothing on the screen stands for them, since the
+    /// tree or the list beside has them marked and named: the first line there is.
+    fn with_heading(
+        &self,
+        ui: &Ui<'_, Id>,
+        (theme, width): (&Theme, f32),
+        mut placed: Placed,
+    ) -> Placed {
+        let heading = Id::View(InView::Top);
+        let first = placed.said.first();
+        let words =
+            first.map(|(at, words)| Rect::sized(*at, words.width.max(1.0).ceil(), words.height));
+        let line = theme.reading(theme.ink).line;
+        let line = Rect::sized(Point::default(), width, line);
+        let place = words.unwrap_or(line);
+        if ui.control(&heading).is_some() && placed.part(&heading).is_none() {
+            placed.controls.push((heading.clone(), place));
+        }
+        if placed.part(&Id::Region(Region::Path)).is_none() {
+            let place = placed.place(&heading).unwrap_or(place);
+            placed.stands(ui, Region::Path, place);
+        }
+        placed
+    }
+
     /// The tab of what shows: the context's items, or its sessions. An item is neither, nor a search, as in the web client.
     pub(super) fn current_tab(&self) -> Option<Id> {
         let tab = match self.feed.state().view() {
-            View::Item(_) | View::Search(_) => return None,
+            View::Item(_) | View::Search(_) | View::Chats => return None,
             View::Context(_) => InView::Context,
             _ => InView::Chat,
         };
@@ -597,7 +627,7 @@ impl<F: Feed> Screen<F> {
         // Beside the docked tree, which has the context marked and named, it isn't said again. A tree that was put away says
         // nothing.
         let state = self.feed.state();
-        let is_told = state.is_wide() && state.shows_contexts();
+        let is_told = state.is_wide() && state.shows_contexts() && !state.pane_has_chats();
         let path = path.filter(|_| !is_told).map(|path| {
             let said = if is_blank { " " } else { &path };
             let style = theme.reading(theme.ink).weighing(theme.strong);
@@ -606,7 +636,7 @@ impl<F: Feed> Screen<F> {
         });
         let tabs = tabs.into_iter().map(Part::named);
         // The row stands for the heading then, for whoever hears it or comes to it by keyboard.
-        let row = if path.is_none() {
+        let row = if path.is_none() && tabs.len() > 0 {
             Part::row().key(Id::View(InView::Top))
         } else {
             Part::row()

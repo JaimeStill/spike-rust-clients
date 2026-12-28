@@ -1,0 +1,406 @@
+//! The layouts: which part stands beside which, the ways to the areas, and the list of every context's chats.
+
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+use crate::support::{self, Answers, Shown, declared, go_to, open, painted, press, start};
+use mikoshi_domain::entry::Unreadable;
+use mikoshi_domain::id::ContextId;
+use mikoshi_fixture::answers::SHARE;
+use mikoshi_fixture::chat::{Held, SESSION, conversation, numbered, session, transcript};
+use mikoshi_screens::arrangement::{Arrangement, Way};
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::area::Area;
+use mikoshi_state::focus::{InDialog, InPane, InView, Part};
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Request};
+use mikoshi_state::settings::{Layout, Setting, TextSize};
+use native_components::layout::Breadth;
+use native_contract::{Driver, Mark};
+use native_core::page::{At, Page};
+use native_frame::App;
+use native_interface::Key;
+
+const WIDE: f32 = 1280.0;
+const NARROW: f32 = 390.0;
+const BOTH: [f32; 2] = [WIDE, NARROW];
+
+/// A window at `path`, in the layout with a way to each area.
+fn placed(path: &str, service: Answers, width: f32) -> Shown {
+    let mut start = start(Location::read(path), TextSize::default());
+    start.left.settings = start.left.settings.with(Setting::Layout(Layout::Places));
+    open(start, service, width)
+}
+
+/// Three chats, of which the first waits and the second can't be read, and the third, [`SESSION`], itself.
+fn three(request: &Request) -> Option<Answer> {
+    let root = ContextId::ROOT.to_string();
+    let path = [(root.as_str(), "root"), (SHARE, "share")];
+    let read = |id: &str, name: &str, waits| {
+        let own = session(id).replace(r#""name":null"#, &format!(r#""name":"{name}""#));
+        Ok(serde_json::from_str(&conversation(&own, &path, waits)).unwrap())
+    };
+    match request {
+        Request::Conversations(page) if page.at == At::First => {
+            let items = vec![
+                read(&numbered(1), "Harbors", true),
+                Err(Unreadable {
+                    id: None,
+                    reason: "it has no context".to_owned(),
+                }),
+                read(SESSION, "Records", false),
+            ];
+            Some(Answer::Conversations(Ok(Page {
+                items,
+                size: 20,
+                more: false,
+                next: None,
+                page: None,
+                total: None,
+            })))
+        }
+        Request::Session(..) => {
+            let read = serde_json::from_str(&transcript(SESSION, &Held::default())).unwrap();
+            Some(Answer::Session(Box::new(Ok(read))))
+        }
+        _ => None,
+    }
+}
+
+fn chat() -> Location {
+    Location::read(&format!("/contexts/{SHARE}/chat/{SESSION}"))
+}
+
+fn row(beside: bool, id: &str) -> Id {
+    let session = id.parse().unwrap();
+    if beside {
+        Id::Pane(InPane::Chat(session))
+    } else {
+        Id::View(InView::Session(session))
+    }
+}
+
+fn click(window: &mut Shown, id: &Id) {
+    let place = support::whole(window, id);
+    window.click(place.center());
+    support::rest(window);
+}
+
+/// Whether a control is marked as the one that shows, for whoever hears it.
+fn is_current(window: &Shown, id: &Id) -> bool {
+    window.app().page().find(id).unwrap().is_current
+}
+
+#[test]
+fn each_part_has_another_beside_it_or_the_edge() {
+    use Part::{Areas, Dialog, Header, Notices, Pane, View};
+    use Way::{Down, Left, Right, Up};
+    let all = |_| true;
+    let no_pane = |part| part != Pane;
+    let next = |layout, breadth, from, way, open: fn(Part) -> bool| {
+        Arrangement::of(layout, breadth).next(from, way, open)
+    };
+    let (one, places) = (Layout::One, Layout::Places);
+    let (wide, narrow) = (Breadth::Wide, Breadth::Narrow);
+    for (layout, breadth, from, open, around) in [
+        (
+            one,
+            wide,
+            Header,
+            all as fn(Part) -> bool,
+            [None, None, None, Some(View)],
+        ),
+        (one, wide, Pane, all, [None, Some(View), Some(Header), None]),
+        (one, wide, View, all, [Some(Pane), None, Some(Header), None]),
+        (one, wide, View, no_pane, [None, None, Some(Header), None]),
+        (one, narrow, View, all, [None, None, Some(Header), None]),
+        (
+            places,
+            wide,
+            Areas,
+            all,
+            [None, Some(Pane), Some(Header), None],
+        ),
+        (
+            places,
+            wide,
+            Areas,
+            no_pane,
+            [None, Some(View), Some(Header), None],
+        ),
+        (
+            places,
+            wide,
+            Pane,
+            all,
+            [Some(Areas), Some(View), Some(Header), None],
+        ),
+        (
+            places,
+            wide,
+            View,
+            no_pane,
+            [Some(Areas), None, Some(Header), None],
+        ),
+        (
+            places,
+            narrow,
+            View,
+            all,
+            [None, None, Some(Header), Some(Areas)],
+        ),
+        (places, narrow, Areas, all, [None, None, Some(View), None]),
+        // What lies over all of them is beside none.
+        (places, wide, Dialog, all, [None; 4]),
+        (one, narrow, Notices, all, [None; 4]),
+    ] {
+        let found = [Left, Right, Up, Down].map(|way| next(layout, breadth, from, way, open));
+        assert_eq!(found, around, "{layout:?} {breadth:?} {from:?}");
+    }
+}
+
+/// What the table says stands beside what is where it is drawn.
+#[test]
+fn the_parts_are_drawn_where_the_table_has_them() {
+    let regions = [
+        (Part::Header, Region::Header),
+        (Part::Areas, Region::Areas),
+        (Part::Pane, Region::Pane),
+        (Part::View, Region::View),
+    ];
+    for layout in Layout::ALL {
+        for (width, breadth) in [(WIDE, Breadth::Wide), (NARROW, Breadth::Narrow)] {
+            let mut start = start(Location::HOME, TextSize::default());
+            start.left.settings = start.left.settings.with(Setting::Layout(*layout));
+            let window = open(start, three, width);
+            let table = Arrangement::of(*layout, breadth);
+            let mut drawn = Vec::new();
+            for (part, region) in &regions {
+                let is_there = declared(&window, *region).is_some();
+                assert_eq!(is_there, table.has(*part), "{layout:?} {width} {part:?}");
+                if is_there {
+                    drawn.push((*part, support::extent(&window, &Id::Region(*region))));
+                }
+            }
+            for (from, own) in &drawn {
+                for (to, other) in &drawn {
+                    let right = table.next(*from, Way::Right, |_| true) == Some(*to);
+                    assert!(
+                        !right || own.right <= other.left,
+                        "{layout:?} {from:?} {to:?}"
+                    );
+                    let down = table.next(*from, Way::Down, |_| true) == Some(*to);
+                    assert!(
+                        !down || own.bottom <= other.top,
+                        "{layout:?} {from:?} {to:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_person_goes_from_area_to_area_and_from_chat_to_chat() {
+    for width in BOTH {
+        let mut window = placed("/", three, width);
+        let [files, chats] = Area::ALL.map(Id::Area);
+        assert!(is_current(&window, &files) && !is_current(&window, &chats));
+        support::shows(&window, &files);
+        click(&mut window, &chats);
+        assert_eq!(
+            support::state(&window).location(),
+            Location::Chats,
+            "{width}"
+        );
+        assert!(!is_current(&window, &files) && is_current(&window, &chats));
+        // Beside it where there is room, and in its place where there isn't.
+        let is_beside = width == WIDE;
+        let records = row(is_beside, SESSION);
+        assert!(painted(&window, "Records").is_some(), "{width}");
+        assert_eq!(declared(&window, Region::ChooseChat).is_some(), is_beside);
+        assert!(!is_current(&window, &records));
+        go_to(&mut window, &records);
+        press(&mut window, Key::Enter);
+        assert_eq!(support::state(&window).location(), chat(), "{width}");
+        if is_beside {
+            assert!(is_current(&window, &records));
+            assert!(!is_current(&window, &row(true, &numbered(1))));
+        } else {
+            assert_eq!(painted(&window, "Records"), None, "one part at a time");
+        }
+        // And back, by key and by the way there.
+        click(&mut window, &files);
+        assert_eq!(support::state(&window).location(), Location::HOME);
+        press(&mut window, Key::Char('t'));
+        assert_eq!(support::state(&window).location(), chat(), "{width}");
+    }
+}
+
+#[test]
+fn a_row_says_which_chat_it_is_where_and_what_waits_and_one_that_cant_be_read_says_so() {
+    for width in BOTH {
+        let window = placed("/chats", three, width);
+        let page = window.app().page();
+        let of = |id: &str| page.find(&row(width == WIDE, id)).unwrap();
+        let first = of(&numbered(1));
+        assert_eq!(first.name, "Harbors");
+        assert_eq!(
+            first.about.as_deref(),
+            Some("waiting for you, in share, active Dec 19, 2026")
+        );
+        let about = of(SESSION).about.unwrap();
+        assert!(!about.contains("waiting"), "{about}");
+        assert!(painted(&window, "Waiting for you").is_some());
+        let damaged = declared(&window, Region::Damaged(1)).unwrap();
+        assert!(damaged.contains("it has no context"), "{damaged}");
+    }
+}
+
+/// What waits is told in the color of what a person is to look at, and not in that of what went wrong.
+#[test]
+fn a_chat_that_waits_has_the_color_of_a_warning() {
+    for width in BOTH {
+        let window = placed("/chats", three, width);
+        let said = support::text_with(&window, "Waiting for you").unwrap();
+        let ink = window.app().app.theme().warning.ink;
+        assert_eq!(said.inks().next(), Some(ink), "{width}");
+    }
+}
+
+/// The rows go from beside the view into it, and back, as the window gets narrow and wide. The focus stays on the same.
+#[test]
+fn the_focus_stays_on_a_chat_as_the_window_gets_narrow_and_wide() {
+    for id in [numbered(1), SESSION.to_owned()] {
+        let mut window = placed("/chats", three, WIDE);
+        go_to(&mut window, &row(true, &id));
+        for (width, is_beside) in [(NARROW, false), (WIDE, true), (NARROW, false)] {
+            window.resize((width, 720.0));
+            support::rest(&mut window);
+            let on = row(is_beside, &id);
+            assert_eq!(window.app().focus(), Some(&on), "{width}");
+            support::in_view(&window, &on);
+        }
+        press(&mut window, Key::Enter);
+        let session = id.parse().unwrap();
+        let shown = support::state(&window).location();
+        assert!(matches!(shown, Location::Session { session: it, .. } if it == session));
+    }
+}
+
+/// So does it on what begins one, and on the way to more of them.
+#[test]
+fn the_focus_stays_on_what_is_over_and_under_the_chats_as_the_window_gets_narrow_and_wide() {
+    let more: Answers = |request| {
+        let mut answer = three(request);
+        if let Some(Answer::Conversations(Ok(page))) = &mut answer {
+            (page.more, page.next) = (true, Some("later".to_owned()));
+        }
+        answer
+    };
+    for (beside, within) in [
+        (InPane::NewChat, InView::NewChat),
+        (InPane::MoreChats, InView::Older),
+    ] {
+        let (beside, within) = (Id::Pane(beside), Id::View(within));
+        let mut window = placed("/chats", more, WIDE);
+        go_to(&mut window, &beside);
+        for (width, on) in [(NARROW, &within), (WIDE, &beside)] {
+            window.resize((width, 720.0));
+            support::rest(&mut window);
+            assert_eq!(window.app().focus(), Some(on), "{width}");
+        }
+    }
+}
+
+/// Why there is no row is said where the rows would be.
+#[test]
+fn what_there_is_to_say_of_the_chats_is_said_in_their_place() {
+    type Case = (Answers, &'static str);
+    let none: Answers = |request| {
+        matches!(request, Request::Conversations(_)).then(|| {
+            Answer::Conversations(Ok(Page {
+                items: Vec::new(),
+                size: 20,
+                more: false,
+                next: None,
+                page: None,
+                total: None,
+            }))
+        })
+    };
+    let cases: [Case; 2] = [
+        (support::silent, "Reading the chats\u{2026}"),
+        (none, "No chats yet"),
+    ];
+    for width in BOTH {
+        for (service, says) in cases {
+            let window = placed("/chats", service, width);
+            let said = declared(&window, Region::NoChats).unwrap();
+            assert!(said.starts_with(says), "{said}");
+            // In one place, and beside it is what to do.
+            let told = support::texts(&window).filter(|it| it.text.contains(says));
+            assert_eq!(told.count(), 1, "{width}: {said}");
+            let beside = declared(&window, Region::ChooseChat);
+            assert_eq!(beside.is_some(), width == WIDE);
+            if let Some(beside) = beside {
+                assert!(support::says(&window, &beside), "{beside}");
+                assert_eq!(beside.contains("from the list"), says != "No chats yet");
+            }
+        }
+    }
+}
+
+/// A chat that was deleted elsewhere says so, and leads to where the others are in this layout, which has no tab for them.
+#[test]
+fn a_chat_that_is_gone_leads_to_the_others() {
+    for width in BOTH {
+        let window = placed(&chat().to_string(), support::deleted, width);
+        let why = declared(&window, Region::Failure).unwrap();
+        assert_eq!(
+            why,
+            "This session is gone. The other chats are under Chats."
+        );
+        support::shows(&window, &Id::Region(Region::Failure));
+        support::shows(&window, &Id::Area(Area::Chats));
+    }
+}
+
+/// The layout is one choice of the settings, and takes hold at once.
+#[test]
+fn a_layout_that_is_chosen_in_the_settings_shows_at_once() {
+    for width in BOTH {
+        let mut window = open(start(chat(), TextSize::default()), three, width);
+        assert_eq!(declared(&window, Region::Areas), None);
+        press(&mut window, Key::Char('s'));
+        go_to(&mut window, &Id::Dialog(InDialog::Layout));
+        press(&mut window, Key::Right);
+        assert_eq!(support::state(&window).settings().layout, Layout::Places);
+        assert!(declared(&window, Region::Areas).is_some(), "{width}");
+        press(&mut window, Key::Escape);
+        assert!(is_current(&window, &Id::Area(Area::Chats)), "{width}");
+        let tab = Id::View(InView::Context);
+        assert_eq!(window.app().page().find(&tab), None, "the tabs went");
+        press(&mut window, Key::Char('s'));
+        go_to(&mut window, &Id::Dialog(InDialog::Layout));
+        press(&mut window, Key::Left);
+        press(&mut window, Key::Escape);
+        assert_eq!(declared(&window, Region::Areas), None, "{width}");
+    }
+}
+
+/// The one that a person is in is marked by more than its color.
+#[test]
+fn the_way_to_the_area_that_shows_has_the_bar_of_a_chosen_row() {
+    for width in BOTH {
+        let window = placed("/chats", three, width);
+        let accent = window.app().app.theme().accent.ink;
+        let has_bar = |area| {
+            let place = support::whole(&window, &Id::Area(area));
+            let mut marks = window.app().marks().iter();
+            marks.any(|mark| {
+                matches!(mark, Mark::Fill(rect, color) if *color == accent && rect.cut(&place) == *rect)
+            })
+        };
+        assert!(has_bar(Area::Chats) && !has_bar(Area::Files), "{width}");
+    }
+}

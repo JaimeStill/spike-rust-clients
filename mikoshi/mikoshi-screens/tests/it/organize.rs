@@ -750,7 +750,7 @@ fn a_person_types_on_as_the_answer_to_a_new_name_closes_its_dialog() {
         window.frame();
         assert!(state(&window).dialog().is_none(), "{begun:?} is done");
         // Shortcuts of the page's, and a Space, which would press what has the focus now.
-        for letter in ['s', '?', 't', 'n'] {
+        for letter in ['s', '?', 'c', 'n'] {
             window.press(Key::Char(letter), Modifiers::NONE);
             window.press(Key::Space, Modifiers::NONE);
         }

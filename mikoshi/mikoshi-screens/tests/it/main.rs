@@ -2,6 +2,7 @@
 
 mod agents;
 mod allocated;
+mod areas;
 mod card;
 mod chrome;
 mod copying;

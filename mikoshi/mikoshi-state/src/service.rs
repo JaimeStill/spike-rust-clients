@@ -597,8 +597,11 @@ impl Service {
                     let shown = (name.as_deref(), *active, *waits);
                     if !is_untouched(&now.session, is_waiting, shown) {
                         let now = Box::new(now.session);
-                        let waits = is_waiting;
-                        return Err(Trouble::ChatChanged { now, waits });
+                        return Err(Trouble::ChatChanged {
+                            now,
+                            waits: is_waiting,
+                            is_untold: is_waiting && !*waits,
+                        });
                     }
                 }
                 self.sessions.delete(*context, *session, &write).await?;

@@ -6,6 +6,7 @@
 //! differ.
 
 mod chat;
+mod chats;
 mod dialog;
 mod files;
 mod rows;
@@ -16,6 +17,7 @@ use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::id::{ContextId, ItemId, RuleId, SessionId};
 use mikoshi_domain::occurrence::Occurrence;
 
+use crate::area::Area;
 use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Refusal, Task};
 use crate::dialog::Subject;
@@ -32,6 +34,8 @@ use crate::view::{Lead, View};
 
 pub use chat::NOTE;
 pub(crate) use chat::cited;
+pub use chats::Listed;
+use chats::OfChats;
 
 /// What the button says that reads again what couldn't be read, where why stands beside it.
 pub const AGAIN: &str = "Try again";
@@ -60,6 +64,8 @@ pub enum Focus {
     Elsewhere,
     /// In the header.
     Header(InHeader),
+    /// The way to an area, where the layout has one that always stands there.
+    Area(Area),
     /// In the side pane.
     Pane(InPane),
     /// In the main pane.
@@ -77,6 +83,8 @@ pub enum Part {
     Header,
     /// The list of notices, while it is open.
     Notices,
+    /// The ways to the areas, where the layout has them.
+    Areas,
     /// The side pane, while it shows.
     Pane,
     /// The main pane.
@@ -88,9 +96,10 @@ pub enum Part {
 impl Part {
     /// Every part, in reading order: the one list that says which parts there are and which comes first. What
     /// declares the page and what Tab follows both go through it.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Header,
         Self::Notices,
+        Self::Areas,
         Self::Pane,
         Self::View,
         Self::Dialog,
@@ -127,6 +136,8 @@ pub enum InHeader {
 pub enum Bound {
     /// What a control of the header does.
     Header(InHeader),
+    /// Goes to the chats of every context, by a way that stands elsewhere in each layout.
+    Chats,
     /// Takes the last rename or move back, as [`InView::Undo`] does, and only while that shows.
     Undo,
 }
@@ -143,10 +154,10 @@ pub struct Binding {
     pub does: Bound,
 }
 
-/// Every key of the page, those of the header first and in its order: the one list that the page hears, the header shows
+/// Every key of the page, those of the header in its order: the one list that the page hears, the header shows
 /// beside each control, and the help lists. Which keys go home, back and forward is to be confirmed (A48), and is said here
 /// alone, but for the system's own back and forward, which a window hears by itself.
-pub const BINDINGS: [Binding; 11] = {
+pub const BINDINGS: [Binding; 12] = {
     const fn on(character: char, control: InHeader) -> Binding {
         Binding {
             character: Some(character),
@@ -176,7 +187,12 @@ pub const BINDINGS: [Binding; 11] = {
     let back = if MAC { Key::Char('[') } else { Key::Left };
     let forward = if MAC { Key::Char(']') } else { Key::Right };
     [
-        on('t', InHeader::Contexts),
+        on('c', InHeader::Contexts),
+        Binding {
+            character: Some('t'),
+            own: None,
+            does: Bound::Chats,
+        },
         way('H', with(MAC, back), InHeader::Back),
         way('L', with(MAC, forward), InHeader::Forward),
         way('~', with(false, Key::Home), InHeader::Home),
@@ -264,7 +280,7 @@ impl Bound {
     pub fn in_header(self) -> Option<InHeader> {
         match self {
             Self::Header(control) => Some(control),
-            Self::Undo => None,
+            Self::Chats | Self::Undo => None,
         }
     }
 
@@ -272,6 +288,7 @@ impl Bound {
     pub fn name(self) -> &'static str {
         match self {
             Self::Header(control) => control.name(),
+            Self::Chats => "Chats",
             Self::Undo => "Undo a rename or a move",
         }
     }
@@ -279,6 +296,7 @@ impl Bound {
     fn does(self) -> Command {
         match self {
             Self::Header(control) => control.opens(),
+            Self::Chats => Command::Open(Location::Chats),
             Self::Undo => Command::Undo,
         }
     }
@@ -321,6 +339,12 @@ impl InHeader {
 /// A control of the side pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InPane {
+    /// The link to where a new chat begins, over the list of the chats.
+    NewChat,
+    /// One of these.
+    Chat(SessionId),
+    /// The button that reads more of them, or tries that again.
+    MoreChats,
     /// The button that starts a task on the selected context.
     Begin(Task),
     /// A row of the tree.
@@ -336,6 +360,10 @@ pub enum InView {
     Top,
     /// The button that takes the last rename or move back, in the line that says what that was.
     Undo,
+    /// The link to where a new chat begins, in the list of every chat.
+    NewChat,
+    /// The link from the chats of one context to those of every one, where the layout has no other way there.
+    Chats,
     /// The link to the context's items.
     Context,
     /// The button that reads again what couldn't be read.
@@ -492,6 +520,8 @@ pub enum InDialog {
     TextSize,
     /// What becomes of long lines of code.
     CodeLines,
+    /// The choice of layout.
+    Layout,
     /// Whether a character alone is a shortcut.
     Shortcuts,
     /// Where the chosen palette fails the check, which the client words; a stop, so that the keyboard reaches it.
@@ -604,6 +634,7 @@ impl State {
             // In its place stands that nothing updates.
             Focus::Header(InHeader::Home) if self.unreachable().is_some() => None,
             Focus::Header(control) => Some(self.header_control(*control)),
+            Focus::Area(area) => self.has_areas().then(|| self.area_control(*area)),
             Focus::Pane(control) if self.shows_contexts() => self.pane_control(*control),
             Focus::Pane(_) => None,
             Focus::View(control) => self.view_control(control),
@@ -668,6 +699,11 @@ impl State {
                 });
                 notices.map(Focus::Notices).collect()
             }
+            Part::Areas => Area::ALL.map(Focus::Area).into(),
+            Part::Pane if self.pane_has_chats() => {
+                let chats = self.chats_controls(InPane::NewChat, InPane::Chat, InPane::MoreChats);
+                chats.into_iter().map(Focus::Pane).collect()
+            }
             Part::Pane => {
                 let pane = std::iter::once(InPane::Close).chain(PANE_TASKS.map(InPane::Begin));
                 pane.map(Focus::Pane).chain(rows(TreeId::Side)).collect()
@@ -721,7 +757,11 @@ impl State {
             return Vec::new();
         }
         let shortcuts = BINDINGS.into_iter().filter_map(|binding| {
-            let command = binding.does.does();
+            let command = match binding.does {
+                // As the way there that stands in the layout does.
+                Bound::Chats if self.has_areas() => Command::Open(self.way_to(Area::Chats)),
+                does => does.does(),
+            };
             Some(Shortcut {
                 character: binding.character?,
                 command: self.check(&command).map(|()| command),
@@ -787,7 +827,7 @@ impl State {
                 let thread = chat.and_then(|it| it.thread().tries_again());
                 return all_try([thread, side]);
             }
-            View::Sessions(_) | View::Unknown(_) => return None,
+            View::Chats | View::Sessions(_) | View::Unknown(_) => return None,
         };
         all_try([self.path().tries_again(), own])
     }
@@ -854,7 +894,20 @@ impl State {
     }
 
     fn pane_control(&self, control: InPane) -> Option<Control> {
+        let of_chats = match control {
+            InPane::NewChat => Some(OfChats::New),
+            InPane::Chat(id) => Some(OfChats::One(id)),
+            InPane::MoreChats => Some(OfChats::More),
+            InPane::Begin(_) | InPane::Row(_) | InPane::Close => None,
+        };
+        if of_chats.is_some() != self.pane_has_chats() {
+            return None;
+        }
+        if let Some(of_chats) = of_chats {
+            return self.chats_control(of_chats);
+        }
         Some(match control {
+            InPane::NewChat | InPane::Chat(_) | InPane::MoreChats => return None,
             InPane::Close if self.has_drawer() => self.button("Close", Command::Close),
             InPane::Close => return None,
             InPane::Begin(task) => {

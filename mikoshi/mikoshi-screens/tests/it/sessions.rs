@@ -78,7 +78,7 @@ fn each_session_says_when_it_was_made_and_used_and_whether_it_is_saved() {
         (row.name, row.about.unwrap_or_default())
     };
     let (name, about) = said(1);
-    assert!(name.starts_with("Session of Dec "), "{name}");
+    assert!(name.starts_with("Chat of Dec "), "{name}");
     assert!(name.ends_with(" AM") || name.ends_with(" PM"), "{name}");
     assert!(about.starts_with("active Dec "), "{about}");
     assert!(about.ends_with(", Saved"), "{about}");
@@ -602,7 +602,7 @@ fn a_person_types_on_after_what_came_back_and_where_they_were_in_what_they_had_t
 fn a_dialog_that_fits_does_not_scroll() {
     let mut window = list(two);
     for (command, size) in [
-        (Command::ShowHelp, 686..696_u16),
+        (Command::ShowHelp, 722..732_u16),
         (Command::Begin(Task::CreateContext), 400..430),
     ] {
         window.app_mut().app.ask(command.clone());
