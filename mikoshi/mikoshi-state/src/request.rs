@@ -572,6 +572,8 @@ pub enum Trouble {
         now: Box<Session>,
         /// Whether a call in it waits for a decision.
         waits: bool,
+        /// Whether that is what nobody told of.
+        is_untold: bool,
     },
     /// What it was about is gone, and not by an earlier try of this client's.
     Gone,
@@ -825,7 +827,9 @@ impl Trouble {
                 "Someone else has changed the contexts it is in since, so it was left as it is.",
             ),
             // The question over it says so.
-            Self::ChatChanged { waits: true, .. } => {
+            Self::ChatChanged {
+                is_untold: true, ..
+            } => {
                 f.write_str("A call in it waits for a decision, so it was left as it is.")
             }
             Self::ChatChanged { .. } => f.write_str(

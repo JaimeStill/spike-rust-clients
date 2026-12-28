@@ -122,7 +122,7 @@ enum What {
     Chat {
         context: ContextId,
         id: SessionId,
-        /// What it is called, where anything named it yet.
+        /// What the service has as its name, where anything named it yet.
         name: Option<String>,
         /// When something last happened in it: what came since, the person may not have seen.
         active: Timestamp,
@@ -130,10 +130,12 @@ enum What {
     },
 }
 
-/// What a person tells a chat by beside its name, which is the beginning of what was first said in it, and may be that of
-/// another too; and whether something in it waits for them.
+/// What a person tells a chat by: what it is called, which is mostly the beginning of what was first said in it, and may be
+/// that of another too; what tells it from that one; and whether something in it waits for them.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ChatMarks {
+    /// What it is [called](Session::called).
+    pub(crate) called: String,
     /// What its context is called, by the way down to it, where that is known.
     pub(crate) place: Option<String>,
     /// When something last happened in it, in words.
@@ -196,17 +198,12 @@ impl Removal {
         }
     }
 
-    /// What goes, by name: a context by the way down to it. A chat that nothing named yet is just that.
+    /// What goes, by name: a context by the way down to it.
     pub fn name(&self) -> String {
-        self.own_name().unwrap_or_else(|| "the chat".to_owned())
-    }
-
-    /// The same, where it has a name.
-    pub(crate) fn own_name(&self) -> Option<String> {
         match &self.what {
-            What::Context { subject, .. } => Some(subject.to_string()),
-            What::Item { name, .. } => Some(name.clone()),
-            What::Chat { name, .. } => name.as_deref().map(shown),
+            What::Context { subject, .. } => subject.to_string(),
+            What::Item { name, .. } => name.clone(),
+            What::Chat { marks, .. } => marks.called.clone(),
         }
     }
 
@@ -237,7 +234,9 @@ impl Removal {
                 count => Some(format!("It is placed in {count} contexts, which lose it:")),
             },
             What::Chat { marks, .. } => {
-                let ChatMarks { place, last, waits } = marks;
+                let ChatMarks {
+                    place, last, waits, ..
+                } = marks;
                 let of = match place {
                     Some(place) => {
                         format!("It is in {place}, and something last happened in it on {last}.")
@@ -454,8 +453,14 @@ impl Removal {
         is_news
     }
 
-    /// Takes the session as it is now. What was read before that says nothing.
-    pub(crate) fn see_chat(&mut self, now: &Session, mut seen: ChatMarks) -> bool {
+    /// Takes the session as it is now, and whether a call in it `waits`, where anything says. What was read before that says
+    /// nothing.
+    pub(crate) fn see_chat(
+        &mut self,
+        now: &Session,
+        mut seen: ChatMarks,
+        waits: Option<bool>,
+    ) -> bool {
         let What::Chat {
             id,
             name,
@@ -470,8 +475,8 @@ impl Removal {
             return false;
         }
         let is_active = now.active != *active;
-        // What was read as early may be from before the call began to wait. Once that is decided, the answer goes on.
-        seen.waits |= marks.waits && !is_active;
+        // Where nothing says, it is as it was, unless something has happened: a call that waited is decided by then.
+        seen.waits = waits.unwrap_or(marks.waits && !is_active);
         seen.place = seen.place.or_else(|| marks.place.clone());
         let news = match (&*name, &marks.place) {
             (before, _) if now.name != *before => match before {
@@ -482,6 +487,7 @@ impl Removal {
             (_, Some(before)) if seen.place.as_ref() != Some(before) => {
                 format!("It was in {before} until just now.")
             }
+            _ if marks.waits && !seen.waits && !is_active => "No call in it waits now.".to_owned(),
             _ if is_active => "Something has just happened in it.".to_owned(),
             _ if seen != *marks => "More is known of it now.".to_owned(),
             _ => return false,

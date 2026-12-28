@@ -15,11 +15,12 @@ use mikoshi_domain::id::SessionId;
 use mikoshi_fixture::sessions::Kept;
 use mikoshi_state::command::{Change, Command, Refusal, Task};
 use mikoshi_state::kit::list::Rest;
+use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Pace, Request, Wait};
 use mikoshi_state::state::State;
 
-const SHOW: Command = Command::ShowConversations(true);
-const HIDE: Command = Command::ShowConversations(false);
+const SHOW: Command = Command::Open(Location::Chats);
+const HIDE: Command = Command::Open(Location::HOME);
 
 /// A world whose three sessions were last active in this order: the one that waits, the quiet one, and the plain one, which
 /// is in tour.
@@ -96,14 +97,15 @@ fn the_chats_of_every_context_show_the_latest_first_a_page_at_a_time() {
     );
 }
 
-/// The UI tells what it shows, whatever is open on top.
+/// The UI tells what the layout has, whatever is open on top.
 #[test]
-fn the_ui_says_whether_the_list_shows_while_a_dialog_is_open() {
+fn the_list_shows_beside_a_chat_as_the_layout_changes_under_a_dialog() {
     let world = world();
     let mut state = world.open(&chat_path(quiet()));
     world.run(&mut state, Command::Begin(Task::CreateContext));
     assert_eq!(state.check(&Command::Reload), Err(Refusal::Covered));
-    world.run(&mut state, SHOW);
+    assert!(!state.shows_conversations());
+    world.run(&mut state, Command::SetAreas(true));
     assert!(state.shows_conversations());
     assert_eq!(listed(&state).len(), 2);
 }
@@ -244,9 +246,9 @@ fn a_list_that_shows_again_is_read_again_beneath_what_it_had() {
     assert_eq!(reads(&state), [late]);
     world.settle(&mut state);
     assert_eq!(listed(&state), [plain(), waiting(), quiet()]);
-    // To say it again is nothing new.
+    // To go there once more asks for it anew, as at any place.
     run(&mut state, [SHOW]);
-    assert_eq!(state.waits_for(), []);
+    assert_eq!(reads(&state).len(), 1);
 }
 
 /// One control is named by its chat's id, so two rows of one chat would be one control in two places.

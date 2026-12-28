@@ -4,8 +4,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::entry::Listed;
 use crate::error::Error;
+use crate::hidden::marked;
 use crate::id::{ContextId, SessionId};
-use crate::time::Timestamp;
+use crate::time::{Timestamp, Zone};
 
 /// How many characters the service lets the name of a session have (`domain/chat/service.go`).
 const NAME_LENGTH: usize = 200;
@@ -59,6 +60,13 @@ impl Session {
     /// after a message, a turn of the answer, or that it was unsaved. To read it isn't that, nor to save an answer. It is what
     /// such a service comes with. Whoever runs one can set another time, and it says nowhere which.
     pub const IDLE_DAYS: u32 = 30;
+
+    /// What it is called wherever it shows: its [name](Self::name), or where nothing named it yet, when it was made by a clock
+    /// in `zone`, as in "Chat of Dec 26, 2026, 4:03 PM". The time tells it from another of the same day.
+    pub fn called(&self, zone: &Zone) -> String {
+        let made = || format!("Chat of {}", self.created.local(zone).in_words());
+        self.name.as_deref().map_or_else(made, marked)
+    }
 
     /// What the service calls the analysis of the answer of this turn where it is saved under no name. It is the service's own
     /// rule, written here again: a change of it there would be told as a wrong name here until an answer is saved.

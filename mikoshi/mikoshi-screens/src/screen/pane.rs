@@ -34,6 +34,10 @@ impl<F: Feed> Screen<F> {
         leave: Leave<'_>,
     ) {
         let state = self.feed.state();
+        if state.pane_has_chats() {
+            self.declare_chats(page, controls, (true, leave));
+            return;
+        }
         for at in controls {
             match at {
                 Focus::Pane(InPane::Row(_)) => {
@@ -53,6 +57,10 @@ impl<F: Feed> Screen<F> {
     }
 
     pub(super) fn pane(&mut self, ui: &mut Ui<'_, Id>, pane: Rect) {
+        if self.feed.state().pane_has_chats() {
+            self.chats_pane(ui, pane);
+            return;
+        }
         let theme = self.theme.clone();
         let space = theme.space;
         ui.place(&Id::Region(Region::Pane), pane);
