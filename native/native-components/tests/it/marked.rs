@@ -3,33 +3,42 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading::usual;
-use native_components::{Entries, Entry, EntryList, Marked};
+use native_components::glyph::octicons;
+use native_components::{Asks, Entries, EntryList, Marked, Row};
 use native_contract::{Driver, Mark, Watched};
 use native_frame::App;
 use native_interface::aria::Role;
 use native_interface::{Control, Many};
 use native_surface::{Backend, Rect};
-use native_view::{Page, Ui};
+use native_view::{Page, Ui, width_inside};
 use std::ops::Range;
 
 on_each_backend!(
     each_mark_is_behind_its_letters_on_each_line_it_is_on,
-    a_roomy_list_has_more_space_in_and_between_its_entries,
+    what_sets_a_row_apart_follows_its_name_and_stands_nowhere_else,
+    an_icon_stands_before_the_words_where_they_have_room_beside_it,
+    what_stands_between_two_parts_is_on_a_line_with_both,
+    a_list_fills_the_row_that_a_person_is_at_from_edge_to_edge_and_moves_nothing,
 );
 
-const SAYS: &str = "one ghost by the harbor and another ghost by the sea";
-/// The first ghost, and from within the last words of a line to the end, on the line after it.
-const MARKS: [Range<usize>; 2] = [4..9, 30..SAYS.len()];
+/// What the first says, in two parts, and what it reads as, where the second begins a line.
+const PARTS: [&str; 2] = [
+    "one ghost by the harbor",
+    "another ghost by the sea and the old pier",
+];
+const SAYS: &str = "one ghost by the harbor\nanother ghost by the sea and the old pier";
+/// The first ghost, and in the second part from within the last words of a line to the end, on the line after it.
+const MARKS: [Range<usize>; 2] = [4..9, 27..SAYS.len()];
+
+/// How far the words keep off the list's edges.
+const INSET: f32 = 14.0;
 
 /// Two entries that say the same, the second with no marks.
 struct Found {
     list: EntryList<usize>,
-    is_roomy: bool,
 }
 
-struct Two {
-    is_roomy: bool,
-}
+struct Two;
 
 impl Many<usize, ()> for Two {
     fn count(&self) -> usize {
@@ -58,21 +67,21 @@ impl Many<usize, ()> for Two {
 }
 
 impl Entries<usize, ()> for Two {
-    fn entry(&self, index: usize) -> Result<Entry, String> {
-        let marks = if index == 0 {
-            MARKS.to_vec()
-        } else {
-            Vec::new()
+    fn entry(&self, index: usize) -> Result<Row, String> {
+        let marks = |part: usize| {
+            let from = SAYS.find(PARTS[part]).unwrap();
+            let own = &MARKS[part];
+            let is_marked = index == 0;
+            Vec::from_iter(is_marked.then(|| own.start - from..own.end - from))
         };
-        Ok(Entry {
-            name: Marked::from(format!("ghost {index}")),
-            status: ("in content".to_owned(), usual(false).muted),
-            parts: vec![Marked::new(SAYS, marks)],
+        Ok(Row {
+            mark: Some(("in details".to_owned(), Asks::Nothing)),
+            more: vec![
+                Marked::new(PARTS[0], marks(0)),
+                Marked::new(PARTS[1], marks(1)),
+            ],
+            ..Row::new(format!("ghost {index}"))
         })
-    }
-
-    fn is_roomy(&self) -> bool {
-        self.is_roomy
     }
 }
 
@@ -83,8 +92,7 @@ impl App for Found {
     fn page(&self) -> Page<'_, usize, ()> {
         let mut page = Page::default();
         page.open(9, Control::inert("Found", Role::Group), Vec::new());
-        let is_roomy = self.is_roomy;
-        self.list.declare(&mut page, Two { is_roomy });
+        self.list.declare(&mut page, Two);
         page.close();
         page
     }
@@ -94,20 +102,19 @@ impl App for Found {
     fn show(&mut self, ui: &mut Ui<'_, usize>) {
         let place = Rect::new(0.0, 0.0, 200.0, 400.0);
         ui.place(&9, place);
-        let is_roomy = self.is_roomy;
-        self.list.show(ui, &usual(false), place, &Two { is_roomy });
+        self.list.show(ui, &usual(false), (place, INSET), &Two);
     }
 }
 
-fn open<D: Driver<Found>>(is_roomy: bool) -> D {
+fn open<D: Driver<Found>>() -> D {
     let list = EntryList::new("found");
-    let mut window = D::open((200.0, 400.0), Watched::new(Found { list, is_roomy }));
+    let mut window = D::open((200.0, 400.0), Watched::new(Found { list }));
     window.frame();
     window
 }
 
 fn each_mark_is_behind_its_letters_on_each_line_it_is_on<D: Driver<Found>>() {
-    let window: D = open(false);
+    let window: D = open();
     let behind = usual(false).mark;
     let marks = window.app().marks();
     let boxes = marks.iter().filter_map(|it| match it {
@@ -153,20 +160,235 @@ fn each_mark_is_behind_its_letters_on_each_line_it_is_on<D: Driver<Found>>() {
     );
 }
 
-fn a_roomy_list_has_more_space_in_and_between_its_entries<D: Driver<Found>>() {
-    let theme = usual(false);
-    let [close, roomy] = [false, true].map(|is_roomy| {
-        let window: D = open(is_roomy);
-        let place = |id| {
-            let mut places = window.app().places();
-            places.find(|(own, ..)| **own == id).unwrap().1
-        };
-        let (first, second): (Rect, Rect) = (place(0), place(1));
-        (first.height(), second.top - first.bottom)
+/// A list one row long, whose name is this one, whether it has an icon, and the parts of its quiet words.
+struct Long(EntryList<usize>, One);
+
+#[derive(Clone, Copy)]
+struct One(&'static str, bool, &'static [&'static str]);
+
+impl Many<usize, ()> for One {
+    fn count(&self) -> usize {
+        1
+    }
+
+    fn id(&self, _: usize) -> usize {
+        0
+    }
+
+    fn index(&self, id: &usize) -> Option<usize> {
+        Some(*id).filter(|it| *it == 0)
+    }
+
+    fn control(&self, _: usize) -> Control<()> {
+        Control::button(self.0, ())
+    }
+
+    fn version(&self) -> u64 {
+        0
+    }
+
+    fn stop(&self) -> Option<usize> {
+        None
+    }
+}
+
+impl Entries<usize, ()> for One {
+    fn entry(&self, _: usize) -> Result<Row, String> {
+        Ok(Row {
+            mark: Some((MARK.to_owned(), Asks::Action)),
+            more: self.2.iter().map(|it| (*it).into()).collect(),
+            icon: self.1.then_some(octicons::DOCUMENT),
+            ..Row::new(self.0)
+        })
+    }
+}
+
+const MARK: &str = "failed";
+/// The same as it is drawn.
+const SAID: &str = "Failed";
+
+impl App for Long {
+    type Id = usize;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, usize, ()> {
+        let mut page = Page::default();
+        page.open(9, Control::inert("One", Role::Group), Vec::new());
+        self.0.declare(&mut page, self.1);
+        page.close();
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, usize>) {
+        let window = ui.window();
+        ui.place(&9, window);
+        self.0.show(ui, &usual(false), (window, INSET), &self.1);
+    }
+}
+
+/// The first text painted that says this, and its last line, from the window's corner.
+fn said<D: Driver<Long>>(window: &D, words: &str) -> (Rect, Rect) {
+    let mut marks = window.app().marks().iter();
+    let found = marks.find_map(|it| match it {
+        Mark::Text(it) if it.text == words => Some(it),
+        _ => None,
     });
-    let more = theme.space.xs2 - theme.space.xs3;
-    assert!((roomy.0 - close.0 - 2.0 * more).abs() <= 1.0);
-    assert!((roomy.1 - close.1 - more).abs() <= 1.0);
+    let found = found.unwrap_or_else(|| panic!("no {words:?}"));
+    let line = found.lines.last().unwrap();
+    let ends = line.stops.iter().map(|(_, x)| *x);
+    let last = Rect::new(0.0, line.top, ends.fold(0.0, f32::max), line.bottom);
+    (found.rect, last.moved(found.rect.left, found.rect.top))
+}
+
+/// However wide the list is, a status is beside the last word of the name, or begins the line under it.
+fn what_sets_a_row_apart_follows_its_name_and_stands_nowhere_else<D: Driver<Long>>() {
+    let long = "Agreement with every warehouse between the harbor and the border.pdf";
+    let theme = usual(false);
+    for (width, name, is_after) in [
+        (900.0, "plan.pdf", true),
+        (900.0, long, true),
+        (180.0, "plan.pdf", true),
+        (150.0, "plan.pdf", false),
+        // It goes on over several lines, of which the last is short, or full.
+        (400.0, long, true),
+        (150.0, "The harbor and the border.pdf", false),
+    ] {
+        let list = Long(EntryList::new("one"), One(name, false, &[SAYS]));
+        let mut window = D::open((width, 600.0), Watched::new(list));
+        window.frame();
+        let ((own, last), (mark, _), (more, _)) = (
+            said(&window, name),
+            said(&window, SAID),
+            said(&window, SAYS),
+        );
+        let told = format!("{own:?} {last:?} {mark:?} {more:?} at {width}");
+        assert!(own.left == INSET && more.left == INSET, "{told}");
+        let dot = window.app().marks().iter().find_map(|it| match it {
+            Mark::Fill(rect, color) if *color == theme.danger.ink => Some(*rect),
+            _ => None,
+        });
+        let dot = dot.unwrap();
+        assert!(
+            dot.right < mark.left && dot.right > mark.left - 8.0,
+            "{told}"
+        );
+        assert!(dot.top > mark.top && dot.bottom < mark.bottom, "{told}");
+        if is_after {
+            let away = dot.left - last.right;
+            assert!((8.0..20.0).contains(&away), "{away}: {told}");
+            assert!((mark.top - last.top).abs() < 1.0, "{told}");
+        } else {
+            assert_eq!(dot.left, INSET, "{told}");
+            assert!(mark.top >= own.bottom - 1.0, "{told}");
+        }
+        assert!(mark.right <= width_inside(width), "{told}");
+        assert!(more.top >= own.bottom.max(mark.bottom) - 1.0, "{told}");
+        // A line ends the row, from one edge of the list to the other.
+        let row = window.app().extent(&0).unwrap();
+        assert!(row.bottom >= more.bottom, "{told}");
+        let line = Rect::new(0.0, row.bottom - theme.width.thin, width, row.bottom);
+        let mut marks = window.app().marks().iter();
+        let is_line = |it: &Mark| matches!(it, Mark::Fill(rect, color) if *rect == line && *color == theme.rule);
+        assert!(marks.any(is_line), "{told}");
+    }
+}
+
+/// However wide the list is, no line of the quiet words begins or ends with the dot that stands between two of them.
+fn what_stands_between_two_parts_is_on_a_line_with_both<D: Driver<Long>>() {
+    let parts: &'static [&'static str] =
+        &["745.8\u{a0}kB", "PDF document", "Dec\u{a0}19,\u{a0}2026"];
+    let mut counts = Vec::new();
+    for width in (120..420).step_by(10) {
+        let list = Long(EntryList::new("one"), One("plan.pdf", false, parts));
+        let mut window = D::open((width as f32, 600.0), Watched::new(list));
+        window.frame();
+        let mut marks = window.app().marks().iter();
+        let found = marks.find_map(|it| match it {
+            Mark::Text(it) if it.text.starts_with(parts[0]) => Some(it),
+            _ => None,
+        });
+        let found = found.unwrap();
+        for line in &found.lines {
+            let (first, last) = (line.stops.first().unwrap().0, line.stops.last().unwrap().0);
+            let said = found.text[first..last].trim();
+            let is_whole = !said.starts_with('\u{b7}') && !said.ends_with('\u{b7}');
+            assert!(is_whole, "{said:?} at {width}");
+        }
+        let all = found.text.replace('\n', " \u{b7} ");
+        assert_eq!(all, parts.join(" \u{b7} "), "{width}");
+        counts.push(found.text.matches('\u{b7}').count());
+    }
+    // From none on a line with another to all on one.
+    assert_eq!((counts[0], counts.last()), (0, Some(&2)), "{counts:?}");
+    assert!(counts.contains(&1), "{counts:?}");
+}
+
+/// It takes the color of what sets the row apart. In a list too narrow for it and the words, no row has one.
+fn an_icon_stands_before_the_words_where_they_have_room_beside_it<D: Driver<Long>>() {
+    for (width, has_icon, is_there) in [
+        (400.0, true, true),
+        (400.0, false, false),
+        (150.0, true, false),
+    ] {
+        let list = Long(EntryList::new("one"), One("plan.pdf", has_icon, &[SAYS]));
+        let mut window = D::open((width, 600.0), Watched::new(list));
+        window.frame();
+        let icons = window.app().marks().iter().filter_map(|it| match it {
+            Mark::Path(path, paint, _) => path.bounds().zip(paint.fill),
+            _ => None,
+        });
+        let icons: Vec<_> = icons.collect();
+        let (own, _) = said(&window, "plan.pdf");
+        assert_eq!(icons.len(), usize::from(is_there), "at {width}");
+        assert_eq!(own.left == INSET, !is_there, "{own:?} at {width}");
+        for (icon, color) in icons {
+            assert_eq!(color, usual(false).danger.ink);
+            assert!(icon.left >= INSET && icon.right < own.left, "{icon:?}");
+            let row = window.app().extent(&0).unwrap();
+            assert!(icon.top > row.top && icon.bottom < row.bottom, "{icon:?}");
+        }
+    }
+}
+
+fn a_list_fills_the_row_that_a_person_is_at_from_edge_to_edge_and_moves_nothing<
+    D: Driver<Found>,
+>() {
+    let mut window: D = open();
+    let texts = |window: &D| {
+        let marks = window.app().marks().iter();
+        let texts = marks.filter_map(|it| match it {
+            Mark::Text(it) => Some((it.text.clone(), it.rect)),
+            _ => None,
+        });
+        texts.collect::<Vec<_>>()
+    };
+    let filled = |window: &D| {
+        let marks = window.app().marks().iter();
+        let hover = usual(false).bg.hover;
+        let fills = marks.filter_map(|it| match it {
+            Mark::Fill(rect, color) if *color == hover => Some(*rect),
+            _ => None,
+        });
+        fills.collect::<Vec<_>>()
+    };
+    let before = texts(&window);
+    assert!(before.iter().all(|(_, it)| it.left >= INSET), "{before:?}");
+    assert_eq!(filled(&window), []);
+    let row = window.app().extent(&1).unwrap();
+    window.point(row.center());
+    // A frame finds the pointer over it, and the next draws that.
+    window.frame();
+    window.frame();
+    // The scroll bar's strip is the list's too.
+    let whole = Rect {
+        left: 0.0,
+        right: 200.0,
+        ..row
+    };
+    assert_eq!(filled(&window), [whole]);
+    assert_eq!(texts(&window), before);
 }
 
 /// A letter as a person sees it may be of several characters, of which a search can find the first alone.

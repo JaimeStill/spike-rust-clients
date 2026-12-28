@@ -11,7 +11,7 @@
 //! `film-tall`, `film-tiny`, `film-doubted` and all else that `tape::Reel::of` reads), a copy's
 //! for another program (`copy-coming` and all else that `copying::Copy::of` reads, which nothing is ever opened by), and a search's
 //! (`results`, `most`, `prompt`, `none`, `searching`,
-//! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `not-updating`,
+//! `refused-search`, `filters` and `refused-filters`), or `chats`, those of a context, or `cut-off`, a message whose context is gone, or `not-updating`,
 //! what shows as the service goes away, or `refused-session`, one that is refused since a message was begun in it, or `kept`, a
 //! new context whose place is, or `no-answer`, an answer that ended without a word, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side`,
 //! `strange`, `reaching` and `huge`), or sub-agents (`agents`, `eight-agents`, `eight-agents-long` with a long name's side,
@@ -282,6 +282,7 @@ fn options() -> Result<Options, String> {
         "events" => options.open = Open::Events(Relay::Busy),
         "no-events" => options.open = Open::Events(Relay::Quiet),
         "cut-off" => options.open = Open::CutOff,
+        "chats" => options.open = Open::Chats,
         "not-updating" => options.open = Open::Away,
         "unsent" => options.open = Open::Unsent,
         "gone" => options.open = Open::Gone,

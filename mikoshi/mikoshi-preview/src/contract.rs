@@ -269,6 +269,7 @@ each_state! {
     files_on_their_way: screen(WIDE, Open::Upload(Adding::Going)), |it| it.alike > 2, |it| it.controls > 8;
     files_that_came_to_nothing: screen(PHONE, Open::Upload(Adding::Stuck)), |it| it.alike > 2, |it| it.controls > 8;
     files_on_their_way_on_a_phone: screen(PHONE, Open::Upload(Adding::Going)), |it| it.alike > 2, |it| it.controls > 8;
+    the_chats_of_a_context: screen(PHONE, Open::Chats), |it| it.alike > 5, |it| it.controls > 5;
     a_message_whose_context_is_gone: screen(PHONE, Open::CutOff), |it| it.alike > 5, |it| it.controls > 5;
     what_isnt_updated: screen(WIDE, Open::Away), |it| it.alike > 20, |it| it.controls > 20;
     what_isnt_updated_on_a_phone: screen(PHONE, Open::Away), |it| it.alike > 5, |it| it.controls > 5;

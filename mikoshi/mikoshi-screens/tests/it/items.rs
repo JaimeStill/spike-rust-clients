@@ -106,7 +106,7 @@ fn number(window: &Shown) -> u64 {
 }
 
 #[test]
-fn each_item_says_how_it_stands_its_size_its_type_with_where_it_is_and_its_date() {
+fn each_item_says_its_size_its_type_and_its_date_and_how_it_stands_where_it_is_not_complete() {
     let window = list(varied, (1280.0, 720.0));
     let page = window.app().page();
     let said = |number| {
@@ -116,24 +116,27 @@ fn each_item_says_how_it_stands_its_size_its_type_with_where_it_is_and_its_date(
     let (name, about) = said(2);
     assert_eq!(name, "completed.pdf");
     assert!(
-        about.starts_with("completed, 745.8\u{a0}kB, PDF document, Dec 19, 2026, "),
+        about.starts_with("completed, 745.8\u{a0}kB, PDF document, Dec 19, 2026"),
         "{about}"
     );
     let (_, about) = said(6);
-    let below = "PDF document \u{b7} in psyops/tapes";
+    let below = "PDF document, in psyops/tapes";
     assert!(
         about.starts_with(&format!("cancelled, 745.8\u{a0}kB, {below}, Dec 19")),
         "{about}"
     );
+    let one = "745.8\u{a0}kB \u{b7} PDF document \u{b7} Dec\u{a0}19,\u{a0}2026";
     for words in [
         "completed.pdf",
-        "completed",
-        "745.8\u{a0}kB",
-        "PDF document",
-        below,
+        one,
+        "745.8\u{a0}kB \u{b7} PDF document \u{b7} in psyops/tapes \u{b7} ",
     ] {
-        assert!(painted(&window, words).is_some(), "{words}");
+        let mut marks = window.app().marks().iter();
+        let is_it = |mark: &Mark| matches!(mark, Mark::Text(it) if it.text.starts_with(words));
+        assert!(marks.any(is_it), "{words}");
     }
+    // Nearly every item is, so that it is tells a person nothing: a tool alone is told.
+    assert_eq!(painted(&window, "Completed"), None);
     let theme = window.app().app.theme().clone();
     let color = |words: &str| {
         let mut marks = window.app().marks().iter();
@@ -143,14 +146,17 @@ fn each_item_says_how_it_stands_its_size_its_type_with_where_it_is_and_its_date(
         })
     };
     for (stands, tone) in [
-        ("running", theme.accent.ink),
-        ("completed", theme.success.ink),
-        ("incomplete", theme.warning.ink),
-        ("failed", theme.danger.ink),
-        ("pending", theme.muted),
-        ("cancelled", theme.muted),
+        ("Running", theme.accent.ink),
+        ("Incomplete", theme.warning.ink),
+        ("Failed", theme.danger.ink),
+        ("Pending", theme.muted),
+        ("Cancelled", theme.muted),
     ] {
         assert_eq!(color(stands), Some(tone), "{stands}");
+    }
+    // Items are of many kinds, and each has the icon of its own.
+    for number in 1..=6 {
+        assert_eq!(support::icons_in(&window, &row(number)), 1, "{number}");
     }
     let unread = "Can't read an entry: no size.";
     assert_eq!(
@@ -702,14 +708,50 @@ fn an_address_where_nothing_lives_says_so_and_has_a_way_out() {
     assert!(matches!(home.kind, Kind::Link(_)));
     window.click(link.center());
     rest(&mut window);
-    assert!(painted(&window, "Items").is_some());
+    assert!(painted(&window, "root").is_some());
+}
+
+/// Beside the open tree the context isn't named again, and where there is no tree it is. What shows needs no word for what it
+/// plainly is. A tool, which sees neither, hears the heading and the path wherever they stand.
+#[test]
+fn a_context_is_named_once_over_what_it_holds() {
+    let psyops = "00000000-0000-0000-0000-000000000002";
+    for (part, heading) in [
+        ("", "Items"),
+        ("/chat", "Chat"),
+        ("/search?q=ghost", "Search"),
+    ] {
+        // Put away in a wide window, the tree says nothing either.
+        for (width, has_tree) in [(1280.0, true), (1280.0, false), (390.0, false)] {
+            let path = format!("/contexts/{psyops}{part}");
+            let mut start = start(Location::read(&path), TextSize::default());
+            start.left.settings.shows_contexts = has_tree;
+            let window = open_at(start, crate::tree::answer as Answers, (width, 720.0));
+            let told = format!("{path} at {width}, the tree {has_tree}");
+            let is_beside = support::heard(&window, &Id::Region(Region::Pane)).is_some();
+            assert_eq!(is_beside, has_tree, "{told}");
+            let view = support::whole(&window, &Id::Region(Region::View));
+            let named = support::declared(&window, Region::Path).unwrap();
+            let in_view = |words: &str| {
+                let texts = support::texts(&window);
+                let texts = texts.filter(|it| it.text == words && it.rect.left >= view.left);
+                texts.filter(|it| it.rect.top >= view.top).count()
+            };
+            assert_eq!(named, "share/psyops");
+            assert_eq!(in_view(&named), usize::from(!has_tree), "{told}: {named}");
+            // The tab of the same name is a control, and says where it leads.
+            assert_eq!(in_view(heading), usize::from(heading == "Chat"), "{told}");
+            let top = support::heard(&window, &Id::View(InView::Top)).unwrap();
+            assert_eq!(top.label.as_deref(), Some(heading), "{told}");
+        }
+    }
 }
 
 #[test]
 fn a_context_that_cant_be_read_is_named_by_its_id() {
     let window = list(
         |request| Some(request.failed(Error::Service(ServiceError::Timeout))),
-        (1280.0, 720.0),
+        (390.0, 720.0),
     );
     assert_eq!(
         support::declared(&window, Region::Path).as_deref(),

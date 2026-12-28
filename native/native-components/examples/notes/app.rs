@@ -6,8 +6,8 @@
 
 use native_components::layout::Part;
 use native_components::{
-    Body, Entries, Entry, EntryList, Kind, Layout, Marked, Theme, button_size_within,
-    button_within, said,
+    Asks, Body, Entries, EntryList, Kind, Layout, Row, Theme, button_size_within, button_within,
+    said,
 };
 use native_frame::App;
 use native_interface::aria::Role;
@@ -68,7 +68,6 @@ impl Notes {
 /// agree on how many there are, on their names, and on their order.
 #[derive(Clone, Copy)]
 struct Rows<'a> {
-    theme: &'a Theme,
     notes: &'a [Note],
     version: u64,
 }
@@ -98,13 +97,11 @@ impl Many<Id, Act> for Rows<'_> {
 }
 
 impl Entries<Id, Act> for Rows<'_> {
-    fn entry(&self, index: usize) -> Result<Entry, String> {
+    fn entry(&self, index: usize) -> Result<Row, String> {
         let note = &self.notes[index];
-        let status = if note.is_read { "read" } else { "new" };
-        Ok(Entry {
-            name: Marked::new(note.title.as_str(), Vec::new()),
-            status: (status.to_owned(), self.theme.muted),
-            parts: Vec::new(),
+        Ok(Row {
+            mark: (!note.is_read).then(|| ("new".to_owned(), Asks::Notice)),
+            ..Row::new(note.title.as_str())
         })
     }
 }
@@ -126,7 +123,7 @@ impl App for Notes {
             Vec::new(),
         );
         self.list
-            .declare(&mut page, rows(&self.theme, &self.notes, self.version));
+            .declare(&mut page, rows(&self.notes, self.version));
         page.close();
         page.open(
             Id::Detail,
@@ -175,8 +172,8 @@ impl App for Notes {
         let middle = (window.width() * 0.4).round();
         let left = Rect::new(0.0, 0.0, middle, window.bottom);
         ui.place(&Id::Notes, left);
-        let rows = rows(theme, &self.notes, self.version);
-        self.list.show(ui, theme, left, &rows);
+        let rows = rows(&self.notes, self.version);
+        self.list.show(ui, theme, (left, theme.space.s), &rows);
 
         let right = Rect::new(middle, 0.0, window.right, window.bottom);
         ui.place(&Id::Detail, right);
@@ -186,12 +183,8 @@ impl App for Notes {
     }
 }
 
-fn rows<'a>(theme: &'a Theme, notes: &'a [Note], version: u64) -> Rows<'a> {
-    Rows {
-        theme,
-        notes,
-        version,
-    }
+fn rows(notes: &[Note], version: u64) -> Rows<'_> {
+    Rows { notes, version }
 }
 
 /// The open note. The body lays it out as wide as it shows, brings into view what the focus goes to, and paints the texts, whose

@@ -2,7 +2,7 @@
 //! drivers apply each to AccessKit's own tree, over the one before, and panic where it isn't whole.
 
 use crate::reading::usual;
-use native_components::{Command, Names, Rows, Tone, Transcript, Tree, Words, field};
+use native_components::{Command, Names, Row, Rows, Transcript, Tree, field};
 use native_contract::{Driver, Watched};
 use native_frame::App;
 use native_interface::aria::Role;
@@ -87,12 +87,8 @@ impl Many<Id, Act> for Things {
 }
 
 impl Rows<Id, Act> for Things {
-    fn words(&self, index: usize) -> Words<'_> {
-        Words {
-            name: format!("Row {index}").into(),
-            note: "",
-            tone: Tone::Thing,
-        }
+    fn row(&self, index: usize) -> Row {
+        Row::new(format!("Row {index}"))
     }
     fn branch(&self, index: usize) -> Branch {
         Branch {

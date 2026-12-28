@@ -9,11 +9,12 @@ use super::page::Leave;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::id::RuleId;
+use mikoshi_domain::rules::Effect;
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::rules::{RuleRow, RuleWords, Ruled, by_default};
-use native_components::glyph_button_size;
+use native_components::{Asks, Marked, Row, Tone, glyph_button_size};
 use native_interface::Control;
 use native_interface::aria::Role;
 use native_surface::{Job, Point, Rect};
@@ -363,54 +364,40 @@ impl<F: Feed> Screen<F> {
         let size = ui
             .control(&button)
             .map(|_| glyph_button_size(ui, theme, None));
-        let inset = theme.space.xs;
-        let taken = size.map_or(0.0, |(wide, _)| wide + theme.space.xs);
-        let across = (width - inset - taken).max(1.0);
-        let mut lay = |is_gone| ui.backend.lay(self.rule_drawn(&words, is_gone, across));
-        let laid = lay(is_gone);
-        let most = if size.is_some() {
-            laid.height.max(lay(!is_gone).height)
-        } else {
-            laid.height
+        // What it has a call do sets one rule apart from another, and a denial is to be found at a glance.
+        let mark = |is_gone| match (is_gone, words.effect == Effect::Deny.as_str()) {
+            (true, _) => (format!("{}, {REMOVED}", words.effect), Asks::Nothing),
+            (false, true) => (words.effect.clone(), Asks::Action),
+            (false, false) => (words.effect.clone(), Asks::Nothing),
         };
-        let line = theme.reading(theme.ink).line;
-        let high = size.map_or(0.0, |(_, high)| high);
-        let down = ((high.max(line) - line) / 2.0).round();
-        let top = inside.next(theme.space.xs3);
-        let place = Rect::sized(
-            Point::new(inset, top + down),
-            laid.width.ceil(),
-            laid.height,
-        );
-        inside.add(place, Part::Words(Region::Rule(id), laid));
-        inside.grow(top + (down + most).max(high));
-        if let Some((wide, high)) = size {
-            let at = Point::new(width - wide, top);
-            inside.put(button, Rect::sized(at, wide, high));
-        }
-    }
-
-    fn rule_drawn(&self, words: &RuleWords, is_gone: bool, width: f32) -> Job {
-        let theme = &self.theme;
-        let (ink, muted) = if is_gone {
-            (theme.muted, theme.muted)
-        } else {
-            (theme.ink, theme.muted)
+        let row = |is_gone| Row {
+            tone: if is_gone { Tone::Note } else { Tone::Thing },
+            mark: Some(mark(is_gone)),
+            more: words
+                .only
+                .as_ref()
+                .map(|(argument, values)| {
+                    Marked::from(format!("when {argument} is ")).with_value(values)
+                })
+                .into_iter()
+                .collect(),
+            ..Row::new(words.tool.as_str())
         };
-        let style = theme.reading(ink);
-        let mut job = Job::new("", style.clone());
-        job.push(&words.effect, style.clone().weighing(theme.strong));
-        job.push(" ", style.clone());
-        job.push(&words.tool, theme.code(ink));
-        if let Some((argument, values)) = &words.only {
-            job.push(&format!(" when {argument} is "), theme.reading(muted));
-            job.push(values, style);
-        }
-        if is_gone {
-            job.push(&format!(" \u{b7} {REMOVED}"), theme.reading(muted));
-        }
-        job.width = width;
-        job
+        let buttons: Vec<_> = size.map(|size| (button, size)).into_iter().collect();
+        let sizes: Vec<_> = size.into_iter().collect();
+        let mut high = |is_gone| {
+            row(is_gone)
+                .lay_with(ui.backend, theme, width, &sizes)
+                .height
+        };
+        let more = if buttons.is_empty() {
+            0.0
+        } else {
+            (high(!is_gone) - high(is_gone)).max(0.0)
+        };
+        let id = Id::Region(Region::Rule(id));
+        inside.put_row(ui, theme, (id, &row(is_gone), None), width, buttons);
+        inside.end_row(theme, width, more);
     }
 
     /// What stands by the button that adds: what became of the last change, and under it what the button does or why it

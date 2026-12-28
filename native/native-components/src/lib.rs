@@ -22,6 +22,7 @@ mod pieces;
 mod player;
 mod preview;
 mod progress;
+mod row;
 mod said;
 mod select;
 mod slider;
@@ -41,7 +42,7 @@ pub use button::{
 };
 pub use choice::{check, check_size, choice, choice_height, choice_height_of, chosen_place};
 pub use contents::Contents;
-pub use entry::{Entries, Entry, EntryList};
+pub use entry::{Entries, EntryList};
 pub use field::{Prompt, area_height, field, field_height, named_height};
 pub use flow::flow;
 pub use grips::{Grip, declare_grips, show_grips};
@@ -61,6 +62,7 @@ pub use pieces::Each;
 pub use player::{InPlayer, Player, PlayerAct, PlayerBar};
 pub use preview::{preview, preview_height};
 pub use progress::{progress, progress_height};
+pub use row::{Asks, Row, RowLaid, Tone, row_back, row_line, row_ring, width_beside};
 pub use said::said;
 pub use select::{Label, select, select_height, select_size, select_width};
 pub use slider::{slider, slider_height};
@@ -70,5 +72,5 @@ pub use table::{Cap, Cell, Table, TableLaid};
 pub use transcript::{
     Command, Destination, Inside, Lead, LinkKey, Names, Over, Scroll, Sheet, Transcript,
 };
-pub use tree::{Rows, Tone, Tree, Words};
+pub use tree::{Rows, Tree};
 pub use waterfall::{Axis, Lane, Track, Waterfall};

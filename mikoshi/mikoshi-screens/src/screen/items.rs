@@ -3,6 +3,7 @@
 //! foot stay while the items scroll.
 
 use super::controls::number_size;
+use super::icons::icon_of;
 use super::names::offered;
 use super::page::{UNREAD, refusal};
 use super::places::Shows;
@@ -18,29 +19,30 @@ use mikoshi_state::request::Covered;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
-use native_components::{Entries, Entry, Theme, mark_button_size, stepper_inline_size};
+use native_components::{Asks, Entries, Row, Theme, mark_button_size, stepper_inline_size};
 use native_interface::aria::Role;
 use native_interface::{Control, Many};
-use native_surface::{Color, Job, Point, Rect, Segment};
-use native_view::{Page, Ui};
+use native_surface::{Job, Point, Rect, Segment};
+use native_view::{Page, Ui, width_inside};
 use std::collections::HashMap;
 use std::rc::Rc;
 
 /// How many lines the items show at the least, as many as two of them have on a phone. Where the window is
 /// too low for them between the head and the foot, all of it scrolls as one, as a session does.
-pub(super) const LEAST: f32 = 6.0;
+const LEAST: f32 = 6.0;
 /// The arrows to the page before and the one after.
 const ARROWS: [&[Segment]; 2] = [octicons::CHEVRON_LEFT, octicons::CHEVRON_RIGHT];
 
-/// The color of how an ingest stands, as the web client tells it.
-fn tone(theme: &Theme, ingest: &IngestState) -> Color {
-    match ingest {
-        IngestState::Running => theme.accent.ink,
-        IngestState::Completed => theme.success.ink,
-        IngestState::Incomplete => theme.warning.ink,
-        IngestState::Failed => theme.danger.ink,
-        _ => theme.muted,
-    }
+/// What sets an item apart by its ingest: nothing where that is complete, as nearly every one's is.
+fn mark(ingest: &IngestState) -> Option<(String, Asks)> {
+    let asks = match ingest {
+        IngestState::Completed => return None,
+        IngestState::Running => Asks::Notice,
+        IngestState::Incomplete => Asks::Care,
+        IngestState::Failed => Asks::Action,
+        _ => Asks::Nothing,
+    };
+    Some((ingest.as_str().to_owned(), asks))
 }
 
 /// The items on view as a person reads them. Formatting a hundred is work, so it is kept as long as the items are.
@@ -49,8 +51,8 @@ pub(super) struct Listing {
     edition: u64,
     /// The place of each.
     at: HashMap<ItemId, usize>,
-    /// Beside the name of each and how it stands: its size, its kind with where it is placed below this context,
-    /// and when it was made. Nothing of one that can't be read.
+    /// Beside the name of each and how it stands: its size, its kind, where it is placed below this context, and the
+    /// date it was made, whose time the item itself says. Nothing of one that can't be read.
     parts: Vec<Vec<String>>,
 }
 
@@ -63,13 +65,13 @@ impl Listing {
                 return Vec::new();
             };
             at.insert(item.id, index);
-            let mut media_type = name_of(&item.media_type);
+            let mut parts = vec![size_in_words(item.size), name_of(&item.media_type)];
             if let Some(below) = covered.below.get(index).and_then(Option::as_ref) {
                 let names: Vec<_> = below.iter().map(ToString::to_string).collect();
-                media_type = format!("{media_type} \u{b7} in {}", names.join("/"));
+                parts.push(format!("in {}", names.join("/")));
             }
-            let made = item.created.local(zone).in_words();
-            vec![size_in_words(item.size), media_type, made]
+            parts.push(item.created.local(zone).date_in_words());
+            parts
         });
         let parts = parts.collect();
         Self { edition, at, parts }
@@ -81,17 +83,15 @@ pub(super) struct Rows<'a> {
     state: &'a State,
     covered: &'a Covered,
     listing: Rc<Listing>,
-    theme: &'a Theme,
 }
 
 impl<'a> Rows<'a> {
-    fn new(state: &'a State, listing: Rc<Listing>, theme: &'a Theme) -> Option<Self> {
+    fn new(state: &'a State, listing: Rc<Listing>) -> Option<Self> {
         let covered = covered(state).filter(|it| !it.page.items.is_empty())?;
         Some(Self {
             state,
             covered,
             listing,
-            theme,
         })
     }
 
@@ -156,19 +156,23 @@ impl Many<Id, Command> for Rows<'_> {
 }
 
 impl Entries<Id, Command> for Rows<'_> {
-    fn entry(&self, index: usize) -> Result<Entry, String> {
+    fn entry(&self, index: usize) -> Result<Row, String> {
         let item = self.item(index)?;
-        Ok(Entry {
-            name: item.name.clone().into(),
-            status: (
-                item.ingest.as_str().to_owned(),
-                tone(self.theme, &item.ingest),
-            ),
-            parts: self.listing.parts[index]
-                .iter()
-                .cloned()
-                .map(Into::into)
-                .collect(),
+        let parts = &self.listing.parts[index];
+        let more = parts.iter().enumerate().map(|(at, part)| {
+            // When it was made goes to the next line whole.
+            let is_last = at + 1 == parts.len();
+            if is_last {
+                part.replace(' ', "\u{a0}").into()
+            } else {
+                part.as_str().into()
+            }
+        });
+        Ok(Row {
+            mark: mark(&item.ingest),
+            more: more.collect(),
+            icon: Some(icon_of(Some(&item.item_type), &item.media_type)),
+            ..Row::new(item.name.clone())
         })
     }
 }
@@ -189,7 +193,7 @@ impl<F: Feed> Screen<F> {
     /// Declares the items that show, in a region of their own.
     pub(super) fn declare_items<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
         let listing = self.listing();
-        let rows = listing.and_then(|it| Rows::new(self.feed.state(), it, &self.theme));
+        let rows = listing.and_then(|it| Rows::new(self.feed.state(), it));
         if let Some(rows) = rows {
             let listed = Region::Listed;
             page.open(Id::Region(listed), self.region(listed), Vec::new());
@@ -201,9 +205,10 @@ impl<F: Feed> Screen<F> {
     /// Shows them in their place.
     pub(super) fn show_items(&mut self, ui: &mut Ui<'_, Id>, theme: &Theme, place: Rect) {
         ui.place(&Id::Region(Region::Listed), place);
+        let margin = self.margin();
         let listing = self.listing();
-        if let Some(rows) = listing.and_then(|it| Rows::new(self.feed.state(), it, theme)) {
-            self.here.items.show(ui, theme, place, &rows);
+        if let Some(rows) = listing.and_then(|it| Rows::new(self.feed.state(), it)) {
+            self.here.items.show(ui, theme, (place, margin), &rows);
         }
     }
 
@@ -235,25 +240,16 @@ impl<F: Feed> Screen<F> {
         inside: Rect,
         tools: Vec<Id>,
     ) -> Placed {
-        let (width, space, reach) = (inside.width(), theme.space, theme.focus_reach);
+        let (width, space) = (inside.width(), theme.space);
         let (mut placed, tools) = self.masthead(ui, width, tools);
-        let mut top = placed.rule + space.s;
-        // The heading that a person comes to is this one, and not the path.
-        let head = Id::View(InView::Top);
-        placed.controls.retain(|(id, _)| *id != head);
-        let name = ui.control(&head).map_or("", |it| it.name.as_str());
-        let words = ui.words(name, theme.title(theme.size.xl2));
-        let place = Rect::sized(Point::new(0.0, top), words.width.ceil(), words.height);
-        placed.controls.push((head, place));
-        placed.said.push((place.corner(), words));
-        top = place.bottom + space.xs2;
+        let mut top = placed.rule + space.xs;
         top = self.arrange_counted(ui, theme, (top, width), &mut placed) + space.xs2;
 
         let has = |id: InView| tools.contains(&Id::View(id));
         if has(InView::Reload) {
             let reload = Id::View(InView::Reload);
-            let (wide, high) = self.size(ui, &reload, width - 2.0 * reach);
-            let place = Rect::sized(Point::new(reach, top), wide, high);
+            let (wide, high) = self.size(ui, &reload, width);
+            let place = Rect::sized(Point::new(0.0, top), wide, high);
             placed.controls.push((reload, place));
             top = place.bottom + space.xs2;
         }
@@ -266,23 +262,34 @@ impl<F: Feed> Screen<F> {
             (Placed::default(), 0.0)
         };
         let listing = self.listing();
-        if let Some(rows) = listing.and_then(|it| Rows::new(self.feed.state(), it, theme)) {
-            let least = LEAST * theme.reading(theme.ink).line;
+        if let Some(rows) = listing.and_then(|it| Rows::new(self.feed.state(), it)) {
             // As high as its items, so that the foot follows a short list, as in the web client.
-            let room = fit(
-                theme.focus_reach,
-                inside,
-                inside.height() - top - foot_height,
-                least,
-            );
-            let high = self.here.items.fit(ui, theme, (width, room), &rows);
-            let place = Rect::new(0.0, top, width, top + high);
+            let free = inside.height() - top - foot_height;
+            let room = self.room_of_rows(theme, inside, free);
+            let high = self.here.items.fit(ui, theme, room, &rows);
+            let place = Rect::sized(Point::new(-room.2, top), room.0, high);
             top = place.bottom;
             placed.items = Some(place);
         }
         placed.append(foot, top);
         placed.bottom = top + foot_height;
         placed
+    }
+
+    /// How wide a list is and how high at the most, where this much is `free` for it, and how far its words keep off its edges.
+    /// It goes from one edge of the view to the other, while its words begin where all else in the view does.
+    pub(super) fn room_of_rows(&self, theme: &Theme, inside: Rect, free: f32) -> (f32, f32, f32) {
+        let margin = self.margin();
+        let least = LEAST * theme.reading(theme.ink).line;
+        let room = fit(theme.focus_reach, inside, free, least);
+        let whole = inside.width() + 2.0 * margin;
+        // Where the view scrolls too, its bar has the edge.
+        let wide = if room > free {
+            width_inside(whole)
+        } else {
+            whole
+        };
+        (wide, room, margin)
     }
 
     /// Finds the place of what is said over the list, and returns its bottom.
@@ -293,7 +300,6 @@ impl<F: Feed> Screen<F> {
         (top, width): (f32, f32),
         placed: &mut Placed,
     ) -> f32 {
-        let reach = theme.focus_reach;
         let quiet = theme.small(theme.muted);
         let trouble = ui.control(&Id::Region(Region::Unlisted));
         let standing = ui.control(&Id::Region(Region::Standing));
@@ -308,7 +314,7 @@ impl<F: Feed> Screen<F> {
             }
             (None, standing) => Job::new(standing.map_or("", |it| it.name.as_str()), quiet),
         };
-        job.width = width - 2.0 * reach;
+        job.width = width;
         let words = ui.backend.lay(job);
         let bottom = top + words.height;
         let region = if trouble.is_some() {
@@ -316,13 +322,13 @@ impl<F: Feed> Screen<F> {
         } else {
             Region::Standing
         };
-        placed.says(ui, region, Point::new(reach, top), words);
+        placed.says(ui, region, Point::new(0.0, top), words);
         bottom
     }
 
     /// Finds the place of what stands beneath the list, from its own top, and how high it is.
     fn arrange_foot(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> (Placed, f32) {
-        let (space, reach) = (theme.space, theme.focus_reach);
+        let space = theme.space;
         let gap = space.xs2;
         let mut foot = Placed::default();
         let rule = space.xs;
@@ -331,7 +337,7 @@ impl<F: Feed> Screen<F> {
         let (field, high) = number_size(ui, theme, &self.number());
         let size = Id::View(InView::PageSize);
         let (wide, own) = stepper_inline_size(ui, theme, &size, f32::INFINITY);
-        let first = Rect::sized(Point::new(reach, top), wide, own);
+        let first = Rect::sized(Point::new(0.0, top), wide, own);
 
         let paging = match self.feed.state().view() {
             View::Context(view) => view.paging(),
@@ -342,7 +348,7 @@ impl<F: Feed> Screen<F> {
         let step = mark_button_size(ui, theme);
         let said = count.as_ref().map_or(0.0, |it| it.width.ceil() + gap);
         let all = 2.0 * (step.0 + gap) + field + said;
-        let right = width - reach;
+        let right = width;
         let is_beside = first.right + space.xs + all <= right;
         let line = if is_beside {
             Rect::new(right - all, top, right, top + own.max(high))
