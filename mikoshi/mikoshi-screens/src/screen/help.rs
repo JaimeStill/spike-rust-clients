@@ -17,7 +17,7 @@ const HEAD: [&str; 2] = ["Keys", "Action"];
 const OFF: &str = "off";
 
 /// What the letters that stand for arrows do.
-const STEER: &str = "Left, down, up or right, as the arrows, where nothing is typed";
+const STEER: &str = "Left, down, up, right";
 
 /// The keys that the help lists, each act's in one row, and what they do: those of the page, and then the letters that stand for
 /// arrows.

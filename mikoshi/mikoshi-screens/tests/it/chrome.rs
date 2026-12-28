@@ -149,10 +149,7 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         ["?", "Help"],
         ["S", "Settings"],
         [UNDO, "Undo a rename or a move"],
-        [
-            "H or J or K or L",
-            "Left, down, up or right, as the arrows, where nothing is typed",
-        ],
+        ["H or J or K or L", "Left, down, up, right"],
     ];
     let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
     let heard = window.app().app.state().shortcuts();
