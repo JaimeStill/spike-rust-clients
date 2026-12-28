@@ -23,6 +23,7 @@ mod low;
 mod rest;
 mod screen;
 mod select;
+mod stands;
 
 pub use form::{Act, Form, keep_backend};
 pub use native_surface::adapter::Heard;
@@ -340,6 +341,8 @@ pub struct Used {
     pub alike: usize,
     /// How many acts were looked at again after three frames that nobody asked for, and showed no more.
     pub rested: usize,
+    /// How many controls whose press can't be taken back were followed until they took one.
+    pub stood: usize,
 }
 
 /// What was found while the rules of what is drawn were kept.
@@ -393,6 +396,7 @@ where
     let mut used = Used::default();
     the_first_key_shows_where_the_focus_is::<D, A>(&open);
     tab_goes_round::<D, A>(&open);
+    used.stood = stands::what_cant_be_taken_back_waits::<D, A>(&open);
     used.sent += keys_send_once::<D, A>(&open);
     fields_take_text::<D, A>(&open);
     used.sent += click_sends_once::<D, A>(&open);
@@ -1742,6 +1746,9 @@ pub struct Watched<A: App> {
     shape: Option<Shape>,
     /// How often all was to be laid out anew.
     anew: u64,
+    /// The window's time in the last frame, and in the first, in seconds.
+    now: f64,
+    opened: Option<f64>,
     started: Instant,
     took: Duration,
 }
@@ -1812,6 +1819,8 @@ impl<A: App> Watched<A> {
             window: Rect::sized(Point::ZERO, 0.0, 0.0),
             shape: None,
             anew: 0,
+            now: 0.0,
+            opened: None,
             started: Instant::now(),
             took: Duration::ZERO,
         }
@@ -1899,6 +1908,8 @@ impl<A: App> App for Watched<A> {
 
     fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         self.started = Instant::now();
+        self.now = input.time;
+        self.opened.get_or_insert(input.time);
         let by_key = |event: &Event| match event {
             Event::Key(_) | Event::Tab { .. } | Event::Asked(..) | Event::AskedValue(..) => {
                 Some(true)
