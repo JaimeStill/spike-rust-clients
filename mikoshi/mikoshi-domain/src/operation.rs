@@ -30,6 +30,10 @@ pub enum Operation {
     Decide,
     /// [`Sessions::set_saved`](crate::chat::Sessions::set_saved).
     SaveSession,
+    /// [`Sessions::rename`](crate::chat::Sessions::rename).
+    RenameSession,
+    /// [`Sessions::delete`](crate::chat::Sessions::delete).
+    DeleteSession,
     /// [`Sessions::save_answer`](crate::chat::Sessions::save_answer).
     SaveAnswer,
     /// [`Rules::add`](crate::rules::Rules::add).
@@ -47,7 +51,7 @@ impl Operation {
     pub fn was_done(self, again: &Error) -> bool {
         let deletes = matches!(
             self,
-            Self::DeleteContext | Self::DeleteItem | Self::RemoveRule
+            Self::DeleteContext | Self::DeleteItem | Self::DeleteSession | Self::RemoveRule
         );
         deletes && again.is_gone()
     }

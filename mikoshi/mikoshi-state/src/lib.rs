@@ -99,6 +99,7 @@ pub mod always;
 pub mod app;
 pub mod chat;
 pub mod command;
+pub mod conversations;
 pub mod decisions;
 pub mod dialog;
 pub mod disk;

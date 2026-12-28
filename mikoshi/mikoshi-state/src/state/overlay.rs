@@ -107,6 +107,7 @@ impl State {
             command,
             Command::Save(..)
                 | Command::SetWide(_)
+                | Command::ShowConversations(_)
                 | Command::SeePages(..)
                 | Command::Settings(settings::Command::Offer(_) | settings::Command::TellOfLook(_))
         ) {
@@ -228,7 +229,11 @@ impl State {
         let Open { dialog, trouble } = &**open;
         if *trouble == Some(Trouble::Gone) {
             let name = match dialog {
-                Dialog::Delete(removal) => Some(removal.name()),
+                Dialog::Delete(removal) => {
+                    // It begins the sentence.
+                    let name = removal.own_name();
+                    Some(name.unwrap_or_else(|| "The chat".to_owned()))
+                }
                 dialog => dialog.subject().map(ToString::to_string),
             };
             let name = name.unwrap_or_else(|| "It".to_owned());

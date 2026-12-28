@@ -22,6 +22,7 @@ fn only_a_delete_of_what_is_gone_was_done() {
         (DeleteContext, true),
         (DeleteItem, true),
         (RemoveRule, true),
+        (DeleteSession, true),
         (CreateContext, false),
         (RenameContext, false),
         (MoveContext, false),
@@ -32,6 +33,7 @@ fn only_a_delete_of_what_is_gone_was_done() {
         (SendMessage, false),
         (Decide, false),
         (SaveSession, false),
+        (RenameSession, false),
         (SaveAnswer, false),
         (AddRule, false),
     ] {

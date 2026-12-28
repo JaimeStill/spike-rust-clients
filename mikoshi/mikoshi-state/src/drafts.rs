@@ -13,9 +13,8 @@
 //!
 //! # What was written in a session that is gone
 //!
-//! The service has no command that deletes a session. One goes by age, where nobody saved it and it lies idle, or with its
-//! context. Once that is known, what is written there is an
-//! unsent message too, [for no session](Unsent::is_homeless): there is no agent left to write to, so none of it is a
+//! A session goes as a person deletes it, here or in another client, or with its context; an older service deletes one by its
+//! age too. Once that is known, what is written there is an unsent message too, [for no session](Unsent::is_homeless): there is no agent left to write to, so none of it is a
 //! draft any more. It stays where the session was, until the person sends it as a new session or discards it. Should the
 //! session be there after all, what was only written is in its draft again.
 //!
@@ -286,6 +285,12 @@ impl Model {
     pub(crate) fn tells_of_homeless(&self, session: SessionId) -> bool {
         self.homeless(session)
             .any(|it| !it.is_dismissed && !it.is_discarded)
+    }
+
+    /// The context that a session was in that is gone, where anything is kept of it.
+    pub(crate) fn home_of(&self, session: SessionId) -> Option<ContextId> {
+        let first = self.homeless(session).next()?;
+        Some(first.to.0.context())
     }
 
     fn homeless(&self, session: SessionId) -> impl Iterator<Item = &Unsent> {
