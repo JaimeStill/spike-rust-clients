@@ -114,7 +114,7 @@ fn decisions_go_out_together_once_every_call_is_chosen() {
         panic!("{undecided:?}");
     };
     world.run(&mut state, to);
-    assert_eq!(label(&state, side), "Approve");
+    assert_eq!(label(&state, side), "Approve and send all");
     let noted = number(&state, side);
     run(
         &mut state,
@@ -124,7 +124,7 @@ fn decisions_go_out_together_once_every_call_is_chosen() {
         ],
     );
     let deny = at(InView::Deny, &state, side);
-    assert_eq!(deny.label, "Deny");
+    assert_eq!(deny.label, "Deny and send all");
     let last = deny.kind.click().cloned().unwrap().unwrap();
     let decided = all_of(&last);
     let given: Vec<_> = decided
@@ -1613,7 +1613,8 @@ fn decisions_that_are_kept_back_never_go_and_the_person_is_told() {
             "a message goes first",
             |_, state| run(state, [Command::Say(here(waiting()), message("wait"))]),
             kept_back,
-            ASKED_AGAIN,
+            // Until that has gone, nothing can be decided.
+            [Some(true); 2],
         ),
         (
             "they can't be read",

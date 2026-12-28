@@ -67,7 +67,7 @@ use mikoshi_fixture::chat::{
 };
 use mikoshi_state::command::{Choice, Command, Field, NoticeKey, Refusal};
 use mikoshi_state::decisions::{Again, Chosen};
-use mikoshi_state::focus::{Focus, InView, KEPT};
+use mikoshi_state::focus::{Focus, InView, KEPT, SENDS_ALL};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
@@ -1414,7 +1414,11 @@ impl Life {
             );
         }
         self.pressed = None;
-        for own in &mut self.made {
+        for own in self
+            .made
+            .iter_mut()
+            .filter(|it| it.chosen.approves.is_some())
+        {
             own.is_cleared = false;
             own.may_have_before = own.may_have_arrived;
             own.may_have_arrived = true;
@@ -1881,7 +1885,14 @@ impl Life {
                     _ => InView::Deny(call),
                 };
                 let label = self.state.control(&Focus::View(button)).unwrap().label;
-                hold!(self, label.ends_with(KEPT) != sends, "it says {label}");
+                let word = if approves { "Approve" } else { "Deny" };
+                let adds = match sends {
+                    false => KEPT,
+                    true if self.shown().len() > 1 => SENDS_ALL,
+                    true => "",
+                };
+                let expected = format!("{word} {adds}");
+                hold!(self, label == expected.trim_end(), "it says {label}");
             }
         }
     }
@@ -2008,6 +2019,14 @@ fn beginnings() -> Vec<Life> {
             lost,
             Step::Read,
             Step::Dismiss,
+        ]),
+        // The sub-agent asks by the name that it had asked by, as the decisions are on their way, and nobody is told.
+        Life::new().after(&[
+            press(0, Approve),
+            Step::Go(Place::Side),
+            press(0, Approve),
+            Step::Read,
+            Step::Theirs(Theirs::Ask { same: true }),
         ]),
     ]
 }

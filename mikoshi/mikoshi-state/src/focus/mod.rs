@@ -31,7 +31,7 @@ use crate::uploads::UploadId;
 use crate::view::{Lead, View};
 
 pub(crate) use chat::cited;
-pub use chat::{ADD_NOTE, KEPT, NOTE};
+pub use chat::{ADD_NOTE, KEPT, NOTE, SENDS_ALL};
 
 /// What the button says that reads again what couldn't be read, where why stands beside it.
 pub const AGAIN: &str = "Try again";

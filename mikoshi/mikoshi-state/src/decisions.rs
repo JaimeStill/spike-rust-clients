@@ -267,7 +267,11 @@ impl Choices {
 
     /// Notes that they were sent, and that nobody knows whether they arrived.
     pub(crate) fn may_have_arrived(&mut self) {
-        for own in &mut self.held {
+        for own in self
+            .held
+            .iter_mut()
+            .filter(|own| own.chosen.approves.is_some())
+        {
             own.may_have_arrived = true;
         }
     }

@@ -28,6 +28,9 @@ pub const ADD_NOTE: &str = "Add a reason";
 /// What the button that decides a call says more than its word, where that is only kept until the others are decided too.
 pub const KEPT: &str = "this one";
 
+/// What it says after its word where its press sends what is chosen on the others too.
+pub const SENDS_ALL: &str = "and send all";
+
 impl Unsent {
     /// What can be done with it, and by which words, but for [putting it back](Act::PutBack). A discarded one has them still,
     /// for whoever keeps their room.
@@ -312,12 +315,11 @@ impl State {
             InView::Approve(_) | InView::Deny(_) => {
                 let approves = matches!(control, InView::Approve(_));
                 let word = if approves { "Approve" } else { "Deny" };
-                let sends = chat.sends_all(ask);
                 Control {
-                    label: if sends {
-                        word.to_owned()
-                    } else {
-                        format!("{word} {KEPT}")
+                    label: match chat.sends_all(ask) {
+                        false => format!("{word} {KEPT}"),
+                        true if chat.count_waiting() > 1 => format!("{word} {SENDS_ALL}"),
+                        true => word.to_owned(),
                     },
                     kind: Kind::Button(self.decides(chat.id(), ask, approves)),
                 }

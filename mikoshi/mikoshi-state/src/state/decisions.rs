@@ -156,6 +156,7 @@ impl State {
         decisions: &[Decided],
     ) -> Result<(), Refusal> {
         let chat = self.chat(session).ok_or(Refusal::NotThere)?;
+        self.check_free(chat)?;
         let ask = chat.waits_with(shown.id).ok_or(Refusal::NotThere)?;
         self.check_chosen(chat, Some((shown, approves)), decisions)?;
         if ask != shown || !chat.sends_all(ask) {
