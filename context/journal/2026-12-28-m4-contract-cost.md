@@ -23,7 +23,8 @@ with less text: each icon, anew in each frame. Laying out text took 6%, opening 
 The app's own four builds of the page a frame are another change (`2026-12-28-m4-page-once`), and what the state builds again for each control is
 in issue 197.
 
-**Measured** on the build machine, 8 threads, one after the other, the machine shared with others' runs. "Before" is main at 158a1a3a.
+**Measured** on the build machine, 8 threads, one after the other, the machine shared with others' runs. "Before" is main at 158a1a3a, and "Now" is
+c2da58bc, before the rule had its second window height, which gives the ten tests with a decision some 40 frames more each.
 
 | | Before | Now |
 |---|---|---|
