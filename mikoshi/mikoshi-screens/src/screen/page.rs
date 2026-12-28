@@ -376,6 +376,8 @@ impl<F: Feed> Screen<F> {
                 .get(key)
                 .map(|it| it.text.clone()),
             // What is refused says why itself.
+            // Whoever comes to the choice by the keyboard has passed what the card says over it.
+            Focus::View(InView::Verdict(call)) => self.target_of(*call),
             Focus::View(InView::Always(id)) => match self.feed.state().allows(*id)? {
                 adds @ Allows::Rule { .. } => Some(adds.to_string()),
                 _ => None,

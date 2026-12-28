@@ -13,7 +13,7 @@ use mikoshi_domain::id::{ContextId, SessionId};
 
 use super::State;
 use super::fresh::Topic;
-use crate::always::{Allows, Called};
+use crate::always::{Allows, Called, Reach};
 use crate::chat::{Chat, ToSend};
 use crate::command::{Address, Choice, Refusal};
 use crate::decisions::{Adds, Went};
@@ -299,6 +299,14 @@ impl State {
         self.always.named(target)
     }
 
+    /// Where the context lies that a call of the session which shows names as its target, seen from the session's own, whose
+    /// ever call it is. `None` where it names none.
+    pub fn reach(&self, ask: &Pending) -> Option<Reach> {
+        let session = self.shown_chat()?.context;
+        let names = ask.names_target();
+        names.then(|| self.always.reach(ask.target(), session))
+    }
+
     /// Why the last decisions of a session weren't taken, or that nobody knows.
     pub fn trouble_of_decisions(&self, session: SessionId) -> Option<&Trouble> {
         let doubt = self.doubts.of(&Aim::Decide(session)).map(Doubt::trouble);
@@ -315,6 +323,7 @@ impl State {
                 on.extend(own);
                 called.extend(own);
                 called.extend(ask.target());
+                called.extend(ask.names_target().then_some(chat.context));
             }
         }
         let thread = self.shown_chat().and_then(|chat| chat.thread.shown());
