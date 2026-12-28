@@ -11,7 +11,7 @@ use native_contract::{
     Driver, Form, Look, Mark, WIDTH, Watched, keep, keep_backend, keep_drawn, keep_pace, keep_page,
 };
 use native_frame::App;
-use native_interface::{Control, Kind as Does};
+use native_interface::{Control, Key, Kind as Does, Modifiers, Press, Shortcut};
 use native_markdown::Speaker;
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
@@ -65,6 +65,39 @@ impl App for Buttons {
     }
 }
 
+/// The same, on a page that copies something by the keys for that, and where the letter of those is a command by itself.
+struct Lettered(Buttons);
+
+impl App for Lettered {
+    type Id = u8;
+    type Command = u8;
+
+    fn page(&self) -> Page<'_, u8, u8> {
+        let mut page = self.0.page();
+        page.shortcuts.push(Shortcut {
+            character: 'c',
+            command: 0,
+        });
+        let copies = Press {
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::NONE
+            },
+            ..Key::Char('c').into()
+        };
+        page.hear(copies, 1);
+        page
+    }
+
+    fn run(&mut self, command: u8, backend: &mut dyn Backend) {
+        self.0.run(command, backend);
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        self.0.show(ui);
+    }
+}
+
 on_each_backend!(
     the_backend_keeps_the_contract,
     every_kind_of_control_keeps_the_contract,
@@ -86,6 +119,16 @@ fn each_backend_keeps_the_contract_with_the_keys_of_each_system() {
     keep_backend::<native_headless::Window<Form, false>>();
     keep_backend::<native_egui::testing::Contract<Form, true>>();
     keep_backend::<native_egui::testing::Contract<Form, false>>();
+}
+
+/// A Mac copies with Command and C, which the page hears as its keys for that, and as no press of C alone.
+#[test]
+fn a_letter_that_copies_too_keeps_the_contract_with_the_keys_of_each_system() {
+    let page = |look| Lettered(Buttons(worn(look)));
+    keep_page::<native_headless::Window<_, true>, _>(WIDTH, page);
+    keep_page::<native_headless::Window<_, false>, _>(WIDTH, page);
+    keep_page::<native_egui::testing::Contract<_, true>, _>(WIDTH, page);
+    keep_page::<native_egui::testing::Contract<_, false>, _>(WIDTH, page);
 }
 
 fn every_kind_of_control_keeps_the_contract<D: Driver<Desk>>() {
