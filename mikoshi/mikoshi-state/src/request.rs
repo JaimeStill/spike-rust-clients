@@ -240,6 +240,8 @@ pub enum Expected {
         name: Option<String>,
         /// When something had last happened in it.
         active: Timestamp,
+        /// Whether they were told that a call in it waits for a decision.
+        waits: bool,
     },
 }
 
@@ -563,10 +565,13 @@ pub enum Trouble {
         /// The way down to each of those that were compared, where they are the same contexts.
         names: Names,
     },
-    /// The session has another name since, or something has happened in it, so it was left as it is.
+    /// The session has another name since, or something has happened in it, or a call waits in it that nobody told of. So it
+    /// was left as it is.
     ChatChanged {
         /// The session as it is.
         now: Box<Session>,
+        /// Whether a call in it waits for a decision.
+        waits: bool,
     },
     /// What it was about is gone, and not by an earlier try of this client's.
     Gone,
@@ -819,6 +824,10 @@ impl Trouble {
             Self::PlacedAnew { .. } => f.write_str(
                 "Someone else has changed the contexts it is in since, so it was left as it is.",
             ),
+            // The question over it says so.
+            Self::ChatChanged { waits: true, .. } => {
+                f.write_str("A call in it waits for a decision, so it was left as it is.")
+            }
             Self::ChatChanged { .. } => f.write_str(
                 "It has another name since, or something has happened in it, so it was left as it is.",
             ),

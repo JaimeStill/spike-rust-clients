@@ -1,17 +1,6 @@
 //! What a control is to a person, with the command that each way of using it sends.
 
-use crate::{Key, Press, SelectOption, Slider, opens};
-
-/// What a key of a choice's own means.
-#[derive(Debug, Clone, PartialEq)]
-pub enum OwnKey<C> {
-    /// It sends this.
-    Sends(C),
-    /// It stands for this key, and means whatever that does here, as a letter that a person chose to steer by does.
-    /// It goes one hop: it means nothing where this key stands for another in turn, so that no two keys can stand for
-    /// each other without end.
-    Is(Key),
-}
+use crate::{Key, Modifiers, Press, SelectOption, Slider, opens};
 
 /// What a control is to a person, and the command each way of using it sends.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,8 +43,9 @@ pub enum Kind<C> {
         /// Each option's name and the command that chooses it.
         options: Vec<(String, C)>,
         /// Keys of this one's own, asked before the arrows, such as the Up and Down that go from one row of settings
-        /// to the next. Held down, they go on. Most have none.
-        keys: Vec<(Key, OwnKey<C>)>,
+        /// to the next, each with what it sends, or `None` for an arrow that means nothing here. Held down, they go on. Most
+        /// have none.
+        keys: Vec<(Key, Option<C>)>,
     },
     /// One of several options, of which only the chosen one shows until a list of them opens: HTML's `select`. What drives the window
     /// opens and closes that list, so a program hears only the command of the option that was chosen, and nothing where
@@ -180,10 +170,7 @@ impl<C> Kind<C> {
                 chosen,
                 keys: keys
                     .into_iter()
-                    .map(|(key, own)| match own {
-                        OwnKey::Sends(command) => (key, OwnKey::Sends(change(command))),
-                        OwnKey::Is(other) => (key, OwnKey::Is(other)),
-                    })
+                    .map(|(key, own)| (key, own.map(&change)))
                     .collect(),
                 options: options
                     .into_iter()
@@ -217,16 +204,8 @@ impl<C> Kind<C> {
                 options,
                 keys,
             } => {
-                let own = |key| keys.iter().find(|(known, _)| *known == key);
-                let key = match own(key) {
-                    Some((_, OwnKey::Is(other))) => *other,
-                    _ => key,
-                };
-                match own(key) {
-                    Some((_, OwnKey::Sends(command))) => return Some(command),
-                    // It stands for another, and was reached by one that stands for it, or for itself.
-                    Some((_, OwnKey::Is(_))) => return None,
-                    None => {}
+                if let Some((_, own)) = keys.iter().find(|(known, _)| *known == key) {
+                    return own.as_ref();
                 }
                 // As a radio group does (WAI-ARIA APG): from the option that has the focus, which is the first while none is
                 // chosen; past the last comes the first, and before the first the last.
@@ -281,17 +260,51 @@ impl<C> Kind<C> {
         }
     }
 
+    /// The arrow that a letter stands for on this kind of control: H, J, K and L for left, down, up and right, as in vi, whatever
+    /// Caps Lock says. None does where letters are typed, nor on a select, which finds an option by them. Any other press is
+    /// given back as it is.
+    ///
+    /// It is the one place that says so. [`Page::steered`](crate::Page::steered) asks it, before anything asks what a press means.
+    #[must_use]
+    pub fn steered(&self, press: Press) -> Press {
+        let arrow = steers(press.key);
+        let arrow = arrow.filter(|_| !self.takes_letters() && press.modifiers == Modifiers::NONE);
+        Press {
+            key: arrow.unwrap_or(press.key),
+            ..press
+        }
+    }
+
     /// Whether a key only takes the focus from here to another, as an arrow does in a tree.
     pub fn moves_on(&self, key: Key) -> bool {
         matches!(self, Self::Row { moves, .. } if keyed(moves, key).is_some())
     }
 
+    /// Whether letters are typed there, or find an option.
     pub(crate) fn takes_letters(&self) -> bool {
-        self.takes_text() || matches!(self, Self::Choice { .. } | Self::Select { .. })
+        self.takes_text() || matches!(self, Self::Select { .. })
     }
 }
 
 fn keyed<C>(commands: &[(Key, C)], key: Key) -> Option<&C> {
     let found = commands.iter().find(|(known, _)| *known == key);
     found.map(|(_, command)| command)
+}
+
+/// The letters that stand for arrows, each with its own, for what tells a person of them too.
+pub const STEERS: [(char, Key); 4] = [
+    ('h', Key::Left),
+    ('j', Key::Down),
+    ('k', Key::Up),
+    ('l', Key::Right),
+];
+
+/// The arrow that a letter stands for where letters aren't typed.
+pub fn steers(key: Key) -> Option<Key> {
+    let Key::Char(letter) = key else {
+        return None;
+    };
+    let letter = letter.to_ascii_lowercase();
+    let found = STEERS.into_iter().find(|it| it.0 == letter);
+    found.map(|(_, arrow)| arrow)
 }

@@ -8,7 +8,7 @@ use super::{CitedPlace, Control, InDialog, InView, Offer};
 use crate::command::{Command, Playing, Refusal};
 use crate::dialog::Dialog;
 use crate::handed::ListedFile;
-use crate::kit::controls::{Key, Kind, OwnKey};
+use crate::kit::controls::{Key, Kind};
 use crate::kit::load::Load;
 use crate::location::Location;
 use crate::settings::{self, CodeLines, Scheme, SetName, Setting, TextSize};
@@ -214,9 +214,8 @@ impl State {
         self.row(control, label, place, options.iter().map(option).collect())
     }
 
-    /// A row of the settings: a radio group whose Left and Right choose, and which has the keys of the web client's
-    /// rows besides: Up and Down go to the row before and after, where a radio group's would choose, and H, J, K and L
-    /// stand for the arrows. They stop at the first row and the last.
+    /// A row of the settings: a radio group whose Left and Right choose, and whose Up and Down go to the row before and after,
+    /// as in the web client, where a radio group's would choose. They stop at the first row and the last.
     fn row(
         &self,
         control: InDialog,
@@ -229,14 +228,7 @@ impl State {
         let after = self.offer(Command::GoToSetting(
             ROWS[(at + 1).min(ROWS.len() - 1)].clone(),
         ));
-        let keys = vec![
-            (Key::Up, OwnKey::Sends(before)),
-            (Key::Down, OwnKey::Sends(after)),
-            (Key::Char('k'), OwnKey::Is(Key::Up)),
-            (Key::Char('j'), OwnKey::Is(Key::Down)),
-            (Key::Char('h'), OwnKey::Is(Key::Left)),
-            (Key::Char('l'), OwnKey::Is(Key::Right)),
-        ];
+        let keys = vec![(Key::Up, Some(before)), (Key::Down, Some(after))];
         Control {
             label: label.to_owned(),
             kind: Kind::Choice {

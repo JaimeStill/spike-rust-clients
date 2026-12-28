@@ -192,6 +192,7 @@ impl<F: Feed> Screen<F> {
         page.cover(None);
         page.title = TITLE.to_owned();
         page.hear(quit, Command::Quit);
+        page.steers = state.settings().has_shortcuts;
         // Only while there is its line, which says what it takes back. Where that is scrolled out of view the key leads to it, and
         // does no more: nobody takes back what they weren't told.
         if let Some(edition) = state.altered_edition() {

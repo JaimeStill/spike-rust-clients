@@ -9,7 +9,7 @@ use native_components::{
 };
 use native_frame::{App, Effect};
 use native_interface::aria::Role;
-use native_interface::{Branch, Control, Key, Kind, Many, OwnKey, SelectOption, Shortcut};
+use native_interface::{Branch, Control, Key, Kind, Many, SelectOption, Shortcut};
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
@@ -200,12 +200,9 @@ impl App for Desk {
         page.add(Id::New, Control::button("New", Act::Open));
         page.add(Id::Gear, Control::button("Settings", Act::Loud));
         let options = ["slow", "steady", "quick"].into_iter().enumerate();
-        // Up is this one's own, and a letter stands for an arrow.
+        // Up is this one's own.
         let kind = Kind::Choice {
-            keys: vec![
-                (Key::Up, OwnKey::Sends(Act::GoToDraft)),
-                (Key::Char('x'), OwnKey::Is(Key::Right)),
-            ],
+            keys: vec![(Key::Up, Some(Act::GoToDraft))],
             chosen: Some(self.pace),
             options: options
                 .map(|(index, name)| (name.to_owned(), Act::Pace(index)))
@@ -234,6 +231,7 @@ impl App for Desk {
                 command: Act::GoToDraft,
             });
         }
+        page.steers = true;
         page.write = Some(|id, text| Some(Act::Write(*id, text)));
         page
     }

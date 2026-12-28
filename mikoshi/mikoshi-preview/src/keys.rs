@@ -4,11 +4,11 @@
 
 use crate::client::{Client, Id, Options, Since, shipped};
 use mikoshi_state::command::{Command, Task};
-use mikoshi_state::focus::{BINDINGS, Binding, Bound, InHeader, InView};
+use mikoshi_state::focus::{BINDINGS, Binding, Bound, InHeader, InPane, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings};
 use native_contract::{Driver, Mark, PAST, Watched, go_to};
-use native_interface::{Key, Modifiers, Press};
+use native_interface::{Key, Modifiers, Press, STEERS, steers};
 use std::collections::HashSet;
 
 /// Of this system's own keys, as its names for them are.
@@ -232,5 +232,131 @@ fn the_app_s_name_leads_home_by_a_click_and_by_enter() {
             let state = window.app().app.state();
             assert_eq!(state.location(), Location::HOME, "{from:?}, {by_key}");
         }
+    }
+}
+
+#[test]
+fn no_letter_that_stands_for_an_arrow_is_a_command() {
+    for binding in BINDINGS {
+        let plain = binding.character.filter(|it| !it.is_uppercase());
+        assert_eq!(
+            plain.and_then(|it| steers(Key::Char(it))),
+            None,
+            "{binding:?}"
+        );
+    }
+}
+
+/// Where the conversation's text stands, by one of its words.
+fn stands(window: &Shown) -> Vec<(String, f32)> {
+    let texts = window.app().marks().iter().filter_map(|mark| match mark {
+        Mark::Text(it) => Some((it.text.clone(), it.rect.top)),
+        _ => None,
+    });
+    texts.collect()
+}
+
+/// J and K scroll the conversation from a link in it, and take the focus nowhere. In what is written they are letters,
+/// and with the characters off they are nothing at all.
+#[test]
+fn j_and_k_scroll_a_conversation_and_are_text_where_a_message_is_written() {
+    for has_shortcuts in [true, false] {
+        let options = Options {
+            settings: Settings::default().with(Setting::Shortcuts(has_shortcuts)),
+            ..Options::default()
+        };
+        let client = Client::new(options, shipped(), "none");
+        let mut window = Shown::open((1280.0, 800.0), Watched::new(client));
+        window.rest();
+        let stops = window.used().ids();
+        let is_in_it = |id: &Id| matches!(id, Id::Link(_));
+        let on = stops.into_iter().map(|it| it.1).find(is_in_it).unwrap();
+        go_to(&mut window, &on);
+        let from = stands(&window);
+        press(&mut window, &Key::Char('k').into());
+        let up = stands(&window);
+        assert_eq!(up != from, has_shortcuts, "K scrolls: {has_shortcuts}");
+        assert_eq!(window.app().focus(), Some(&on));
+        press(&mut window, &Key::Char('j').into());
+        assert_eq!(stands(&window), from, "J goes back");
+        let message = Id::View(InView::Message);
+        go_to(&mut window, &message);
+        for letter in ['j', 'k'] {
+            press(&mut window, &Key::Char(letter).into());
+        }
+        assert_eq!(window.app().focus(), Some(&message));
+        assert_eq!(window.app().app.state().draft(), "jk");
+    }
+}
+
+/// The setting that turns the characters off turns these off too, wherever Tab stops.
+#[test]
+fn with_the_characters_off_no_letter_does_what_an_arrow_does() {
+    let letters = ['h', 'j', 'k', 'l'].map(Key::Char);
+    for (asks, what) in [
+        (None, "the items"),
+        (Some(Command::ShowSettings), "the settings"),
+    ] {
+        let mut window = open(false);
+        if let Some(command) = asks {
+            window.app_mut().app.ask(command);
+            window.frame();
+            window.rest();
+        }
+        let page = window.used();
+        let stops: Vec<Id> = (0..page.stops()).filter_map(|it| page.stop(it)).collect();
+        drop(page);
+        let is_typed = |window: &Shown, id: &Id| {
+            let page = window.used();
+            page.find(id).is_some_and(|it| it.kind.takes_text())
+        };
+        let mut tried = 0;
+        for stop in stops {
+            if is_typed(&window, &stop) {
+                continue;
+            }
+            go_to(&mut window, &stop);
+            // Any key hides the hint, and one that means nothing does no more.
+            press(&mut window, &Key::Char('x').into());
+            let before = (found(&window), stands(&window));
+            let settings = window.app().app.state().settings().clone();
+            for letter in letters {
+                press(&mut window, &letter.into());
+                assert_eq!(window.app().focus(), Some(&stop), "{what}: {letter:?}");
+                let now = (found(&window), stands(&window));
+                assert_eq!(now, before, "{what}: {letter:?} on {stop:?}");
+                assert_eq!(window.app().app.state().settings(), &settings);
+            }
+            tried += 1;
+        }
+        assert!(tried > 5, "{what}: {tried}");
+    }
+}
+
+/// The help lists them, so each is pressed as the page's own keys are: on a closed row of the tree with one above it and one below, where each
+/// arrow does something else.
+#[test]
+fn each_letter_that_the_help_lists_does_what_its_arrow_does() {
+    let mut did = HashSet::new();
+    for (letter, arrow) in STEERS {
+        let [by_letter, by_arrow] = [Key::Char(letter), arrow].map(|key| {
+            let mut window = open(true);
+            let is_row = |id: &Id| matches!(id, Id::Pane(InPane::Row(_)));
+            let page = window.used();
+            let stops: Vec<Id> = (0..page.stops()).filter_map(|it| page.stop(it)).collect();
+            drop(page);
+            go_to(&mut window, stops.iter().find(|it| is_row(it)).unwrap());
+            press(&mut window, &Key::Down.into());
+            let before = (window.app().focus().cloned(), stands(&window));
+            press(&mut window, &key.into());
+            let now = (window.app().focus().cloned(), stands(&window));
+            assert_ne!(now, before, "{key:?} does nothing");
+            now
+        });
+        assert_eq!(by_letter, by_arrow, "{letter}");
+        assert!(
+            did.insert(format!("{by_letter:?}")),
+            "{letter} does what another does"
+        );
     }
 }

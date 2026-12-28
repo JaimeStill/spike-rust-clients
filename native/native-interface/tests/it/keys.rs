@@ -2,7 +2,7 @@
 
 use native_interface::aria::{Action, Live, Role};
 use native_interface::{
-    Control, Key, Kind, Modifiers, OwnKey, Place, Press, SelectOption, Shortcut, Stop, route,
+    Control, Key, Kind, Modifiers, Place, Press, SelectOption, Shortcut, Slider, Stop, Tells, route,
 };
 
 type C = &'static str;
@@ -46,7 +46,7 @@ fn held(key: Key) -> Press {
     }
 }
 
-fn choice(chosen: Option<usize>, keys: Vec<(Key, OwnKey<C>)>) -> Kind<C> {
+fn choice(chosen: Option<usize>, keys: Vec<(Key, Option<C>)>) -> Kind<C> {
     let options = ["one", "two", "three"].map(|it| (it.to_owned(), it));
     Kind::Choice {
         chosen,
@@ -141,20 +141,77 @@ fn an_arrow_chooses_the_next_option_and_goes_round() {
 }
 
 #[test]
-fn a_key_of_a_choice_s_own_stands_for_one_that_stands_for_none() {
-    let letter = Key::Char;
-    let keys = vec![
-        (letter('j'), OwnKey::Is(Key::Down)),
-        (letter('a'), OwnKey::Is(letter('b'))),
-        (letter('b'), OwnKey::Is(letter('a'))),
-        (letter('s'), OwnKey::Is(Key::Up)),
-        (Key::Up, OwnKey::Sends("row above")),
-    ];
-    let kind = choice(Some(0), keys);
-    assert_eq!(means(&kind, letter('j').into()), Some("two"));
+fn a_choice_s_own_keys_come_before_its_arrows() {
+    let keys = vec![(Key::Up, Some("row above")), (Key::Left, None)];
+    let kind = choice(Some(1), keys);
     assert_eq!(means(&kind, Key::Up.into()), Some("row above"));
-    assert_eq!(means(&kind, letter('s').into()), Some("row above"));
-    assert_eq!(means(&kind, letter('a').into()), None);
+    assert_eq!(means(&kind, Key::Left.into()), None);
+    assert_eq!(means(&kind, Key::Down.into()), Some("three"));
+}
+
+#[test]
+fn a_letter_stands_for_an_arrow_where_none_are_typed() {
+    let arrows = [
+        ('h', Key::Left),
+        ('j', Key::Down),
+        ('k', Key::Up),
+        ('l', Key::Right),
+    ];
+    let (submit, urgent) = ("send", "now");
+    let toggle = "check";
+    let slider = Slider {
+        now: 5.0,
+        ends: (0.0, 10.0),
+        step: 1.0,
+        leap: 2.0,
+        said: String::new(),
+        runs: false,
+        tells: Tells::AsItMoves,
+    };
+    let steer = [
+        Kind::Inert,
+        Kind::Button("go"),
+        Kind::Link("go"),
+        Kind::Check {
+            checked: false,
+            toggle,
+        },
+        choice(None, vec![]),
+        Kind::Slider(slider),
+        Kind::Row {
+            activate: None,
+            moves: vec![],
+            acts: vec![],
+        },
+    ];
+    let options = vec![SelectOption::new("one", "one")];
+    let take_letters = [
+        Kind::Field { submit },
+        Kind::Area { submit, urgent },
+        Kind::Lines,
+        Kind::Select {
+            chosen: None,
+            options,
+        },
+    ];
+    let all = steer.iter().map(|it| (it, true));
+    for (kind, is_steered) in all.chain(take_letters.iter().map(|it| (it, false))) {
+        for (letter, arrow) in arrows {
+            // Caps Lock changes nothing, and a key that is held down goes on as one.
+            for typed in [letter, letter.to_ascii_uppercase()] {
+                let held = held(Key::Char(typed));
+                let key = if is_steered { arrow } else { held.key };
+                assert_eq!(kind.steered(held), Press { key, ..held }, "{kind:?}");
+            }
+            for modifiers in [SHIFT, CONTROL, META] {
+                let press = with(Key::Char(letter), modifiers);
+                assert_eq!(kind.steered(press), press, "{kind:?}");
+            }
+        }
+        for key in [Key::Char('g'), Key::Down, Key::Space] {
+            assert_eq!(kind.steered(key.into()), key.into(), "{kind:?}");
+        }
+    }
 }
 
 #[test]
@@ -178,8 +235,13 @@ fn a_shortcut_is_heard_where_letters_aren_t_typed_and_with_nothing_held() {
         assert_eq!(means(&button, Key::Char(typed).into()), None);
     }
     let field = Kind::Field { submit: "go" };
-    for kind in [field, Kind::Lines, choice(None, vec![])] {
-        assert_eq!(means(&kind, Key::Char('n').into()), None, "{kind:?}");
+    let one_of_three = choice(None, vec![]);
+    for (kind, new) in [
+        (field, None),
+        (Kind::Lines, None),
+        (one_of_three, Some("new")),
+    ] {
+        assert_eq!(means(&kind, Key::Char('n').into()), new, "{kind:?}");
         assert_eq!(means(&kind, Key::Escape.into()), Some("leave"), "{kind:?}");
     }
     let place = Place {

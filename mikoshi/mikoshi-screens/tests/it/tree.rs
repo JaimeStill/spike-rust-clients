@@ -302,29 +302,32 @@ fn a_row_that_goes_gives_the_focus_to_the_trees_current_one() {
 }
 
 #[test]
-fn arrows_go_as_the_tree_view_idiom_says() {
-    let mut window = on_psyops();
-    focus_on(&mut window, &row(PSYOPS));
-    // Right on a closed row opens it, and again goes into it.
-    press(&mut window, Key::Right);
-    assert_eq!(reading(&window, PSYOPS).expanded, Some(true));
-    assert_eq!(window.app().focus(), Some(&row(PSYOPS)));
-    press(&mut window, Key::Right);
-    assert_eq!(window.app().focus(), Some(&row(TAPES)));
-    // Left on a closed row goes up, and on an open one closes it.
-    press(&mut window, Key::Left);
-    assert_eq!(window.app().focus(), Some(&row(PSYOPS)));
-    press(&mut window, Key::Left);
-    assert_eq!(reading(&window, PSYOPS).expanded, Some(false));
-    assert_eq!(window.app().focus(), Some(&row(PSYOPS)));
-    press(&mut window, Key::Home);
-    assert_eq!(window.app().focus(), Some(&row(0)));
-    press(&mut window, Key::End);
-    assert_eq!(window.app().focus(), Some(&row(VIEWS)));
-    press(&mut window, Key::Up);
-    assert_eq!(window.app().focus(), Some(&row(TOUR)));
-    press(&mut window, Key::Down);
-    assert_eq!(window.app().focus(), Some(&row(VIEWS)));
+fn arrows_go_as_the_tree_view_idiom_says_and_so_do_the_letters() {
+    let letters = ['h', 'j', 'k', 'l'].map(Key::Char);
+    for [left, down, up, right] in [[Key::Left, Key::Down, Key::Up, Key::Right], letters] {
+        let mut window = on_psyops();
+        focus_on(&mut window, &row(PSYOPS));
+        // Right on a closed row opens it, and again goes into it.
+        press(&mut window, right);
+        assert_eq!(reading(&window, PSYOPS).expanded, Some(true));
+        assert_eq!(window.app().focus(), Some(&row(PSYOPS)));
+        press(&mut window, right);
+        assert_eq!(window.app().focus(), Some(&row(TAPES)));
+        // Left on a closed row goes up, and on an open one closes it.
+        press(&mut window, left);
+        assert_eq!(window.app().focus(), Some(&row(PSYOPS)));
+        press(&mut window, left);
+        assert_eq!(reading(&window, PSYOPS).expanded, Some(false));
+        assert_eq!(window.app().focus(), Some(&row(PSYOPS)));
+        press(&mut window, Key::Home);
+        assert_eq!(window.app().focus(), Some(&row(0)));
+        press(&mut window, Key::End);
+        assert_eq!(window.app().focus(), Some(&row(VIEWS)));
+        press(&mut window, up);
+        assert_eq!(window.app().focus(), Some(&row(TOUR)));
+        press(&mut window, down);
+        assert_eq!(window.app().focus(), Some(&row(VIEWS)));
+    }
 }
 
 #[test]
