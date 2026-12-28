@@ -21,6 +21,7 @@ fails when it's broken.
 | D5 | **Say a thing once.** Where one part of the window shows it, another doesn't repeat it | The current context stood in the tree, above the tree, and above the content | On each screen, count the places that show the same fact | New |
 | D6 | **Show the exception, not the rule.** A mark that nearly every row carries tells nobody anything | "explicit" stood on nearly every context, and "completed" on every item (the lead's own finding, in Jaime's captures) | A mark that most rows carry is left out, and a tool can still be told of it | New |
 | D7 | **What people come to do is a place of its own.** It isn't a tab inside something else | Chat was a tab within a context, so a person had to remember where a conversation was held | Each main task has a place that is reached by one press from anywhere, and that shows all of its kind without a context being chosen first | New |
+| D15 | **One structure, and a few layouts made with care.** A person may choose a layout from a short list. It decides which parts of the window stand open and where, and nothing else. Nobody arranges the parts by hand, and the first layout is good for a person who never chooses | Jaime saw a benefit in each of three layouts, and wanted choice without losing "a consistent structure and identity". The limits are the lead's, and Jaime concurred (2026-12-28) | One walk over every layout finds the same rows, actions, keys, header and way of approving in each. A new screen is written once for all of them | New |
 
 ## Keys and the pointer
 
