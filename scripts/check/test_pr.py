@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -99,9 +100,12 @@ class Pr(unittest.TestCase):
         for marks in ("statuses", "pr ready", "pr merge"):
             self.assertNotIn(marks, asked)
 
-    def ready(self, *runs):
-        """What `ready` says when main's completed runs, the newest first, are these: a conclusion, and each job's."""
+    def ready(self, *runs, hours=1):
+        """What `ready` says when main's completed runs, the newest first, are these: a conclusion, and each job's. They ended so
+        many hours ago."""
+        ended = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - hours * 3600 - 60))
         said = [{"databaseId": at, "conclusion": conclusion, "headSha": f"{at}" * 40, "url": f"https://example.test/run/{at}",
+                 "updatedAt": ended,
                  "jobs": [{"name": name, "conclusion": how, "url": f"https://example.test/run/{at}/{name}"}
                           for name, how in jobs.items()]} for at, (conclusion, jobs) in enumerate(runs, 1)]
         (self.top / "runs").write_text(json.dumps(said))
@@ -135,6 +139,12 @@ class Pr(unittest.TestCase):
     def test_a_run_that_failed_before_any_job_failed(self):
         told = self.ready(("startup_failure", {}), ("success", {"test": "success"}))
         self.assertIn("pr:   the run itself (startup_failure): https://example.test/run/1\n", told)
+
+    def test_ready_says_when_no_night_came(self):
+        for conclusion, jobs in (("success", {"test": "success"}), ("failure", {"test": "failure"})):
+            with self.subTest(conclusion=conclusion):
+                self.assertIn("ended 27 hours ago, https://example.test/run/1;", self.ready((conclusion, jobs), hours=27))
+                self.assertNotIn("NO NIGHT", self.ready((conclusion, jobs), hours=26))
 
     def test_ready_says_when_it_does_not_know_how_main_is(self):
         self.assertIn("isn't known", self.ready(("cancelled", {})))
