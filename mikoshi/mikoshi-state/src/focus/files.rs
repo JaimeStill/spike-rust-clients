@@ -4,7 +4,7 @@ use mikoshi_domain::content::Preview;
 use mikoshi_domain::items::size_in_words;
 use mikoshi_domain::occurrence::Occurrence;
 
-use super::{CitedPlace, Control, InDialog, InView, Offer};
+use super::{CitedPlace, Control, DETAILS, InDialog, InView, Offer};
 use crate::command::{Command, Playing, Refusal};
 use crate::dialog::Dialog;
 use crate::handed::ListedFile;
@@ -345,6 +345,14 @@ impl State {
                     Opens::First => self.button(format!("Open a copy of {}", item.name), open),
                 }
             }
+            InView::Details => {
+                let label = if self.shows_details() {
+                    "Hide the details"
+                } else {
+                    DETAILS
+                };
+                self.button(label, Command::ToggleDetails)
+            }
             InView::Play => match view.content()?.playback()? {
                 Playback::Unasked => {
                     let play = Command::Recording(Playing::Play);
@@ -359,16 +367,6 @@ impl State {
                 let command = Command::TryPage(page);
                 self.check_uncovered(&command).ok()?;
                 self.button("Try again", command)
-            }
-            InView::Stages => {
-                view.stages()?;
-                let is_open = view.shows_stages();
-                let label = if is_open {
-                    "Hide the stages"
-                } else {
-                    "Show the stages"
-                };
-                self.button(label, Command::ShowStages(!is_open))
             }
             InView::Fetch | InView::FetchBelow if let Some(rest) = view.content()?.rest() => {
                 match rest {

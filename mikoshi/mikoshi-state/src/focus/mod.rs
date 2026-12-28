@@ -18,6 +18,7 @@ use mikoshi_domain::occurrence::Occurrence;
 
 use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Refusal, Task};
+use crate::details::Tab;
 use crate::dialog::Subject;
 use crate::drafts::UnsentId;
 use crate::handed::ListedId;
@@ -44,6 +45,8 @@ pub const BEING_READ: &str = "It is being read again.";
 
 /// What the app's name in the header is called.
 const HOME_NAME: &str = "Mikoshi, home";
+/// What the details of an item are called, by their button and by their tabs.
+pub const DETAILS: &str = "Details";
 
 /// Whether all of those that failed are tried again, or `None` where none failed.
 fn all_try(each: [Option<bool>; 2]) -> Option<bool> {
@@ -64,6 +67,8 @@ pub enum Focus {
     Pane(InPane),
     /// In the main pane.
     View(InView),
+    /// In the details of an item.
+    Details(InDetails),
     /// In the list of notices.
     Notices(InNotices),
     /// In the open dialog.
@@ -81,6 +86,8 @@ pub enum Part {
     Pane,
     /// The main pane.
     View,
+    /// The details of the item that shows, while they are open.
+    Details,
     /// The open dialog.
     Dialog,
 }
@@ -88,11 +95,12 @@ pub enum Part {
 impl Part {
     /// Every part, in reading order: the one list that says which parts there are and which comes first. What
     /// declares the page and what Tab follows both go through it.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Header,
         Self::Notices,
         Self::Pane,
         Self::View,
+        Self::Details,
         Self::Dialog,
     ];
 }
@@ -127,6 +135,8 @@ pub enum InHeader {
 pub enum Bound {
     /// What a control of the header does.
     Header(InHeader),
+    /// Shows or hides the details of an item, as [`InView::Details`] does, and only where an item shows.
+    Details,
     /// Takes the last rename or move back, as [`InView::Undo`] does, and only while that shows.
     Undo,
 }
@@ -146,7 +156,7 @@ pub struct Binding {
 /// Every key of the page, those of the header first and in its order: the one list that the page hears, the header shows
 /// beside each control, and the help lists. Which keys go home, back and forward is to be confirmed (A48), and is said here
 /// alone, but for the system's own back and forward, which a window hears by itself.
-pub const BINDINGS: [Binding; 11] = {
+pub const BINDINGS: [Binding; 12] = {
     const fn on(character: char, control: InHeader) -> Binding {
         Binding {
             character: Some(character),
@@ -186,6 +196,11 @@ pub const BINDINGS: [Binding; 11] = {
         on('f', InHeader::Signals),
         on('?', InHeader::Help),
         on('s', InHeader::Settings),
+        Binding {
+            character: Some('i'),
+            own: None,
+            does: Bound::Details,
+        },
         Binding {
             character: None,
             own: Some(with(true, Key::Char('z'))),
@@ -264,7 +279,7 @@ impl Bound {
     pub fn in_header(self) -> Option<InHeader> {
         match self {
             Self::Header(control) => Some(control),
-            Self::Undo => None,
+            Self::Details | Self::Undo => None,
         }
     }
 
@@ -272,6 +287,7 @@ impl Bound {
     pub fn name(self) -> &'static str {
         match self {
             Self::Header(control) => control.name(),
+            Self::Details => "Details of a file",
             Self::Undo => "Undo a rename or a move",
         }
     }
@@ -279,6 +295,7 @@ impl Bound {
     fn does(self) -> Command {
         match self {
             Self::Header(control) => control.opens(),
+            Self::Details => Command::ToggleDetails,
             Self::Undo => Command::Undo,
         }
     }
@@ -324,6 +341,15 @@ pub enum InPane {
     /// A row of the tree.
     Row(RowKey),
     /// The button that closes the drawer.
+    Close,
+}
+
+/// A control of the details of an item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InDetails {
+    /// Which tab of them shows.
+    Tabs,
+    /// The button that closes them.
     Close,
 }
 
@@ -408,8 +434,8 @@ pub enum InView {
     Play,
     /// The button that draws the page again that is read, where that failed.
     TryPage,
-    /// The button that shows and hides the stages of the item's ingest.
-    Stages,
+    /// The button that shows and hides the details of the item.
+    Details,
     /// The button that shows every event that the signal-flow view read.
     Events,
     /// Whose lanes it shows.
@@ -603,6 +629,8 @@ impl State {
             Focus::Pane(control) if self.shows_contexts() => self.pane_control(*control),
             Focus::Pane(_) => None,
             Focus::View(control) => self.view_control(control),
+            Focus::Details(control) if self.shows_details() => Some(self.details_control(*control)),
+            Focus::Details(_) => None,
             Focus::Notices(control) if self.shows_notices() => self.notice_control(control),
             Focus::Notices(_) => None,
             Focus::Dialog(control) => self.dialog_control(self.dialog()?, control.clone()),
@@ -669,6 +697,9 @@ impl State {
                 pane.chain(rows(TreeId::Side)).collect()
             }
             Part::View => self.view_controls().into_iter().map(Focus::View).collect(),
+            Part::Details => [InDetails::Tabs, InDetails::Close]
+                .map(Focus::Details)
+                .into(),
             Part::Dialog => self.dialog_controls(rows(TreeId::Target)),
         };
         controls.retain(|focus| self.has(focus));
@@ -718,6 +749,9 @@ impl State {
         }
         let shortcuts = BINDINGS.into_iter().filter_map(|binding| {
             let command = binding.does.does();
+            if binding.does == Bound::Details && self.check_details().is_err() {
+                return None;
+            }
             Some(Shortcut {
                 character: binding.character?,
                 command: self.check(&command).map(|()| command),
@@ -855,6 +889,26 @@ impl State {
             InPane::Close => return None,
             InPane::Row(key) => self.keyed_row(TreeId::Side, key)?,
         })
+    }
+
+    fn details_control(&self, control: InDetails) -> Control {
+        match control {
+            InDetails::Tabs => {
+                let shown = self.details_tab();
+                let tabs =
+                    Tab::ALL.map(|tab| (tab.name().to_owned(), self.offer(Command::ShowTab(tab))));
+                Control {
+                    label: DETAILS.to_owned(),
+                    kind: Kind::Choice {
+                        chosen: Tab::ALL.iter().position(|tab| *tab == shown),
+                        options: tabs.into(),
+                        // They stand side by side, so Up and Down are for what is under them.
+                        keys: vec![(Key::Up, None), (Key::Down, None)],
+                    },
+                }
+            }
+            InDetails::Close => self.button("Close the details", Command::ToggleDetails),
+        }
     }
 
     fn notice_control(&self, control: &InNotices) -> Option<Control> {

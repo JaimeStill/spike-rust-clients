@@ -127,7 +127,7 @@ impl State {
     }
 
     pub(super) fn check_back(&self) -> Result<(), Refusal> {
-        let has_back = self.history.has_back();
+        let has_back = self.history.has_back() || self.has_details_over();
         has_back.then_some(()).ok_or(Refusal::NowhereToGo)
     }
 
@@ -136,7 +136,13 @@ impl State {
         has_forward.then_some(()).ok_or(Refusal::NowhereToGo)
     }
 
+    /// Goes back to the place before, or from the details that lie over an item to that, as from a page of their own: at a phone's
+    /// width they look like one.
     pub(super) fn go_back(&mut self) {
+        if self.has_details_over() {
+            self.close();
+            return;
+        }
         if let Some(to) = self.history.back(self.leave()) {
             self.let_go_of_far();
             self.come_back(to);
@@ -304,7 +310,8 @@ impl State {
         }
         self.open_chat();
         self.note_listed();
-        let was_covered = self.close_drawer() || self.overlay.is_some();
+        let was_open = [self.close_drawer(), self.details.close_over()];
+        let was_covered = was_open.contains(&true) || self.overlay.is_some();
         self.drop_overlay();
         // The view's controls are new ones: the focus on one is gone, and the UI takes it to the new heading. What
         // was over the view goes too, and the focus with it, which goes to the heading as well.

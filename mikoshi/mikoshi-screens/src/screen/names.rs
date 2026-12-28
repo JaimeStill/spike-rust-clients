@@ -13,6 +13,7 @@ pub(super) fn name(focus: &Focus) -> Option<Id> {
         Focus::Header(control) => Id::Header(*control),
         Focus::Pane(control) => Id::Pane(*control),
         Focus::View(control) => Id::View(control.clone()),
+        Focus::Details(control) => Id::Details(*control),
         Focus::Dialog(control) => Id::Dialog(control.clone()),
         Focus::Notices(control) => Id::Notice(control.clone()),
         Focus::Elsewhere => return None,

@@ -1,23 +1,18 @@
 //! An item that can't be shown: a card that says what it is, and beneath that what Mikoshi made of it, as
-//! far as there is something: the passage by which a search found it, and how its reading stands.
+//! far as there is something: the passage by which a search found it.
 //!
-//! What is said stands in regions that the page is declared from and the layout is held to. The stages of its ingest come
-//! last, beneath the button that opens them, so that it moves nothing over it.
+//! What is said stands in regions that the page is declared from and the layout is held to.
 
 use super::icons::icon_of;
 use super::item::Far;
-use super::page::Leave;
-use super::recording::is_playing;
 use super::session::{Piece, Placed};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::kind::{Called, Kind};
 use mikoshi_domain::error::sentence;
-use mikoshi_domain::items::IngestState;
 use mikoshi_domain::phrase::Phrase;
 use mikoshi_domain::search::{Match, Query};
-use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::{ContentView, ItemView};
 use native_components::layout::{Align, Part};
 use native_components::{Contents, Marked, Theme, glyph, said};
@@ -142,26 +137,6 @@ impl Sign {
     }
 }
 
-/// Where the reading isn't whole, what that means for who searches. Nothing of a state that this client doesn't know.
-fn reading(state: &IngestState) -> Option<&'static str> {
-    Some(match state {
-        IngestState::Pending => "Mikoshi hasn't begun to read this file.",
-        IngestState::Running => {
-            "Mikoshi is still reading this file. A search finds all of it once that is done."
-        }
-        IngestState::Failed => {
-            "Mikoshi couldn't read all of this file, so a search may miss what is in it."
-        }
-        IngestState::Incomplete => {
-            "Mikoshi read only part of this file, so a search may miss some of it."
-        }
-        IngestState::Cancelled => {
-            "The reading of this file was stopped, so a search may miss what is in it."
-        }
-        IngestState::Completed | IngestState::Unknown(_) => return None,
-    })
-}
-
 /// A text of the page's, each of its lines in the middle, and none wider than so many em.
 fn middle(ui: &mut Ui<'_, Id>, id: &Id, style: Style, most: f32) -> Piece {
     let name = ui.control(id).map_or("", |it| it.name.as_str());
@@ -197,8 +172,8 @@ impl<F: Feed> Screen<F> {
     pub(super) fn file_said(&self, region: &Region) -> Option<String> {
         match region {
             Region::Card | Region::CardHead => Some(self.file_card()?.heading),
-            // A tool isn't told of each byte that comes.
             Region::CardNote => self.recording_note(),
+            // A tool isn't told of each byte that comes.
             Region::CardMore if self.is_recording() => {
                 Some(self.recording_card(Far::Quarters)?.more)
             }
@@ -212,18 +187,12 @@ impl<F: Feed> Screen<F> {
             }
             Region::AsRead => Some(self.led_by()?.1.source.whose().to_owned()),
             Region::Passage => Some(self.led_by()?.1.snippet.clone()),
-            Region::Unwhole => Some(reading(&self.item()?.ingest()?)?.to_owned()),
             _ => None,
         }
     }
 
-    /// Declares the card, and what stands beneath it: what is said of the reading, `ingest`, and its stages.
-    pub(super) fn declare_file(
-        &self,
-        page: &mut Page<'_, Id, Command>,
-        (play, ingest): (&[Focus], &[Focus]),
-        leave: Leave<'_>,
-    ) {
+    /// Declares the card, and what stands beneath it.
+    pub(super) fn declare_file(&self, page: &mut Page<'_, Id, Command>) {
         page.open(CARD, self.region(Region::Card), Vec::new());
         let more = self.file_said(&Region::CardMore);
         let has_more = more.is_some_and(|it| !it.is_empty());
@@ -235,24 +204,14 @@ impl<F: Feed> Screen<F> {
             (Region::CardMore, has_more),
         ];
         self.declare_said(page, said);
-        self.declare_controls(page, play, leave);
-        self.declare_bar(page);
-        self.declare_said(page, [(Region::CardNote, self.recording_note().is_some())]);
         page.close();
-        for region in [
-            Region::FoundBy,
-            Region::AsRead,
-            Region::Passage,
-            Region::Unwhole,
-        ] {
+        for region in [Region::FoundBy, Region::AsRead, Region::Passage] {
             let holds = self.file_said(&region).is_some();
             self.declare_said(page, [(region, holds)]);
         }
-        self.declare_controls(page, ingest, leave);
-        self.declare_stages(page);
     }
 
-    /// Finds the place of all of it but the stages, from its own corner, where it is this wide.
+    /// Finds the place of all of it, from its own corner, where it is this wide.
     pub(super) fn arrange_file(
         &self,
         ui: &mut Ui<'_, Id>,
@@ -289,18 +248,17 @@ impl<F: Feed> Screen<F> {
         if let Some(more) = has(Region::CardMore) {
             told = told.with([more_of(&card.more).key(more)]);
         }
-        // As high as the highest of what may stand there, so that the button beneath keeps its place.
+        // As high as the highest of what may stand there, so that nothing beneath it moves.
         let sayings = self.recording_sayings().into_iter();
         let others = sayings.map(|(head, more)| {
             let other = Part::column().with([over(), middle_of(&head, title()), more_of(&more)]);
             other.hidden(true)
         });
         let words_all = Part::stack().with([told]).with(others);
-        let button = self.lay_button(ui, theme, page.ids());
         let told = Part::column().align_items(Align::Center);
-        let told = told.with([words_all]).with(button);
+        let told = told.with([words_all]);
         // Over the picture of a video, whose place is as high as all that is said there.
-        let most = self.most_watched(ui, theme, (inner, room));
+        let most = self.most_watched(theme, room);
         let stage = most.map(|it| (inner * 9.0 / 16.0).min(it).round());
         let watched = has(Region::Picture).map(Part::open);
         let place = Part::column().height(stage.unwrap_or_default());
@@ -311,11 +269,6 @@ impl<F: Feed> Screen<F> {
             .with(watched)
             .with([told]);
         own = own.with([parts]);
-        own = own.with(self.lay_playing(ui, theme, page.ids(), inner));
-        // Beside what it is of. It comes with the bar, or as the sound server goes.
-        let quiet = theme.small(theme.muted);
-        let note = has(Region::CardNote).map(|id| middle(ui, &id, quiet, words));
-        own = own.with(note.map(|it| it.margin_top(space.xs)));
 
         let quote = theme.width.thick + space.s;
         let passage = self.passage();
@@ -331,14 +284,8 @@ impl<F: Feed> Screen<F> {
             let note = has(Region::AsRead).map(|id| said(ui, &id, quiet));
             Part::column().with(head).with(note).with([row])
         });
-        let unwhole = has(Region::Unwhole).map(|id| said(ui, &id, theme.reading(theme.ink)));
-        let ingest: Vec<_> = page.ids().iter().filter(|id| is_ingest(id)).collect();
-        let buttons = (!ingest.is_empty()).then(|| {
-            let row = Part::row().wrap().gap(space.s).row_gap(space.xs);
-            row.with(ingest.into_iter().cloned().map(Part::named))
-        });
         let parts = Part::column().gap(space.s).with([own]);
-        let parts = parts.with(found).with(unwhole).with(buttons);
+        let parts = parts.with(found);
 
         let measures = &mut self.measures(ui, (width, f32::INFINITY));
         let places = self.laid(parts, &page, measures, width);
@@ -394,25 +341,18 @@ impl<F: Feed> Screen<F> {
     }
 }
 
-fn is_ingest(id: &Id) -> bool {
-    matches!(id, Id::View(InView::Stages | InView::Retry))
-}
-
 /// Whether [`Screen::arrange_file`] has to give this a place.
 fn is_here(id: &Id) -> bool {
-    let is_said = matches!(
+    matches!(
         id,
         Id::Region(
             Region::Card
                 | Region::CardHead
                 | Region::CardMore
-                | Region::CardNote
                 | Region::Picture
                 | Region::FoundBy
                 | Region::AsRead
                 | Region::Passage
-                | Region::Unwhole
         )
-    );
-    is_said || is_playing(id) || is_ingest(id)
+    )
 }

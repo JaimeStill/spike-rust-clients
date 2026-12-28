@@ -11,7 +11,7 @@ use super::session::Piece;
 use super::{Command, Id, PANE, Screen};
 use crate::Feed;
 use mikoshi_state::command::Task;
-use mikoshi_state::focus::{Focus, InView, Part as Of};
+use mikoshi_state::focus::{DETAILS, Focus, InView, Part as Of};
 use mikoshi_state::state::Opens;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
@@ -50,6 +50,7 @@ pub(super) fn is_action(id: &Id) -> bool {
         Id::View(
             InView::Begin(_)
                 | InView::Save
+                | InView::Details
                 | InView::OpenCopy
                 | InView::Citations
                 | InView::Answers
@@ -70,14 +71,18 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// Decides which actions show and how, in a window as wide as this frame's, by the settings there are now.
+    /// Decides what there is room for beside an item's content, and which actions show and how, in a window as wide as this
+    /// frame's, by the settings there are now.
     pub(super) fn fit_actions(&mut self, backend: &mut dyn Backend) {
         self.restyle(self.wide);
+        self.fit_details();
         let own = self.feed.state().order_in(Of::View).into_iter();
         let all: Vec<_> = own.filter_map(|at| self.action(&at)).collect();
         // The one that is what most people come for stays in sight.
         let always = match self.feed.state().view() {
-            View::Context(_) | View::Sessions(_) | View::Item(_) => 1,
+            View::Context(_) | View::Sessions(_) => 1,
+            // What else there is to know of a file is a press away in every window, too.
+            View::Item(_) => 2,
             _ => 0,
         };
         let room = self.wide - self.docked(self.wide) - 2.0 * self.margin();
@@ -110,6 +115,10 @@ impl<F: Feed> Screen<F> {
             InView::Begin(Task::MoveContext) => Look::of(octicons::MOVE),
             InView::Begin(Task::EditRules) => Look::of(octicons::SHIELD),
             InView::Begin(Task::DeleteContext) | InView::Delete => Look::of(octicons::TRASH),
+            InView::Details => Look {
+                word: Some(DETAILS),
+                ..Look::of(octicons::INFO)
+            },
             InView::Citations => Look::of(octicons::QUOTE),
             InView::Answers => Look::of(octicons::NOTE),
             InView::Save => {

@@ -4,7 +4,7 @@ use super::names::{field_of, name};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::{Command as Asked, Field, Task};
-use mikoshi_state::focus::{InDialog, InFilter, InHeader, InPane, InView};
+use mikoshi_state::focus::{InDetails, InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::tree::TreeId;
 use native_components::InPlayer;
 use native_view::{Page, Pressing};
@@ -65,6 +65,7 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::View(
             InView::Begin(_)
             | InView::Save
+            | InView::Details
             | InView::OpenCopy
             | InView::Citations
             | InView::Answers
@@ -81,10 +82,12 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::Player(_) => vec![Id::Player(InPlayer::Play), Id::View(InView::Play)],
         // The page is drawn again.
         Id::View(InView::TryPage) => vec![Id::Region(Region::Pages)],
-        // As the ingest starts again, how it goes opens there. A second press on the same key is to do nothing: not to hide it.
-        Id::View(InView::Retry) => vec![Id::Region(Region::Stages), Id::View(InView::Stages)],
-        // They close by themselves as it completes, and the button that opens them stays.
-        Id::Region(Region::Stages) => vec![Id::View(InView::Stages)],
+        // As the ingest starts again, the line beside it says so. A second press on the same key is to do nothing.
+        Id::View(InView::Retry) => vec![Id::Region(Region::Unwhole), Id::View(InView::Details)],
+        // It goes as the ingest is complete, and the button that has more of it stays.
+        Id::Region(Region::Unwhole) => vec![Id::View(InView::Details)],
+        // They close as the window gives them more room or less, and as a person closes them.
+        Id::Details(_) | Id::Region(Region::Panel) => vec![Id::View(InView::Details)],
         Id::Notice(_) => vec![Id::Region(Region::Notices), Id::Header(InHeader::Notices)],
         _ => Vec::new(),
     };
@@ -151,6 +154,10 @@ impl<F: Feed> Screen<F> {
         let state = self.feed.state();
         page.generation(Id::Region(Region::View), state.visits());
         page.generation(Id::Region(Region::Dialog), state.dialogs());
+        if state.has_details_over() {
+            let tabs = Id::Details(InDetails::Tabs);
+            page.layer(Id::Region(Region::Details), 0, Some(tabs));
+        }
         if state.has_drawer() && state.shows_contexts() {
             let tree = Id::Region(Region::Contexts);
             page.layer(Id::Region(Region::Pane), 0, Some(tree));

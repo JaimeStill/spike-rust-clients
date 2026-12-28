@@ -15,6 +15,7 @@ use mikoshi_domain::items::Item;
 use mikoshi_domain::rules::{Effect, NewRule};
 use mikoshi_domain::signals::JobId;
 
+use crate::details::{Fit, Tab};
 use crate::drafts::UnsentId;
 use crate::focus::InDialog;
 use crate::handed::{Handed, ListedId};
@@ -163,8 +164,12 @@ pub enum Command {
     TryPage(usize),
     /// Do this with the recording in the item that shows.
     Recording(Playing),
-    /// Show the stages of the item's ingest, or hide them.
-    ShowStages(bool),
+    /// Show or hide the details of the item that shows.
+    ToggleDetails,
+    /// Show this tab of them.
+    ShowTab(Tab),
+    /// This is how much room there is for them. The UI tells it when that changes.
+    FitDetails(Fit),
     /// Show this job of the signal flow from now on, in place of the latest.
     ShowJob(JobId),
     /// Shows the system prompt that the analysis was made with, or hides it.
@@ -275,7 +280,9 @@ impl Command {
             | Self::SeePages(..)
             | Self::TryPage(_)
             | Self::Recording(_)
-            | Self::ShowStages(_)
+            | Self::ToggleDetails
+            | Self::ShowTab(_)
+            | Self::FitDetails(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Save(..)
@@ -301,6 +308,7 @@ impl Command {
             | Self::Forward
             | Self::Reload
             | Self::ToggleContexts
+            | Self::ToggleDetails
             | Self::ToggleNotices
             | Self::ShowHelp
             | Self::ShowSettings
@@ -347,10 +355,9 @@ impl Command {
             // Another page may be the one that is read by then.
             Self::TryPage(page) => node_id(&(kind, page)),
             Self::Recording(playing) => node_id(&(kind, std::mem::discriminant(playing))),
-            // The stages open by themselves too.
-            Self::SetWide(way) | Self::ShowConversations(way) | Self::ShowStages(way) => {
-                node_id(&(kind, way))
-            }
+            Self::SetWide(way) | Self::ShowConversations(way) => node_id(&(kind, way)),
+            Self::ShowTab(tab) => node_id(&(kind, tab)),
+            Self::FitDetails(fit) => node_id(&(kind, fit)),
             Self::Expand(tree, context)
             | Self::Collapse(tree, context)
             | Self::ReadMore(tree, context) => node_id(&(kind, tree, context)),
@@ -456,7 +463,9 @@ impl Command {
             | Self::Fetch
             | Self::SeePages(..)
             | Self::TryPage(_)
-            | Self::ShowStages(_)
+            | Self::ToggleDetails
+            | Self::ShowTab(_)
+            | Self::FitDetails(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Save(..)
@@ -541,7 +550,9 @@ impl Command {
             | Self::ShowConversations(_)
             | Self::Clear(_)
             | Self::SeePages(..)
-            | Self::ShowStages(_)
+            | Self::ToggleDetails
+            | Self::ShowTab(_)
+            | Self::FitDetails(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Recording(_) => false,
@@ -621,7 +632,9 @@ impl Command {
             | Self::Recording(_)
             | Self::SeePages(..)
             | Self::TryPage(_)
-            | Self::ShowStages(_)
+            | Self::ToggleDetails
+            | Self::ShowTab(_)
+            | Self::FitDetails(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Save(..) => false,

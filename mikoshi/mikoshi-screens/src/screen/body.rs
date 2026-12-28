@@ -1,6 +1,7 @@
 //! What scrolls as one row: the open dialog's body, and the main view where it shows no conversation.
 
 use super::{Feed, Id, Screen};
+use mikoshi_state::details::Tab;
 use native_components::{Body, Scrolled, Theme};
 use native_surface::Rect;
 use native_view::Ui;
@@ -16,6 +17,8 @@ pub(super) const ITEMS: &str = "items";
 pub(super) const LISTED: &str = "sessions";
 /// The events of the signal flow, in their dialog.
 pub(super) const EVENTS: &str = "events";
+/// What the tabs of an item's details have, by [`Tab`].
+pub(super) const DETAILS: [&str; 2] = ["metadata", "what happened"];
 /// The messages that stand over the one to send.
 pub(super) const BESIDE: &str = "unsent";
 
@@ -33,6 +36,8 @@ pub(super) enum Which {
     Listed,
     /// The messages that stand over the one to send.
     Beside,
+    /// What this tab of an item's details has.
+    Details(Tab),
 }
 
 impl<F: Feed> Screen<F> {
@@ -63,6 +68,7 @@ impl<F: Feed> Screen<F> {
             Which::View => &mut self.here.scrolled,
             Which::Listed => &mut self.here.listed,
             Which::Beside => &mut self.here.beside,
+            Which::Details(tab) => &mut self.here.details[tab as usize],
         }
     }
 }

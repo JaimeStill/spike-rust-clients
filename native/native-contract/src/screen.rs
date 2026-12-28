@@ -5,6 +5,7 @@ use super::{Driver, Mark, Painted, Seen, behind, contrast, over};
 use native_frame::App;
 use native_interaction::Part;
 use native_interface::Kind;
+use native_interface::aria::Role;
 use native_surface::{Color, Family, Generic, Path, Point, Rect, Style};
 use std::collections::HashMap;
 use std::fmt::Debug;
@@ -396,6 +397,10 @@ pub(super) fn apart<A: App<Id: Debug>>(window: &impl Driver<A>) -> Option<String
             (Part::Whole, kind) if kind.takes_text() => return !is_framed(it),
             // As a field does, a choice may show its frame alone, with its value in it.
             (Part::Whole, Kind::Choice { .. } | Kind::Select { .. }) if is_framed(it) => {
+                return false;
+            }
+            // The tabs say by themselves what they are, and their name is for a tool.
+            (Part::Whole, Kind::Choice { .. }) if control.aria_role() == Role::TabList => {
                 return false;
             }
             // A slider shows its thumb, and is told by its name. Where the page's edge cuts it, what is left of the thumb isn't

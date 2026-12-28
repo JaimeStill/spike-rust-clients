@@ -1,5 +1,5 @@
-//! A recording in an item: its card, with a button that has it fetched and plays it, in whose place the bar of a player stands
-//! once it is here.
+//! A recording in an item: its card, and beneath that the strip with a button that has it fetched and plays it, in whose place
+//! the bar of a player stands once it is here.
 //!
 //! The recording itself says how it stands, once for each frame, and what a person does with it goes to it by the state's one command. While
 //! it plays the bar asks for the next frame, and while it doesn't nothing does.
@@ -7,8 +7,9 @@
 use super::card::{Card, to_open};
 use super::item::Far;
 use super::names::asked;
-use super::session::Piece;
-use super::{Command, Id, Screen};
+use super::page::Leave;
+use super::session::Placed;
+use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::recording::video::Frame;
@@ -16,11 +17,11 @@ use mikoshi_domain::content::recording::{Film, Helps, Now, Recording, State as S
 use mikoshi_domain::error::{Error, sentence};
 use mikoshi_domain::items::size_in_words;
 use mikoshi_state::command::{Command as Asked, Playing};
-use mikoshi_state::focus::InView;
+use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::{ContentView, ItemView, Playback};
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Part};
-use native_components::{InPlayer, Player, PlayerAct, Theme};
+use native_components::{Contents, InPlayer, Player, PlayerAct, Theme, said};
 use native_interface::aria::Role;
 use native_interface::node_id;
 use native_surface::{Colors, Picture, Point, Rect, Turn};
@@ -31,9 +32,7 @@ use std::time::Duration;
 const PLAY: Id = Id::View(InView::Play);
 const BAR: Id = Id::Player(InPlayer::Bar);
 
-/// How much of the window's height the place of a video's picture may take, so that its bar stands in the window with it, and
-/// how many times as large as it is a picture is drawn at the most.
-const STAGE: f32 = 0.5;
+/// How many times as large as it is a picture is drawn at the most.
 const ENLARGED: f32 = 4.0;
 
 /// What the bar of a recording is tried again by.
@@ -128,7 +127,7 @@ fn fitted((wide, high): (u32, u32), place: Rect) -> Rect {
 }
 
 /// Whether it plays a recording: the button, or the bar that takes its place.
-pub(super) fn is_playing(id: &Id) -> bool {
+fn is_playing(id: &Id) -> bool {
     *id == PLAY || *id == BAR
 }
 
@@ -285,19 +284,12 @@ impl<F: Feed> Screen<F> {
         is_hdr.then(|| "It was made for a brighter screen, so its colors are off here.".to_owned())
     }
 
-    /// How high a video's picture may be in a card as wide as this, of which so much shows at once: a part of the window, and no
-    /// more than leaves its bar in view. It is known before the first picture comes, and stays whatever that turns out to be.
-    pub(super) fn most_watched(
-        &self,
-        ui: &mut Ui<'_, Id>,
-        theme: &Theme,
-        (width, room): (f32, f32),
-    ) -> Option<f32> {
+    /// How high a video's picture may be in its card, of which so much shows at once: so that all of the card is in view. It is
+    /// known before the first picture comes, and stays whatever that turns out to be.
+    pub(super) fn most_watched(&self, theme: &Theme, room: f32) -> Option<f32> {
         let has = self.is_recording() && self.is_video();
-        has.then(|| {
-            let beneath = self.bar_height(ui, width) + theme.space.s + 2.0 * theme.focus_reach;
-            (room - beneath).min(self.high * STAGE).max(1.0)
-        })
+        let around = 2.0 * (theme.space.s + theme.focus_reach);
+        has.then(|| (room - around).max(1.0))
     }
 
     /// Shows the picture for this moment, and asks for the frame that shows the next.
@@ -378,7 +370,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Declares the bar, where a recording is open.
-    pub(super) fn declare_bar(&self, page: &mut Page<'_, Id, Command>) {
+    fn declare_bar(&self, page: &mut Page<'_, Id, Command>) {
         if let Some(player) = self.player() {
             // The second press of a double click on Play lands on the bar, and is for nothing there.
             self.here
@@ -402,35 +394,47 @@ impl<F: Feed> Screen<F> {
         self.here.bar.height(ui, &self.theme, &player, width)
     }
 
-    /// The button that plays it, or the bar, in a place as high as the bar, so that nothing beneath moves as that comes. The
-    /// button of a video stands [over it](Self::lay_button), where the picture will.
-    pub(super) fn lay_playing(
+    /// The strip of a recording: the button that plays it, or the bar in its place, which is as high from the beginning, so that
+    /// nothing moves as it comes. Over that stands what is to be known of it as it plays.
+    pub(super) fn arrange_playing(
         &self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
-        ids: &[Id],
         width: f32,
-    ) -> Option<Piece> {
-        let own = ids.iter().find(|id| is_playing(id))?.clone();
-        let high = self.bar_height(ui, width);
-        let is_bar = own == BAR;
-        let own = (is_bar || !self.is_video()).then(|| Part::named(own));
-        let own = own.map(|it| if is_bar { it.width(width) } else { it });
-        let place = Part::column().align_items(Align::Center).width(width);
-        Some(place.height(high).margin_top(theme.space.s).with(own))
+    ) -> Option<Placed> {
+        if !self.is_recording() {
+            return None;
+        }
+        let noted = Id::Region(Region::CardNote);
+        let page = Contents::of(ui, &Id::Region(Region::View));
+        let page = page.only(|id| is_playing(id) || *id == noted);
+        let has = |id: &Id| page.ids().contains(id);
+        let note = has(&noted).then(|| said(ui, &noted, theme.small(theme.muted)));
+        let does = if has(&BAR) {
+            Some(Part::named(BAR).width(width))
+        } else {
+            has(&PLAY).then(|| Part::named(PLAY))
+        };
+        let row = Part::row().align_items(Align::Center);
+        let row = row.height(self.bar_height(ui, width)).with(does);
+        let parts = Part::column()
+            .padding(0.0, theme.space.xs2)
+            .gap(theme.space.xs3)
+            .with(note)
+            .with([row]);
+        Some(self.settled(ui, &page, parts, width))
     }
 
-    /// The button that plays a video, in a place that is there all along: beneath what is said where its picture will be.
-    pub(super) fn lay_button(
+    /// Declares the same.
+    pub(super) fn declare_playing(
         &self,
-        ui: &mut Ui<'_, Id>,
-        theme: &Theme,
-        ids: &[Id],
-    ) -> Option<Piece> {
-        let high = native_components::label_size(ui, theme, "Play").1;
-        let place = Part::column().height(high).margin_top(theme.space.s);
-        let own = ids.contains(&PLAY).then(|| Part::named(PLAY));
-        self.is_video().then(|| place.with(own))
+        page: &mut Page<'_, Id, Command>,
+        play: &[Focus],
+        leave: Leave<'_>,
+    ) {
+        self.declare_said(page, [(Region::CardNote, self.recording_note().is_some())]);
+        self.declare_controls(page, play, leave);
+        self.declare_bar(page);
     }
 
     /// Shows the bar.

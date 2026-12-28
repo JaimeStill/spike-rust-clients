@@ -8,23 +8,20 @@ use super::session::{Piece, Placed, fit};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::content::json::Unlaid;
-use mikoshi_domain::content::kind::{Kind, name_of};
+use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part as Shown, Preview, Text, WHOLE_AT_MOST};
 use mikoshi_domain::error::Error;
-use mikoshi_domain::items::{ItemDetail, ItemType, size_in_words};
-use mikoshi_domain::signals::duration_text;
+use mikoshi_domain::items::{ItemDetail, size_in_words};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::state::Saving;
 use mikoshi_state::view::{ItemView, Remainder, View};
 use native_components::layout::{Align, Part};
-use native_components::{Contents, Theme, flow};
-use native_interface::aria::Role;
+use native_components::{Contents, Theme};
 use native_surface::{Job, Level, Picture, Point, Rect};
 use native_view::{Page, Ui, width_inside};
 use std::rc::Rc;
 
 /// How the ingest stands, among what is said of an item, which is told when it changes.
-const INGEST: &str = "Ingest";
 /// Over why, where what was read shows on.
 const UNREAD_AGAIN: &str = "Couldn't load this artifact again.";
 
@@ -91,50 +88,15 @@ impl<F: Feed> Screen<F> {
         detail.map(|it| it.item.name.clone()).unwrap_or_default()
     }
 
-    /// What there is to say of the item, each by what it is and as a person reads it.
-    fn facts(&self) -> Vec<(&'static str, String)> {
-        let Some((view, detail)) = self.item().zip(self.detail()) else {
-            return Vec::new();
-        };
-        let item = &detail.item;
-        let kind = match &item.item_type {
-            ItemType::File => "File",
-            ItemType::Record => "Record",
-            ItemType::Analysis => "Analysis",
-            other => other.as_str(),
-        };
-        let made = item.created.local(self.feed.state().zone()).in_words();
-        let ingest = view.ingest().unwrap_or_else(|| item.ingest.clone());
-        let length = item.duration.map(|it| ("Length", duration_text(it)));
-        let mut facts = vec![
-            ("Type", kind.to_owned()),
-            ("Kind", name_of(&item.media_type)),
-        ];
-        facts.extend(length);
-        facts.extend([
-            ("Size", size_in_words(item.size)),
-            ("Created", made),
-            (INGEST, ingest.as_str().to_owned()),
-        ]);
-        facts
-    }
-
-    /// One of those as a tool is told it.
-    pub(super) fn fact(&self, at: usize) -> (String, Role) {
+    /// One of the facts of the item, as a tool is told it.
+    pub(super) fn fact(&self, at: usize) -> String {
         let said = self.facts().into_iter().nth(at);
-        let is_ingest = said.as_ref().is_some_and(|it| it.0 == INGEST);
         let said = said.map(|(what, it)| format!("{what}: {it}"));
-        let stage = self.stage_told().filter(|_| is_ingest);
-        let said = said.map(|said| match stage {
-            Some(stage) => format!("{said}. {stage}"),
-            None => said,
-        });
-        let role = if is_ingest { Role::Status } else { Role::Text };
-        (said.unwrap_or_default(), role)
+        said.unwrap_or_default()
     }
 
-    /// Declares an item: under the tabs all of it scrolls, what there is to say of it, what is in it, and what there is to
-    /// do about each.
+    /// Declares an item: its name and what can be done with it, how its reading stands where that is to be known, what is in
+    /// it, which scrolls, and beneath that the strip with the viewer's own controls.
     pub(super) fn declare_item<'a>(
         &'a self,
         page: &mut Page<'a, Id, Command>,
@@ -155,21 +117,15 @@ impl<F: Feed> Screen<F> {
                 )
             )
         };
-        // Of a PDF these stand beneath what scrolls.
         let has_pages = self.pdf().is_some();
-        let is_foot = |id: &Id| has_pages && matches!(id, Id::View(InView::TryPage));
-        let (controls, foot) = self.before(controls, is_foot);
+        let is_strip = |id: &Id| matches!(id, Id::View(InView::Play | InView::TryPage));
+        let (controls, strip) = self.before(controls, is_strip);
         let (tabs, own) = self.before(controls, |id| !is_tab(id));
         let (name, own) = self.before(own, |id| *id != Id::View(InView::Top));
         let (actions, rest) = self.before(own, |id| !is_action(id));
-        // The row beneath the facts.
-        let is_ingest = |id: &Id| matches!(id, Id::View(InView::Retry | InView::Stages));
         // In place of what can't be shown there is a card.
         let has_card = self.has_card();
-        let (play, rest) = self.before(rest, |id| {
-            !has_card || !matches!(id, Id::View(InView::Play))
-        });
-        let (ingest, rest) = self.before(rest, |id| !is_ingest(id));
+        let (again, rest) = self.before(rest, |id| *id != Id::View(InView::Retry));
         let (tools, rest) = self.before(rest, is_after);
         // What reads the item again, and the button for the rest of a text, stand over that.
         let is_over = |id: &Id| matches!(id, Id::View(InView::Reload | InView::Fetch));
@@ -180,6 +136,8 @@ impl<F: Feed> Screen<F> {
         self.declare_controls(page, tabs, leave);
         self.declare_controls(page, name, leave);
         self.declare_actions(page, actions, leave);
+        self.declare_said(page, [(Region::Unwhole, self.unwhole_told().is_some())]);
+        self.declare_controls(page, again, leave);
         let is_told = self.copying_said(Far::Exact).is_some();
         let is_saved = self.saving_said().is_some();
         self.declare_said(page, [(Region::Saved, is_saved), (Region::Copied, is_told)]);
@@ -192,14 +150,11 @@ impl<F: Feed> Screen<F> {
         } else {
             self.here.listed.declare(page);
         }
-        self.facts_said(page);
         if has_card {
-            self.declare_file(page, (play, ingest), leave);
+            self.declare_file(page);
             // Beneath it, that the item couldn't be read again.
             self.declare_said(page, [(Region::Failure, self.content_told(true).is_some())]);
         } else {
-            self.declare_controls(page, ingest, leave);
-            self.declare_stages(page);
             self.declare_controls(page, tools, leave);
             self.content_said(page);
         }
@@ -209,14 +164,11 @@ impl<F: Feed> Screen<F> {
         self.declare_controls(page, after, leave);
         self.declare_origin(page, leave);
         page.close();
-        self.declare_page_read(page);
-        self.declare_controls(page, foot, leave);
-    }
-
-    /// Declares what there is to say of the item.
-    fn facts_said(&self, page: &mut Page<'_, Id, Command>) {
-        for at in 0..self.facts().len() {
-            page.add(Id::Region(Region::Fact(at)), self.region(Region::Fact(at)));
+        if self.is_recording() {
+            self.declare_playing(page, strip, leave);
+        } else {
+            self.declare_page_read(page);
+            self.declare_controls(page, strip, leave);
         }
     }
 
@@ -460,12 +412,28 @@ impl<F: Feed> Screen<F> {
         Some(says.told())
     }
 
-    /// Finds the place of the item's name, of what can be done with it beside that, and of how that went beneath, at the side
-    /// where it was asked for. That comes and goes, and moves only what is under it.
+    /// How the item's reading stands, for as long as not all of it is read, with what reads it again beside that. It goes as
+    /// the reading succeeds, and never by itself.
+    fn lay_unwhole(&self, theme: &Theme) -> Option<Piece> {
+        let ingest = self.item()?.ingest()?;
+        let ink = if ingest.is_ended() {
+            theme.danger.ink
+        } else {
+            theme.muted
+        };
+        let words = Part::words(Job::new(self.unwhole()?, theme.small(ink)));
+        let words = words.key(Id::Region(Region::Unwhole));
+        let again = self.control(&Focus::View(InView::Retry));
+        let again = again.map(|_| Part::named(Id::View(InView::Retry)).shrink(0.0));
+        let row = Part::row().gap(theme.space.xs);
+        Some(row.with([words.flex_share(1.0).min_width(0.0)]).with(again))
+    }
+
+    /// Finds the place of the item's name, of what can be done with it beside that, and beneath of how its reading stands, and
+    /// of how what was done went, at the side where it was asked for. Those come and go, and move only what is under them.
     fn arrange_head(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Placed {
         let page = Contents::of(ui, &Id::Region(Region::View)).only(|id| {
-            let is_told = matches!(id, Id::Region(Region::Saved | Region::Copied));
-            is_told || *id == Id::View(InView::Top) || is_action(id)
+            is_told(id) || matches!(id, Id::View(InView::Top | InView::Retry)) || is_action(id)
         });
         let told = [self.lay_saving(theme), self.lay_copying(theme)];
         let told = told
@@ -474,7 +442,8 @@ impl<F: Feed> Screen<F> {
             .map(|it| it.align_self(Align::End));
         let head = Part::column()
             .gap(theme.space.xs3)
-            .with([self.lay_head(theme)]);
+            .with([self.lay_head(theme)])
+            .with(self.lay_unwhole(theme));
         let measures = &mut self.measures(ui, (width, f32::INFINITY));
         let places = self.laid(head.with(told), &page, measures, width);
         let mut placed = Placed::of(&places);
@@ -490,15 +459,14 @@ impl<F: Feed> Screen<F> {
         inside: Rect,
         tools: Vec<Id>,
     ) -> Placed {
-        let width = inside.width();
+        let (width, high) = (inside.width(), inside.height());
         let (mut placed, tools) = self.masthead(ui, width, tools);
         let head = self.arrange_head(ui, theme, width);
         let top = placed.rule + theme.space.xs + head.bottom + theme.space.xs2;
-        let is_told = |it: &&(Id, Rect)| matches!(it.0, Id::Region(Region::Saved | Region::Copied));
-        let told = head.regions.iter().find(is_told);
+        let told = head.regions.iter().find(|it| is_told(&it.0));
         let told = told.map_or(0.0, |it| head.bottom - it.1.top + theme.space.xs3);
         placed.append(head, placed.rule + theme.space.xs);
-        // How a download went comes and goes over what a person reads, which stays where it is meanwhile.
+        // How its reading stands and how a download went comes and goes over what a person reads, which stays where it is meanwhile.
         let here = &mut self.here;
         let began = here.began.replace((width, top));
         if began.is_some_and(|it| it.0 == width && it.1 != top) {
@@ -510,36 +478,49 @@ impl<F: Feed> Screen<F> {
         // and with that what a person reads would move.
         let line = theme.reading(theme.ink).line;
         let least = (6.0 * line - told).max(2.0 * line);
-        let has_pages = self.pdf().is_some();
-        let foot = has_pages.then(|| self.arrange_page_read(ui, theme, width));
-        let high = foot.as_ref().map_or(0.0, |it| it.bottom);
-        // Where the item's head and the line beneath the pages would leave too little of them, that line would be cut. It stands
-        // over them there and scrolls away with the head, and they have all of the view once a person has scrolled to them. What
-        // is said over its buttons for a while doesn't count, or the line would jump by it.
-        let line = foot.as_ref().map_or(0.0, |it| high - it.tops());
-        let is_low = has_pages && inside.height() - top - line < least;
-        let room = inside.height() - top - high;
-        let least = if is_low { inside.height() } else { least };
-        let room = fit(theme.focus_reach, inside, room, least);
-        let top = if is_low { top + high } else { top };
-        let place = Rect::new(0.0, top, width, top + room);
-        let (own, under) = self.arrange_own(ui, theme, (width, room), &tools);
-        if self.has_text() || has_pages {
+        // Its details stand beside the content and the strip beneath that, where they are open and there is room for both.
+        let details = self.details_beside();
+        let across = width - details.map_or(0.0, |it| it + theme.space.s);
+        let strip = self.arrange_strip(ui, theme, across);
+        let beneath = strip.as_ref().map_or(0.0, |it| it.bottom);
+        // Where the item's head and the strip would leave the content too little, the content gets all that the strip leaves of
+        // the view, and has it once a person has scrolled the head away: the strip is never what goes out of view. What is said over
+        // its buttons for a while doesn't count, or the content would jump by it.
+        let own = strip.as_ref().map_or(0.0, |it| beneath - it.tops());
+        let is_low = strip.is_some() && high - top - own < least;
+        let least = if is_low {
+            (high - beneath).max(line)
+        } else {
+            least
+        };
+        let room = fit(theme.focus_reach, inside, high - top - beneath, least);
+        let place = Rect::new(0.0, top, across, top + room);
+        let (own, under) = self.arrange_own(ui, theme, (across, room), &tools);
+        if self.has_text() || self.pdf().is_some() {
             placed.around = Some((place, Rc::new([own, under])));
         } else {
             placed.listed = Some((place, Rc::new(own)));
         }
-        placed.bottom = if is_low {
-            place.bottom
-        } else {
-            place.bottom + high
-        };
-        if let Some(foot) = foot {
-            let from = if is_low { top - high } else { place.bottom };
-            placed.append(foot, from);
-            placed.line = Some(if is_low { top } else { from });
+        placed.bottom = place.bottom + beneath;
+        placed.details = details.map(|wide| Rect {
+            left: width - wide,
+            right: width,
+            bottom: placed.bottom,
+            ..place
+        });
+        if let Some(strip) = strip {
+            placed.append(strip, place.bottom);
+            placed.line = Some((place.bottom, across));
         }
         placed
+    }
+
+    /// The strip beneath the content: the viewer's own controls, for each kind of file that has any.
+    fn arrange_strip(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Option<Placed> {
+        if self.pdf().is_some() {
+            return Some(self.arrange_page_read(ui, theme, width));
+        }
+        self.arrange_playing(ui, theme, width)
     }
 
     /// Finds the place of what scrolls, all of the item's own, but for a text or the pages of a PDF, which stand between the two parts it
@@ -564,28 +545,10 @@ impl<F: Feed> Screen<F> {
             own.controls.push((id, place));
             place.bottom + space.s
         };
-        if self.detail().is_some() {
-            top = self.arrange_facts(ui, theme, (top, left, right), &mut own) + space.s;
-        }
         let card = self.arrange_file(ui, theme, (across, room));
-        let has_card = card.is_some();
         if let Some(card) = card {
             own.take_in(&card, (left, top));
             top += card.bottom + space.s;
-        }
-        // Retry stands last in its row, so that nothing to press takes its place as it goes.
-        let row_of = [InView::Stages, InView::Retry].map(has);
-        let row_of: Vec<_> = row_of.into_iter().flatten().collect();
-        if !row_of.is_empty() && !has_card {
-            let sizes: Vec<_> = row_of.iter().map(|id| self.size(ui, id, across)).collect();
-            let row = Rect::new(left, top, right, top);
-            let (places, bottom) = flow(row, (space.s, space.xs), sizes);
-            own.controls.extend(row_of.into_iter().zip(places));
-            top = bottom + space.s;
-        }
-        if let Some(stages) = self.arrange_stages(ui, theme, across) {
-            own.take_in(&stages, (left, top));
-            top += stages.bottom + space.s;
         }
         let says = self.says(Far::Exact);
         if let Some(says) = &says {
@@ -642,57 +605,14 @@ impl<F: Feed> Screen<F> {
         };
         (own, under)
     }
+}
 
-    /// Finds the place of what there is to say of the item, each under its name, side by side in as many rows as they
-    /// need, with Retry beside how the ingest stands, and returns their bottom.
-    fn arrange_facts(
-        &self,
-        ui: &mut Ui<'_, Id>,
-        theme: &Theme,
-        (top, left, right): (f32, f32, f32),
-        own: &mut Placed,
-    ) -> f32 {
-        let space = theme.space;
-        let what = theme.small(theme.muted).weighing(theme.strong);
-        let facts = self.facts();
-        let laid: Vec<_> = facts
-            .iter()
-            .map(|(name, said)| {
-                let name = ui.words(name, what.clone());
-                let mut job = Job::new(said, theme.reading(theme.ink));
-                job.width = right - left;
-                (name, ui.backend.lay(job))
-            })
-            .collect();
-        let sizes = laid.iter().map(|(name, said)| {
-            let wide = name.width.max(said.width).ceil();
-            (wide, name.height + said.height)
-        });
-        let sizes: Vec<_> = sizes.collect();
-        let row = Rect::new(left, top, right, top);
-        let (places, bottom) = flow(row, (space.m, space.xs2), sizes);
-        // A row's facts share a top, where the flow gives them a middle.
-        let tops: Vec<_> = places
-            .iter()
-            .map(|place| {
-                let beside = places
-                    .iter()
-                    .filter(|it| it.top < place.bottom && place.top < it.bottom);
-                beside.fold(place.top, |top, it| top.min(it.top))
-            })
-            .collect();
-        let places = places
-            .iter()
-            .zip(tops)
-            .map(|(place, top)| place.moved(0.0, top - place.top));
-        for (at, (place, (name, said))) in places.zip(laid).enumerate() {
-            own.stands(ui, Region::Fact(at), place);
-            let under = place.corner().moved(0.0, name.height);
-            own.said.push((place.corner(), name));
-            own.said.push((under, said));
-        }
-        bottom
-    }
+/// Whether it says how something went that was asked for of the item, or how its reading stands.
+fn is_told(id: &Id) -> bool {
+    matches!(
+        id,
+        Id::Region(Region::Unwhole | Region::Saved | Region::Copied)
+    )
 }
 
 /// Finds the place of what is said of the content, and returns its bottom.

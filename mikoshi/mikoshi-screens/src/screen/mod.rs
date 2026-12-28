@@ -20,6 +20,7 @@ mod card;
 mod controls;
 mod copying;
 mod decisions;
+mod details;
 mod dialog;
 mod events;
 mod faults;
@@ -77,7 +78,7 @@ use mikoshi_domain::signals::LaneKind;
 use mikoshi_domain::time::Timestamp;
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::drafts::UnsentId;
-use mikoshi_state::focus::{InDialog, InHeader, InNotices, InPane, InView, Offer};
+use mikoshi_state::focus::{InDetails, InDialog, InHeader, InNotices, InPane, InView, Offer};
 use mikoshi_state::handed::{Came, ListedId};
 use mikoshi_state::location::Location;
 use mikoshi_state::numbers::CallNumber;
@@ -114,6 +115,8 @@ pub enum Id {
     Pane(InPane),
     /// A control of the main view.
     View(InView),
+    /// A control of the details of an item.
+    Details(InDetails),
     /// A control of the open dialog.
     Dialog(InDialog),
     /// A control of a notice, by what the notice is about, so that it stays the same one as others come and go.
@@ -191,10 +194,16 @@ pub enum Region {
     Sending,
     /// Why the items or the sessions, or more of these, can't be read, or a search failed.
     Unlisted,
-    /// What there is to say of the item that shows, by its place among that: its type, how its ingest stands.
+    /// The details of the item that shows, beside its content or over it.
+    Details,
+    /// Whose they are, where they take the whole window.
+    DetailsOf,
+    /// What the tab of them has that shows.
+    Panel,
+    /// What there is to say of the item that shows, by its place among that: its kind, when it was added.
     Fact(usize),
-    /// The stages of the ingest of the file that shows, where they are open.
-    Stages,
+    /// When the file that shows was read, and in how long.
+    Took,
     /// Why nothing is heard of them, or nothing known.
     Unheard,
     /// One of them, by its place among the five. It is told as one text.
@@ -229,7 +238,7 @@ pub enum Region {
     CardHead,
     /// What there is to do about it.
     CardMore,
-    /// What is to be known of a recording as it plays, beneath its bar.
+    /// What is to be known of a recording as it plays, over its bar.
     CardNote,
     /// Which search led a person to that item.
     FoundBy,
@@ -237,7 +246,7 @@ pub enum Region {
     AsRead,
     /// The passage of it that the search found.
     Passage,
-    /// What the reading of the item left out, or still has to do.
+    /// What the reading of the item left out, or still has to do, beneath its actions.
     Unwhole,
     /// The picture in the item that shows.
     Picture,
@@ -508,6 +517,8 @@ pub struct Screen<F> {
     now: Timestamp,
     /// What can be done with what shows, as the bar has room for it.
     actions: Actions<Id>,
+    /// Whether the press that is under way began beside the drawer of an item's details.
+    is_beside: bool,
     /// How wide and high the window is, and how a press in it stands.
     wide: f32,
     high: f32,
@@ -566,6 +577,7 @@ impl<F: Feed> Screen<F> {
             events: EventLog::new(0),
             now,
             actions: Actions::default(),
+            is_beside: false,
             wide: 1280.0,
             high: f32::INFINITY,
             pressing: Pressing::default(),
@@ -700,6 +712,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
         self.see_pages(input.time);
         self.end_over(input);
         self.press_on(input);
+        self.press_beside(input);
         self.say_of_left();
         self.settle();
         // What shows as gone was there for this, and goes after it.
@@ -786,6 +799,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
         if self.feed.state().shows_notices() {
             self.notices(ui, window, header);
         }
+        self.show_details_over(ui, window);
         if self.feed.state().has_drawer() && self.feed.state().shows_contexts() {
             // All of the window, as the web client's.
             self.pane(ui, window);
