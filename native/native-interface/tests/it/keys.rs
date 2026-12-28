@@ -20,14 +20,14 @@ const SHIFT: Modifiers = Modifiers {
     ..Modifiers::NONE
 };
 
-/// What a press means where the focus is on a control of this kind, on a page with a way out and two shortcuts.
+/// What a press means where the focus is on a control of this kind, on a page with a way out and three shortcuts.
 fn means(kind: &Kind<C>, press: Press) -> Option<C> {
     let place = Place {
         kind: kind.clone(),
         leave: Some("leave"),
         hears_shortcuts: true,
     };
-    let shortcuts = [('n', "new"), ('/', "find")];
+    let shortcuts = [('n', "new"), ('/', "find"), ('H', "back")];
     let shortcuts = shortcuts.map(|(character, command)| Shortcut { character, command });
     route(&press, &place, &shortcuts)
 }
@@ -171,6 +171,11 @@ fn a_shortcut_is_heard_where_letters_aren_t_typed_and_with_nothing_held() {
     };
     for modifiers in [CONTROL, META, alt] {
         assert_eq!(means(&button, with(Key::Char('/'), modifiers)), None);
+    }
+    // An uppercase one is held with Shift, whatever Caps Lock makes of it.
+    for typed in ['H', 'h'] {
+        assert_eq!(means(&button, with(Key::Char(typed), SHIFT)), Some("back"));
+        assert_eq!(means(&button, Key::Char(typed).into()), None);
     }
     let field = Kind::Field { submit: "go" };
     for kind in [field, Kind::Lines, choice(None, vec![])] {

@@ -16,7 +16,8 @@ pub struct Place<C> {
 /// A character that means a command anywhere on the page.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shortcut<C> {
-    /// The character. A letter is written in lowercase and is heard without Shift, whatever Caps Lock says.
+    /// The character. A letter is heard whatever Caps Lock says: without Shift where it's written in lowercase, and with it
+    /// where it's an uppercase one.
     pub character: char,
     /// What it does.
     pub command: C,
@@ -37,7 +38,8 @@ impl<C> Shortcut<C> {
             return false;
         }
         if self.character.is_alphabetic() {
-            return !shift && typed.to_lowercase().eq([self.character]);
+            let is_it = typed.to_lowercase().eq(self.character.to_lowercase());
+            return is_it && shift == self.character.is_uppercase();
         }
         typed == self.character
     }
