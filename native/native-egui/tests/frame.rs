@@ -342,135 +342,214 @@ fn a_key_of_an_input_method_goes_nowhere_until_that_is_over() {
     }
 }
 
-/// A field that sends what is written on Enter, beside a button to leave it for.
+/// Two fields that send what is written on Enter, and a button between them.
 #[derive(Default)]
 struct Sends {
-    text: String,
-    sent: Vec<String>,
+    texts: [String; 2],
+    sent: usize,
+    /// Whether the first field and the button are away, as in a dialog that is closed.
+    is_away: bool,
+    /// How many pages were gone to, each with fields of the same names.
+    visits: u64,
 }
 
-impl App for Sends {
-    type Id = u8;
-    type Command = Option<String>;
+/// What a command of [`Sends`] is: this was written there, or it is to be sent.
+type Act = Option<(usize, String)>;
 
-    fn page(&self) -> Page<'_, u8, Option<String>> {
+impl App for Sends {
+    type Id = usize;
+    type Command = Act;
+
+    fn page(&self) -> Page<'_, usize, Act> {
         let mut page = Page::default();
         let (submit, urgent) = (None, None);
-        page.add(0, Control::new("Message", Kind::Area { submit, urgent }));
-        page.add(1, Control::button("Beside", None));
-        page.write = Some(|_, text| Some(Some(text)));
+        page.open(
+            3,
+            Control::inert("View", native_interface::aria::Role::Main),
+            Vec::new(),
+        );
+        page.generation(3, self.visits);
+        if !self.is_away {
+            page.add(0, Control::new("Message", Kind::Area { submit, urgent }));
+            page.add(2, Control::button("Beside", None));
+        }
+        let (submit, urgent) = (None, None);
+        page.add(1, Control::new("Other", Kind::Area { submit, urgent }));
+        page.close();
+        page.write = Some(|id, text| Some(Some((*id, text))));
         page
     }
 
-    fn run(&mut self, written: Option<String>, _backend: &mut dyn Backend) {
+    fn run(&mut self, written: Act, _backend: &mut dyn Backend) {
         match written {
-            Some(text) => self.text = text,
-            None => self.sent.push(self.text.clone()),
+            Some((id, text)) => self.texts[id] = text,
+            None => self.sent += 1,
         }
     }
 
-    fn show(&mut self, ui: &mut Ui<'_, u8>) {
-        let mut text = self.text.clone();
-        let field = Field {
-            text: &mut text,
-            rect: Rect::new(0.0, 0.0, 200.0, 50.0),
-            style: WORDS,
-            marks: (WORDS.color, WORDS.color),
-            lines: true,
-            is_short: false,
-        };
-        ui.edit(&0, field);
-        ui.place(&1, Rect::new(0.0, 50.0, 200.0, 100.0));
+    fn show(&mut self, ui: &mut Ui<'_, usize>) {
+        for (id, top) in [(0, 0.0), (1, 60.0)] {
+            if self.is_away && id == 0 {
+                continue;
+            }
+            let field = Field {
+                text: &mut self.texts[id].clone(),
+                rect: Rect::new(0.0, top, 200.0, top + 30.0),
+                style: WORDS,
+                marks: (WORDS.color, WORDS.color),
+                lines: true,
+                is_short: false,
+            };
+            ui.edit(&id, field);
+        }
+        if !self.is_away {
+            ui.place(&2, Rect::new(0.0, 30.0, 200.0, 60.0));
+        }
     }
 }
 
 /// An Enter that may be meant to confirm what is composed sends no half-written message, also where the input method was cut off
-/// in mid-word and nothing says so. It costs one Enter at most: the next one sends, and so does the first after more is written.
+/// in mid-word, whether the desktop says that the word is gone before the window's loss, after, or not at all. It costs one Enter at
+/// most, and none once the person did anything else in the field, went to another, or the field was away or is another page's.
 #[test]
 fn an_enter_that_may_be_for_an_input_method_sends_nothing() {
     use egui::{Event, ImeEvent};
-    let enter = |modifiers| {
-        [true, false].map(|pressed| Event::Key {
-            key: egui::Key::Enter,
+    fn key(key: egui::Key, modifiers: Held) -> Vec<Event> {
+        let each = [true, false].map(|pressed| Event::Key {
+            key,
             physical_key: None,
             pressed,
             repeat: false,
             modifiers,
-        })
-    };
-    let composed = |text: &str| {
-        Event::Ime(ImeEvent::Preedit {
+        });
+        each.into()
+    }
+    fn composed(text: &str) -> Vec<Event> {
+        vec![Event::Ime(ImeEvent::Preedit {
             text: text.to_owned(),
             active_range_chars: None,
-        })
-    };
-    let focus = |has_it| vec![Event::WindowFocused(has_it)];
-    let tab = |shift| {
-        [true, false].map(|pressed| Event::Key {
-            key: egui::Key::Tab,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: if shift { Held::SHIFT } else { Held::NONE },
-        })
-    };
-    // What comes after the word was begun, and how many of the two Enters that follow send.
-    let ways: [(&str, Vec<Vec<Event>>, usize); 7] = [
-        ("goes on", vec![], 0),
+        })]
+    }
+    let tab = || key(egui::Key::Tab, Held::NONE);
+    let back = || key(egui::Key::Tab, Held::SHIFT);
+    let lost = || vec![Event::WindowFocused(false)];
+    let had = || vec![Event::WindowFocused(true)];
+    let committed = || vec![Event::Ime(ImeEvent::Commit("ni".into()))];
+    let written = || vec![Event::Text("x".into())];
+    // What comes after the word was begun, and how many of the two Enters that follow send, where each of it has its own frame
+    // and where all is in one. An Enter in the frame of a word's end may be the one that ended it. Where Tab is in it, or the
+    // field goes, it takes its frames.
+    let ways: [(&str, Vec<Vec<Event>>, usize, Option<usize>); 18] = [
+        ("goes on", vec![], 0, Some(0)),
+        ("confirmed", vec![committed()], 2, Some(1)),
         (
-            "is confirmed",
-            vec![vec![Event::Ime(ImeEvent::Commit("ni".into()))]],
+            "cleared and confirmed",
+            vec![[composed(""), committed()].concat()],
             2,
+            Some(1),
         ),
-        ("window lost", vec![focus(false), focus(true)], 1),
+        ("cleared", vec![composed("")], 1, Some(1)),
+        ("lost", vec![lost(), had()], 1, Some(1)),
         (
-            "window lost, and an empty word as it is back",
-            vec![focus(false), focus(true), vec![composed("")]],
+            "lost, cleared",
+            vec![lost(), had(), composed("")],
             1,
+            Some(1),
         ),
         (
-            "window lost, and written on",
-            vec![focus(false), focus(true), vec![Event::Text("x".into())]],
+            "cleared, lost",
+            vec![composed(""), lost(), had()],
+            1,
+            Some(1),
+        ),
+        (
+            "lost, confirmed",
+            vec![lost(), committed(), had()],
             2,
+            Some(1),
         ),
         (
-            "window lost, and composed on",
-            vec![focus(false), focus(true), vec![composed("n")]],
-            0,
+            "lost, written on",
+            vec![lost(), had(), written()],
+            2,
+            Some(2),
         ),
-        ("field left", vec![vec![composed("")]], 1),
+        (
+            "lost, composed on",
+            vec![lost(), had(), composed("n")],
+            0,
+            Some(0),
+        ),
+        (
+            "lost, another key",
+            vec![lost(), had(), key(egui::Key::ArrowLeft, Held::NONE)],
+            2,
+            Some(2),
+        ),
+        (
+            "lost, copied",
+            vec![lost(), had(), vec![Event::Copy]],
+            2,
+            Some(2),
+        ),
+        ("left", vec![tab(), vec![], back(), composed("")], 1, None),
+        (
+            "cleared, left",
+            vec![[composed(""), tab()].concat(), vec![], back()],
+            1,
+            None,
+        ),
+        (
+            "cleared, then left",
+            vec![composed(""), tab(), back()],
+            1,
+            None,
+        ),
+        (
+            "left for another",
+            vec![tab(), vec![], tab(), composed("")],
+            2,
+            None,
+        ),
+        ("away", vec![lost(), had(), vec![], back(), back()], 2, None),
+        ("another page", vec![lost(), had(), vec![]], 2, None),
     ];
     for held in [Held::NONE, Held::CTRL | Held::COMMAND] {
         for in_one_frame in [false, true] {
-            for (what, after, sends) in &ways {
+            for (what, after, apart, together) in &ways {
+                let sends = if in_one_frame {
+                    *together
+                } else {
+                    Some(*apart)
+                };
+                let Some(sends) = sends else {
+                    continue;
+                };
                 let mut window = open((200.0, 100.0), Sends::default());
                 window.run_steps(3);
                 let mut step = |events: Vec<Event>| {
+                    // Where nothing happens in one of these, the field is away for that frame, or another page opens.
+                    window.app().is_away = *what == "away" && events.is_empty();
+                    window.app().visits += u64::from(*what == "another page" && events.is_empty());
                     window.input_mut().events.extend(events);
                     window.step();
                 };
                 step(vec![Event::Text("half ".into())]);
-                step(vec![composed("ni")]);
-                if *what == "field left" {
-                    step(tab(false).to_vec());
-                    // It waits a frame for the field to take the word.
-                    step(vec![]);
-                    step(tab(true).to_vec());
-                }
+                step(composed("ni"));
                 let mut after = after.clone();
-                after.push(enter(held).to_vec());
+                after.push(key(egui::Key::Enter, held));
                 if in_one_frame {
                     step(after.concat());
                 } else {
                     after.into_iter().for_each(&mut step);
                 }
-                step(enter(held).to_vec());
-                step(vec![]);
-                let sent = &window.app().sent;
-                let case = format!("{what}, {held:?}, in one frame: {in_one_frame}: {sent:?}");
-                // The Enter that comes with the word is the one that confirms it.
-                let is_its = in_one_frame && *what == "is confirmed";
-                assert_eq!(sent.len(), *sends - usize::from(is_its), "{case}");
+                step(key(egui::Key::Enter, held));
+                window.app().is_away = false;
+                window.step();
+                let case = format!("{what}, {held:?}, in one frame: {in_one_frame}");
+                assert_eq!(window.app().sent, sends, "{case}");
+                let on = if *what == "left for another" { 1 } else { 0 };
+                assert_eq!(window.program().focus(), Some(&on), "{case}");
             }
         }
     }
