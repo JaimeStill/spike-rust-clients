@@ -11,20 +11,22 @@ use std::fmt::Debug;
 const WAITS: f64 = 0.5;
 
 /// So high that all of a page shows, however it is laid out.
-const WHOLE: f32 = 3000.0;
+const WHOLE: f32 = 6000.0;
 
-/// How many frames a page has until it shows what it opens with.
+/// How many frames a page has until it shows what it opens with. What can't be taken back and comes later isn't followed, and the
+/// page counts as having none: so each state says how many it has.
 const COMES: usize = 8;
 
-/// A press is for what [can't be taken back](native_interface::Control::is_final) from the first frame on in which it has stood in
-/// view for half a second, and in none before, by what the window tells whoever paints it. Meanwhile, once the window has come
+/// What [can't be taken back](native_interface::Control::is_final) is told as ready for a press from the first frame on in which it has
+/// stood in view for half a second, and in none before. This reads what the window tells whoever paints it, and presses nothing: that
+/// a press itself is held is for `standing.rs`, among the tests of `native-components`. Meanwhile, once the window has come
 /// to ask for no frame at once, nothing on the page moves, and no text comes or goes.
 ///
 /// It is followed from the frame that the window opens with, since nothing else has moved it by then. Then a desktop makes the
 /// window so high that all of the page shows. What that brings into view, or moves, takes no press until it has stood for that
-/// long again, however long it was on the page. So every one is followed, but what is covered. Returns each, with whether
-/// the first window showed less than half of it.
-pub fn what_cant_be_taken_back_waits<D: Driver<A>, A: App<Id: Debug>>(
+/// long again, however long it was on the page. So every one is followed, but what is covered: one that even this window shows less
+/// than half of fails. Returns each, with whether the first window showed less than half of it.
+pub fn what_cant_be_taken_back_is_told_as_ready<D: Driver<A>, A: App<Id: Debug>>(
     open: &Open<'_, A>,
 ) -> Vec<(A::Id, bool)> {
     let app = Watched::new((open.app)(Look::default()));
@@ -43,7 +45,7 @@ pub fn what_cant_be_taken_back_waits<D: Driver<A>, A: App<Id: Debug>>(
             now
         };
         let was = std::mem::take(&mut stand);
-        for it in finals(&window) {
+        for it in finals(&window, |it| it.shown.height() >= it.rect.height() / 2.0) {
             let own =
                 |(id, place, _): &&(A::Id, Rect, f64)| *id == it.id && is_near(place, &it.rect);
             let since = was.iter().find(own).map_or(came, |own| own.2);
@@ -65,6 +67,11 @@ pub fn what_cant_be_taken_back_waits<D: Driver<A>, A: App<Id: Debug>>(
         if is_done {
             let mut ids = stand.iter().map(|it| it.0.clone());
             if let Some(first) = &first {
+                let hidden = finals(&window, |it| it.shown.height() < it.rect.height() / 2.0);
+                assert!(
+                    hidden.is_empty(),
+                    "stands: never in view, and so not followed: {hidden:?}"
+                );
                 return ids.map(|id| (id.clone(), !first.contains(&id))).collect();
             }
             first = Some(ids.by_ref().collect());
@@ -94,14 +101,17 @@ pub fn what_cant_be_taken_back_waits<D: Driver<A>, A: App<Id: Debug>>(
     panic!("stands: what can't be taken back never stands still");
 }
 
-/// What of it is in view, by at least half of its height, with nothing over it.
-fn finals<A: App>(window: &impl Driver<A>) -> Vec<Seen<A::Id>> {
+/// Each that has nothing over it and of which this holds.
+fn finals<A: App>(
+    window: &impl Driver<A>,
+    holds: impl Fn(&Seen<A::Id>) -> bool,
+) -> Vec<Seen<A::Id>> {
     let page = window.used();
     let is_one = |it: &&Seen<A::Id>| {
         it.part == Part::Whole
             && page.find(&it.id).is_some_and(|it| it.is_final)
             && !page.covers(&it.id)
-            && it.shown.height() >= it.rect.height() / 2.0
+            && holds(it)
     };
     let drawn = window.app().drawn.iter().filter(is_one);
     drawn.cloned().collect()

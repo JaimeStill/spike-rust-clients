@@ -146,6 +146,7 @@ type OnEgui = native_egui::testing::Contract<Client>;
 ///
 /// `$used` and `$told` say what has to have been found, so that a state that shows nothing doesn't pass. In each some
 /// act has to have been followed until the window rested, and some letter compared with the arrow that it stands for.
+/// A state with decisions says how many: one that comes too late to be followed, or that no window shows, would only be missing.
 macro_rules! each_state {
     ({$($few:tt)*} {$($rest:tt)*}) => {
         mod page {
@@ -210,8 +211,8 @@ each_state! {
     the_signals: screen(WIDE, Open::Signals(Relay::Busy)), |it| it.alike > 20, |it| it.controls > 20 && it.lists > 2;
     the_events_on_a_phone: screen(PHONE, Open::Events(Relay::Retried)), |it| it.alike > 1, |it| it.controls > 2;
     files_that_were_dropped: screen(PHONE, Open::Upload(Adding::Listed)), |it| it.alike > 2, |it| it.controls > 8;
-    calls_that_wait: talking(WIDE, Open::Nothing, Talk::Asking), |it| it.alike > 20 && it.stood > 0, |it| it.controls > 20;
-    calls_that_are_chosen_on: talking(PHONE, Open::Chosen, Talk::Asking), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
+    calls_that_wait: talking(WIDE, Open::Nothing, Talk::Asking), |it| it.alike > 20 && it.stood == 2, |it| it.controls > 20;
+    calls_that_are_chosen_on: talking(PHONE, Open::Chosen, Talk::Asking), |it| it.alike > 5 && it.stood == 4, |it| it.controls > 8;
     a_sub_agent_that_ended_as_it_was_written_to: talking(PHONE, Open::Agent(Shown::Ended), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
     a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;
@@ -331,8 +332,8 @@ each_state! {
     what_isnt_updated: screen(WIDE, Open::Away), |it| it.alike > 20, |it| it.controls > 20;
     what_isnt_updated_on_a_phone: screen(PHONE, Open::Away), |it| it.alike > 5, |it| it.controls > 5;
     messages_that_were_not_sent: screen(PHONE, Open::Unsent), |it| it.alike > 5, |it| it.controls > 8;
-    calls_that_wait_on_a_phone: talking(PHONE, Open::Nothing, Talk::Asking), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
-    a_sub_agent_s_call_that_waits: talking(PHONE, Open::Side, Talk::Asking), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
+    calls_that_wait_on_a_phone: talking(PHONE, Open::Nothing, Talk::Asking), |it| it.alike > 5 && it.stood == 2, |it| it.controls > 8;
+    a_sub_agent_s_call_that_waits: talking(PHONE, Open::Side, Talk::Asking), |it| it.alike > 5 && it.stood == 1, |it| it.controls > 8;
     sub_agents_to_choose_from: talking(WIDE, Open::Nothing, Talk::Agents), |it| it.alike > 20, |it| it.controls > 20 && it.lists > 2;
     sub_agents_on_a_phone: talking(PHONE, Open::Nothing, Talk::Agents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
     a_sub_agent_whose_side_isnt_read: talking(PHONE, Open::Agent(Shown::Unread), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
@@ -341,10 +342,10 @@ each_state! {
     a_sub_agent_with_a_long_name_among_eight: talking(PHONE, Open::Agent(Shown::Failed), Talk::EightAgents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
     a_sub_agent_called_nearly_as_another: talking(PHONE, Open::Agent(Shown::Winter), Talk::EightAgents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
     a_sub_agent_that_there_is_not: talking(PHONE, Open::Agent(Shown::Nobody), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
-    eight_calls_that_wait: talking(PHONE, Open::Nothing, Talk::Waiting(8)), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
-    a_call_that_was_decided_elsewhere: talking(PHONE, Open::Passed, Talk::Waiting(3)), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
-    a_call_that_nobody_knows: talking(PHONE, Open::Nothing, Talk::Strange), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
-    calls_whose_targets_lie_outside: talking(PHONE, Open::Nothing, Talk::Reaching), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
+    eight_calls_that_wait: talking(PHONE, Open::Nothing, Talk::Waiting(8)), |it| it.alike > 5 && it.stood == 8, |it| it.controls > 8;
+    a_call_that_was_decided_elsewhere: talking(PHONE, Open::Passed, Talk::Waiting(3)), |it| it.alike > 5 && it.stood == 3, |it| it.controls > 8;
+    a_call_that_nobody_knows: talking(PHONE, Open::Nothing, Talk::Strange), |it| it.alike > 5 && it.stood == 2, |it| it.controls > 8;
+    calls_whose_targets_lie_outside: talking(PHONE, Open::Nothing, Talk::Reaching), |it| it.alike > 5 && it.stood == 3, |it| it.controls > 8;
     what_was_written_in_a_session_that_is_gone: screen(PHONE, Open::Gone), |it| it.alike > 5, |it| it.controls > 8;
     what_was_written_in_a_session_that_is_refused: screen(PHONE, Open::Barred), |it| it.alike > 5, |it| it.controls > 8;
     // Its selects are refused, and count as no click here; the arrows of the steppers they replaced did.
