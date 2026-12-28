@@ -80,8 +80,21 @@ const FAILS: u64 = 5;
 /// The number of the first one that is made here.
 const MADE: u64 = 900_000;
 
+/// What the items are: the name of each, how it ends, and its media type.
+const KINDS: [(&str, &str, &str); 9] = [
+    ("Waybill", "pdf", "application/pdf"),
+    ("Lagervereinbarung", "pdf", "application/pdf"),
+    ("東京倉庫との契約", "pdf", "application/pdf"),
+    ("Weights and tolls of", "csv", "text/csv"),
+    ("Interview with the harbor master in", "wav", "audio/wav"),
+    ("The quay in", "jpg", "image/jpeg"),
+    ("What the terms agree on since", "md", "text/markdown"),
+    ("Loading at the second berth in", "mp4", "video/mp4"),
+    ("Keys of", "bin", "application/octet-stream"),
+];
+
 /// A page of a list of twice as many items: more than a phone shows, and for a bench as many as a page has at the most. All are
-/// complete but for one of each other way.
+/// complete but for one of each other way, and of several kinds.
 fn items(talk: Talk) -> Option<Covered> {
     let count = if matches!(talk, Talk::Many(_)) {
         100
@@ -90,8 +103,14 @@ fn items(talk: Talk) -> Option<Covered> {
     };
     let items = (0..count).map(|at| {
         let id = format!("00000000-0000-0000-0001-{at:012}");
-        let kinds = ["Waybill", "Lagervereinbarung", "東京倉庫との契約"];
-        let own = item(&id, &format!("{} {}.pdf", kinds[at % 3], 1900 + at));
+        let (called, end, media_type) = KINDS[at % KINDS.len()];
+        let own = item(&id, &format!("{called} {}.{end}", 1900 + at));
+        let own = own.replace("application/pdf", media_type);
+        let own = if end == "md" {
+            own.replace(r#""file""#, r#""analysis""#)
+        } else {
+            own
+        };
         let own = match at {
             1 => own.replace("completed", "running"),
             4 => own.replace("completed", "failed"),
