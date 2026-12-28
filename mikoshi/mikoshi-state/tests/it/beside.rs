@@ -3,18 +3,20 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use mikoshi_domain::chat::answer::Ending;
+use mikoshi_domain::events::Happening;
 use mikoshi_domain::id::SessionId;
 use mikoshi_state::command::{Choice, Command, Field, NoticeKey};
 use mikoshi_state::focus::{Focus, InView, Part};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Heard, Source};
+use mikoshi_state::request::{Heard, Request, Source};
 use mikoshi_state::state::State;
 
 use crate::support::chat::{
-    ask_of, calls, chat_path, ended, hear, here, posts, quiet, said, say, text, took, waiting,
+    ask_of, calls, chat_path, ended, happened, hear, here, posts, quiet, said, say, text,
+    the_events, took, waiting,
 };
 use crate::support::states::{at, of_item, run, states};
-use crate::support::{ANALYSIS, PLAIN, PSYOPS, SHARE, World, context};
+use crate::support::{ANALYSIS, PLAIN, PSYOPS, SHARE, World, context, item};
 
 fn chat(session: SessionId) -> Location {
     Location::read(&chat_path(session))
@@ -205,5 +207,41 @@ fn every_state_keeps_what_is_open_in_every_layout() {
             once.dedup();
             assert_eq!(once.len(), order.len(), "{name}, {has_room}");
         }
+    }
+}
+
+/// The two are read at the same time, and what happens in the service reads again the one that it is about.
+#[test]
+fn an_item_and_the_chat_beside_it_are_each_read_by_themselves() {
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    let ways = [open(PLAIN), Command::Open(chat(quiet()))];
+    run(
+        &mut state,
+        [Command::SetBeside(true)].into_iter().chain(ways),
+    );
+    let of_item = Request::Item(item(PLAIN));
+    let of_chat = Request::Session(context(PSYOPS), quiet());
+    let asked = |state: &State| -> Vec<Request> {
+        let waits = state.waits_for().into_iter().map(|it| it.request);
+        waits
+            .filter(|it| [&of_item, &of_chat].contains(&it))
+            .collect()
+    };
+    let both = asked(&state);
+    assert!(both.contains(&of_item) && both.contains(&of_chat));
+    world.settle(&mut state);
+    let turn = Happening::Turn {
+        context: context(PSYOPS),
+        session: quiet(),
+    };
+    for (what, expected) in [
+        (turn, of_chat.clone()),
+        (Happening::ItemDeleted(item(PLAIN)), of_item.clone()),
+    ] {
+        let events = the_events(&state);
+        hear(&mut state, &events, [happened(what)]);
+        assert_eq!(asked(&state), [expected]);
+        world.settle(&mut state);
     }
 }
