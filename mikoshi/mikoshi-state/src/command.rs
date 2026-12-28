@@ -218,6 +218,7 @@ impl Command {
                 | Task::MoveContext
                 | Task::DeleteContext
                 | Task::DeleteItem
+                | Task::DeleteChat(..)
                 | Task::Answers,
             ) => true,
             Self::Open(_)
@@ -706,6 +707,8 @@ pub enum Task {
     DeleteContext,
     /// Deleting the item that shows.
     DeleteItem,
+    /// Deleting a session of a context, wherever a person sees it.
+    DeleteChat(ContextId, SessionId),
     /// Narrowing the search that shows.
     FilterSearch,
     /// Seeing, adding, and removing the tool rules of the selected context.
@@ -741,8 +744,11 @@ pub enum Change {
     DeleteItem(ItemId),
     /// Ingest an item's content again.
     RetryIngest(ItemId),
-    /// Keep a session of a context, or let it go once it has not been used for a while.
+    /// Mark a session of a context as saved, or take the mark away. What that means for how long it is kept is the service's to
+    /// [say](mikoshi_domain::chat::Lasts).
     SaveSession(ContextId, SessionId, bool),
+    /// Delete a session of a context, with everything in it.
+    DeleteSession(ContextId, SessionId),
     /// Save what the main agent said in one turn as an analysis.
     SaveAnswer {
         /// The session's context.
@@ -781,6 +787,7 @@ impl Change {
             | Self::MoveContext(..)
             | Self::DeleteContext { .. }
             | Self::DeleteItem(_)
+            | Self::DeleteSession(..)
             | Self::RetryIngest(_)
             | Self::SaveAnswer { .. }
             | Self::AddRule(..)
@@ -794,7 +801,7 @@ impl Change {
     fn is_final(&self) -> bool {
         match self {
             // It asks in a dialog of its own, which nothing else brings up, and which says what goes with it.
-            Self::DeleteContext { .. } | Self::DeleteItem(_) => false,
+            Self::DeleteContext { .. } | Self::DeleteItem(_) | Self::DeleteSession(..) => false,
             // The person fills it in, in a dialog, or it can be made undone from there.
             Self::CreateContext(_)
             | Self::RenameContext(..)
@@ -821,6 +828,7 @@ impl Change {
             Self::DeleteContext { .. }
             | Self::SaveSession(..)
             | Self::DeleteItem(_)
+            | Self::DeleteSession(..)
             | Self::RetryIngest(_)
             | Self::RemoveRule(..) => node_id(self),
         };

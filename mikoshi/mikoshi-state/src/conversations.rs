@@ -1,7 +1,7 @@
 //! The chats of every context in one list, as far as they are read: the latest first, each with where it is and whether it
 //! waits for a person. It is read, and kept as new as the service, only while the UI [shows](Conversations::show) it.
 
-use mikoshi_domain::chat::Conversation;
+use mikoshi_domain::chat::{Conversation, Session};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, SessionId};
@@ -57,6 +57,31 @@ impl Conversations {
             Err(_) => true,
         };
         list.awaited().is_some() || list.entries().iter().any(is_in)
+    }
+
+    /// The session `id`, as the list has it.
+    pub(crate) fn session(&self, id: SessionId) -> Option<&Session> {
+        let entries = self.list.iter().flat_map(|list| list.entries());
+        let mut sessions = entries.flatten().map(|it| &it.session);
+        sessions.find(|it| it.id == id)
+    }
+
+    /// Takes a session as it is now.
+    pub(crate) fn see(&mut self, now: &Session) {
+        let entries = self.list.iter_mut().flat_map(|list| list.entries_mut());
+        for conversation in entries.flatten().filter(|it| it.session.id == now.id) {
+            conversation.session = now.clone();
+        }
+    }
+
+    /// Takes out a session that is gone.
+    pub(crate) fn take_out(&mut self, gone: SessionId) {
+        if let Some(list) = &mut self.list {
+            list.take_out(|entry| match entry {
+                Ok(conversation) => conversation.session.id == gone,
+                Err(unreadable) => unreadable.id == Some(gone),
+            });
+        }
     }
 
     /// Whether it shows, and failed for what can pass.

@@ -106,6 +106,16 @@ impl<T, E: From<ServiceError>> Growing<T, E> {
         self.rest = Rest::Reading(page);
     }
 
+    /// The entries read so far, to say something of one that is known by now. The next read says it again.
+    pub fn entries_mut(&mut self) -> &mut [T] {
+        &mut self.entries
+    }
+
+    /// Takes out the entries that are gone, before the next read says so.
+    pub fn take_out(&mut self, is_gone: impl Fn(&T) -> bool) {
+        self.entries.retain(|entry| !is_gone(entry));
+    }
+
     /// Leaves out each entry whose `key` one before it has. Nothing of it can be told apart from that one, by which a person
     /// chooses it or a control is named. One without a key stays.
     pub fn keep_first<K: Ord>(&mut self, key: impl Fn(&T) -> Option<K>) {

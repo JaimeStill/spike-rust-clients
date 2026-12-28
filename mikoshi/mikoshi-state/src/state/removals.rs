@@ -2,7 +2,7 @@
 
 use mikoshi_domain::contexts::Context;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::{ContextId, ItemId};
+use mikoshi_domain::id::{ContextId, ItemId, SessionId};
 
 use super::State;
 use super::changes::Origin;
@@ -44,6 +44,28 @@ impl State {
         };
         let detail = view.detail.shown().ok_or(Refusal::NotThere)?;
         self.ask_removal(Removal::of_item(&detail.item));
+        Ok(())
+    }
+
+    /// Whether a session that the client knows can be asked about: one that is in a list, or is held.
+    pub(super) fn check_begin_delete_chat(
+        &self,
+        context: ContextId,
+        session: SessionId,
+    ) -> Result<(), Refusal> {
+        let known = self.known_session(context, session);
+        known.ok_or(Refusal::NotThere)?;
+        self.check_idle(session)
+    }
+
+    pub(super) fn begin_delete_chat(
+        &mut self,
+        context: ContextId,
+        session: SessionId,
+    ) -> Result<(), Refusal> {
+        let known = self.known_session(context, session);
+        let removal = Removal::of_chat(known.ok_or(Refusal::NotThere)?);
+        self.ask_removal(removal);
         Ok(())
     }
 
@@ -114,6 +136,23 @@ impl State {
         }
     }
 
+    /// Has the open dialog say the chat as it is called now, and that something has happened in it.
+    pub(super) fn follow_chat(&mut self) {
+        let target = self.removal().filter(|_| !self.dialog_is_over());
+        let Some(Target::Chat(context, session)) = target.map(Removal::target) else {
+            return;
+        };
+        let Some(now) = self.known_session(context, session).cloned() else {
+            return;
+        };
+        if self
+            .removal_mut()
+            .is_some_and(|removal| removal.see_chat(&now))
+        {
+            self.ask_again(true);
+        }
+    }
+
     /// Has the open dialog say whether a message that wasn't sent goes too, as others move contexts and as they are read.
     pub(super) fn follow_unsent(&mut self) {
         let gone = self.removal().filter(|_| !self.dialog_is_over());
@@ -177,7 +216,9 @@ impl State {
         };
         let count = match trouble {
             Trouble::Failed(Error::Unconfirmed { descendants }) => Some(*descendants),
-            Trouble::Changed { .. } | Trouble::PlacedAnew { .. } => None,
+            Trouble::Changed { .. } | Trouble::PlacedAnew { .. } | Trouble::ChatChanged { .. } => {
+                None
+            }
             _ => return false,
         };
         match (from, self.dialog().is_some()) {
@@ -216,6 +257,7 @@ impl State {
             (Trouble::PlacedAnew { now, names }, _, Target::Item(id)) => {
                 _ = removal.see_places(id, now) || removal.see_names(names);
             }
+            (Trouble::ChatChanged { now }, ..) => _ = removal.see_chat(now),
             _ => {}
         }
         if let Some(count) = count {

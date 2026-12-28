@@ -1,7 +1,8 @@
 //! A delete that a person is asked about: what goes, as they were shown it.
 //!
 //! The service takes a delete with one condition alone, how many contexts go with one. All else that a person was shown
-//! can have changed since: another client renames the context, moves it, or places the item elsewhere. So a
+//! can have changed since: another client renames the context, moves it, places the item elsewhere, or says something in the
+//! chat. So a
 //! [`Removal`] keeps what was shown, and its delete carries that as what is expected, which is
 //! looked up right before anything is sent. Where it is otherwise by then, nothing is sent, and the person is asked anew.
 //!
@@ -13,11 +14,13 @@
 
 use std::fmt;
 
+use mikoshi_domain::chat::Session;
 use mikoshi_domain::contexts::Context;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::{ContextId, ItemId};
+use mikoshi_domain::id::{ContextId, ItemId, SessionId};
 use mikoshi_domain::items::Item;
 use mikoshi_domain::operation::Operation;
+use mikoshi_domain::time::Timestamp;
 
 use crate::command::{Change, Refusal};
 use crate::dialog::Subject;
@@ -26,6 +29,9 @@ use crate::request::{Expected, Names, Outcome, Request, Trouble, is_unanswered};
 /// How many of the contexts that lose an item are named. An item can be in any number, and each name costs a read.
 pub const NAMED: usize = 20;
 
+/// What goes with a chat, and what doesn't.
+const CHAT_COSTS: &str = "Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
+
 /// What a delete is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -33,14 +39,17 @@ pub enum Target {
     Context(ContextId),
     /// An item, in every context it is in.
     Item(ItemId),
+    /// A session of a context, with everything in it.
+    Chat(ContextId, SessionId),
 }
 
 impl Target {
-    /// What `change` deletes, if it is a delete of either.
+    /// What `change` deletes, if it is a delete.
     pub fn of(change: &Change) -> Option<Self> {
         match change {
             Change::DeleteContext { context, .. } => Some(Self::Context(*context)),
             Change::DeleteItem(item) => Some(Self::Item(*item)),
+            Change::DeleteSession(context, session) => Some(Self::Chat(*context, *session)),
             _ => None,
         }
     }
@@ -50,6 +59,7 @@ impl Target {
         match self {
             Self::Context(_) => Operation::DeleteContext,
             Self::Item(_) => Operation::DeleteItem,
+            Self::Chat(..) => Operation::DeleteSession,
         }
     }
 
@@ -58,6 +68,7 @@ impl Target {
         match self {
             Self::Context(_) => Outcome::Deleted,
             Self::Item(_) => Outcome::ItemDeleted,
+            Self::Chat(..) => Outcome::SessionDeleted,
         }
     }
 }
@@ -103,6 +114,14 @@ enum What {
         /// Whether they are read again, since one of them may be another now.
         is_old: bool,
     },
+    Chat {
+        context: ContextId,
+        id: SessionId,
+        /// What it is called, where anything named it yet.
+        name: Option<String>,
+        /// When something last happened in it: what came since, the person may not have seen.
+        active: Timestamp,
+    },
 }
 
 impl Removal {
@@ -127,6 +146,16 @@ impl Removal {
         })
     }
 
+    /// Of a session.
+    pub fn of_chat(session: &Session) -> Self {
+        Self::of(What::Chat {
+            context: session.context,
+            id: session.id,
+            name: session.name.clone(),
+            active: session.active,
+        })
+    }
+
     fn of(what: What) -> Self {
         Self {
             what,
@@ -144,14 +173,21 @@ impl Removal {
         match &self.what {
             What::Context { subject, .. } => Target::Context(subject.id),
             What::Item { id, .. } => Target::Item(*id),
+            What::Chat { context, id, .. } => Target::Chat(*context, *id),
         }
     }
 
-    /// What goes, by name: a context by the way down to it.
+    /// What goes, by name: a context by the way down to it. A chat that nothing named yet is just that.
     pub fn name(&self) -> String {
+        self.own_name().unwrap_or_else(|| "the chat".to_owned())
+    }
+
+    /// The same, where it has a name.
+    pub(crate) fn own_name(&self) -> Option<String> {
         match &self.what {
-            What::Context { subject, .. } => subject.to_string(),
-            What::Item { name, .. } => name.clone(),
+            What::Context { subject, .. } => Some(subject.to_string()),
+            What::Item { name, .. } => Some(name.clone()),
+            What::Chat { name, .. } => name.clone(),
         }
     }
 
@@ -164,7 +200,7 @@ impl Removal {
     pub(crate) fn subject(&self) -> Option<&Subject> {
         match &self.what {
             What::Context { subject, .. } => Some(subject),
-            What::Item { .. } => None,
+            What::Item { .. } | What::Chat { .. } => None,
         }
     }
 
@@ -181,6 +217,7 @@ impl Removal {
                 1 => Some("It is placed in 1 context, which loses it:".to_owned()),
                 count => Some(format!("It is placed in {count} contexts, which lose it:")),
             },
+            What::Chat { .. } => Some(CHAT_COSTS.to_owned()),
         }
     }
 
@@ -263,6 +300,7 @@ impl Removal {
                 descendants: *descendants,
             },
             What::Item { id, .. } => Change::DeleteItem(*id),
+            What::Chat { context, id, .. } => Change::DeleteSession(*context, *id),
         }
     }
 
@@ -295,6 +333,10 @@ impl Removal {
                     names: names.collect(),
                 })
             }
+            What::Chat { name, active, .. } => Some(Expected::Chat {
+                name: name.clone(),
+                active: *active,
+            }),
         }
     }
 
@@ -322,6 +364,11 @@ impl Removal {
         if let What::Item { paths, is_old, .. } = &mut self.what {
             *is_old = paths.is_some();
         }
+    }
+
+    /// Whether what it is of is in the context `id` and goes with that.
+    pub(crate) fn goes_with(&self, id: ContextId) -> bool {
+        matches!(&self.what, What::Chat { context, .. } if *context == id)
     }
 
     /// Whether the context `id` is one that it names, or is above one.
@@ -367,6 +414,29 @@ impl Removal {
         if is_news {
             self.news = Some(format!("It was {subject} until just now."));
             (*subject, *parent) = (now.clone(), is_in);
+        }
+        is_news
+    }
+
+    /// Takes the session as it is now. What was read before that says nothing.
+    pub(crate) fn see_chat(&mut self, now: &Session) -> bool {
+        let What::Chat {
+            id, name, active, ..
+        } = &mut self.what
+        else {
+            return false;
+        };
+        if now.id != *id || now.active < *active {
+            return false;
+        }
+        let is_renamed = now.name != *name;
+        let is_news = is_renamed || now.active != *active;
+        if is_news {
+            self.news = Some(match name {
+                Some(before) if is_renamed => format!("It was called {before} until just now."),
+                _ => "Something has just happened in it.".to_owned(),
+            });
+            (*name, *active) = (now.name.clone(), now.active);
         }
         is_news
     }
@@ -478,9 +548,14 @@ pub(crate) fn became_of(
 }
 
 /// Whether a refusal of a delete sent again leaves open whether the first was done. One that says how things are now
-/// doesn't.
+/// doesn't, as a conflict does, which only something that is there can be in.
 pub(crate) fn leaves_open(error: &Error) -> bool {
-    !is_unanswered(error) && !matches!(error, Error::Unconfirmed { .. })
+    !is_unanswered(error) && !matches!(error, Error::Unconfirmed { .. }) && !error.is_conflict()
+}
+
+/// Whether a session is called as it was shown, and nothing has happened in it since.
+pub(crate) fn is_untouched(session: &Session, name: Option<&str>, active: Timestamp) -> bool {
+    session.name.as_deref() == name && session.active == active
 }
 
 /// Whether a context is where and as it was shown.
@@ -526,6 +601,7 @@ pub(crate) fn deleted(what: Target, name: Option<&str>, descendants: u64) -> Str
     let unnamed = match what {
         Target::Context(_) => "the context",
         Target::Item(_) => "the item",
+        Target::Chat(..) => "the chat",
     };
     let name = name.unwrap_or(unnamed);
     match descendants {
@@ -534,10 +610,11 @@ pub(crate) fn deleted(what: Target, name: Option<&str>, descendants: u64) -> Str
     }
 }
 
-/// What a person is told where `what` was gone before their change came. All but an item is a context.
+/// What a person is told where `what` was gone before their change came. What isn't named here is a context.
 pub(crate) fn was_gone(what: Option<Target>, name: Option<&str>) -> String {
     let unnamed = match what {
         Some(Target::Item(_)) => "The item",
+        Some(Target::Chat(..)) => "The chat",
         _ => "The context",
     };
     format!("{} was gone already.", name.unwrap_or(unnamed))

@@ -12,6 +12,7 @@
 mod answers;
 mod changes;
 mod chat;
+mod chats_deleted;
 mod content;
 mod contexts;
 mod conversations;
@@ -562,6 +563,9 @@ impl State {
             }
             Command::Begin(Task::EditRules) => self.check_begin_rules(),
             Command::Begin(Task::DeleteItem) => self.check_begin_delete_item(),
+            Command::Begin(Task::DeleteChat(context, session)) => {
+                self.check_begin_delete_chat(*context, *session)
+            }
             Command::Begin(Task::FilterSearch) => self.check_begin_filters(),
             Command::Begin(Task::Upload) => Ok(()),
             Command::Begin(Task::Citations) => self.check_begin_citations(),
@@ -668,6 +672,9 @@ impl State {
             Command::Begin(Task::DeleteContext) => self.begin_delete_context(),
             Command::Begin(Task::EditRules) => self.begin_rules(),
             Command::Begin(Task::DeleteItem) => self.begin_delete_item()?,
+            Command::Begin(Task::DeleteChat(context, session)) => {
+                self.begin_delete_chat(context, session)?;
+            }
             Command::Begin(Task::FilterSearch) => self.begin_filters()?,
             Command::Begin(Task::Upload) => self.begin_upload(),
             Command::Begin(Task::Citations) => self.begin_citations(),
@@ -802,6 +809,7 @@ impl State {
     fn settled(&mut self) {
         self.number_calls();
         self.follow_subject();
+        self.follow_chat();
         self.follow_unsent();
         self.follow_made();
         self.follow_always();

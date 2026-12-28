@@ -51,6 +51,7 @@ impl State {
         if let Address::Session(context, session) = address {
             let chat = self.chat(session).filter(|chat| chat.context == context);
             chat.ok_or(Refusal::NotThere)?.read()?;
+            self.check_stays(context, session)?;
             self.check_agent(session, message.agent())?;
         } else if message.agent().is_some() {
             return Err(Refusal::NotThere);

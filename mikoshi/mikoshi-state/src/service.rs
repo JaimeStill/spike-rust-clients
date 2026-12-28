@@ -32,7 +32,7 @@ use crate::disk::Disk;
 use crate::kit::known::Known;
 use crate::kit::resend::resend;
 use crate::kit::streams::Sink;
-use crate::removal::{are_named_the_same, is_as_shown, is_in_the_same};
+use crate::removal::{are_named_the_same, is_as_shown, is_in_the_same, is_untouched};
 use crate::request::{
     Answer, Covered, Expected, Found, Heard, Names, Outcome, Request, Source, Trouble,
     is_unanswered,
@@ -517,9 +517,9 @@ impl Service {
     /// second delete would take what that put there.
     ///
     /// A rename and a move read the context just before. With `expected`, nothing is sent unless what the change is about
-    /// is still as that says: [`Trouble::Changed`] or [`Trouble::PlacedAnew`] says how it is. The service takes no
-    /// precondition but a delete's count, so this closes the gap but for the moment between the read and the write after
-    /// it.
+    /// is still as that says: [`Trouble::Changed`], [`Trouble::PlacedAnew`] or [`Trouble::ChatChanged`] says how it is. The
+    /// service takes no precondition but the count of a context's delete, so this closes the gap but for the moment between
+    /// the read and the write after it.
     pub async fn change(
         &self,
         change: &Change,
@@ -583,6 +583,18 @@ impl Service {
                 }
                 self.items.delete(*item, &write).await?;
                 Ok(Outcome::ItemDeleted)
+            }
+            Change::DeleteSession(context, session) => {
+                if let Some(Expected::Chat { name, active }) = expected {
+                    let now = self.read(|| self.sessions.find(*context, *session)).await;
+                    let now = now.map_err(Trouble::NotSent)?.session;
+                    if !is_untouched(&now, name.as_deref(), *active) {
+                        let now = Box::new(now);
+                        return Err(Trouble::ChatChanged { now });
+                    }
+                }
+                self.sessions.delete(*context, *session, &write).await?;
+                Ok(Outcome::SessionDeleted)
             }
             Change::RetryIngest(item) => {
                 let retried = self.items.retry(*item, &write).await?;

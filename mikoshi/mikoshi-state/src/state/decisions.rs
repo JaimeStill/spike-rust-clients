@@ -129,6 +129,7 @@ impl State {
     ) -> Result<(), Refusal> {
         let chat = self.chat(session).ok_or(Refusal::NotThere)?;
         self.check_there(chat.context)?;
+        self.check_stays(chat.context, session)?;
         self.check_free(chat)?;
         let chosen = chat.decisions()?;
         let is_so =

@@ -288,6 +288,9 @@ impl State {
                 match what {
                     Happening::ContextDeleted(id) => _ = self.is_gone_now(Target::Context(id)),
                     Happening::ItemDeleted(id) => _ = self.is_gone_now(Target::Item(id)),
+                    Happening::SessionDeleted { context, session } => {
+                        _ = self.is_gone_now(Target::Chat(context, session));
+                    }
                     _ => {}
                 }
                 topics

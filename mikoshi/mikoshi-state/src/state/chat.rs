@@ -22,6 +22,7 @@ use crate::doubt::Aim;
 use crate::kit::load::Load;
 use crate::kit::notices::Notice;
 use crate::location::Location;
+use crate::removal::Target;
 use crate::request::Request;
 use crate::view::{SessionView, View};
 
@@ -211,6 +212,13 @@ impl State {
     }
 
     pub(super) fn take_session(&mut self, session: SessionId, read: Result<Transcript, Error>) {
+        let context = self.chat(session).map(|chat| chat.context);
+        if let (Some(context), Err(error)) = (context, &read)
+            && error.is_gone()
+            && self.is_gone_now(Target::Chat(context, session))
+        {
+            return;
+        }
         let origin = self.next_turn();
         let Some(chat) = self.chat_mut(session) else {
             return;

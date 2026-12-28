@@ -3,7 +3,8 @@
 //! The service saves the same answer as often as it is asked to, an analysis each time. So one is saved from here once: not
 //! while another change is on its way, not after it was saved here, and not while an earlier try is in doubt.
 
-use mikoshi_domain::chat::Session;
+use mikoshi_domain::chat::thread::Thread;
+use mikoshi_domain::chat::{Lasts, Session};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId};
 
@@ -14,7 +15,7 @@ use crate::doubt::{Aim, Doubt, Keep, Seen, noticed};
 use crate::kept_answers::SavedAnswer;
 use crate::kit::notices::Notice;
 use crate::location::Location;
-use crate::request::{Trouble, answer_saved, becomes_of};
+use crate::request::{Outcome, Trouble, answer_saved, becomes_of, session_saved as told_of};
 
 /// Why an answer isn't saved while it may have been.
 const IN_DOUBT: &str =
@@ -34,7 +35,24 @@ impl State {
     /// What becomes of the session that shows: whether the service keeps it, and else until when.
     pub fn becomes_of_session(&self) -> String {
         let thread = self.shown_chat().and_then(|chat| chat.thread.shown());
-        becomes_of(thread.is_some_and(|it| it.session().is_saved))
+        // Before it is read there is no control that says it.
+        let session = thread.map(Thread::session);
+        session.map_or(String::new(), |it| becomes_of(it.is_saved, it.lasts))
+    }
+
+    /// What to tell of a session that is no longer saved where the service deletes such a one by itself, as an older one does.
+    pub(super) fn said_of_unsaved(
+        &self,
+        change: &Change,
+        result: &Result<Outcome, Trouble>,
+    ) -> Option<String> {
+        let (Change::SaveSession(context, session, _), Ok(Outcome::SessionSaved(is_saved))) =
+            (change, result)
+        else {
+            return None;
+        };
+        let lasts = self.known_session(*context, *session)?.lasts;
+        (lasts != Lasts::UntilDeleted).then(|| told_of(*is_saved, lasts))
     }
 
     /// What the answer of a turn of the session that shows was saved as, when that was done here and that is still there.
@@ -144,7 +162,10 @@ impl State {
         match self.doubts.see_kept(keep, seen, is_old) {
             Some(Seen::Done(doubt)) => {
                 self.session_saved(session, now.unwrap_or_default());
-                self.tell(told_of_session(&doubt));
+                let known = self.known_session(context, session);
+                let lasts = known.map_or(Lasts::default(), |it| it.lasts);
+                let to = matches!(doubt.change(), Some(Change::SaveSession(_, _, true)));
+                self.tell(told_of(to, lasts));
             }
             Some(Seen::NotYet(Some(trouble))) => self.say_not_kept(keep, trouble),
             Some(Seen::NotYet(None)) | None => {}
@@ -245,10 +266,4 @@ fn named_as_asked(
     let asked = asked.unwrap_or_else(|| Session::usual_name(seq));
     let own = saved.iter().position(|(_, name)| *name == asked);
     (!saved.is_empty()).then(|| saved.swap_remove(own.unwrap_or(0)))
-}
-
-/// What is told of a session that a change in doubt has saved or unsaved, as its answer would have.
-fn told_of_session(doubt: &Doubt) -> String {
-    let is_saved = matches!(doubt.change(), Some(Change::SaveSession(_, _, true)));
-    crate::request::session_saved(is_saved)
 }
