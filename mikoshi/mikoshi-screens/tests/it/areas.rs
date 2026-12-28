@@ -10,10 +10,11 @@ use mikoshi_fixture::chat::{Held, SESSION, conversation, numbered, session, tran
 use mikoshi_screens::arrangement::{Arrangement, Way};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::area::Area;
+use mikoshi_state::command::{Command, Task};
 use mikoshi_state::focus::{InDialog, InPane, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request};
-use mikoshi_state::settings::{Layout, Setting, TextSize};
+use mikoshi_state::settings::{self, Layout, Setting, TextSize};
 use native_components::layout::Breadth;
 use native_contract::{Driver, Mark};
 use native_core::page::{At, Page};
@@ -29,6 +30,41 @@ fn placed(path: &str, service: Answers, width: f32) -> Shown {
     let mut start = start(Location::read(path), TextSize::default());
     start.left.settings = start.left.settings.with(Setting::Layout(Layout::Places));
     open(start, service, width)
+}
+
+/// Without tabs a context's actions stand as a file's do: at the same height, and with the name of where a person is beside them.
+#[test]
+fn what_can_be_done_stands_in_one_place_for_a_context_and_a_file() {
+    use crate::organize::{ITEM, PSYOPS, id, opened};
+    let context = format!("/contexts/{}", id(PSYOPS));
+    let file = format!("{context}/items/{}", id(ITEM));
+    for width in BOTH {
+        // How far the main action is below the top of what shows, or below the path over it.
+        let mut stands = Vec::new();
+        for (path, name, main) in [
+            (&context, "share/psyops", InView::Begin(Task::CreateContext)),
+            (&file, "tape.pdf", InView::Save),
+        ] {
+            let mut window = opened(path, (width, 720.0), TextSize::default());
+            let layout = Setting::Layout(Layout::Places);
+            let set = Command::Settings(settings::Command::Set(layout));
+            window.app_mut().app.ask(set);
+            support::rest(&mut window);
+            let main = support::whole(&window, &Id::View(main));
+            if let Some(name) = painted(&window, name) {
+                assert!(name.right < main.left, "{width}: {name:?}, {main:?}");
+                let middle = name.center().y;
+                assert!((main.top..main.bottom).contains(&middle), "{width}");
+            } else {
+                assert_eq!((width, name), (WIDE, "share/psyops"), "it isn't named");
+            }
+            stands.push(main);
+        }
+        if width == WIDE {
+            assert_eq!(stands[0].top, stands[1].top);
+        }
+        assert_eq!(stands[0].height(), stands[1].height());
+    }
 }
 
 /// The rows of the chats say the day, once that isn't today any more, though nothing of the chats has changed.

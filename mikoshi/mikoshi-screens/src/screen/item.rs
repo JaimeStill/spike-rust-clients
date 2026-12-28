@@ -493,11 +493,12 @@ impl<F: Feed> Screen<F> {
         let width = inside.width();
         let (mut placed, tools) = self.masthead(ui, width, tools);
         let head = self.arrange_head(ui, theme, width);
-        let top = placed.rule + theme.space.xs + head.bottom + theme.space.xs2;
+        let mast = placed.under_mast(theme);
+        let top = mast + head.bottom + theme.space.xs2;
         let is_told = |it: &&(Id, Rect)| matches!(it.0, Id::Region(Region::Saved | Region::Copied));
         let told = head.regions.iter().find(is_told);
         let told = told.map_or(0.0, |it| head.bottom - it.1.top + theme.space.xs3);
-        placed.append(head, placed.rule + theme.space.xs);
+        placed.append(head, mast);
         // How a download went comes and goes over what a person reads, which stays where it is meanwhile.
         let here = &mut self.here;
         let began = here.began.replace((width, top));

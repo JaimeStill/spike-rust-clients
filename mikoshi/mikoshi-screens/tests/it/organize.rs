@@ -43,7 +43,7 @@ pub const PSYOPS: usize = 2;
 pub const TAPES: usize = 3;
 pub const TOUR: usize = 4;
 pub const RECORDS: usize = 5;
-const ITEM: usize = 90;
+pub const ITEM: usize = 90;
 
 /// The state over contexts that are kept, answered at once.
 pub struct Service {

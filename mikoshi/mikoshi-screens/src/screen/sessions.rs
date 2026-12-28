@@ -77,7 +77,7 @@ impl<F: Feed> Screen<F> {
             job.width = width;
             ui.backend.lay(job)
         };
-        let mut top = placed.rule + space.xs;
+        let mut top = placed.under_mast(theme);
         let (composer, height) = self.composer(ui, (width, inside.height()));
         if let Some(beside) = self.arrange_beside(ui, theme, width) {
             let free = inside.height() - top - height - space.xs2;
