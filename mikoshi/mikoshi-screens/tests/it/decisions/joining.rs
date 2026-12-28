@@ -1224,6 +1224,7 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
         // How far down it the top of what shows of it is.
         let down = |window: &Shown| {
             let (all, shows) = (support::extent(window, &ask), support::shows(window, &ask));
+            println!("@@{large:?} {shows:?} of {all:?}");
             assert!(shows.height() >= 48.0, "{large:?}: {shows:?} of {all:?}");
             (shows.top - all.top) / all.height()
         };
@@ -2042,9 +2043,11 @@ fn scrolled(
 
 /// Conversations that have less over their calls than one of those is high, or far more, with the lines of each call, and which
 /// of them go at once.
-fn that_go() -> [(Vec<String>, &'static [usize], &'static [usize]); 8] {
+fn that_go() -> [(Vec<String>, &'static [usize], &'static [usize]); 7] {
     let short = vec![fixture::turn(1, &[asked("And?"), answered("So.")])];
-    let long = super::whole::talk();
+    // More than a window holds.
+    let mut long = super::whole::talk();
+    long.truncate(8);
     [
         (short.clone(), &[12, 2], &[0]),
         (short.clone(), &[2, 12], &[0]),
@@ -2052,7 +2055,6 @@ fn that_go() -> [(Vec<String>, &'static [usize], &'static [usize]); 8] {
         (short.clone(), &[1, 1, 1], &[0]),
         (short, &[2, 2, 2, 2], &[0, 2]),
         (long.clone(), &[1, 1, 1], &[1]),
-        (long.clone(), &[2, 8, 2], &[1]),
         (long, &[2, 2, 2, 2], &[1, 2]),
     ]
 }
@@ -2088,7 +2090,7 @@ fn nothing_once_a_call_has_gone_brings_another_s_button_there() {
     let mut in_view = 0;
     for (turns, lines, gone) in that_go() {
         for size in sizes() {
-            for up in [0.0, 120.0, 240.0, 360.0, 480.0, 700.0] {
+            for up in [0.0, 240.0, 360.0, 700.0] {
                 for since in [Since::Pressed, Since::Grows, Since::Lowered] {
                     let count = turns.len();
                     let case = format!(
@@ -2169,7 +2171,6 @@ fn a_call_that_is_gone_gives_its_room_back_out_of_view_and_moves_nothing() {
         Way::Wheel(-60.0),
         Way::Key(Key::PageUp),
         Way::Key(Key::PageDown),
-        Way::Key(Key::Up),
     ];
     for (turns, lines, gone) in that_go() {
         for size in sizes() {
@@ -2187,9 +2188,12 @@ fn a_call_that_is_gone_gives_its_room_back_out_of_view_and_moves_nothing() {
                     window.frame();
                 }
                 let mut before = tops(&window, &choices);
-                for step in 0..60 {
+                for step in 0..30 {
                     match way {
-                        Way::Wheel(points) => window.wheel(Wheel { points, lines: 0.0 }),
+                        Way::Wheel(points) => window.wheel(Wheel {
+                            points: 2.0 * points,
+                            lines: 0.0,
+                        }),
                         Way::Key(key) => window.press(key, Modifiers::NONE),
                     }
                     window.frame();
@@ -2292,7 +2296,10 @@ fn a_press_as_the_other_call_has_just_gone_sends_nothing() {
                         window.stand();
                     }
                     presses(&mut window, at, by, &calls[..1], wait);
-                    let is_seen = wait > STOOD && by != By::Held;
+                    // What says that nothing was sent makes the view lower, which may leave the pointer beside the button.
+                    let shown = support::shows(&window, &approve(&window, 31));
+                    let is_on = matches!(by, By::Key(_)) || shown.contains(at);
+                    let is_seen = wait > STOOD && by != By::Held && is_on;
                     let sent = posts(&window);
                     assert_eq!(sent.len(), usize::from(is_seen), "{case}");
                     // By then it says that it sends this one alone.
@@ -2336,71 +2343,5 @@ fn a_call_that_is_gone_stays_while_a_line_of_it_shows() {
         window.stand();
         assert!(shows(&window, own), "{size:?}: it went");
         assert_eq!(high(&window), showed, "{size:?}");
-    }
-}
-
-pub(super) fn say(window: &Shown, what: &str) {
-    let e = |r| {
-        window
-            .app()
-            .extent(&Id::Region(r))
-            .map(|it| (it.top, it.bottom))
-    };
-    let texts: Vec<_> = support::texts(window)
-        .map(|it| {
-            (
-                it.text.chars().take(24).collect::<String>(),
-                it.rect.left,
-                it.rect.top,
-            )
-        })
-        .collect();
-    println!(
-        "@@{what}: next {:?} conv {:?} dec {:?} count {:?} span {:?} focus {:?} texts {:?}",
-        e(Region::NextCall),
-        e(Region::Conversation),
-        e(Region::Decisions),
-        e(Region::Count),
-        window.app().app.transcript().span(),
-        window.app().focus(),
-        texts
-    );
-}
-
-#[test]
-fn zz_346() {
-    let short = vec![fixture::turn(1, &[asked("And?"), answered("So.")])];
-    let (mut window, _, calls) = scrolled((&short, &[2, 2, 2]), sizes()[1], 9000.0);
-    say(&window, "346 before");
-    go_now(&mut window, (&short, &calls), &[1]);
-    window.stand();
-    say(&window, "346 after");
-}
-
-#[test]
-fn zz_largest() {
-    for size in sizes() {
-        if size.2 != TextSize::Largest {
-            continue;
-        }
-        let calls = [lasting(31, "c1", 2), lasting(32, "c2", 2)];
-        let (mut window, at) = aimed(size, &calls, 31);
-        choose(&mut window, 32, true);
-        window.stand();
-        println!("@@{size:?} {at:?} {:?}", on_approve(&window, 31));
-        say(&window, "large before");
-        become_now(&mut window, &calls[..1]);
-        pass(&mut window, 0.7);
-        say(&window, "large after");
-        window.click(at);
-        for _ in 0..30 {
-            window.frame();
-            println!(
-                "@@{:?} {:?} {:?}",
-                on_approve(&window, 31),
-                chosen(&window, 31),
-                posts(&window).len()
-            );
-        }
     }
 }

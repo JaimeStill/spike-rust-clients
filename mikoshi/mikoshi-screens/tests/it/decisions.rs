@@ -848,11 +848,10 @@ fn the_reason_opens_away_from_the_pointer_and_no_press_after_that_decides() {
         let moved = support::extent(&window, &over).top - stood.top;
         assert!(by - moved > 20.0, "{width}: {was:?} to {now:?}, by {moved}");
         assert_eq!(posts(&window), [], "{width}");
-        // A lower window has them out of view, and they come to where the person scrolls them.
+        // A lower window has them out of view, and they come to where the person goes on to.
+        window.stand();
         go_to_approve(&mut window, 32);
-        while support::is_away(&window, &approve(&window, 32)) {
-            window.frame();
-        }
+        window.frame();
         window.click(support::shows(&window, &approve(&window, 32)).center());
         window.frame();
         assert_eq!(posts(&window), [], "{width}: it just came there");
@@ -1585,6 +1584,8 @@ fn a_call_that_changed_shows_what_it_is_given_now_in_the_width_there_is_now() {
     assert_eq!(words, whole);
     window.resize((390.0, 720.0));
     rest(&mut window);
+    let always = Id::View(InView::Always(call(&window, 31)));
+    go_to(&mut window, &always);
     window.rest();
     let narrow = text_with(&window, "at all").unwrap().rect;
     assert!(
