@@ -126,13 +126,11 @@ fn each_item_says_its_size_its_type_and_its_date_and_how_it_stands_where_it_is_n
         "{about}"
     );
     let one = "745.8\u{a0}kB \u{b7} PDF document \u{b7} Dec\u{a0}19,\u{a0}2026";
-    for words in [
-        "completed.pdf",
-        one,
-        "745.8\u{a0}kB \u{b7} PDF document \u{b7} in psyops/tapes \u{b7} ",
-    ] {
+    let below = one.replace("Dec", "in psyops/tapes \u{b7} Dec");
+    // All that is said there: the time of the day is for the item itself to say.
+    for words in ["completed.pdf", one, &below] {
         let mut marks = window.app().marks().iter();
-        let is_it = |mark: &Mark| matches!(mark, Mark::Text(it) if it.text.starts_with(words));
+        let is_it = |mark: &Mark| matches!(mark, Mark::Text(it) if it.text == words);
         assert!(marks.any(is_it), "{words}");
     }
     // Nearly every item is, so that it is tells a person nothing: a tool alone is told.
