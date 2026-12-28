@@ -333,8 +333,13 @@ impl State {
         if let Trouble::Changed { now } = trouble {
             self.context_altered(now);
         }
-        if let Trouble::ChatChanged { now, .. } = trouble {
-            self.chat_altered(now);
+        if let Trouble::ChatChanged { now, waits, .. } = trouble {
+            self.chat_altered(now, *waits);
+            // The look has read the whole of it, so that what was read before says nothing. Where the dialog is another one than
+            // was pressed in, nothing else says why it changed.
+            if self.dialog_sees_chat(now, Some(*waits)) && *from != Origin::Dialog {
+                self.ask_again(true);
+            }
         }
         if let Change::AddRule(context, _) | Change::RemoveRule(context, _) = change {
             self.read_rules_of(*context);

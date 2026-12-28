@@ -78,11 +78,18 @@ impl Conversations {
         entries.flatten().find(|it| it.session.id == id)
     }
 
-    /// Takes a session as it is now.
-    pub(crate) fn see(&mut self, now: &Session) {
+    /// Whether it shows, and is neither being read nor failed.
+    pub(crate) fn is_up_to_date(&self) -> bool {
+        let list = self.shown();
+        list.is_some_and(|it| matches!(it.rest(), Rest::More(_) | Rest::End))
+    }
+
+    /// Takes a session as it is now, and whether a call in it waits.
+    pub(crate) fn see(&mut self, now: &Session, waits: bool) {
         let entries = self.changed().into_iter().flat_map(List::entries_mut);
         for conversation in entries.flatten().filter(|it| it.session.id == now.id) {
             conversation.session = now.clone();
+            conversation.needs_decision = waits;
         }
     }
 
