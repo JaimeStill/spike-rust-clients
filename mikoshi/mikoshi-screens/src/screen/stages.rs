@@ -21,8 +21,9 @@ pub(super) const STAGES: &str = "Stages";
 /// What is said of an ingest that is over and of which no event came.
 const UNKEPT: &str =
     "Nothing is known of its stages: the service keeps what happened for a week only.";
-/// What is said of a stage of which that is so, while others are told of.
-const PART_UNKEPT: &str = "Details are no longer kept";
+/// What is said over the stages where that is so of some.
+const PART_UNKEPT: &str =
+    "Some details are no longer kept: the service keeps what happened for a week only.";
 const READING: &str = "Reading the stages\u{2026}";
 /// What is said while the stream of them is opened again.
 const REAWAITED: &str = "Reconnecting\u{2026}";
@@ -48,8 +49,8 @@ fn again(stage: &Stage) -> Option<u32> {
 /// The mark of the stage in this place.
 fn mark(at: usize, stage: &Stage) -> StepMark {
     match stage.standing {
-        // The marks have none for what isn't known: its number claims no more than the words beside it.
-        Standing::Pending | Standing::Unknown => StepMark::Waiting(at + 1),
+        Standing::Pending => StepMark::Waiting(at + 1),
+        Standing::Unknown => StepMark::Unknown,
         Standing::Active => StepMark::Active,
         Standing::Complete => StepMark::Done,
         Standing::Failed => StepMark::Failed,
@@ -80,12 +81,6 @@ impl<F: Feed> Screen<F> {
         Some(at(ended) + &took.unwrap_or_default())
     }
 
-    /// Whether what is missing of the stages is no longer kept, rather than still to come.
-    fn has_all_that_is_kept(&self) -> bool {
-        let stages = self.item().and_then(|it| it.stages());
-        stages.is_some_and(|it| it.knows_history() && *it.live() == Live::Connected)
-    }
-
     /// What is said of a stage, in order.
     fn parts_of(&self, stage: &Stage) -> Vec<(StagePart, String)> {
         // One that goes on failed before.
@@ -93,8 +88,6 @@ impl<F: Feed> Screen<F> {
             Standing::Active => format!("The attempt before failed: {why}"),
             _ => why.clone(),
         });
-        let is_unkept = stage.is_unkept && self.has_all_that_is_kept();
-        let note = stage.note.clone();
         let parts = [
             (StagePart::Name, Some(stage.name.to_owned())),
             (StagePart::Standing, Some(standing(stage).to_owned())),
@@ -103,28 +96,30 @@ impl<F: Feed> Screen<F> {
                 StagePart::Attempt,
                 again(stage).map(|attempt| format!("Attempt {attempt}")),
             ),
-            (
-                StagePart::Note,
-                note.or_else(|| is_unkept.then(|| PART_UNKEPT.to_owned())),
-            ),
+            (StagePart::Note, stage.note.clone()),
             (StagePart::Reason, reason),
         ];
         let parts = parts.into_iter();
         parts.filter_map(|(part, it)| Some((part, it?))).collect()
     }
 
-    /// What is said over the stages, or in their place: that they are read, that nothing is known of them, or why nothing
-    /// more is heard.
+    /// What is said over the stages, or in their place: that they are read, that nothing or not all is known of them, or why
+    /// nothing more is heard. What is missing may still come until all that happened before has been told.
     pub(super) fn stages_said(&self) -> Option<String> {
-        let has_steps = self.steps().is_some();
+        let steps = self.steps();
         let stages = self.item()?.stages()?;
         match stages.live() {
             Live::Lost(error) => Some(format!("What happens isn't heard now. {error}")),
             Live::Reconnecting => Some(REAWAITED.to_owned()),
             Live::Ended => Some(UNHEARD.to_owned()),
-            Live::Waiting | Live::Connected if has_steps => None,
-            Live::Connected if stages.knows_history() => Some(UNKEPT.to_owned()),
-            Live::Waiting | Live::Connected => Some(READING.to_owned()),
+            Live::Connected if stages.knows_history() => match steps {
+                None => Some(UNKEPT.to_owned()),
+                Some(each) => {
+                    let lacks_some = each.iter().any(|it| it.is_unkept);
+                    lacks_some.then(|| PART_UNKEPT.to_owned())
+                }
+            },
+            Live::Waiting | Live::Connected => steps.is_none().then(|| READING.to_owned()),
         }
     }
 
