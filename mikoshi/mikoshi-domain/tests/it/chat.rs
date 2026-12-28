@@ -182,6 +182,29 @@ fn what_cannot_be_read_in_a_session_costs_its_own_place() {
     assert_eq!(thread.unreadable_asks().count(), 1);
 }
 
+/// Who is about to delete a session is to know of a call that waits, so one that can't be read counts too.
+#[test]
+fn a_session_waits_where_a_call_does_that_nobody_has_decided_or_that_cant_be_read() {
+    let waiting = pending(&numbered(2), "call-9", "list", "{}");
+    let decided = waiting.replace(r#""{}"}"#, r#""{}","decision":"approve"}"#);
+    assert_ne!(decided, waiting);
+    let cases = [
+        (vec![], false),
+        (vec![decided.clone()], false),
+        (vec![decided, waiting], true),
+        (vec![r#"{"call_id":"c"}"#.to_owned()], true),
+    ];
+    for (pending, waits) in cases {
+        let held = Held {
+            pending,
+            ..Held::default()
+        };
+        let service = Service::answering([(200, transcript(SESSION, &held))]);
+        let read = service.wait(Sessions::new(service.client()).find(share(), id()));
+        assert_eq!(read.unwrap().waits(), waits, "{:?}", held.pending);
+    }
+}
+
 #[test]
 fn an_answer_tells_each_thing_it_does() {
     let heard = updates(|stream| {

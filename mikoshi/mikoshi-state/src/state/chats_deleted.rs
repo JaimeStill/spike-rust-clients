@@ -11,7 +11,7 @@ use crate::chat::Chat;
 use crate::command::{NoticeKey, Refusal};
 use crate::doubt::{Aim, Keep};
 use crate::location::Location;
-use crate::removal::Target;
+use crate::removal::{ChatMarks, Target};
 use crate::view::View;
 
 /// Why a chat isn't deleted while this client has something under way in it.
@@ -30,13 +30,39 @@ impl State {
             }
             _ => None,
         };
-        let known = [self.conversations.session(session), listed, own];
+        let conversation = self.conversations.find(session).map(|it| &it.session);
+        let known = [conversation, listed, own];
         let known = known
             .into_iter()
             .flatten()
             .filter(|it| it.context == context);
         // The first of those that are as new.
         known.reduce(|known, it| if it.active > known.active { it } else { known })
+    }
+
+    /// What tells a session from the others, as it is `known`, beside its name.
+    pub(super) fn marks_of(&self, known: &Session) -> ChatMarks {
+        let conversation = self.conversations.find(known.id);
+        let subject = self.subject(known.context);
+        let is_named = !subject.names.is_empty() || known.context == ContextId::ROOT;
+        let place = is_named.then(|| subject.to_string());
+        let place = place.or_else(|| {
+            let names = conversation?.path.iter().skip(1);
+            let names: Vec<_> = names.map(|it| it.name.as_str()).collect();
+            (!names.is_empty()).then(|| names.join("/"))
+        });
+        // What was read before something last happened says nothing of what waits now.
+        let listed = conversation.filter(|it| it.session.active == known.active);
+        let thread = self.chat(known.id).and_then(|chat| chat.thread.shown());
+        let thread = thread.filter(|it| it.session().active == known.active);
+        let waits =
+            |it: &Thread| it.asks().next().is_some() || it.unreadable_asks().next().is_some();
+        let zone = if self.lacks_zone() { " UTC" } else { "" };
+        ChatMarks {
+            place,
+            last: known.active.local(self.zone()).in_words() + zone,
+            waits: listed.is_some_and(|it| it.needs_decision) || thread.is_some_and(waits),
+        }
     }
 
     /// Whether nothing of this client's is under way in a session. An answer that another client waits for holds it too, and

@@ -310,11 +310,20 @@ impl Model {
 
     /// The contexts that have something written which wasn't sent.
     pub(crate) fn contexts(&self) -> impl Iterator<Item = ContextId> {
+        self.written().map(|(to, _)| to.context())
+    }
+
+    /// Whether something is written in a session, to any agent, which wasn't sent.
+    pub(crate) fn holds(&self, session: SessionId) -> bool {
+        self.written().any(|to| is_in(*to, session))
+    }
+
+    /// Where something is written which wasn't sent.
+    fn written(&self) -> impl Iterator<Item = &Draft> {
         let apart = self.unsent.iter().filter(|it| it.is_apart);
         let apart = apart.filter(|it| !it.is_discarded);
         let drafts = self.drafts.iter().map(|(to, _)| to);
-        let all = drafts.chain(apart.map(|it| &it.to));
-        all.map(|(to, _)| to.context())
+        drafts.chain(apart.map(|it| &it.to))
     }
 
     /// Whether a message of this session came back and is there still, and whether one of those is in doubt that a look at
