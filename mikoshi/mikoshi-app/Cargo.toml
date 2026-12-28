@@ -28,6 +28,9 @@ signal-hook.workspace = true
 
 [dev-dependencies]
 mikoshi-fixture.workspace = true
+# Its tests use none of it. On Windows and macOS, CI builds the tests without those of the screens and the preview, and this keeps
+# the features of what we depend on as the whole workspace has them, or that would all be built again beside CI's cache.
+native-egui = { workspace = true, features = ["testing"] }
 serde_json.workspace = true
 
 [lints]

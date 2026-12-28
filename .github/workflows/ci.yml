@@ -1,7 +1,9 @@
 # Runs the check's own steps, scripts/check/, as `mise run check` does: the policy on Linux, the build and tests on
 # every desktop system. On a pull request the plan job says, by scripts/check/touched.py, what the diff touches, and
 # each job checks that alone: Clippy and tests on the crates that changed and those that depend on them, docs on those
-# that changed. The private details and the scripts step, which holds the plan's own table, run on every pull request.
+# that changed. On Windows and macOS all crates are linted, and a pull request tests those that meet the system: all but
+# mikoshi-screens and mikoshi-preview, which only draw, and by the same code on each. The private details and the scripts
+# step, which holds the plan's own table, run on every pull request.
 # A job with nothing to check passes at once, so that every required check reports; a job whose plan failed or is
 # empty fails. A push to main checks everything.
 # See docs/decisions/0001-scope-and-licensing.md
@@ -103,6 +105,8 @@ jobs:
         run: scripts/check/layered.sh lint "$RUNNER_TEMP/plan"
       - if: env.WORK == 'true'
         run: scripts/check/layered.sh test "$RUNNER_TEMP/plan" --no-fail-fast
+        env:
+          CHECK_EXCLUDE: ${{ github.event_name == 'pull_request' && runner.os != 'Linux' && 'mikoshi-screens mikoshi-preview' || '' }}
       # Adds an authority to what the runner trusts, and takes it out again. A tool of the system's that waits for a person
       # is ended here.
       - if: env.WORK == 'true'
