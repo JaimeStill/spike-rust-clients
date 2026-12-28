@@ -782,9 +782,8 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         self.room = 0.0;
     }
 
-    /// Has what shows stay where it is in the window as it is shown next, where the view stands higher or lower then, as wide as
-    /// it was: as where what stood over the view scrolls with the rows from then on. Else it goes with the view. The end is
-    /// followed on.
+    /// Has what shows stay where it is in the window as it is shown next, where the view stands higher or lower then: as where
+    /// what stood over the view scrolls with the rows from then on. Else it goes with the view. The end is followed on.
     pub fn outstay(&mut self) {
         self.outstays = true;
     }
@@ -817,10 +816,8 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         ui: &mut Ui<'_, I>,
         rect: Rect,
     ) -> (Option<Vec<Stroke>>, Seen) {
-        let place = divide(rect).0;
-        // In another width all stands elsewhere, and what is read goes with the view, or the view might leave it behind.
-        if std::mem::take(&mut self.outstays) && place.width() == self.view.width() {
-            let by = place.top - self.view.top;
+        if std::mem::take(&mut self.outstays) {
+            let by = divide(rect).0.top - self.view.top;
             match &mut self.anchor {
                 Anchor::Row(row, shift) => {
                     // Over the first row there is nothing to show.

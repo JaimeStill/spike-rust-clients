@@ -1180,7 +1180,8 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
     let long = pending(&numbered(31), "c1", "extract", &given);
     for large in [TextSize::Regular, TextSize::Largest] {
         with(&[long.clone(), lasting(32, "c2", 2)]);
-        let mut window = opened((390.0, 844.0, large));
+        // High enough that the view's top doesn't pass what is read as the name over it breaks onto more lines.
+        let mut window = opened((390.0, 960.0, large));
         go_to_verdict(&mut window, 31);
         window.rest();
         window.wheel(native_surface::Wheel {
@@ -1198,7 +1199,7 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
         let before = down(&window);
         assert!(before > 0.5, "{before}");
         for width in [1280.0, 600.0, 390.0] {
-            window.resize((width, 844.0));
+            window.resize((width, 960.0));
             for frame in 0..6 {
                 window.frame();
                 let now = down(&window);
