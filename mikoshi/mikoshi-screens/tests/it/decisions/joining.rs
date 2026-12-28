@@ -1835,11 +1835,11 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
 #[test]
 fn no_press_in_any_order_approves_what_had_not_stood_there() {
     let mut count = Count::default();
-    // In 173 and 112 the notices lie over what leads to the next call, and in 217 the drawer of contexts. In 358 a press
+    // In 78 the notices lie over what leads to the next call, and in 217 the drawer of contexts. In 358 a press
     // follows on that, half a second after. In 368 the window is made larger, and a call comes into view by that. In 147 a
     // person comes back to a side by a press, whose calls moved by 42 px as that was over. In 338 a key
     // brings back the choice that has the focus.
-    let seeds = (0..40).chain([112, 147, 173, 217, 338, 358, 368]);
+    let seeds = (0..40).chain([78, 147, 217, 338, 358, 368]);
     seeds.for_each(|seed| walk(seed, 60, &mut count));
     assert!(count.chose > 5 && count.for_nothing > 5, "{count:?}");
     assert!(
