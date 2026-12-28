@@ -4,6 +4,7 @@
 use super::whole::{opened, places, with};
 use super::*;
 use mikoshi_domain::id::SubagentId;
+use mikoshi_state::command::Choice;
 use native_components::tokens::Scheme;
 
 /// How long a choice has to have stood, in seconds.
@@ -1251,6 +1252,7 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
         let mut window = opened((390.0, 844.0, large));
         go_to_approve(&mut window, 31);
         window.rest();
+        window.point(view(&window).center());
         window.wheel(native_surface::Wheel {
             points: 1200.0,
             lines: 0.0,
@@ -1382,6 +1384,8 @@ struct Watch {
     away: Vec<(Id, f64)>,
     /// All that is on the page, and since when: what came out of view a person finds by scrolling there.
     came: Vec<(Id, f64)>,
+    /// What each button that decides says, and since when.
+    says: Vec<(Id, String, f64)>,
     /// The call that showed first and still does, by which it is known how far the person's hand moved them all in a frame in
     /// which the calls changed as well: nothing that comes moves that one.
     is_mixed: bool,
@@ -1409,6 +1413,13 @@ impl Watch {
             if !self.came.iter().any(|it| it.0 == *id) {
                 self.came.push((id.clone(), self.now));
             }
+        }
+        let had = std::mem::take(&mut self.says);
+        for id in there.iter().filter(|it| is_verdict(it)) {
+            let says = label(window, id);
+            let since = had.iter().find(|it| it.0 == *id && it.1 == says);
+            let since = since.map_or(self.now, |it| it.2);
+            self.says.push((id.clone(), says, since));
         }
         let before = std::mem::take(&mut self.stands);
         let is_mixed = std::mem::take(&mut self.is_mixed);
@@ -1589,6 +1600,25 @@ impl Drop for Trail {
     }
 }
 
+/// Approves every call that nothing is chosen on, and for which that sends nothing.
+fn decide_all_but_one(window: &mut Shown) {
+    let screen = &mut window.app_mut().app;
+    let state = screen.state();
+    let Some(chat) = state.shown_chat() else {
+        return;
+    };
+    let asks = chat.thread().shown().map(|it| it.asks().cloned());
+    let open = |ask: &_| {
+        let number = chat.number(ask);
+        number.is_some_and(|it| chat.chosen(it).approves.is_none())
+    };
+    let asks: Vec<_> = asks.into_iter().flatten().filter(open).collect();
+    let session = chat.id();
+    for ask in asks.into_iter().skip(1) {
+        screen.ask(Command::Choose(session, ask, Choice::Approve));
+    }
+}
+
 fn walk(seed: u64, steps: usize, count: &mut Count) {
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut trail = Trail {
@@ -1637,6 +1667,10 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
         let case = || format!("step {}", trail.steps.len());
         if window.app().app.state().shown_chat().is_none() {
             return;
+        }
+        // In half of the walks all but one are decided every now and then, or a press would seldom be the last.
+        if seed % 2 == 1 && trail.steps.len().is_multiple_of(4) {
+            decide_all_but_one(&mut window);
         }
         // The calls that show, of which nothing that comes moves the first away.
         let calls_shown = |window: &Shown| -> Vec<(Id, Rect)> {
@@ -1863,6 +1897,12 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                         (By::Key(key), Some(id)) => does(id, key) && support::is_away(&window, id),
                         _ => false,
                     };
+                    let says_since = |id: &Id| {
+                        let own = watch.says.iter().find(|it| it.0 == *id);
+                        own.map(|it| watch.now - it.2)
+                    };
+                    let since: Vec<_> = watch.stands.iter().map(|it| it.0.clone()).collect();
+                    let since: Vec<_> = since.into_iter().map(|it| (says_since(&it), it)).collect();
                     // What each button says that it sends, as the person sees it.
                     let said: Vec<_> = calls
                         .iter()
@@ -1932,6 +1972,11 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                             panic!("sent {sent:?} where these say so: {said:?}: {}", case());
                         };
                         assert!(seen(id), "sent unseen: {}", case());
+                        // It had said so for as long, too.
+                        let own = since.iter().find(|it| it.1 == *id);
+                        let own = own.and_then(|it| it.0).unwrap_or_default();
+                        let has_said = own + FRAME * 1.5 >= STOOD;
+                        assert!(has_said, "it said so for {own}: {}", case());
                         count.sent += 1;
                         count.sent_more += usize::from(sent.len() > 1);
                         // The service has them, and goes on.
@@ -1989,18 +2034,19 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
     (0..40).for_each(|seed| walk(seed, 60, &mut count));
     // Each of these is walked for what it meets, which few do. One that doesn't any more, as where Tab has another stop, makes way
     // for a seed that does: `Count` of each of the first few hundred says which.
-    let named: [Named; 5] = [
+    let named: [Named; 6] = [
         (78, "the notices lie over the way to the next call", |it| {
             it.covered
         }),
         (217, "the drawer lies over it", |it| it.in_drawer),
-        (368, "a larger window brings a choice into view", |it| {
+        (348, "a larger window brings a choice into view", |it| {
             it.larger
         }),
-        (147, "a press leads back to a side", |it| it.back),
-        (338, "a key brings back the choice with the focus", |it| {
+        (160, "a press leads back to a side", |it| it.back),
+        (685, "a key brings back the choice with the focus", |it| {
             it.brought
         }),
+        (652, "a press sends several", |it| it.sent_more),
     ];
     for (seed, what, meets) in named {
         let mut own = Count::default();
@@ -2026,7 +2072,7 @@ mod stress {
     #[ignore = "a stress test: it takes minutes"]
     fn no_press_in_far_more_orders_approves_what_had_not_stood_there() {
         let mut count = super::Count::default();
-        (100..700).for_each(|seed| {
+        (0..450).for_each(|seed| {
             let mut own = super::Count::default();
             super::walk(seed, 60, &mut own);
             println!("{seed}: {own:?}");

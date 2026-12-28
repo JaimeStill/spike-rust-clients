@@ -54,10 +54,6 @@ const ALONE: &str = "Nothing runs until you decide.";
 /// The same of one that is chosen on while others are still open.
 const APPROVED: &str = "Approved. You can change it until all are decided.";
 const DENIED: &str = "Denied. You can change it until all are decided.";
-/// How wide a button that decides is, in em: beside the other from the first on, and else on a row of its own, as wide as the
-/// second at the most.
-const BUTTON: (f32, f32) = (8.0, 14.0);
-
 /// As long as most of what is said about allowing always once the rules are read. It never shows: the room is kept for it, so that
 /// the buttons beneath don't move by that. A longer one does move them, and they take no press then before they have stood there.
 const RULE: &str = "Adds a rule to a context of some length and everything below it.";
@@ -554,6 +550,8 @@ type Pieces = (Look, Rc<[Rc<Laid>]>);
 /// Says how large what one call's card is made of is, as it is laid out.
 struct Card<'m, 'a, 'u, F> {
     measures: &'m mut Measures<'a, 'u, F>,
+    /// How wide what stands in it is at the most.
+    inside: f32,
     /// What stands beside the box that allows always.
     always: &'m str,
     /// How large each of the buttons that decide it is.
@@ -569,12 +567,10 @@ impl<F: Feed> Measure<Id> for Card<'_, '_, '_, F> {
     /// Known are the page's own controls, and what a choice may open, whether it is open or not. The width of what is as wide
     /// as its room is nothing here, and no room is wider than the card: a text of any length is laid out for no other.
     fn size(&mut self, id: &Id, room: Room) -> Option<(f32, f32)> {
-        let Measures {
-            screen, ui, width, ..
-        } = &mut *self.measures;
+        let Measures { screen, ui, .. } = &mut *self.measures;
         let width = match room {
-            Room::Px(room) => room.min(*width),
-            Room::MinContent | Room::MaxContent => *width,
+            Room::Px(room) => room.min(self.inside),
+            Room::MinContent | Room::MaxContent => self.inside,
         };
         let theme = &screen.theme;
         Some(match id {
@@ -1209,6 +1205,7 @@ impl<F: Feed> Screen<F> {
         }
         let card = &mut Card {
             measures: &mut self.measures(ui, (width, f32::INFINITY)),
+            inside,
             always: &look.always,
             button,
             given: &given,
@@ -1234,22 +1231,30 @@ impl<F: Feed> Screen<F> {
         placed
     }
 
-    /// How large each button that decides is, in a card as wide `inside`: whatever it says, one is as large as the other.
+    /// How large each button that decides is, in a card as wide `inside`: as the longest that either may say. Where two of those have no
+    /// room beside each other, each has a row of its own, all of it.
     fn button(&self, ui: &mut Ui<'_, Id>, inside: f32) -> (f32, f32) {
         let theme = &self.theme;
-        let (least, most) = (theme.em(BUTTON.0), theme.em(BUTTON.1));
-        let half = ((inside - theme.space.xs2) / 2.0).floor();
-        let wide = if half >= least { half } else { inside }.min(most);
-        let mut high = |word: &str, more: &str| {
-            let content = Content {
-                icon: Some(octicons::CHECK),
-                words: Some(&format!("{word} {more}")),
-                key: None,
-            };
-            label_size_within(ui, theme, content, wide).1
+        let all =
+            ["Approve", "Deny"].map(|word| [KEPT, SENDS_ALL].map(|it| format!("{word} {it}")));
+        let mut longest = |most: f32| {
+            let mut large = (0.0_f32, 0.0_f32);
+            for words in all.as_flattened() {
+                let content = Content {
+                    icon: Some(octicons::CHECK),
+                    words: Some(words),
+                    key: None,
+                };
+                let own = label_size_within(ui, theme, content, most);
+                large = (large.0.max(own.0), large.1.max(own.1));
+            }
+            large
         };
-        let [approve, deny] = ["Approve", "Deny"].map(|it| high(it, KEPT).max(high(it, SENDS_ALL)));
-        (wide, approve.max(deny))
+        let own = longest(f32::INFINITY);
+        if 2.0 * own.0 + theme.space.xs2 <= inside {
+            return own;
+        }
+        (inside, longest(inside).1)
     }
 
     /// One call: what it is and what it was given, over what can be chosen on it, where `page` has that.
@@ -1330,7 +1335,7 @@ impl<F: Feed> Screen<F> {
             Part::words(Job::new(&*own.line, quiet.clone()))
         };
         let room = lines().map(|it| Part::words(Job::new(&*it, quiet.clone())).hidden(true));
-        let line = Part::stack().with([line]).with(room);
+        let line = Part::stack().with([line.align_self(Align::End)]).with(room);
         let buttons = [part(InView::Approve), part(InView::Deny)];
         let buttons = Part::row()
             .wrap()

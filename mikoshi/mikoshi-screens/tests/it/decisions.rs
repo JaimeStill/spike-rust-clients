@@ -1494,6 +1494,22 @@ fn a_button_holds_its_words_and_stays_as_large_whatever_it_says() {
                     choose(&mut window, 31, others);
                 }
                 window.rest();
+                // Nothing of the card reaches out of it, and the line stands right above the buttons.
+                let own = call(&window, 32);
+                let card = support::extent(&window, &Id::Region(Region::Ask(own)));
+                for id in [InView::Always(own), InView::AddNote(own)] {
+                    let place = support::extent(&window, &Id::View(id));
+                    assert_eq!(card.cut(&place), place, "{width}, {size:?}");
+                }
+                let texts = support::texts(&window).filter(|it| it.rect.top > card.top);
+                for text in texts.filter(|it| it.rect.bottom < card.bottom) {
+                    let is_in = text.rect.right <= card.right;
+                    assert!(is_in, "{width}, {size:?}: {}", text.text);
+                }
+                let line = Region::AskedPart(own, AskedPart::Line);
+                let line = support::extent(&window, &Id::Region(line));
+                let gap = support::extent(&window, &ids[0]).top - line.bottom;
+                assert!((0.0..12.0).contains(&gap), "{width}, {size:?}: {gap}");
                 let places = ids.each_ref().map(|id| support::extent(&window, id));
                 assert_eq!(*stood.get_or_insert(places), places, "{width}, {size:?}");
                 assert!(
