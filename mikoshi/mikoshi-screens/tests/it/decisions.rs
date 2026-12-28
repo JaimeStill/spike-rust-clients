@@ -1228,7 +1228,8 @@ fn a_held_key_decides_nothing_more() {
         window.key(key, Modifiers::NONE, true);
         window.frame();
         assert_eq!([31, 32].map(|it| chosen(&window, it)), [None, Some(true)]);
-        support::go_to(&mut window, &approve(&window, 31));
+        let other = approve(&window, 31);
+        support::go_to(&mut window, &other);
         for _ in 0..80 {
             window.key(key, Modifiers::NONE, true);
             window.frame();
@@ -1406,7 +1407,7 @@ fn a_button_says_what_its_press_does() {
             ];
             assert_eq!(buttons(&window, number), expected);
         }
-        let mut check = |window: &mut Shown, chosen: [bool; 2], others: &str| {
+        let check = |window: &mut Shown, chosen: [bool; 2], others: &str| {
             let [approves, _] = chosen;
             let kept = match approves {
                 true => "Approved. You can change it until all are decided.",
