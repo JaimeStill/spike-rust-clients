@@ -656,9 +656,7 @@ impl State {
                 shown.is_told |= progress.step.ends_or_retries();
                 let is_retried = progress.step == Step::Retried;
                 shown.stages.take(progress);
-                if let Some(detail) = view.detail.shown() {
-                    shown.note_news(&detail.item.ingest, is_retried);
-                }
+                shown.note_news(&view.detail, is_retried);
             }
             // The stages go on without it, and the item itself is read again for each such event.
             Heard::Stage(Told::Event(Err(_))) => {}

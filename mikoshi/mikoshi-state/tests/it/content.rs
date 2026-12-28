@@ -990,3 +990,39 @@ fn an_ingest_that_another_person_retried_goes_on_whatever_an_older_read_said() {
         assert!(!each.into_iter().any(goes_on), "{each:?}");
     }
 }
+
+/// A read that was asked for before the retry was heard says how it was then. Only one asked for afterwards takes the place
+/// of what was heard.
+#[test]
+fn a_read_that_was_on_its_way_as_a_retry_was_heard_does_not_end_the_ingest_again() {
+    let world = World::new();
+    let mut state = world.open(&of_item(FAILED));
+    let listen = stages(&state).unwrap();
+    hear(&mut state, &listen, ingest());
+    let quiet = pauses(&state).remove(0);
+    state.answer(&quiet, Answer::Paused);
+    let reads = |state: &State| {
+        let mut waits = state.waits_for().into_iter();
+        waits.find(|it| it.request == Request::Item(item(FAILED)))
+    };
+    run(&mut state, [Command::Reload]);
+    let before = reads(&state).unwrap();
+    hear(&mut state, &listen, [step(Step::Retried)]);
+    assert_eq!(shown(&state).ingest(), Some(IngestState::Pending));
+
+    state.answer(&before, world.answer(&before.request).unwrap());
+    assert_eq!(
+        shown(&state).ingest(),
+        Some(IngestState::Pending),
+        "an older read"
+    );
+    let after = reads(&state).unwrap();
+    assert_ne!(after, before);
+    state.answer(&after, world.answer(&after.request).unwrap());
+    assert_eq!(
+        shown(&state).ingest(),
+        Some(IngestState::Failed),
+        "it failed again since"
+    );
+    assert_eq!(reads(&state), None);
+}

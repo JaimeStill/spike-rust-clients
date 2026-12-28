@@ -28,8 +28,8 @@ impl State {
             if detail.is_ok() {
                 view.names.again();
             }
-            if let (Ok(_), Some(stages)) = (&detail, &mut view.stages) {
-                stages.news = None;
+            if let Some(stages) = &mut view.stages {
+                stages.item_read(detail.is_ok());
             }
             view.detail.settle_again(detail);
             let item = view.detail.shown().map(|detail| &detail.item);

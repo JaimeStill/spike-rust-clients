@@ -224,8 +224,16 @@ pub struct StagesView {
     pub(crate) is_told: bool,
     /// How they told that it goes on since it was last read: that it runs, of one that waited, or was retried, of one that was
     /// over. What becomes of that the next read says, so it doesn't seem to wait, or to be over, again meanwhile.
-    pub(crate) news: Option<IngestState>,
+    pub(crate) news: Option<News>,
     pub(crate) history: History,
+}
+
+/// How the ingest goes on, as its events told.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct News {
+    state: IngestState,
+    /// Whether a read of the item was under way as the retry was heard, whose answer is older than that.
+    is_newer: bool,
 }
 
 /// How far the service has told what happened before it was asked: all of that comes again at each connection, and nothing
@@ -253,17 +261,42 @@ impl StagesView {
 
     /// How the ingest goes that was read as `read`.
     pub(crate) fn ingest(&self, read: &IngestState) -> IngestState {
-        self.stages.lifted(self.news.as_ref().unwrap_or(read))
+        self.stages.lifted(self.latest(read))
+    }
+
+    fn latest<'a>(&'a self, read: &'a IngestState) -> &'a IngestState {
+        self.news.as_ref().map_or(read, |it| &it.state)
     }
 
     /// Holds on to it where they tell that it goes on. That it `is_retried` is news only once what happened before is told.
-    pub(crate) fn note_news(&mut self, read: &IngestState, is_retried: bool) {
-        if is_retried && read.is_ended() && self.knows_history() {
-            self.news = Some(IngestState::Pending);
+    pub(crate) fn note_news(&mut self, detail: &Load<ItemDetail, Error>, is_retried: bool) {
+        let Some(read) = detail.shown().map(|it| &it.item.ingest) else {
+            return;
+        };
+        if is_retried && read.is_ended() && self.history == History::Told {
+            self.news = Some(News {
+                state: IngestState::Pending,
+                is_newer: detail.is_reading(),
+            });
         }
-        let is_waiting = *self.news.as_ref().unwrap_or(read) == IngestState::Pending;
+        let is_waiting = *self.latest(read) == IngestState::Pending;
         if is_waiting && self.ingest(read) == IngestState::Running {
-            self.news = Some(IngestState::Running);
+            // That it runs its stages tell too, whatever is read of one that waits. Only the retry holds against a read.
+            self.news = Some(News {
+                state: IngestState::Running,
+                is_newer: self.news.as_ref().is_some_and(|it| it.is_newer),
+            });
+        }
+    }
+
+    /// The item was read, or couldn't be. What was heard since that was asked for is newer, and stands until the next.
+    pub(crate) fn item_read(&mut self, came_through: bool) {
+        let is_newer = self
+            .news
+            .as_mut()
+            .map(|it| std::mem::take(&mut it.is_newer));
+        if came_through && is_newer == Some(false) {
+            self.news = None;
         }
     }
 
