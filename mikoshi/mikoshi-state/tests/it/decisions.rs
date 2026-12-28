@@ -1389,6 +1389,38 @@ fn a_press_on_always_means_another_thing_once_it_says_something_else() {
     assert!(on.is_some() && off.is_some() && on != off, "{on:?} {off:?}");
 }
 
+/// Also where the person's own choice on the other call brings it to that.
+#[test]
+fn a_press_that_comes_to_send_them_all_means_another_thing() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(waiting()));
+    let [first, last] = calls();
+    let meant = |state: &State, approves: bool| {
+        let call = number(state, last);
+        let at = match approves {
+            true => InView::Approve(call),
+            false => InView::Deny(call),
+        };
+        let decides = state.decides(waiting(), &ask_of(last), approves).unwrap();
+        let sends = matches!(decides, Command::Decide(..));
+        (sends, state.meaning(&Focus::View(at), &decides).unwrap())
+    };
+    let both = |state: &State| [true, false].map(|approves| meant(state, approves));
+    let kept = both(&state);
+    assert!(kept.iter().all(|it| !it.0) && kept[0].1 != kept[1].1);
+    let chooses = Command::Choose(waiting(), ask_of(first), Choice::Approve);
+    world.run(&mut state, chooses);
+    let sends = both(&state);
+    assert!(sends.iter().all(|it| it.0) && sends[0].1 != sends[1].1);
+    for (kept, sends) in kept.iter().zip(&sends) {
+        assert_ne!(kept.1, sends.1);
+    }
+    // Changing one's mind on the other changes nothing of what a press here does.
+    let chooses = Command::Choose(waiting(), ask_of(first), Choice::Deny);
+    world.run(&mut state, chooses);
+    assert_eq!(both(&state), sends);
+}
+
 /// What can't be read for now isn't otherwise, so the choice stays, and goes nowhere until it is known.
 #[test]
 fn an_always_whose_rule_cannot_be_read_now_stays_and_is_not_sent() {

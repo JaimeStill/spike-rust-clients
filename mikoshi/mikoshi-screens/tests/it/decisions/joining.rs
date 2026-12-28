@@ -1029,6 +1029,14 @@ fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
                 }
                 window.frame();
                 steps += 1;
+                if way == "bar" && (steps % 100 == 1 || steps > 1995) {
+                    eprintln!(
+                        "DBG {case} {steps} on {on:?} own {:?} shows {:?} view {:?}",
+                        support::extent(&window, &own),
+                        support::is_away(&window, &own),
+                        view(&window)
+                    );
+                }
                 assert!(steps < 2000, "{case}: it never comes into view");
             }
             if way == "bar" {
@@ -1252,13 +1260,21 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
         let mut window = opened((390.0, 844.0, large));
         go_to_approve(&mut window, 31);
         window.rest();
+        let ask = Id::Region(Region::Ask(call(&window, 31)));
+        eprintln!(
+            "DBG {large:?} {:?} view {:?}",
+            support::extent(&window, &ask),
+            view(&window)
+        );
         window.point(view(&window).center());
         window.wheel(native_surface::Wheel {
             points: 1200.0,
             lines: 0.0,
         });
+        window.frame();
+        eprintln!("DBG {:?}", support::extent(&window, &ask));
         window.rest();
-        let ask = Id::Region(Region::Ask(call(&window, 31)));
+        eprintln!("DBG {:?}", support::extent(&window, &ask));
         // How far down it the top of what shows of it is.
         let down = |window: &Shown| {
             let (all, shows) = (support::extent(window, &ask), support::shows(window, &ask));
@@ -1933,6 +1949,13 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                             }
                         })
                         .collect();
+                    eprintln!(
+                        "DBG step {} {by:?} at {at:?} focus {focus:?} now {} says {:?} stands {:?}",
+                        trail.steps.len(),
+                        watch.now,
+                        watch.says,
+                        watch.stands
+                    );
                     // Room for the reason comes by the person's own press, and pushes the buttons down.
                     let opens = matches!(focus, Some(Id::View(InView::AddNote(_))))
                         && matches!(by, By::Key(_));
@@ -2133,78 +2156,98 @@ fn scrolled(
     (window, choices, calls)
 }
 
+/// What was cut off here, and stands over calls that wait.
+const CUT_OFF: &str = "It was cut off here.";
+
+/// How often the conversation has the words that were cut off, for whoever reads it and whoever hears it.
+fn cut_off_words(window: &Shown) -> usize {
+    let transcript = window.app().app.transcript();
+    let messages = transcript.conversation().messages().iter();
+    let texts = messages
+        .flat_map(|it| it.blocks())
+        .flat_map(|it| it.texts());
+    texts.filter(|it| it.as_str().contains(CUT_OFF)).count()
+}
+
+/// Where each of these stands of which anything shows.
+fn stand(window: &Shown, all: &[Id]) -> Vec<Option<f32>> {
+    let is_in_view = |id: &&Id| is_there(window, id) && !support::is_away(window, id);
+    let place = |id: &Id| {
+        Some(id)
+            .filter(is_in_view)
+            .map(|id| support::extent(window, id).top)
+    };
+    all.iter().map(place).collect()
+}
+
 /// The service takes no line out of a conversation. The client has one that can leave: the words of an answer that was cut off
-/// here, once another client's answer has gone on. They stay while a call waits, however short the conversation is.
+/// here, once a newer turn is read. They stay over a call that waits, however short the conversation is, and as the last of those
+/// is decided. Where the newer turn is the one that they were of, they are read there, and once.
 #[test]
 fn words_that_were_cut_off_here_leave_no_call_to_move() {
-    let turns = [fixture::turn(1, &[asked("And?"), answered("So.")])];
-    let more = fixture::turn(2, &[answered("Yes.")]);
+    let first = fixture::turn(1, &[asked("And?"), answered("So.")]);
     // The names say of no agent that it made them, and so they show on this side.
     let calls = [31, 32].map(|it| lasting(it, &format!("other/c{it}"), 2));
     let mut in_view = 0;
     for size in sizes() {
-        has(&turns, &[]);
-        let mut window = opened(size);
-        super::go_to(&mut window, &Id::View(InView::Message));
-        window.text("More?");
-        window.press(Key::Enter, Modifiers::NONE);
-        window.frame();
-        let listens = window.app().app.state().listens();
-        let mut posts = listens.into_iter();
-        let post = posts.find(|it| matches!(it.source, Source::Message(..)));
-        let post = post.unwrap();
-        let words = Heard::Update(Update::Text {
-            agent: None,
-            delta: "It was cut off here. ".repeat(12),
-        });
-        let cut = Heard::Update(Update::Ended(Ending::Cut(None)));
-        for heard in [Heard::Started, words, cut] {
-            window.app_mut().app.feed_mut().state.hear(&post, heard);
-        }
-        has(&turns, &calls);
-        window
-            .app_mut()
-            .app
-            .feed_mut()
-            .state
-            .run(Command::Reload)
-            .unwrap();
-        rest(&mut window);
-        let is_there = |window: &Shown| {
-            let mut texts = support::texts(window);
-            texts.any(|it| it.text.contains("It was cut off here."))
-        };
-        let choices = [31, 32].map(|it| (it, approve(&window, it)));
-        window.point(view(&window).center());
-        window.wheel(Wheel {
-            points: 9000.0,
-            lines: 0.0,
-        });
-        rest(&mut window);
-        assert!(is_there(&window), "{size:?}");
-        window.stand();
-        let was = tops(&window, &choices);
-        in_view += was.iter().filter(|it| it.0 == 32).count();
-        // Another person decided the first, and a turn came with that.
-        has(&[turns[0].clone(), more.clone()], &calls[1..]);
-        window
-            .app_mut()
-            .app
-            .feed_mut()
-            .state
-            .run(Command::Reload)
-            .unwrap();
-        for _ in 0..40 {
+        for is_kept in [false, true] {
+            let case = format!("{size:?}, kept: {is_kept}");
+            has(std::slice::from_ref(&first), &[]);
+            let mut window = opened(size);
+            super::go_to(&mut window, &Id::View(InView::Message));
+            window.text("More?");
+            window.press(Key::Enter, Modifiers::NONE);
             window.frame();
-            let now = tops(&window, &choices);
-            for (it, top) in was.iter().filter(|it| it.0 == 32) {
-                let own = now.iter().find(|own| own.0 == *it);
-                let is_same = own.is_some_and(|own| (own.1 - top).abs() <= 1.0);
-                assert!(is_same, "{size:?}: from {was:?} to {now:?}");
+            let listens = window.app().app.state().listens();
+            let mut posts = listens.into_iter();
+            let post = posts.find(|it| matches!(it.source, Source::Message(..)));
+            let post = post.unwrap();
+            let words = Heard::Update(Update::Text {
+                agent: None,
+                delta: CUT_OFF.to_owned(),
+            });
+            let cut = Heard::Update(Update::Ended(Ending::Cut(None)));
+            for heard in [Heard::Started, words, cut] {
+                window.app_mut().app.feed_mut().state.hear(&post, heard);
+            }
+            has(std::slice::from_ref(&first), &calls);
+            super::reload(&mut window);
+            assert_eq!(cut_off_words(&window), 1, "{case}");
+            let cards = [31, 32].map(|it| Id::Region(Region::Ask(call(&window, it))));
+            window.point(view(&window).center());
+            window.wheel(Wheel {
+                points: 9000.0,
+                lines: 0.0,
+            });
+            rest(&mut window);
+            window.stand();
+            let said = match is_kept {
+                true => format!("{CUT_OFF} And this is the rest."),
+                false => "Yes.".to_owned(),
+            };
+            let turns = [first.clone(), fixture::turn(2, &[answered(&said)])];
+            // Another person decides the first, and a turn comes with that. Then they decide the last.
+            for left in [&calls[1..], &[]] {
+                let was = stand(&window, &cards);
+                in_view += was.iter().flatten().count();
+                has(&turns, left);
+                let feed = window.app_mut().app.feed_mut();
+                feed.state.run(Command::Reload).unwrap();
+                for frame in 0..40 {
+                    window.frame();
+                    let now = stand(&window, &cards);
+                    for (was, now) in was.iter().zip(&now) {
+                        let is_same =
+                            was.is_none_or(|was| now.is_some_and(|now| (was - now).abs() <= 1.0));
+                        let left = left.len();
+                        assert!(is_same, "{case}, {left} left, {frame}: {was:?} to {now:?}");
+                    }
+                }
+                assert_eq!(cut_off_words(&window), 1, "{case}");
             }
         }
     }
-    assert!(in_view >= 3, "{in_view}");
+    assert!(in_view >= 16, "{in_view}");
 }
 
 /// Conversations that have less over their calls than one of those is high, or far more, with the lines of each call, and which
@@ -2481,6 +2524,33 @@ fn a_call_that_is_gone_stays_while_one_waits_on_the_other_side() {
     }
 }
 
+/// A button that comes to send them all is another one, also where it does so by the person's own choice on the other call: a
+/// press that was on its way was for keeping this one alone.
+#[test]
+fn a_press_as_the_person_has_just_chosen_on_the_other_call_sends_nothing() {
+    for size in sizes() {
+        for by in ALL {
+            for wait in [0.0, 0.1, 0.3, 0.7] {
+                let case = format!("{size:?}, {by:?}, {wait}");
+                let calls = [lasting(31, "c1", 2), lasting(32, "c2", 2)];
+                let (mut window, at) = aimed(size, &calls, 32);
+                let screen = &mut window.app_mut().app;
+                let state = screen.state();
+                let chat = state.shown_chat().unwrap();
+                let other = chat.waits_with(ask(31)).unwrap();
+                let keeps = state.decides(chat.id(), other, true).unwrap();
+                assert!(matches!(keeps, Command::Choose(..)), "{case}");
+                screen.ask(keeps);
+                presses(&mut window, at, by, &calls, wait);
+                let is_seen = wait > STOOD && by != By::Held;
+                let sent = posts(&window);
+                assert_eq!(sent.len(), usize::from(is_seen), "{case}");
+                assert_eq!(chosen(&window, 32), is_seen.then_some(true), "{case}");
+            }
+        }
+    }
+}
+
 /// The other of two calls goes shortly before a press on what sent both, or on what kept one: the press is for neither, until the
 /// button that it is now has been seen.
 #[test]
@@ -2545,4 +2615,9 @@ fn a_call_that_is_gone_stays_while_a_line_of_it_shows() {
         assert!(shows(&window, own), "{size:?}: it went");
         assert_eq!(high(&window), showed, "{size:?}");
     }
+}
+
+#[test]
+fn dbg_seed() {
+    walk(19, 22, &mut Count::default());
 }

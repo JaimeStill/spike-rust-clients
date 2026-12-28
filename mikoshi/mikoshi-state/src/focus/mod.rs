@@ -585,13 +585,14 @@ impl State {
             }
             // It is all that a person agrees to: that a context is called something else is other words for one rule, and yet
             // they haven't read them.
-            // Which calls wait, and which of the person's choices were lost or asked again, says what a press on one does. What
-            // they chose themselves they know.
-            Focus::View(InView::Approve(_) | InView::Deny(_)) => {
+            // Which calls wait, which of the person's choices were lost or asked again, and whether it sends them all, also where it
+            // came to that by their own choice on another: a press that was on its way meant what it said before.
+            Focus::View(InView::Approve(call) | InView::Deny(call)) => {
                 let chat = self.shown_chat()?;
                 let waiting = chat.waiting_calls().into_iter();
                 let waiting: Vec<_> = waiting.map(|ask| chat.number(ask)).collect();
-                Some(format!("{waiting:?} {}", chat.choices.turned()))
+                let sends = chat.numbered(*call).is_some_and(|ask| chat.sends_all(ask));
+                Some(format!("{waiting:?} {} {sends}", chat.choices.turned()))
             }
             Focus::View(InView::Always(call)) => {
                 let ask = self.shown_chat()?.numbered(*call)?;

@@ -331,8 +331,7 @@ impl Command {
             Self::Write(field, _) => node_id(&(kind, field)),
             Self::Take(_) => node_id(&kind),
             Self::Open(Location::Search { context, .. }) => node_id(&(kind, context)),
-            // Whether it sends them is by what the person chose on the others, which they know. What isn't theirs is said where
-            // the control is, by `State::meaning`. The ask has a name of its own, by which the service knows it.
+            // Whether it sends them all is by the others too, and is said where the control is, by `State::meaning`. The ask has a name of its own, by which the service knows it.
             Self::Choose(session, ask, Choice::Approve) | Self::Decide(session, ask, true, _) => {
                 node_id(&("approves", session, &ask.id))
             }

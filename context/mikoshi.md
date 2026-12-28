@@ -50,6 +50,16 @@ and at which commit. What this client does differently on purpose is in
 | S25 | A delete of a chat takes no condition | Our client reads the chat just before it deletes it, and asks anew where it has another name or something has happened in it. What is said between that read and the delete goes unseen. The service refuses it only while an answer holds the chat | Take what the person was shown with the delete, as its `active_at`, and refuse with 409 when it isn't so any more, as a context's delete does with its count | Read in our own code, `mikoshi-state/src/service.rs`, `change`; not tried, 2026-12-28 |
 | S26 | On the routes of S24 and on `GET /api/items/{id}/ingest`, only the `detail` of a 404 tells "that chat is gone" from "this service has no such route" | A service without a route answers 404 with an `instance` and no `detail`. Our client tells an older service by that. If the detail were left out of one of these answers, a person would be told that the server is too old where a chat or an item was deleted | Keep a `detail` on every 404 that these routes give, and say in the API's description that clients go by it. Nobody should take it out | Read in the service at 0f778cb and in `Error::Lacks` of `mikoshi-domain`, 2026-12-28 |
 
+### What our client rests on
+
+Not faults: what the service does today, and what would go wrong in the client if that changed. Read at `0f778cb`.
+
+| # | What | Where | What rests on it |
+|---|---|---|---|
+| R1 | No line leaves a conversation: its turns are only added to, and none is shortened, summed up or taken out while its session is there | `domain/chat/statements/append_turn.sql`, `data/migrations/0016_chat_turn.up.sql:4`; a decided call keeps its line, as `decide_interaction.sql` writes to `chat_interaction` alone | Nothing moves beneath a press on Approve or Deny. Were lines taken out, for instance to sum up a long chat, the calls beneath would move up in a short one, and the client would have to keep that room |
+| R2 | No answer starts in a session while a call of it waits | `domain/chat/statements/take_lease.sql:15` | Nothing but a decision adds a turn over a call that waits |
+| R3 | A turn's text is what was streamed of it, letter for letter | `domain/chat/answer.go:503` | The client tells by it whether the turn that it reads is the one whose words were cut off here, and shows them once |
+
 ## The web client
 
 | # | What | Why it matters | Proposed | Known by |
