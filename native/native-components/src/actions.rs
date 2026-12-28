@@ -34,6 +34,14 @@ pub struct Action<I> {
     pub destroys: bool,
 }
 
+impl<I: Hash> Action<I> {
+    /// What tells it from the others in the menu. One that does another thing by now, and says so, is another there: a press on
+    /// a word does what that word said.
+    pub fn in_menu(&self) -> NodeId {
+        node_id(&(&self.id, &self.name))
+    }
+}
+
 /// The actions on one thing as they show in a room.
 ///
 /// What gives way, in this order: the words of all but the main one, which is the first; the last actions, which go into a menu
@@ -235,9 +243,9 @@ struct Rows {
 }
 
 impl Rows {
-    fn new<I>(theme: &Theme, opened: &Opened<'_, I>, all: &[Action<I>]) -> Self {
+    fn new<I: Hash>(theme: &Theme, opened: &Opened<'_, I>, all: &[Action<I>]) -> Self {
         let icon = |offer: &Offer| {
-            let own = all.iter().find(|it| it.name == offer.option.name);
+            let own = all.iter().find(|it| it.in_menu() == offer.option.id());
             own.map(|it| (it.icon, it.destroys))
         };
         Self {
