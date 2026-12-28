@@ -6,7 +6,7 @@ use mikoshi_domain::signals::Job;
 
 use super::{AGAIN, Control, InView, path_label};
 use crate::command::{Change, Command, Refusal, Task};
-use crate::kit::controls::{Key, Kind, OwnKey, SelectOption, Short, node_id};
+use crate::kit::controls::{Key, Kind, SelectOption, Short, node_id};
 use crate::location::Location;
 use crate::request::Names;
 use crate::signals::{NO_JOB, SignalsView};
@@ -212,7 +212,7 @@ impl State {
                     (sizes.len().checked_sub(1), [Key::Right, Key::Down]),
                 ];
                 let ends = ends.into_iter().filter(|(end, _)| *end == chosen);
-                let stops = ends.flat_map(|(_, keys)| keys.map(|key| (key, OwnKey::Is(key))));
+                let stops = ends.flat_map(|(_, keys)| keys.map(|key| (key, None)));
                 Control {
                     label: "Page Size".to_owned(),
                     kind: Kind::Choice {

@@ -12,7 +12,7 @@ use crate::drafts::{Draft, Event, Held, Unsent, UnsentId};
 use crate::focus::{Focus, InView};
 use crate::kit::notices::Notice;
 use crate::location::Location;
-use crate::removal::Unsent as Fate;
+use crate::removal::{Target, Unsent as Fate};
 use crate::request::Trouble;
 use crate::view::{SessionView, View};
 
@@ -67,8 +67,17 @@ impl State {
         }
     }
 
-    /// What deleting a context does to the messages that were written in a chat and not sent.
-    pub(super) fn unsent_in(&self, gone: ContextId) -> Fate {
+    /// What deleting something does to the messages that were written in a chat and not sent.
+    pub(super) fn unsent_with(&self, target: Target) -> Fate {
+        match target {
+            Target::Context(id) => self.unsent_in(id),
+            Target::Item(_) => Fate::Stays,
+            Target::Chat(_, session) if self.drafts.holds(session) => Fate::Kept,
+            Target::Chat(..) => Fate::Stays,
+        }
+    }
+
+    fn unsent_in(&self, gone: ContextId) -> Fate {
         let path = self.path.shown().map_or(&[][..], Path::contexts);
         let on_path = |id| path.iter().position(|it| it.id() == id);
         let of = |at: ContextId| {
@@ -217,7 +226,7 @@ impl State {
         if !self.drafts.tells_of_homeless(session) {
             return;
         }
-        let Some(context) = self.chat(session).map(|chat| chat.context) else {
+        let Some(context) = self.drafts.home_of(session) else {
             return;
         };
         let to = Location::Session {

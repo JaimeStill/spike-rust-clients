@@ -48,6 +48,7 @@ impl State {
                 item: *item,
             },
             Change::SaveSession(context, session, _)
+            | Change::DeleteSession(context, session)
             | Change::SaveAnswer {
                 context, session, ..
             } => Location::Session {
@@ -116,7 +117,7 @@ impl State {
         // The way down to what is gone, where that is the selected one or above it.
         let on_path = match gone {
             Target::Context(gone) => self.names_on_path(gone),
-            Target::Item(_) => None,
+            Target::Item(_) | Target::Chat(..) => None,
         };
         let Some(dialog) = self.dialog_mut() else {
             return;
@@ -268,7 +269,7 @@ impl State {
             _ => Target::of(change)?,
         };
         if let Some(removal) = self.removal().filter(|it| it.target() == target) {
-            return Some(removal.name());
+            return removal.own_name();
         }
         match (target, &self.view) {
             (Target::Context(id), _) => {
@@ -279,6 +280,9 @@ impl State {
                 view.detail.shown().map(|detail| detail.item.name.clone())
             }
             (Target::Item(_), _) => None,
+            (Target::Chat(context, session), _) => {
+                self.known_session(context, session)?.name.clone()
+            }
         }
     }
 
@@ -292,6 +296,7 @@ impl State {
         match target {
             Target::Context(context) => self.context_deleted(context, was_in),
             Target::Item(item) => self.item_deleted(item),
+            Target::Chat(context, session) => self.chat_deleted(context, session),
         }
     }
 }

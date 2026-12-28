@@ -149,6 +149,7 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         ["?", "Help"],
         ["S", "Settings"],
         [UNDO, "Undo a rename or a move"],
+        ["H or J or K or L", "Left, down, up, right"],
     ];
     let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
     let heard = window.app().app.state().shortcuts();
@@ -160,7 +161,10 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         it if it.is_uppercase() => format!("Shift+{it}"),
         it => it.to_uppercase().to_string(),
     });
-    let letters = listed[1..].iter().flat_map(|it| it[0].split(" or "));
+    let [own @ .., _] = &listed[1..] else {
+        unreachable!("it was compared");
+    };
+    let letters = own.iter().flat_map(|it| it[0].split(" or "));
     let letters = letters.filter(|it| ![BACK, FORWARD, HOME, UNDO].contains(it));
     assert!(keys.eq(letters));
     // Turned off, they are listed still, each with the word that says so, drawn too.
@@ -184,10 +188,11 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
             "F, off",
             "?, off",
             "S, off",
-            UNDO
+            UNDO,
+            "H, off or J, off or K, off or L, off",
         ]
     );
-    assert_eq!(drawn(&window, "off"), 10);
+    assert_eq!(drawn(&window, "off"), 14);
     support::whole(&window, &Id::Region(Region::Note));
 }
 
