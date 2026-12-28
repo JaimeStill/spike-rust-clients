@@ -1,5 +1,7 @@
-"""pr.sh says when a branch can't merge with main: `ready` marks nothing then, and a push warns. GitHub is a stand-in."""
+"""pr.sh says when a branch can't merge with main: `ready` marks nothing then, and a push warns. `ready` says when main's own
+run failed, and marks all the same. GitHub is a stand-in, but for what gh does with `-q`, which jq does here."""
 
+import json
 import os
 import subprocess
 import tempfile
@@ -8,9 +10,11 @@ from pathlib import Path
 
 ASKED = Path(__file__).resolve().parents[2] / ".agent/scripts/pr.sh"
 # Notes what it is asked, and answers what pr.sh reads.
-GH = """#!/usr/bin/env bash
+GH = r"""#!/usr/bin/env bash
 echo "$*" >>"$SAID"
 case "$*" in
+  "run list"*) [ -f "$RUNS" ] || exit 1; jq -r "${*: -1}" "$RUNS" ;;
+  "run view"*) jq -r --arg id "$3" ".[] | select(.databaseId == (\$id | tonumber)) | ${*: -1}" "$RUNS" ;;
   *nameWithOwner*) echo one/two ;;
   *"--json number"*) echo 7 ;;
   *rules/branches*) echo '["reviewed"]' ;;
@@ -31,7 +35,8 @@ class Pr(unittest.TestCase):
         (self.top / "gh").write_text(GH)
         (self.top / "gh").chmod(0o755)
         self.env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-        self.env |= {"PATH": f"{self.top}:{os.environ['PATH']}", "SAID": str(self.said), "GIT_CONFIG_GLOBAL": "/dev/null",
+        self.env |= {"PATH": f"{self.top}:{os.environ['PATH']}", "SAID": str(self.said), "RUNS": str(self.top / "runs"),
+                     "GIT_CONFIG_GLOBAL": "/dev/null",
                      "GIT_CONFIG_SYSTEM": "/dev/null"}
         for who in ("AUTHOR", "COMMITTER"):
             self.env |= {f"GIT_{who}_NAME": "a", f"GIT_{who}_EMAIL": "a@example.test"}
@@ -93,6 +98,48 @@ class Pr(unittest.TestCase):
         self.assertIn("main couldn't be fetched", told)
         for marks in ("statuses", "pr ready", "pr merge"):
             self.assertNotIn(marks, asked)
+
+    def ready(self, *runs):
+        """What `ready` says when main's completed runs, the newest first, are these: a conclusion, and each job's."""
+        said = [{"databaseId": at, "conclusion": conclusion, "headSha": f"{at}" * 40, "url": f"https://example.test/run/{at}",
+                 "jobs": [{"name": name, "conclusion": how, "url": f"https://example.test/run/{at}/{name}"}
+                          for name, how in jobs.items()]} for at, (conclusion, jobs) in enumerate(runs, 1)]
+        (self.top / "runs").write_text(json.dumps(said))
+        return self.marked()
+
+    def marked(self):
+        self.git("push", "-q", "origin", "slice")
+        code, told, asked = self.pr("ready", self.git("rev-parse", "HEAD"))
+        self.assertEqual(code, 0, told)
+        for marks in ("statuses", "pr ready", "pr merge"):
+            self.assertIn(marks, asked)
+        if "run list" in asked:
+            self.assertLess(asked.index("run list"), asked.index("statuses"))
+            self.assertIn("--branch main --event push --workflow ci --status completed", asked)
+        return told
+
+    def test_ready_names_the_job_that_failed_on_main_and_marks_all_the_same(self):
+        told = self.ready(("cancelled", {}), ("cancelled", {}), ("failure", {"test": "success", "stress (mikoshi)": "failure"}),
+                          ("success", {"test": "success"}))
+        self.assertIn("MAIN IS RED: its newest finished run, at 33333333, failed", told)
+        self.assertIn("pr:   stress (mikoshi) (failure): https://example.test/run/3/stress (mikoshi)\n", told)
+        self.assertNotIn("run/3/test", told)
+
+    def test_ready_is_silent_when_main_s_newest_finished_run_passed(self):
+        self.assertEqual(self.ready(("cancelled", {}), ("success", {"test": "success"}), ("failure", {"test": "failure"})), "")
+
+    def test_a_run_that_ran_out_of_its_time_failed(self):
+        told = self.ready(("cancelled", {"test": "success", "stress": "cancelled"}), ("success", {"test": "success"}))
+        self.assertIn("pr:   stress (cancelled): https://example.test/run/1/stress\n", told)
+
+    def test_a_run_that_failed_before_any_job_failed(self):
+        told = self.ready(("startup_failure", {}), ("success", {"test": "success"}))
+        self.assertIn("pr:   the run itself (startup_failure): https://example.test/run/1\n", told)
+
+    def test_ready_says_when_it_does_not_know_how_main_is(self):
+        self.assertIn("isn't known", self.ready(("cancelled", {})))
+        (self.top / "runs").unlink()
+        self.assertIn("isn't known", self.marked())
 
     def test_a_push_warns_of_a_conflict_and_is_made(self):
         self.write("told", "ours")

@@ -3,6 +3,7 @@
 #[macro_use]
 mod reading;
 mod adrift;
+mod anew;
 mod arriving;
 mod away;
 mod buttons;
@@ -49,5 +50,6 @@ mod touch;
 mod tree;
 mod under;
 mod unplaced;
+mod waiting;
 mod waterfall;
 mod whole;
