@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, TOUR, problem};
@@ -112,7 +113,11 @@ impl Counted {
             Disk::none(service.client()),
             Arc::new(runtime()),
             start,
-            Options::default(),
+            // A look at what became of a change isn't put off here.
+            Options {
+                calm: Duration::ZERO,
+                ..Options::default()
+            },
             move || _ = woke.send(()),
         );
         let waits = app.state().waits_for();
