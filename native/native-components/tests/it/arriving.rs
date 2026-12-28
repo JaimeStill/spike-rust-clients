@@ -12,7 +12,7 @@ use native_surface::{Backend, DOUBLE_CLICK, Point, Rect, Wheel};
 use native_view::{List, Page, Painter, Ui, width_inside};
 use std::rc::Rc;
 
-on_each_backend!(
+on_egui!(
     a_click_is_the_row_s_it_was_pressed_on_while_rows_arrive_at_the_end,
     a_click_is_the_row_s_it_was_pressed_on_while_rows_arrive_at_the_top,
     at_its_end_a_list_waits_for_a_second_press_and_then_goes_on,

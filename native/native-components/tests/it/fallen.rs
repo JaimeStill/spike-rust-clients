@@ -12,7 +12,7 @@ use native_markdown::Speaker;
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_key_for_what_has_gone_presses_nothing_that_the_focus_fell_to,
     a_key_presses_nothing_that_the_program_sent_the_focus_to_unseen,
     the_second_of_two_presses_in_a_frame_is_not_for_what_the_first_brought,

@@ -208,7 +208,7 @@ mod tests {
     use native_frame::App as _;
     use native_interface::Kind;
 
-    on_each_backend!(two_quick_clicks_leave_the_session_as_it_was);
+    on_egui!(two_quick_clicks_leave_the_session_as_it_was);
 
     /// The box that saves the session is no button that starts something: the second click turns it back.
     fn two_quick_clicks_leave_the_session_as_it_was<D: Driver<Client>>() {

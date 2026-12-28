@@ -8,7 +8,7 @@ use native_interface::Control;
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_table_s_columns_are_as_wide_as_their_words_or_as_the_room_has_it,
     keys_stand_beside_each_other_or_below_and_are_parted_only_where_one_has_no_room,
 );

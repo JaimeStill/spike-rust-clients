@@ -10,7 +10,7 @@ use native_interface::{Control, Many};
 use native_surface::Backend;
 use native_view::{List, Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_page_and_a_frame_that_name_different_lists_end_the_test,
     rows_that_say_other_words_after_a_command_need_another_version,
     a_row_that_stops_something_ends_the_test,

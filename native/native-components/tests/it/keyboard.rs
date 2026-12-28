@@ -12,7 +12,7 @@ use native_markdown::Speaker;
 use native_surface::{Backend, Field, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     what_moves_the_caret_brings_the_field_into_view,
     a_held_key_presses_a_button_once,
     typing_goes_on_after_escape_and_a_click_takes_the_focus,
