@@ -75,7 +75,8 @@ fn chats(world: &World) -> Vec<(&'static str, State)> {
         &mut decided,
         [
             choose(main, Choice::Approve),
-            choose(other, Choice::Deny),
+            choose(other, Choice::Always(true)),
+            Command::AddNote(noted),
             Command::Write(Field::Note(noted), "no".into()),
         ],
     );

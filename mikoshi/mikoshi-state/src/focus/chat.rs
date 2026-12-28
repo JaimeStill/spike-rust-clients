@@ -22,7 +22,11 @@ use native_core::page::At;
 const MORE: &str = "More sessions";
 const READING: &str = "More sessions are being read.";
 /// What the note on a call that is denied is called.
-pub const NOTE: &str = "Note to the model (optional)";
+pub const NOTE: &str = "Reason, for the assistant to read if you deny";
+/// What has room made for one.
+pub const ADD_NOTE: &str = "Add a reason";
+/// What the button that decides a call says more than its word, where that is only kept until the others are decided too.
+pub const KEPT: &str = "this one";
 
 impl Unsent {
     /// What can be done with it, and by which words, but for [putting it back](Act::PutBack). A discarded one has them still,
@@ -161,14 +165,17 @@ impl State {
             let asks = chat.asks(view.agent).into_iter();
             let asks = asks.filter(|ask| chat.takes_choices(ask));
             for call in asks.filter_map(|ask| chat.number(ask)) {
+                // What belongs to a decision comes before it, since that ends the matter.
                 controls.extend([
-                    InView::Verdict(call),
                     InView::Always(call),
+                    InView::AddNote(call),
                     InView::Note(call),
+                    InView::Approve(call),
+                    InView::Deny(call),
                 ]);
             }
         }
-        controls.extend([InView::Undecided, InView::Decide]);
+        controls.push(InView::Undecided);
         controls.extend(self.unsent_controls());
         controls.extend([InView::Message, InView::Send, InView::Stop]);
         controls
@@ -222,7 +229,11 @@ impl State {
                 let (context, item) = (worker.target, worker.item?);
                 self.link("Saved analysis", Location::Item { context, item })
             }
-            InView::Verdict(call) | InView::Always(call) | InView::Note(call) => {
+            InView::Always(call)
+            | InView::AddNote(call)
+            | InView::Note(call)
+            | InView::Approve(call)
+            | InView::Deny(call) => {
                 let ask = chat.ask_of(view.agent, *call)?;
                 self.decision_control(chat, ask, control)?
             }
@@ -234,18 +245,6 @@ impl State {
                     format!("{name} still waits for your choices"),
                     self.side(view.session, agent),
                 )
-            }
-            InView::Decide => {
-                thread.asks().next()?;
-                // Where nothing can be sent, whatever is chosen, there is nothing to press: a choice that is in force again
-                // once the other call of its name has gone shows before a press can begin on what sends it.
-                if !chat.takes_all_choices() {
-                    return None;
-                }
-                Control {
-                    label: "Send decisions".to_owned(),
-                    kind: Kind::Button(self.decide_offer(chat)),
-                }
             }
             InView::Stop => Control {
                 label: "Stop".to_owned(),
@@ -307,31 +306,37 @@ impl State {
     }
 
     fn decision_control(&self, chat: &Chat, ask: &Pending, control: &InView) -> Option<Control> {
-        let chosen = chat.chosen(chat.number(ask)?);
-        let choose = |choice| self.offer(Command::Choose(chat.id(), ask.clone(), choice));
-        let name = marked_strictly(&ask.call.name);
+        let call = chat.number(ask)?;
+        let chosen = chat.chosen(call);
         Some(match control {
-            InView::Verdict(_) => Control {
-                label: format!("Decision on {name}"),
-                kind: Kind::Choice {
-                    keys: Vec::new(),
-                    chosen: chosen.approves.map(|approves| usize::from(!approves)),
-                    options: vec![
-                        ("Approve".to_owned(), choose(Choice::Approve)),
-                        ("Deny".to_owned(), choose(Choice::Deny)),
-                    ],
-                },
-            },
+            InView::Approve(_) | InView::Deny(_) => {
+                let approves = matches!(control, InView::Approve(_));
+                let word = if approves { "Approve" } else { "Deny" };
+                let sends = chat.sends_all(ask);
+                Control {
+                    label: if sends {
+                        word.to_owned()
+                    } else {
+                        format!("{word} {KEPT}")
+                    },
+                    kind: Kind::Button(self.decides(chat.id(), ask, approves)),
+                }
+            }
             // Where that rule goes, and whether it decides there, `State::allows` says.
-            InView::Always(_) if chosen.approves == Some(true) => Control {
+            InView::Always(_) => Control {
                 label: self.always_label(ask),
                 kind: Kind::Check {
                     checked: chosen.always,
-                    toggle: choose(Choice::Always(!chosen.always)),
+                    toggle: self.offer(Command::Choose(
+                        chat.id(),
+                        ask.clone(),
+                        Choice::Always(!chosen.always),
+                    )),
                 },
             },
-            // Nothing is sent from it: what is written here is one part of what goes out together.
-            InView::Note(_) if chosen.approves == Some(false) => Control {
+            InView::AddNote(_) if !chosen.has_note => self.button(ADD_NOTE, Command::AddNote(call)),
+            // Nothing is sent from it: what is written here goes with a denial.
+            InView::Note(_) if chosen.has_note => Control {
                 label: NOTE.to_owned(),
                 kind: Kind::Lines,
             },
@@ -339,9 +344,21 @@ impl State {
         })
     }
 
-    fn decide_offer(&self, chat: &Chat) -> Offer {
-        let decided = chat.decisions()?;
-        self.offer(Command::Decide(chat.id(), decided))
+    /// What deciding on a call does: it sends that with what was chosen on the others, or keeps it until they are decided.
+    pub fn decides(&self, session: SessionId, ask: &Pending, approves: bool) -> Offer {
+        let chat = self.chat(session).ok_or(Refusal::NotThere)?;
+        let choice = if approves {
+            Choice::Approve
+        } else {
+            Choice::Deny
+        };
+        let command = if chat.sends_all(ask) {
+            let all = chat.decisions_with(Some((ask, approves)))?;
+            Command::Decide(chat.id(), ask.clone(), approves, all)
+        } else {
+            Command::Choose(chat.id(), ask.clone(), choice)
+        };
+        self.offer(command)
     }
 
     fn composer_control(&self, control: &InView) -> Option<Control> {

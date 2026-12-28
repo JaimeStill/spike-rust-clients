@@ -12,7 +12,7 @@ use mikoshi_domain::id::{ContextId, InteractionId, SessionId, SubagentId};
 
 use crate::agents::{self, AgentName};
 use crate::command::{Choice, Refusal};
-use crate::decisions::{Adds, Choices, Chosen};
+use crate::decisions::{Adds, Again, Choices, Chosen};
 use crate::handed::shown;
 use crate::kit::load::Load;
 use crate::kit::turns::Turns;
@@ -60,6 +60,7 @@ pub struct Chat {
 /// Decisions that a person sent, which wait for the calls to be read again.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ToSend {
+    /// All of them.
     pub decided: Vec<Decided>,
     /// Whose each call was as they pressed.
     pub makers: Makers,
@@ -291,10 +292,34 @@ impl Chat {
         ask.filter(|it| side(thread, it) == agent)
     }
 
+    /// Whether deciding this one sends them all: it is the last that is still open, or the one whose press sent them.
+    pub fn sends_all(&self, ask: &Pending) -> bool {
+        let is_open = self.choices.of(ask).approves.is_none();
+        (is_open || self.choices.sent_all(ask)) && self.decisions_with(Some((ask, false))).is_ok()
+    }
+
+    /// How many calls wait, whoever's they are.
+    pub fn count_waiting(&self) -> usize {
+        self.thread.shown().map_or(0, |it| it.asks().count())
+    }
+
+    /// Drops decisions that wait to go, as the person changes one of them: the one whose press sent them is asked again.
+    pub(crate) fn take_back(&mut self) {
+        if self.to_send.take().is_some() {
+            self.choices.ask_again(Some(Again::Changed));
+        }
+    }
+
     pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice, adds: Option<Adds>) {
         let own = self.waits_with(ask.id).filter(|it| *it == ask);
         if own.is_some_and(|it| self.takes_choices(it)) {
             self.choices.choose(ask, choice, adds);
+        }
+    }
+
+    pub(crate) fn open_note(&mut self, call: CallNumber) {
+        if let Some(ask) = self.numbered(call).cloned() {
+            self.choices.open_note(&ask);
         }
     }
 
@@ -316,14 +341,21 @@ impl Chat {
     /// The decisions on every call that waits, or how many are still to be made. One that [takes no
     /// choice](Self::takes_choices) has none, also where a person chose on it before the other of its name came.
     pub fn decisions(&self) -> Result<Vec<Decided>, Refusal> {
+        self.decisions_with(None)
+    }
+
+    /// The same as they are once the person has chosen this too: whether one of the calls may run.
+    pub(crate) fn decisions_with(
+        &self,
+        too: Option<(&Pending, bool)>,
+    ) -> Result<Vec<Decided>, Refusal> {
         let thread = self.read()?;
         if let Some(unreadable) = thread.unreadable_asks().next() {
             return Err(Refusal::Unfinished(unreadable.to_string()));
         }
         let total = thread.asks().count();
-        let decided = self
-            .choices
-            .decided(thread.asks().filter(|it| self.takes_choices(it)));
+        let asks = thread.asks().filter(|it| self.takes_choices(it));
+        let decided = self.choices.decided(asks, too);
         match (decided.len(), total) {
             (_, 0) => Err(Refusal::NotThere),
             (chosen, total) if chosen < total => {

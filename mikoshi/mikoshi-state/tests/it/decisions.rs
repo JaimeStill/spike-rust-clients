@@ -21,15 +21,40 @@ use mikoshi_fixture::chat::{asked, called, launched, numbered, pending, returned
 use mikoshi_state::always::{Called, Reach};
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Choice, Command, Field, NoticeKey, Refusal, Task};
-use mikoshi_state::decisions::Chosen;
+use mikoshi_state::decisions::{Again, Chosen};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
+use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::{Answer, Calls, Heard, Listen, Request, Source, Trouble, Wait};
 use mikoshi_state::state::{Start, State};
 
-fn approve(call: InteractionId) -> Command {
-    Command::Choose(waiting(), ask_of(call), Choice::Approve)
+/// What a press on Approve, or on Deny, does on a call as it waits now.
+fn press(state: &State, call: InteractionId, approves: bool) -> Result<Command, Refusal> {
+    state.decides(waiting(), &now(state, call), approves)
+}
+
+/// Decides on it.
+fn decide(state: &mut State, call: InteractionId, approves: bool) {
+    let press = press(state, call, approves).unwrap();
+    run(state, [press]);
+}
+
+/// Approves the main agent's call, and says what approving the sub-agent's does then: it sends both.
+fn last(state: &mut State) -> Command {
+    let [main, side] = calls();
+    decide(state, main, true);
+    let last = press(state, side, true).unwrap();
+    assert!(matches!(last, Command::Decide(..)), "{last:?}");
+    last
+}
+
+/// The decisions that a press sends.
+fn all_of(press: &Command) -> Vec<Decided> {
+    match press {
+        Command::Decide(.., all) => all.clone(),
+        other => panic!("{other:?}"),
+    }
 }
 
 /// A call as it waits now.
@@ -39,14 +64,16 @@ fn now(state: &State, call: InteractionId) -> Pending {
 }
 
 /// Both calls are approved, and that is sent.
-fn sent(world: &World) -> (State, Vec<Decided>) {
+fn sent(world: &World) -> (State, Command) {
     let mut state = world.open(&chat_path(waiting()));
-    run(&mut state, calls().map(approve));
-    let decided = state.shown_chat().unwrap().decisions().unwrap();
-    world.run(&mut state, Command::Decide(waiting(), decided.clone()));
+    let send = last(&mut state);
+    world.run(&mut state, send.clone());
     state.told();
-    (state, decided)
+    (state, send)
 }
+
+/// Both were approved and not taken: the one whose press sent them is asked again.
+const ASKED_AGAIN: [Option<bool>; 2] = [Some(true), None];
 
 fn chosen(state: &State, call: InteractionId) -> Chosen {
     let chat = state.shown_chat().unwrap();
@@ -63,19 +90,21 @@ fn decisions_go_out_together_once_every_call_is_chosen() {
     let world = World::new();
     let mut state = world.open(&chat_path(waiting()));
     let [main, side] = calls();
-    let decide = Focus::View(InView::Decide);
-    let offer = |state: &State| state.place(&decide).kind.click().cloned().unwrap();
-    let some = |text: &str| Err(Refusal::Unfinished(text.to_owned()));
-    assert_eq!(offer(&state), some("0 of 2 chosen"));
+    let at = |call: fn(CallNumber) -> InView, state: &State, of| {
+        let control = state.control(&Focus::View(call(number(state, of))));
+        control.unwrap()
+    };
+    let label = |state: &State, of| at(InView::Approve, state, of).label;
     let choose = |call, choice| Command::Choose(waiting(), ask_of(call), choice);
-    run(
-        &mut state,
-        [
-            choose(main, Choice::Approve),
-            choose(main, Choice::Always(true)),
-        ],
-    );
-    assert_eq!(offer(&state), some("1 of 2 chosen"));
+    // What belongs to a decision comes before it, and nothing is sent by the first of two.
+    run(&mut state, [choose(main, Choice::Always(true))]);
+    assert_eq!(label(&state, main), "Approve this one");
+    let first = at(InView::Approve, &state, main).kind.click().cloned();
+    assert_eq!(first, Some(Ok(choose(main, Choice::Approve))));
+    run(&mut state, [first.unwrap().unwrap()]);
+    let some = Refusal::Unfinished("1 of 2 chosen".to_owned());
+    assert_eq!(state.shown_chat().unwrap().decisions(), Err(some));
+    assert_eq!(posts(&state), []);
     let undecided = state.control(&Focus::View(InView::Undecided)).unwrap();
     assert_eq!(
         undecided.label,
@@ -85,17 +114,19 @@ fn decisions_go_out_together_once_every_call_is_chosen() {
         panic!("{undecided:?}");
     };
     world.run(&mut state, to);
+    assert_eq!(label(&state, side), "Approve");
     let noted = number(&state, side);
     run(
         &mut state,
         [
-            choose(side, Choice::Deny),
+            Command::AddNote(noted),
             Command::Write(Field::Note(noted), "not now".into()),
         ],
     );
-    let Ok(Command::Decide(session, decided)) = offer(&state) else {
-        panic!("{:?}", offer(&state));
-    };
+    let deny = at(InView::Deny, &state, side);
+    assert_eq!(deny.label, "Deny");
+    let last = deny.kind.click().cloned().unwrap().unwrap();
+    let decided = all_of(&last);
     let given: Vec<_> = decided
         .iter()
         .map(|it| (it.call.as_str(), it.decision.clone()))
@@ -108,9 +139,12 @@ fn decisions_go_out_together_once_every_call_is_chosen() {
             ("call-5/c1", Decision::Deny { note }),
         ]
     );
-    let half = Command::Decide(session, decided[..1].to_vec());
+    let half = Command::Decide(waiting(), ask_of(side), false, decided[..1].to_vec());
     assert_eq!(state.check(&half), Err(Refusal::ChoicesChanged));
-    world.run(&mut state, Command::Decide(session, decided.clone()));
+    // Whoever pressed to keep a choice sends nothing by it, though it is the last by now.
+    let kept = choose(side, Choice::Deny);
+    assert_eq!(state.check(&kept), Err(Refusal::ChoicesChanged));
+    world.run(&mut state, last);
     assert_eq!(
         state.check(&choose(main, Choice::Deny)),
         Err(Refusal::Sending)
@@ -128,11 +162,11 @@ fn a_call_is_decided_on_at_the_side_of_the_agent_that_made_it() {
     let world = World::new();
     let mut state = world.open(&chat_path(waiting()));
     let offered = |state: &State| {
-        let on = |call| Focus::View(InView::Verdict(call));
+        let on = |call| Focus::View(InView::Approve(call));
         calls().map(|call| state.control(&on(number(state, call))).is_some())
     };
     assert_eq!(offered(&state), [true, false]);
-    run(&mut state, [approve(calls()[0])]);
+    decide(&mut state, calls()[0], true);
     let to_side = state.control(&Focus::View(InView::Undecided)).unwrap();
     world.run(&mut state, to_side.kind.click().cloned().unwrap().unwrap());
     assert_eq!(offered(&state), [false, true]);
@@ -147,26 +181,39 @@ fn an_approval_is_for_one_call_until_the_person_says_always() {
     let deny = || Decision::Deny {
         note: String::new(),
     };
-    run(
-        &mut state,
-        [Command::Choose(waiting(), ask_of(side), Choice::Approve)],
-    );
-    for (choice, expected) in [
-        (Choice::Approve, approve(false)),
-        (Choice::Always(true), approve(true)),
-        (Choice::Always(false), approve(false)),
-        (Choice::Always(true), approve(true)),
-        (Choice::Deny, deny()),
-        (Choice::Approve, approve(false)),
+    decide(&mut state, side, true);
+    // What the press on Approve, or on Deny, sends then.
+    for (always, approves, expected) in [
+        (None, true, approve(false)),
+        (Some(true), true, approve(true)),
+        (Some(false), true, approve(false)),
+        (Some(true), false, deny()),
+        (None, true, approve(true)),
     ] {
         run(
             &mut state,
-            [Command::Choose(waiting(), ask_of(main), choice)],
+            always.map(|it| Command::Choose(waiting(), ask_of(main), Choice::Always(it))),
         );
-        let decided = state.shown_chat().unwrap().decisions().unwrap();
-        let decided: Vec<_> = decided.into_iter().map(|it| it.decision).collect();
-        assert_eq!(decided, [expected, approve(false)], "{choice:?}");
+        let sent = all_of(&press(&state, main, approves).unwrap());
+        let sent: Vec<_> = sent.into_iter().map(|it| it.decision).collect();
+        assert_eq!(sent, [expected, approve(false)], "{always:?}, {approves}");
     }
+}
+
+/// A denial takes always back, so an approval after it is for one call again.
+#[test]
+fn a_denial_takes_always_back() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(waiting()));
+    let [main, _] = calls();
+    let always = Command::Choose(waiting(), ask_of(main), Choice::Always(true));
+    run(&mut state, [always]);
+    for approves in [true, false, true] {
+        decide(&mut state, main, approves);
+        let now = chosen(&state, main);
+        assert_eq!(now.approves, Some(approves));
+    }
+    assert!(!chosen(&state, main).always);
 }
 
 /// What approving a call for always adds, in words.
@@ -185,7 +232,6 @@ fn an_approval_for_always_says_which_rule_it_adds_and_where_before_it_can_be_pre
     state.settle_with(|it| world.answer(it).filter(|_| !is_rules(it)));
     let [main, side] = calls();
     let always = Command::Choose(waiting(), ask_of(main), Choice::Always(true));
-    run(&mut state, [approve(main), approve(side)]);
     let reading = "Reading which rule that adds\u{2026}";
     assert_eq!(adds(&state, main), reading);
     assert_eq!(
@@ -221,9 +267,7 @@ fn an_approval_for_always_says_which_rule_it_adds_and_where_before_it_can_be_pre
         world.keeps(waiting(), |held| {
             held.pending[0] = pending(&numbered(31), "call-6", "start_subagent", &arguments);
         });
-        let mut state = world.open(&chat_path(waiting()));
-        let approves = Command::Choose(waiting(), now(&state, main), Choice::Approve);
-        run(&mut state, [approves]);
+        let state = world.open(&chat_path(waiting()));
         let rule = format!("Always allow \u{201c}start_subagent when target is {said}\u{201d}");
         assert_eq!(label(&state, main), rule);
     }
@@ -267,10 +311,9 @@ fn nothing_is_allowed_for_always_where_nobody_can_say_what_that_adds() {
     let [main, side] = calls();
     let id = numbered(31);
     let refused = |world: &World, said: &str| {
-        let mut state = world.open(&chat_path(waiting()));
+        let state = world.open(&chat_path(waiting()));
         let ask = now(&state, main);
         let choose = |choice| Command::Choose(waiting(), ask.clone(), choice);
-        run(&mut state, [choose(Choice::Approve)]);
         assert_eq!(adds(&state, main), said);
         let always = choose(Choice::Always(true));
         let why = Err(Refusal::Unfinished(said.to_owned()));
@@ -375,12 +418,16 @@ fn the_rules_are_read_again_as_an_approval_for_always_adds_one() {
 fn decisions_on_other_calls_than_those_that_wait_are_refused() {
     let world = World::new();
     let mut state = world.open(&chat_path(waiting()));
-    let choose = |call| Command::Choose(waiting(), ask_of(call), Choice::Approve);
-    run(&mut state, calls().map(choose));
-    let all = state.shown_chat().unwrap().decisions().unwrap();
+    let last = last(&mut state);
+    let all = all_of(&last);
     let check = |state: &State, decided: &[&Decided]| {
         let decided = decided.iter().copied().cloned().collect();
-        state.check(&Command::Decide(waiting(), decided))
+        state.check(&Command::Decide(
+            waiting(),
+            ask_of(calls()[1]),
+            true,
+            decided,
+        ))
     };
     let [main, side] = &all[..] else {
         panic!("{all:?}");
@@ -409,10 +456,10 @@ fn decisions_on_other_calls_than_those_that_wait_are_refused() {
         assert_eq!(checked, Err(Refusal::ChoicesChanged), "{wrong:?}");
     }
     let idle = world.open(&chat_path(plain()));
-    let nothing = Command::Decide(plain(), Vec::new());
+    let nothing = Command::Decide(plain(), ask_of(calls()[1]), true, Vec::new());
     assert_eq!(idle.check(&nothing), Err(Refusal::NotThere));
     assert_eq!(check(&state, &[side, main]), Ok(()), "in any order");
-    world.run(&mut state, Command::Decide(waiting(), all.clone()));
+    world.run(&mut state, last);
     assert_eq!(check(&state, &[main, side]), Err(Refusal::Sending));
     let post = posts(&state).remove(0);
     hear(&mut state, &post, [Heard::Started]);
@@ -424,13 +471,8 @@ fn calls_that_another_client_decided_stop_asking_and_take_their_choices_along() 
     let world = World::new();
     let mut state = world.open(&chat_path(waiting()));
     let [main, side] = calls();
-    let choose = |call, choice| Command::Choose(waiting(), ask_of(call), choice);
-    run(
-        &mut state,
-        [choose(main, Choice::Approve), choose(side, Choice::Approve)],
-    );
-    let decided = state.shown_chat().unwrap().decisions().unwrap();
-    world.run(&mut state, Command::Decide(waiting(), decided));
+    let send = last(&mut state);
+    world.run(&mut state, send);
     let refused = number(&state, main);
     let post = posts(&state).remove(0);
     let conflict = Trouble::Failed(refusal(
@@ -452,13 +494,15 @@ fn calls_that_another_client_decided_stop_asking_and_take_their_choices_along() 
     world.settle(&mut state);
     let chat = state.shown_chat().unwrap();
     assert_eq!(chat.chosen(refused).approves, None);
-    assert_eq!(chat.chosen(number(&state, side)).approves, Some(true));
+    let own = chat.chosen(number(&state, side));
+    assert_eq!((own.approves, own.again), (None, Some(Again::NotSent)));
     let told = format!("{WENT}.");
     let shown = state.trouble_of_decisions(waiting()).unwrap();
     assert_eq!(shown.of_decisions(), told);
-    let gone = state.control(&Focus::View(InView::Verdict(refused)));
+    let gone = state.control(&Focus::View(InView::Approve(refused)));
     assert_eq!(gone, None);
-    assert_eq!(chat.decisions().unwrap().len(), 1);
+    let send = press(&state, side, true).unwrap();
+    assert_eq!(all_of(&send).len(), 1);
 }
 
 /// Whose a call is may be read late. That changes what the notice says where it is there, and brings none back.
@@ -548,10 +592,8 @@ fn the_next_call_that_waits_is_told_of_where_it_is_called_as_the_one_before() {
         });
         let mut state = world.open(&chat_path(waiting()));
         let first = numbered(41).parse().unwrap();
-        let approves = Command::Choose(waiting(), now(&state, first), Choice::Approve);
-        run(&mut state, [approves]);
-        let decided = state.shown_chat().unwrap().decisions().unwrap();
-        world.run(&mut state, Command::Decide(waiting(), decided));
+        let send = press(&state, first, true).unwrap();
+        world.run(&mut state, send);
         if is_dismissed {
             let key = NoticeKey::Waits(waiting());
             run(&mut state, [Command::Dismiss(key)]);
@@ -593,14 +635,11 @@ fn the_next_call_that_waits_is_told_of_where_it_is_called_as_the_one_before() {
 fn what_is_sent_is_what_was_shown_as_it_was_chosen() {
     let world = World::new();
     let mut state = world.open(&chat_path(waiting()));
-    let [main, side] = calls();
-    run(&mut state, [approve(main), approve(side)]);
-    let before = state.shown_chat().unwrap().decisions().unwrap();
-    let deny = Command::Choose(waiting(), ask_of(main), Choice::Deny);
-    run(&mut state, [deny]);
-    let old = Command::Decide(waiting(), before);
+    let [main, _] = calls();
+    let old = last(&mut state);
+    decide(&mut state, main, false);
     assert_eq!(state.check(&old), Err(Refusal::ChoicesChanged));
-    run(&mut state, [approve(main)]);
+    decide(&mut state, main, true);
     assert_eq!(state.check(&old), Ok(()));
     // The same ask comes back as another call.
     let other = pending(&numbered(31), "call-6", "start_subagent", "{}");
@@ -612,7 +651,7 @@ fn what_is_sent_is_what_was_shown_as_it_was_chosen() {
     let waits = "2 calls wait for decisions: start_subagent (main agent), list (sub-agent \u{201c}Survey\u{201d}), \
                  in \u{201c}Hello?\u{201d}";
     assert_eq!(state.told(), [told, waits]);
-    assert_eq!(approved(&state), [None, Some(true)]);
+    assert_eq!(approved(&state), [None, None]);
     let some = Refusal::Unfinished("1 of 2 chosen".to_owned());
     assert_eq!(state.check(&old), Err(some));
     // A press on what showed before isn't on what waits now, though the ask is the same.
@@ -620,13 +659,7 @@ fn what_is_sent_is_what_was_shown_as_it_was_chosen() {
         let before = Command::Choose(waiting(), ask_of(main), choice);
         assert_eq!(state.check(&before), Err(Refusal::ChoicesChanged));
     }
-    let ask = now(&state, main);
-    run(
-        &mut state,
-        [Command::Choose(waiting(), ask, Choice::Approve)],
-    );
-    let is_same = state.shown_chat().unwrap().decisions();
-    let anew = Command::Decide(waiting(), is_same.unwrap());
+    let anew = last(&mut state);
     assert_eq!(
         anew, old,
         "by the name of the call, which is all the service takes"
@@ -696,12 +729,7 @@ fn nothing_is_sent_while_two_calls_that_wait_have_one_name() {
         keeps(&[alone]);
         let mut state = world.open(&chat_path(waiting()));
         let its = ids[usize::from(alone == &second)];
-        let ask = now(&state, its);
-        run(
-            &mut state,
-            [Command::Choose(waiting(), ask, Choice::Approve)],
-        );
-        let single = state.shown_chat().unwrap().decisions().unwrap();
+        let single = all_of(&press(&state, its, true).unwrap());
         keeps(&[&first, &second]);
         world.run(&mut state, Command::Reload);
         let [first, second] = ids.map(|id| now(&state, id));
@@ -724,8 +752,10 @@ fn nothing_is_sent_while_two_calls_that_wait_have_one_name() {
             vec![other.clone()],
             vec![one, other],
         ] {
-            let decide = Command::Decide(waiting(), sent);
-            assert_eq!(state.check(&decide), Err(why.clone()), "{decide:?}");
+            for ask in [&first, &second] {
+                let decide = Command::Decide(waiting(), ask.clone(), true, sent.clone());
+                assert_eq!(state.check(&decide), Err(why.clone()), "{decide:?}");
+            }
         }
         assert!(posts(&state).is_empty());
     }
@@ -776,8 +806,7 @@ fn a_call_that_comes_back_after_its_decision_failed_is_the_one_it_was() {
 fn calls_that_took_the_place_of_others_have_nothing_chosen_on_them() {
     let world = World::new();
     let mut state = world.open(&chat_path(waiting()));
-    run(&mut state, calls().map(approve));
-    let before = state.shown_chat().unwrap().decisions().unwrap();
+    let before = last(&mut state);
     // Named as the ones before, as the next answer's calls can be.
     world.keeps(waiting(), |held| {
         held.pending = vec![
@@ -790,15 +819,17 @@ fn calls_that_took_the_place_of_others_have_nothing_chosen_on_them() {
     assert!(state.told().contains(&told));
     let none = Refusal::Unfinished("0 of 2 chosen".to_owned());
     assert_eq!(state.shown_chat().unwrap().decisions(), Err(none.clone()));
-    assert_eq!(state.check(&Command::Decide(waiting(), before)), Err(none));
-    assert_eq!(state.check(&approve(calls()[0])), Err(Refusal::NotThere));
+    let on = Command::Choose(waiting(), ask_of(calls()[0]), Choice::Approve);
+    for old in [before, on] {
+        assert_eq!(state.check(&old), Err(Refusal::NotThere));
+    }
 }
 
 #[test]
 fn decisions_with_no_answer_are_in_doubt_until_the_session_says_and_are_not_sent_again() {
     for is_taken in [false, true] {
         let world = World::new();
-        let (mut state, decided) = sent(&world);
+        let (mut state, again) = sent(&world);
         let post = posts(&state).remove(0);
         hear(
             &mut state,
@@ -813,9 +844,10 @@ fn decisions_with_no_answer_are_in_doubt_until_the_session_says_and_are_not_sent
         let shown = state.trouble_of_decisions(waiting()).unwrap();
         assert!(shown.of_decisions().starts_with(doubt));
         assert_eq!(posts(&state), []);
-        let again = Command::Decide(waiting(), decided.clone());
         assert_eq!(state.check(&again), Err(Refusal::Undecided));
-        assert_eq!(state.check(&approve(calls()[0])), Err(Refusal::Undecided));
+        for call in calls() {
+            assert_eq!(press(&state, call, true), Err(Refusal::Undecided));
+        }
         // One read can come before the service has noticed: it says nothing yet.
         let read = |it: &Request| matches!(it, Request::Session(..));
         let first = state.waits_for().into_iter().find(|it| read(&it.request));
@@ -840,7 +872,7 @@ fn decisions_with_no_answer_are_in_doubt_until_the_session_says_and_are_not_sent
                 Some(&Trouble::NotDecided)
             );
             assert_eq!(said.len(), 1, "{said:?}");
-            assert_eq!(approved(&state), [Some(true); 2], "as they were chosen");
+            assert_eq!(approved(&state), ASKED_AGAIN, "one press sends them again");
             assert_eq!(state.check(&again), Ok(()));
         }
     }
@@ -849,14 +881,13 @@ fn decisions_with_no_answer_are_in_doubt_until_the_session_says_and_are_not_sent
 #[test]
 fn a_doubt_about_decisions_stays_while_the_session_cannot_be_read() {
     let world = World::new();
-    let (mut state, decided) = sent(&world);
+    let (mut state, again) = sent(&world);
     let post = posts(&state).remove(0);
     hear(&mut state, &post, [Heard::Refused(Trouble::Died)]);
     state.settle_with(|it| match it {
         Request::Session(..) => Some(it.failed(silence())),
         _ => world.answer(it),
     });
-    let again = Command::Decide(waiting(), decided);
     let key = NoticeKey::Decided(waiting());
     assert_eq!(state.check(&again), Err(Refusal::Undecided));
     assert!(state.notices().get(&key).is_some());
@@ -898,10 +929,10 @@ fn an_approval_goes_by_no_session_that_is_old_whatever_try_is_under_way() {
     assert!(is_old(&state) && !is_offered(&state));
     let again = Focus::View(InView::Reload);
     assert_eq!(state.control(&again).unwrap().label, "Trying again\u{2026}");
-    run(&mut state, calls().map(approve));
-    let decided = state.shown_chat().unwrap().decisions().unwrap();
+    let send = last(&mut state);
+    let decided = all_of(&send);
     state.told();
-    run(&mut state, [Command::Decide(waiting(), decided.clone())]);
+    run(&mut state, [send]);
     assert_eq!(posts(&state), []);
 
     // A message takes the place of the read, which makes what shows no newer.
@@ -917,7 +948,7 @@ fn an_approval_goes_by_no_session_that_is_old_whatever_try_is_under_way() {
     assert_eq!(posts(&failed), []);
     let old = Trouble::Withheld(Refusal::CallsOld);
     assert_eq!(failed.trouble_of_decisions(waiting()), Some(&old));
-    assert_eq!(approved(&failed), [Some(true); 2], "they stay chosen");
+    assert_eq!(approved(&failed), ASKED_AGAIN, "the rest stay chosen");
 
     world.settle(&mut state);
     assert!(!is_old(&state) && !is_offered(&state));
@@ -953,8 +984,8 @@ fn choices_are_kept_until_the_service_has_them() {
         assert_eq!(told.iter().any(|it| it == said), !is_taken, "{told:?}");
         // The service keeps the calls waiting until it has them.
         world.settle(&mut state);
-        let kept = if is_taken { None } else { Some(true) };
-        assert_eq!(approved(&state), [kept; 2], "{before:?}");
+        let kept = if is_taken { [None; 2] } else { ASKED_AGAIN };
+        assert_eq!(approved(&state), kept, "{before:?}");
         let trouble = state.trouble_of_decisions(waiting());
         assert_eq!(trouble.is_some(), !is_taken);
     }
@@ -964,11 +995,14 @@ fn choices_are_kept_until_the_service_has_them() {
 fn a_note_is_kept_as_it_was_written_and_nothing_is_sent_from_it() {
     let world = World::new();
     let mut state = world.open(&chat_path(waiting()));
-    let [main, side] = calls();
+    let [main, _] = calls();
     let deny = Command::Choose(waiting(), ask_of(main), Choice::Deny);
     let noted = number(&state, main);
     let write = Command::Write(Field::Note(noted), "not\nnow".to_owned());
-    run(&mut state, [approve(side), deny, write]);
+    let at = Focus::View(InView::Note(noted));
+    assert_eq!(state.control(&at), None, "until the person asks for it");
+    run(&mut state, [Command::AddNote(noted), deny, write]);
+    assert_eq!(state.control(&Focus::View(InView::AddNote(noted))), None);
     let note = state.control(&Focus::View(InView::Note(noted))).unwrap();
     assert_eq!(note.kind, Kind::Lines);
     let elsewhere = Command::Open(Location::read(&chat_path(plain())));
@@ -979,7 +1013,10 @@ fn a_note_is_kept_as_it_was_written_and_nothing_is_sent_from_it() {
     }
     let chosen = state.shown_chat().unwrap().chosen(noted);
     assert_eq!((chosen.approves, &*chosen.note), (Some(false), "not\nnow"));
-    assert_eq!(state.shown_chat().unwrap().decisions().unwrap().len(), 2);
+    let send = all_of(&press(&state, calls()[1], true).unwrap());
+    let note = "not\nnow".to_owned();
+    assert_eq!(send[0].decision, Decision::Deny { note });
+    assert_eq!(posts(&state), []);
 }
 
 /// Nothing waits in a session that is gone, which is known once it is read.
@@ -1126,8 +1163,8 @@ fn a_tool_s_and_an_agent_s_name_hide_no_space_where_a_person_decides() {
     );
     let label = |control| state.control(&Focus::View(control)).unwrap().label;
     assert_eq!(
-        label(InView::Verdict(number(&state, main))),
-        format!("Decision on {tool}")
+        label(InView::Always(number(&state, main))),
+        format!("Always allow {tool}")
     );
     assert_eq!(
         state.always_label(&now(&state, main)),
@@ -1212,10 +1249,9 @@ fn what_was_never_sent_is_said_apart_from_what_may_have_arrived() {
             held.pending.extend_from_slice(&more[..count]);
         });
         world.run(&mut state, Command::Reload);
+        // The sub-agent's was asked again, so the last of these doesn't send them.
         for number in [51, 52].into_iter().take(count) {
-            let ask = now(&state, numbered(number).parse().unwrap());
-            let approves = Command::Choose(waiting(), ask, Choice::Approve);
-            run(&mut state, [approves]);
+            decide(&mut state, numbered(number).parse().unwrap(), true);
         }
         world.keeps(waiting(), |held| held.pending.clear());
         world.run(&mut state, Command::Reload);
@@ -1254,11 +1290,9 @@ fn calls_that_the_person_s_own_message_answered_are_said_to_be_decided_by_nobody
 fn ticked(world: &World) -> (State, Command) {
     let mut state = world.open(&chat_path(waiting()));
     let always = Command::Choose(waiting(), ask_of(calls()[1]), Choice::Always(true));
-    run(&mut state, calls().map(approve));
     run(&mut state, [always]);
+    let send = last(&mut state);
     state.told();
-    let decided = state.shown_chat().unwrap().decisions().unwrap();
-    let send = Command::Decide(waiting(), decided);
     assert_eq!(state.check(&send), Ok(()));
     (state, send)
 }
@@ -1316,11 +1350,7 @@ fn an_always_that_would_add_something_else_than_was_said_is_taken_back_and_not_s
         assert!(state.check(&send).is_err(), "{what}");
         assert_eq!(posts(&state), [], "{what}");
         let chosen = chosen(&state, calls()[1]);
-        assert_eq!(
-            (chosen.approves, chosen.always),
-            (Some(true), false),
-            "{what}"
-        );
+        assert_eq!((chosen.approves, chosen.always), (None, false), "{what}");
     }
 }
 
@@ -1330,7 +1360,6 @@ fn a_press_on_always_means_another_thing_once_it_says_something_else() {
     let world = World::new();
     let mut state = world.open(&chat_path(waiting()));
     let side = calls()[1];
-    run(&mut state, [approve(side)]);
     let always = Command::Choose(waiting(), ask_of(side), Choice::Always(true));
     let call = number(&state, side);
     let at = Focus::View(InView::Always(call));
@@ -1441,8 +1470,8 @@ fn what_a_newly_started_sub_agent_does_is_no_sign_that_the_decisions_are_kept() 
         hear(&mut state, &post, heard.clone());
         hear(&mut state, &post, [ended(Ending::Cut(None))]);
         world.settle(&mut state);
-        let kept = if is_taken { None } else { Some(true) };
-        assert_eq!(approved(&state), [kept; 2], "{heard:?}");
+        let kept = if is_taken { [None; 2] } else { ASKED_AGAIN };
+        assert_eq!(approved(&state), kept, "{heard:?}");
         let trouble = state.trouble_of_decisions(waiting());
         assert_eq!(trouble.is_some(), !is_taken, "{heard:?}");
     }
@@ -1476,9 +1505,7 @@ fn a_word_beside_a_doubt_does_not_say_that_nothing_was_sent() {
 /// Both calls are approved in a client that was opened so, and Send is pressed.
 fn pressed(world: &World, opened: impl Fn(&World) -> State) -> (State, Command) {
     let mut state = opened(world);
-    run(&mut state, calls().map(approve));
-    let decided = state.shown_chat().unwrap().decisions().unwrap();
-    let send = Command::Decide(waiting(), decided);
+    let send = last(&mut state);
     state.told();
     run(&mut state, [send.clone()]);
     assert_eq!(posts(&state), [], "it goes on calls that may have changed");
@@ -1519,9 +1546,7 @@ fn decisions_go_once_the_calls_were_read_again_whatever_is_heard() {
         let world = World::new();
         let (mut state, send) = pressed(&world, way);
         world.settle(&mut state);
-        let Command::Decide(_, decided) = send else {
-            panic!("{send:?}")
-        };
+        let decided = all_of(&send);
         let gone: Vec<Source> = posts(&state).into_iter().map(|it| it.source).collect();
         let [Source::Decisions(.., went)] = &gone[..] else {
             panic!("{what}: {gone:?}")
@@ -1536,7 +1561,7 @@ fn decisions_go_once_the_calls_were_read_again_whatever_is_heard() {
 fn decisions_that_are_kept_back_never_go_and_the_person_is_told() {
     type Between = fn(&World, &mut State);
     let kept_back = "Your decisions weren't sent.";
-    let cases: [(&str, Between, &str, [Option<bool>; 2]); 7] = [
+    let cases: [(&str, Between, &str, [Option<bool>; 2]); 6] = [
         (
             "one is another call",
             |world, _| {
@@ -1559,7 +1584,7 @@ fn decisions_that_are_kept_back_never_go_and_the_person_is_told() {
                 });
             },
             "Your decisions weren't sent. Another agent may have made one of the calls",
-            [Some(true); 2],
+            ASKED_AGAIN,
         ),
         (
             "the read takes too long",
@@ -1569,12 +1594,11 @@ fn decisions_that_are_kept_back_never_go_and_the_person_is_told() {
                 let end = ends.next().unwrap();
                 assert_eq!(end.request, Request::Pause(Duration::from_secs(10)));
                 state.answer(&end, Answer::Paused);
-                let decided = state.shown_chat().unwrap().decisions().unwrap();
-                let send = Command::Decide(waiting(), decided);
-                assert_eq!(state.check(&send), Ok(()), "Send is there again");
+                let send = press(state, calls()[1], true);
+                assert!(matches!(send, Ok(Command::Decide(..))), "it is there again");
             },
             "Your decisions weren't sent. Reading the calls again takes long, and goes on.",
-            [Some(true); 2],
+            ASKED_AGAIN,
         ),
         (
             "one more waits",
@@ -1586,19 +1610,10 @@ fn decisions_that_are_kept_back_never_go_and_the_person_is_told() {
             [Some(true); 2],
         ),
         (
-            "the person chooses otherwise",
-            |_, state| {
-                let deny = Command::Choose(waiting(), ask_of(calls()[0]), Choice::Deny);
-                run(state, [deny]);
-            },
-            kept_back,
-            [Some(false), Some(true)],
-        ),
-        (
             "a message goes first",
             |_, state| run(state, [Command::Say(here(waiting()), message("wait"))]),
             kept_back,
-            [Some(true); 2],
+            ASKED_AGAIN,
         ),
         (
             "they can't be read",
@@ -1609,7 +1624,7 @@ fn decisions_that_are_kept_back_never_go_and_the_person_is_told() {
                 });
             },
             kept_back,
-            [Some(true); 2],
+            ASKED_AGAIN,
         ),
     ];
     for (what, between, said, chosen) in cases {
@@ -1634,12 +1649,12 @@ fn decisions_that_are_kept_back_never_go_and_the_person_is_told() {
 #[test]
 fn decisions_that_go_no_more_beside_another_word_are_said_not_to_have_gone() {
     let world = World::new();
-    let (mut state, decided) = sent(&world);
+    let (mut state, send) = sent(&world);
     let post = posts(&state).remove(0);
     hear(&mut state, &post, [Heard::Refused(Trouble::Died)]);
     world.settle(&mut state);
     state.told();
-    run(&mut state, [Command::Decide(waiting(), decided)]);
+    run(&mut state, [send]);
     world.keeps(waiting(), |held| held.pending.clear());
     world.settle(&mut state);
     assert_eq!(posts(&state), []);
@@ -1691,7 +1706,7 @@ fn a_press_goes_by_the_read_that_an_earlier_one_did_not_wait_for() {
         if !joins {
             let said = match what {
                 "it fails" => "couldn't be read again",
-                _ => "The calls are read now, so you can send your choices",
+                _ => "The calls are read now, so you can decide",
             };
             let told = state.told().join(" ");
             assert!(told.contains(said), "{what}: {told}");
@@ -1759,11 +1774,10 @@ fn an_always_on_a_sub_agent_s_call_goes_once_the_calls_were_read_again() {
 fn a_read_that_was_under_way_as_decisions_were_sent_does_not_count() {
     let world = World::new();
     let mut state = world.open(&chat_path(waiting()));
-    run(&mut state, calls().map(approve));
-    let decided = state.shown_chat().unwrap().decisions().unwrap();
+    let send = last(&mut state);
     run(&mut state, [Command::Reload]);
     let before = state.waits_for();
-    run(&mut state, [Command::Decide(waiting(), decided)]);
+    run(&mut state, [send]);
     for wait in &before {
         world.give(&mut state, wait);
     }

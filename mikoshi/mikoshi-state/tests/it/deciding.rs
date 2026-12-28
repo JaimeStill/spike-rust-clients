@@ -6,21 +6,25 @@
 //! person deciding once more. The stress tests go a step deeper, and walk 20,000 of 90. A walk that fails names its seed and
 //! its steps.
 //!
-//! The steps are what a person does (choose, write a note, send, say something, stop, dismiss, read again, go elsewhere and
+//! The steps are what a person does (tick always, write a note, approve or deny, which the last time sends them all, say something, stop, dismiss, read again, go elsewhere and
 //! back, start the client anew), what becomes of what they sent (it arrives, is refused, or gets no answer, whether it
 //! arrived or not), what the answer does until it ends, fails or breaks off, what is read (as it is, as it was, or not at
 //! all), what the client hears or misses of it, and what another window does to the calls.
 //!
 //! After each step it holds that
 //!
+//! - nothing goes without a press that said it would send all of this: the last of the calls to be decided says so, and what
+//!   goes then is what it named. A press that only keeps a choice says that, and sends nothing, whatever goes or comes since;
 //! - what is sent is what the person chose, on each call that shows, and the service takes each for the very call that it was
 //!   chosen on, for always only with the rule that was said before;
+//! - there is always a press left that sends them: where all are chosen and none is on its way, as after a refusal or where
+//!   the one still open went, the choice made last is asked again, and the others stay;
 //! - nothing goes again while nobody knows whether it arrived, which only a read, or the person, ends;
 //! - a choice stays until the service has it, or there is a word that says how many went and which may have arrived;
-//! - a press on Send reads the calls first, whatever the client hears, and the decisions go only as that read shows them, or
+//! - the press that sends them reads the calls first, whatever the client hears, and the decisions go only as that read shows them, or
 //!   stay with a word, as they do where that read takes longer than ten seconds. The next press then goes by that same
 //!   read, so a person who goes on pressing gets there, however long each read takes;
-//! - none goes under another agent than its call showed as the person pressed Send;
+//! - none goes under another agent than its call showed as the person pressed;
 //! - a call is said to be of the agent that made it, or of nobody known, but while the session is being read, as at the end
 //!   of an answer that doesn't say what came of another call of its name;
 //! - a press that was meant for what showed before does nothing.
@@ -61,9 +65,9 @@ use mikoshi_fixture::chat::{
     Held, answered, asked, called, child, child_transcript, launched, numbered, pending, queued,
     returned, transcript, turn,
 };
-use mikoshi_state::command::{Command, Field, NoticeKey, Refusal};
-use mikoshi_state::decisions::Chosen;
-use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::command::{Choice, Command, Field, NoticeKey, Refusal};
+use mikoshi_state::decisions::{Again, Chosen};
+use mikoshi_state::focus::{Focus, InView, KEPT};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
@@ -102,8 +106,6 @@ type Agent = Option<SubagentId>;
 enum Step {
     /// The person presses this on one of the calls that show, by its place.
     Press(usize, Press),
-    /// They send what they chose.
-    Send,
     /// They say something beside the calls, which waits its turn or denies them all.
     Say {
         interrupts: bool,
@@ -288,6 +290,18 @@ struct Made {
     may_have_before: bool,
     /// Whether they were told since that it may be sent again.
     is_cleared: bool,
+    /// When they approved or denied it last, and whether that press sent them all.
+    at: u32,
+    sent_all: bool,
+}
+
+impl Made {
+    /// It is to be decided once more.
+    fn ask_again(&mut self, why: Again) {
+        self.chosen.approves = None;
+        self.chosen.again = Some(why);
+        self.sent_all = false;
+    }
 }
 
 /// Whether the client hears what happens.
@@ -312,8 +326,10 @@ struct Life {
     /// What happened that the client hasn't heard of.
     news: Vec<Happening>,
     ears: Ears,
-    /// When they sent while it heard nothing, until that went, or was kept back.
+    /// When they pressed what sends them all, until that went, or was kept back.
     pressed: Option<u32>,
+    /// What that press said that it sends.
+    said: Option<Vec<Decided>>,
     /// When the first of the presses came that a read goes on for, or came just now, which took longer than they are held.
     slow: Option<u32>,
     /// Whose each call showed to be as they did.
@@ -514,6 +530,7 @@ impl Life {
             news: Vec::new(),
             ears: Ears::Waiting,
             pressed: None,
+            said: None,
             slow: None,
             under: Vec::new(),
             quiet: 0,
@@ -540,7 +557,7 @@ impl Life {
     fn after(mut self, steps: &[Step]) -> Self {
         for step in steps {
             self.does(*step);
-            if *step == Step::Send {
+            if matches!(step, Step::Press(..)) && self.pressed.is_some() {
                 self.settle();
             }
         }
@@ -588,7 +605,7 @@ impl Life {
             return Vec::new();
         };
         let is_there = |ask: &Pending| {
-            let verdict = InView::Verdict(chat.number(ask).unwrap());
+            let verdict = InView::Approve(chat.number(ask).unwrap());
             self.state.control(&Focus::View(verdict)).is_some()
         };
         self.shown().into_iter().filter(is_there).collect()
@@ -599,31 +616,63 @@ impl Life {
         let call = self.state.chat(waiting())?.number(ask)?;
         let control = |of| self.state.control(&Focus::View(of));
         match press {
-            Press::Approve | Press::Deny => match control(InView::Verdict(call))?.kind {
-                Kind::Choice { options, .. } => {
-                    Some(options[usize::from(press == Press::Deny)].1.clone())
-                }
-                other => panic!("{other:?}"),
-            },
+            Press::Approve | Press::Deny => {
+                let button = match press {
+                    Press::Approve => InView::Approve(call),
+                    _ => InView::Deny(call),
+                };
+                control(button)?.kind.click().cloned()
+            }
             Press::Always => match control(InView::Always(call))?.kind {
                 Kind::Check { toggle, .. } => Some(toggle),
                 other => panic!("{other:?}"),
             },
             Press::Note => {
-                control(InView::Note(call))?;
+                // Once there is room for it.
+                control(InView::Note(call)).or_else(|| control(InView::AddNote(call)))?;
                 let write = Command::Write(Field::Note(call), "no".to_owned());
                 Some(self.state.check(&write).map(|()| write))
             }
         }
     }
 
-    /// What the button that sends them does, where it is there.
-    fn offer(&self) -> Option<Result<Command, Refusal>> {
-        if self.place() == Place::Elsewhere {
+    /// Whether this is a press that sends them all.
+    fn sends(&self, step: &Step) -> bool {
+        let Step::Press(place, press) = step else {
+            return false;
+        };
+        let ask = &self.offered()[*place];
+        matches!(self.press(ask, *press), Some(Ok(Command::Decide(..))))
+    }
+
+    /// What the person has chosen on the calls that show, with this one `too`, or nothing while one is still open or can't be
+    /// chosen on.
+    fn all_with(&self, too: Option<(&Pending, bool)>) -> Option<Vec<Decided>> {
+        if !self.state.chat(waiting())?.takes_all_choices() {
             return None;
         }
-        let decide = self.state.control(&Focus::View(InView::Decide))?;
-        decide.kind.click().cloned()
+        let shown = self.shown().into_iter();
+        let each = shown.map(|ask| {
+            let own = self.made.iter().find(|it| it.ask == ask);
+            let mut chosen = own.map(|it| it.chosen.clone()).unwrap_or_default();
+            if let Some((_, approves)) = too.filter(|it| *it.0 == ask) {
+                chosen.approves = Some(approves);
+            }
+            chosen.approves?;
+            Some(Decided {
+                ask: ask.id,
+                call: ask.call.id.clone(),
+                decision: decision(&chosen),
+            })
+        });
+        each.collect::<Option<Vec<_>>>().filter(|it| !it.is_empty())
+    }
+
+    /// Whether deciding on this one is to send them all: it alone is open, or its press did.
+    fn is_last(&self, ask: &Pending) -> bool {
+        let own = self.made.iter().find(|it| it.ask == *ask);
+        let is_its = own.is_none_or(|it| it.chosen.approves.is_none() || it.sent_all);
+        is_its && self.all_with(Some((ask, true))).is_some()
     }
 
     /// What is on its way and has no answer yet.
@@ -701,9 +750,6 @@ impl Life {
                     steps.push(Press(place, press));
                 }
             }
-        }
-        if matches!(self.offer(), Some(Ok(_))) {
-            steps.push(Send);
         }
         if self.home.queued.is_empty() {
             for interrupts in [false, true] {
@@ -805,14 +851,12 @@ impl Life {
     }
 
     fn does(&mut self, step: Step) {
-        let before = self.chosen();
         let offers: Vec<Command> = self
             .offered()
             .iter()
             .flat_map(|ask| {
                 [Press::Approve, Press::Deny, Press::Always].map(|press| self.press(ask, press))
             })
-            .chain([self.offer()])
             .flatten()
             .flatten()
             .collect();
@@ -832,7 +876,8 @@ impl Life {
         }
         self.check_told(step, is_read, was_in_doubt);
         self.check_kept_back();
-        self.check(&before, &offers);
+        self.asks_again();
+        self.check(&offers);
     }
 
     /// Whatever happened, the person comes to know where they are, and can go on: by deciding, or where two calls share a
@@ -910,47 +955,53 @@ impl Life {
         self.shown().iter().eq(calls)
     }
 
-    /// The person approves whatever they chose nothing on, and sends it all.
+    /// They approve the first that is still open where they are. Says whether there was one.
+    fn approves_next(&mut self) -> bool {
+        let chosen = self.chosen();
+        let is_open = |ask: &Pending| {
+            let mut own = chosen.iter().filter(|it| it.0 == *ask);
+            own.any(|(_, chosen)| chosen.approves.is_none())
+        };
+        let next = self.offered().iter().position(is_open);
+        if let Some(at) = next {
+            self.does(Step::Press(at, Press::Approve));
+        }
+        next.is_some()
+    }
+
+    /// The person approves whatever is still to be decided, the last of which sends it all.
     fn decides(&mut self) {
-        for place in [Place::Main, Place::Side] {
+        // As they come to the second side, the first can have another.
+        for place in [Place::Main, Place::Side, Place::Main] {
+            if self.pressed.is_some() || self.on_its_way().is_some() {
+                break;
+            }
             if self.place() != place {
                 self.does(Step::Go(place));
                 self.settle();
             }
-            for at in 0..self.offered().len() {
-                let ask = self.offered().swap_remove(at);
-                let mut chosen = self.chosen().into_iter();
-                if chosen.any(|(own, chosen)| own == ask && chosen.approves.is_none()) {
-                    self.does(Step::Press(at, Press::Approve));
-                }
-            }
+            while self.pressed.is_none() && self.on_its_way().is_none() && self.approves_next() {}
         }
         if !self.state.chat(waiting()).unwrap().takes_all_choices() || self.shown().is_empty() {
             return;
         }
-        let offer = self.offer();
-        if !matches!(offer, Some(Ok(_))) {
-            // The other side was read since, with another call.
-            let is_whole = self.chosen().iter().all(|(_, it)| it.approves.is_some());
-            hold!(self, !is_whole && !self.hears(), "{offer:?}");
-            return;
-        }
-        self.does(Step::Send);
         // Where the way is slow, every read takes longer than the decisions wait for it.
         if self.seed % 4 > 1 && self.on_its_way().is_none() {
             for _ in 0..2 {
                 self.does(Step::Late);
-                self.does(Step::Send);
+                hold!(self, self.approves_next(), "nothing is asked again");
             }
             self.does(Step::Late);
             while !self.asked.is_empty() {
                 self.does(Step::Read);
             }
             // The calls can have turned out to be others.
-            if !matches!(self.offer(), Some(Ok(_))) {
+            if self.all_with(None).is_some()
+                || !self.approves_next()
+                || self.pressed.is_none() && self.on_its_way().is_none()
+            {
                 return;
             }
-            self.does(Step::Send);
             hold!(self, self.on_its_way().is_some(), "it goes on being held");
         }
         while !self.asked.is_empty() && self.on_its_way().is_none() {
@@ -961,7 +1012,6 @@ impl Life {
     fn happens(&mut self, step: Step) {
         match step {
             Step::Press(place, press) => self.presses(place, press),
-            Step::Send => self.sends(),
             Step::Late => {
                 let wait = self.state.waits_for().into_iter().find(is_hold).unwrap();
                 self.state.answer(&wait, Answer::Paused);
@@ -1089,6 +1139,7 @@ impl Life {
                 self.news.clear();
                 self.made.clear();
                 (self.ears, self.told, self.pressed) = (Ears::Waiting, None, None);
+                self.said = None;
                 self.slow = None;
             }
             Step::Tell => {
@@ -1189,7 +1240,32 @@ impl Life {
             ]
         };
         let said = said();
-        assert_eq!(self.state.run(command), Ok(()));
+        // What they change of decisions that are about to go takes these back, but for another word on the last of them.
+        let is_denied = |it: &Made| it.ask == ask && it.chosen.approves == Some(false);
+        let changes = match press {
+            Press::Always => true,
+            Press::Note => self.made.iter().any(is_denied),
+            Press::Approve | Press::Deny => !matches!(command, Command::Decide(..)),
+        };
+        if changes && self.pressed.take().is_some() {
+            self.said = None;
+            let last = self.made.iter_mut().find(|it| it.sent_all).unwrap();
+            last.ask_again(Again::Changed);
+        }
+        if press == Press::Note && self.state.check(&Command::AddNote(call)).is_ok() {
+            assert_eq!(self.state.run(Command::AddNote(call)), Ok(()));
+        }
+        if let Command::Decide(.., all) = &command {
+            self.sends_all(command.clone(), all.clone());
+        } else {
+            let count = posts(&self.state).len();
+            assert_eq!(self.state.run(command), Ok(()));
+            hold!(
+                self,
+                posts(&self.state).len() == count,
+                "a press that keeps a choice sends"
+            );
+        }
         let place = self.made.iter().position(|it| it.ask == ask);
         let place = place.unwrap_or_else(|| {
             self.made.push(Made {
@@ -1200,10 +1276,22 @@ impl Life {
                 may_have_arrived: false,
                 may_have_before: false,
                 is_cleared: false,
+                at: 0,
+                sent_all: false,
             });
             self.made.len() - 1
         });
+        if self.pressed == Some(self.now) {
+            for own in &mut self.made {
+                own.sent_all = false;
+            }
+            self.made[place].sent_all = true;
+        }
         let made = &mut self.made[place];
+        if matches!(press, Press::Approve | Press::Deny) {
+            made.at = self.now;
+            made.chosen.again = None;
+        }
         match press {
             Press::Approve => made.chosen.approves = Some(true),
             Press::Deny => {
@@ -1218,9 +1306,32 @@ impl Life {
                     Some(said)
                 }
             }
-            Press::Note => made.chosen.note = "no".to_owned(),
+            Press::Note => {
+                made.chosen.note = "no".to_owned();
+                made.chosen.has_note = true;
+            }
         }
         made.chosen.always = made.adds.is_some();
+    }
+
+    /// Where all of them are chosen and none is on its way, nor unknown, the last is asked again.
+    fn asks_again(&mut self) {
+        if self.is_busy()
+            || self.is_in_doubt()
+            || self.pressed.is_some()
+            || self.all_with(None).is_none()
+        {
+            return;
+        }
+        let shown = self.shown();
+        let made = self.made.iter_mut().filter(|it| shown.contains(&it.ask));
+        let last = made.max_by_key(|it| (it.sent_all, it.at)).unwrap();
+        let why = if last.sent_all {
+            Again::NotSent
+        } else {
+            Again::OtherWent
+        };
+        last.ask_again(why);
     }
 
     /// Whose each call is as it shows.
@@ -1235,8 +1346,8 @@ impl Life {
         shown.collect()
     }
 
-    fn sends(&mut self) {
-        let send = self.offer().unwrap().unwrap();
+    /// They press what sends them all.
+    fn sends_all(&mut self, send: Command, all: Vec<Decided>) {
         let count = posts(&self.state).len();
         let under = self.makers();
         assert_eq!(self.state.run(send.clone()), Ok(()));
@@ -1252,6 +1363,7 @@ impl Life {
         let has_come = self.slow.is_some() && self.asked.is_empty();
         hold!(self, went || !has_come, "a read that came doesn't count");
         self.pressed = Some(self.now);
+        self.said = Some(all);
         self.under = under;
     }
 
@@ -1276,6 +1388,12 @@ impl Life {
                 "{ask:?} is of {by:?}, and was approved as one of {under:?}"
             );
         }
+        let said = self.said.take();
+        hold!(
+            self,
+            said.as_deref() == Some(decided),
+            "{decided:?} goes, and the press said that it sends {said:?}"
+        );
         let shown = self.shown();
         hold!(self, decided.len() == shown.len(), "it isn't on every call");
         for ask in &shown {
@@ -1318,6 +1436,7 @@ impl Life {
             let is_told = self.pressed.is_none() || says_it_did_not_go(trouble);
             hold!(self, is_told, "it didn't go, and that isn't said");
             self.pressed = None;
+            self.said = None;
         }
         if self.is_busy() {
             self.slow = None;
@@ -1623,7 +1742,7 @@ impl Life {
             self.made = stay;
             let lost: Vec<Made> = lost
                 .into_iter()
-                .filter(|it| it.chosen != Chosen::default())
+                .filter(|it| it.chosen.approves.is_some() || it.may_have_arrived)
                 .collect();
             let sent = lost.iter().filter(|it| it.may_have_arrived).count();
             if !lost.is_empty() {
@@ -1675,12 +1794,16 @@ impl Life {
                 self.changed > ticked,
                 "always is taken back, and nothing has changed"
             );
-            self.made[own].adds = None;
-            self.made[own].chosen.always = false;
+            let own = &mut self.made[own];
+            own.adds = None;
+            own.chosen.always = false;
+            if own.chosen.approves == Some(true) {
+                own.ask_again(Again::AlwaysOther);
+            }
         }
     }
 
-    fn check(&self, before: &[(Pending, Chosen)], offers: &[Command]) {
+    fn check(&self, offers: &[Command]) {
         for call in &self.home.calls {
             let chat = self
                 .state
@@ -1707,36 +1830,59 @@ impl Life {
         }
         for offer in offers.iter().filter(|it| self.state.check(it).is_ok()) {
             let is_so = match offer {
-                Command::Choose(_, ask, _) => now.iter().any(|(own, _)| own == ask),
-                _ => now == before,
+                Command::Choose(_, ask, Choice::Always(_)) => now.iter().any(|(own, _)| own == ask),
+                Command::Choose(_, ask, _) => {
+                    now.iter().any(|(own, _)| own == ask) && !self.is_last(ask)
+                }
+                Command::Decide(_, ask, approves, all) => {
+                    self.is_last(ask) && self.all_with(Some((ask, *approves))).as_ref() == Some(all)
+                }
+                other => panic!("{other:?}"),
             };
             hold!(self, is_so, "a press on what showed before does {offer:?}");
         }
-        let chat = self.state.chat(waiting());
         let is_free = !self.is_busy() && !self.is_in_doubt();
-        if let Some(offer) = self.offer() {
-            let chat = chat.unwrap();
-            let is_whole =
-                now.iter().all(|(_, chosen)| chosen.approves.is_some()) && chat.takes_all_choices();
-            let is_so = match &offer {
-                Ok(_) => is_free && is_whole && self.pressed.is_none(),
-                Err(Refusal::Checking) => is_free && is_whole && self.pressed.is_some(),
-                // What always adds can still be being read.
-                Err(Refusal::Unfinished(_)) => {
-                    !is_whole
-                        || !self.asked.is_empty() && now.iter().any(|(_, chosen)| chosen.always)
-                }
-                Err(Refusal::Sending) => self.is_busy(),
-                Err(Refusal::Undecided) => self.is_in_doubt(),
-                Err(_) => false,
-            };
-            hold!(
-                self,
-                is_so,
-                "{offer:?}, {:?}, told {:?}",
-                self.trouble(),
-                self.told
-            );
+        for ask in self.offered() {
+            for (press, approves) in [(Press::Approve, true), (Press::Deny, false)] {
+                let offer = self.press(&ask, press).unwrap();
+                let sends = self.is_last(&ask);
+                let all = self.all_with(Some((&ask, approves)));
+                let own = now.iter().find(|it| it.0 == ask);
+                let is_chosen = own.is_some_and(|it| it.1.approves == Some(approves));
+                let is_so = match &offer {
+                    Ok(Command::Decide(_, on, _, said)) => {
+                        is_free && sends && *on == ask && Some(said) == all.as_ref()
+                    }
+                    Ok(_) => is_free && !sends,
+                    Err(Refusal::Checking) => {
+                        is_free && sends && is_chosen && self.pressed.is_some()
+                    }
+                    // What always adds can still be being read.
+                    Err(Refusal::Unfinished(_)) => {
+                        sends
+                            && !self.asked.is_empty()
+                            && now.iter().any(|(_, chosen)| chosen.always)
+                    }
+                    Err(Refusal::Sending) => self.is_busy(),
+                    Err(Refusal::Undecided) => self.is_in_doubt(),
+                    Err(_) => false,
+                };
+                hold!(
+                    self,
+                    is_so,
+                    "{press:?}: {offer:?}, {:?}, told {:?}",
+                    self.trouble(),
+                    self.told
+                );
+                let chat = self.state.shown_chat().unwrap();
+                let call = chat.number(&ask).unwrap();
+                let button = match press {
+                    Press::Approve => InView::Approve(call),
+                    _ => InView::Deny(call),
+                };
+                let label = self.state.control(&Focus::View(button)).unwrap().label;
+                hold!(self, label.ends_with(KEPT) != sends, "it says {label}");
+            }
         }
     }
 }
@@ -1823,30 +1969,24 @@ fn beginnings() -> Vec<Life> {
     one.calls.pop();
     let one = Life::with(one);
     let main = [press(0, Approve)];
+    // All but the last press, which sends them.
     let both = [
         press(0, Approve),
         press(0, Always),
         Step::Go(Place::Side),
-        press(0, Deny),
         press(0, Note),
     ];
-    let always = [
-        press(0, Approve),
-        Step::Go(Place::Side),
-        press(0, Approve),
-        press(0, Always),
-    ];
+    let always = [press(0, Approve), Step::Go(Place::Side), press(0, Always)];
     let lost = Step::Lose { arrived: true };
+    let deny = press(0, Deny);
     vec![
-        one.clone().after(&[press(0, Approve)]),
-        one.clone()
-            .after(&[press(0, Approve), press(0, Always), Step::Send]),
-        one.clone().after(&[press(0, Approve), Step::Send, lost]),
+        one.clone().after(&[press(0, Always)]),
+        one.clone().after(&[press(0, Always), press(0, Approve)]),
+        one.clone().after(&[press(0, Approve), lost]),
         // For always, and cut off after the call gave something.
         one.after(&[
-            press(0, Approve),
             press(0, Always),
-            Step::Send,
+            press(0, Approve),
             Step::Arrive,
             Step::Run,
             Step::Fail,
@@ -1856,15 +1996,14 @@ fn beginnings() -> Vec<Life> {
         Life::new().after(&main),
         Life::new().after(&both),
         Life::new().after(&always),
-        Life::new().after(&[&both[..], &[Step::Send, Step::Arrive]].concat()),
-        Life::new().after(&[&both[..], &[Step::Send, lost]].concat()),
+        Life::new().after(&[&both[..], &[deny, Step::Arrive]].concat()),
+        Life::new().after(&[&both[..], &[deny, lost]].concat()),
         // Given up, where another call has come by the id of one that may be decided.
         Life::new().after(&[
             press(0, Approve),
             Step::Go(Place::Side),
             press(0, Approve),
             Step::Go(Place::Main),
-            Step::Send,
             Step::Theirs(Theirs::Swap),
             lost,
             Step::Read,
@@ -1889,8 +2028,9 @@ fn walk_on(life: &Life, seed: u64, steps: usize) -> Life {
                 )
             });
         }
-        if dice.roll(3) > 0 && next.iter().any(|it| matches!(it, Step::Send | Step::Read)) {
-            next.retain(|step| matches!(step, Step::Send | Step::Read | Step::Press(..)));
+        let is_due = |it: &Step| *it == Step::Read || life.sends(it);
+        if dice.roll(3) > 0 && next.iter().any(is_due) {
+            next.retain(|step| matches!(step, Step::Read | Step::Press(..)));
         }
         life.does(next[dice.roll(next.len())]);
     }

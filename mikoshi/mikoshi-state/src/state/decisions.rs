@@ -49,7 +49,9 @@ impl State {
         let chat = self.chat(session).ok_or(Refusal::NotThere)?;
         let ask = chat.waits_with(shown.id).ok_or(Refusal::NotThere)?;
         self.check_free(chat)?;
-        if ask != shown || !chat.takes_choices(ask) {
+        let is_verdict = matches!(choice, Choice::Approve | Choice::Deny);
+        // A press that was only to keep a choice sends nothing.
+        if ask != shown || !chat.takes_choices(ask) || is_verdict && chat.sends_all(ask) {
             return Err(Refusal::ChoicesChanged);
         }
         // A rule is added by nobody who can't know which.
@@ -94,10 +96,30 @@ impl State {
         Stands::Unknown(why)
     }
 
+    /// While decisions wait for the calls to be read again, one that changes takes them back.
     pub(super) fn choose(&mut self, session: SessionId, call: &Pending, choice: Choice) {
         let adds = self.chat(session).and_then(|it| self.adds(it, call).ok());
         if let Some(chat) = self.chat_mut(session) {
+            let own = chat.choices.of(call);
+            let is_so = match choice {
+                Choice::Approve => own.approves == Some(true),
+                Choice::Deny => own.approves == Some(false),
+                Choice::Always(always) => own.always == always,
+            };
+            if is_so {
+                return;
+            }
+            chat.take_back();
             chat.choose(call, choice, adds);
+        }
+    }
+
+    pub(super) fn add_note(&mut self, call: CallNumber) {
+        if let View::Session(view) = &self.view {
+            let session = view.session;
+            if let Some(chat) = self.chat_mut(session) {
+                chat.open_note(call);
+            }
         }
     }
 
@@ -112,35 +134,63 @@ impl State {
         if let View::Session(view) = &self.view {
             let session = view.session;
             if let Some(chat) = self.chat_mut(session) {
+                let own = chat.chosen(call);
+                if own.approves == Some(false) && own.note != note {
+                    chat.take_back();
+                }
                 chat.note(call, note);
             }
         }
     }
 
-    /// The decisions have to be those that are chosen now, on exactly the calls that wait now. What was made of another
+    /// The decisions have to be those that are chosen now and this one, on exactly the calls that wait now. What was made of another
     /// moment, such as a press that was on its way as a call came, went or changed, goes nowhere. So does an approval for
     /// always, unless it adds what the person was told as they ticked it, since a rule stays.
     ///
-    /// While decisions wait for the calls to be read again, no others are taken, nor the same once more.
+    /// While decisions wait for the calls to be read again, the same aren't taken once more. Others on the same call take their
+    /// place: the person changed their mind.
     pub(super) fn check_decide(
         &self,
         session: SessionId,
+        (shown, approves): (&Pending, bool),
         decisions: &[Decided],
     ) -> Result<(), Refusal> {
         let chat = self.chat(session).ok_or(Refusal::NotThere)?;
-        self.check_there(chat.context)?;
-        self.check_stays(chat.context, session)?;
-        self.check_free(chat)?;
-        let chosen = chat.decisions()?;
-        let is_so =
-            decisions.len() == chosen.len() && chosen.iter().all(|it| decisions.contains(it));
-        if !is_so {
+        let ask = chat.waits_with(shown.id).ok_or(Refusal::NotThere)?;
+        self.check_chosen(chat, Some((shown, approves)), decisions)?;
+        if ask != shown || !chat.sends_all(ask) {
             return Err(Refusal::ChoicesChanged);
         }
-        if chat.to_send.is_some() {
+        let held = chat.to_send.as_ref();
+        if held.is_some_and(|it| is_same(&it.decided, decisions)) {
             return Err(Refusal::Checking);
         }
+        self.check_ticks(chat, Some((shown, approves)))
+    }
+
+    /// Whether these are the decisions that are chosen, with this one `too`.
+    fn check_chosen(
+        &self,
+        chat: &Chat,
+        too: Option<(&Pending, bool)>,
+        decisions: &[Decided],
+    ) -> Result<(), Refusal> {
+        self.check_there(chat.context)?;
+        self.check_stays(chat.context, chat.id)?;
+        self.check_free(chat)?;
+        let chosen = chat.decisions_with(too)?;
+        is_same(&chosen, decisions)
+            .then_some(())
+            .ok_or(Refusal::ChoicesChanged)
+    }
+
+    /// Whether each approval for always adds what the person was told as they ticked it. What is denied adds nothing.
+    fn check_ticks(&self, chat: &Chat, too: Option<(&Pending, bool)>) -> Result<(), Refusal> {
         for (ask, said) in chat.ticked() {
+            let own = too.filter(|it| it.0 == ask).map(|it| it.1);
+            if own.or(chat.choices.of(ask).approves) != Some(true) {
+                continue;
+            }
             match self.stands(chat, ask, said) {
                 Stands::AsSaid => {}
                 Stands::Unknown(why) => return Err(Refusal::Unfinished(why)),
@@ -152,12 +202,25 @@ impl State {
 
     /// Reads the calls again, and then [sends](Self::send_checked) them: nothing may have told of a change, and an approval
     /// can't be taken back. A [slow read](Chat::slow_read) does for this: it was asked for after an earlier press.
-    pub(super) fn decide(&mut self, session: SessionId, decisions: Vec<Decided>) {
+    pub(super) fn decide(
+        &mut self,
+        session: SessionId,
+        (call, approves): (&Pending, bool),
+        decisions: Vec<Decided>,
+    ) {
+        let choice = if approves {
+            Choice::Approve
+        } else {
+            Choice::Deny
+        };
+        let adds = self.chat(session).and_then(|it| self.adds(it, call).ok());
         let turn = self.next_turn();
         let Some(chat) = self.chat_mut(session) else {
             return;
         };
         chat.trouble = None;
+        chat.choose(call, choice, adds);
+        chat.choices.sends(call);
         chat.to_send = Some(ToSend {
             decided: decisions,
             makers: chat.makers(),
@@ -210,7 +273,7 @@ impl State {
         let is_waiting = |chat: &Chat, held: &ToSend| {
             self.is_read_now(chat)
                 && chat.trouble.is_none()
-                && self.check_decide(chat.id, &held.decided) == Err(Refusal::Checking)
+                && self.check_chosen(chat, None, &held.decided).is_ok()
         };
         let held = self
             .chats
@@ -239,7 +302,12 @@ impl State {
                 (None, None) => None,
             };
             let is_its = chat.makers() == held.makers;
-            let kept_back = kept_back.or_else(|| match self.check_decide(session, &held.decided) {
+            let Some(chat) = self.chat(session) else {
+                continue;
+            };
+            let checked = self.check_chosen(chat, None, &held.decided);
+            let checked = checked.and_then(|()| self.check_ticks(chat, None));
+            let kept_back = kept_back.or_else(|| match checked {
                 Err(why) => Some(Trouble::Withheld(why)),
                 Ok(()) if is_old => Some(Trouble::Withheld(Refusal::CallsOld)),
                 Ok(()) if !is_its => Some(Trouble::Withheld(Refusal::OtherAgent)),
@@ -248,6 +316,20 @@ impl State {
             match kept_back {
                 Some(trouble) => self.say_of_decisions(session, trouble),
                 None => self.post_decisions(session, held.decided),
+            }
+        }
+    }
+
+    /// Asks the person again where every call is chosen on and that isn't on its way, nor unknown: as it wasn't sent, or as
+    /// what was still open went. Then a press sends them, and none is without one that does.
+    pub(super) fn ask_once_more(&mut self) {
+        let is_left = |chat: &&Chat| {
+            chat.to_send.is_none() && self.check_free(chat).is_ok() && chat.decisions().is_ok()
+        };
+        let left: Vec<SessionId> = self.chats.iter().filter(is_left).map(Chat::id).collect();
+        for session in left {
+            if let Some(chat) = self.chat_mut(session) {
+                chat.choices.ask_again(None);
             }
         }
     }
@@ -350,16 +432,22 @@ impl State {
         }
         let session = chat.id;
         let tools = tools_of(&lost);
-        for ask in &lost {
-            self.choose(session, ask, Choice::Always(false));
-        }
-        let said = self.chat_mut(session).and_then(|chat| chat.trouble.take());
+        let chat = self.chat_mut(session);
+        let said = chat.and_then(|chat| {
+            chat.choices.take_always_back(&lost);
+            chat.trouble.take()
+        });
         let before = match said {
             Some(Trouble::AlwaysOtherwise { before, .. }) => before,
             said => said.map(Box::new),
         };
         self.say_of_decisions(session, Trouble::AlwaysOtherwise { tools, before });
     }
+}
+
+/// Whether both are the same decisions, in whatever order.
+fn is_same(one: &[Decided], other: &[Decided]) -> bool {
+    one.len() == other.len() && one.iter().all(|it| other.contains(it))
 }
 
 /// The tools that these calls are of, each once.

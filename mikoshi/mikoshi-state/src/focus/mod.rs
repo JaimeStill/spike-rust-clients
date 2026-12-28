@@ -30,8 +30,8 @@ use crate::tree::{RowKey, Tree, TreeId};
 use crate::uploads::UploadId;
 use crate::view::{Lead, View};
 
-pub use chat::NOTE;
 pub(crate) use chat::cited;
+pub use chat::{ADD_NOTE, KEPT, NOTE};
 
 /// What the button says that reads again what couldn't be read, where why stands beside it.
 pub const AGAIN: &str = "Try again";
@@ -376,14 +376,16 @@ pub enum InView {
     Analysis,
     /// Whether the session is kept.
     Keep,
-    /// Whether a call that waits may run.
-    Verdict(CallNumber),
-    /// Whether its approval is for always.
+    /// Whether an approval of a call that waits is for always.
     Always(CallNumber),
-    /// What the agent is told when it may not.
+    /// The button that has room made for a note.
+    AddNote(CallNumber),
+    /// What the agent is told when the call may not run.
     Note(CallNumber),
-    /// The button that sends the decisions.
-    Decide,
+    /// The button that lets it run. The last to be decided sends all of them.
+    Approve(CallNumber),
+    /// The button that doesn't.
+    Deny(CallNumber),
     /// The link to another side of the session with a call that nothing was chosen on yet.
     Undecided,
     /// A button of a message that wasn't sent, which stands over the one being written.
@@ -583,6 +585,14 @@ impl State {
             }
             // It is all that a person agrees to: that a context is called something else is other words for one rule, and yet
             // they haven't read them.
+            // Which calls wait, and which of the person's choices were lost or asked again, says what a press on one does. What
+            // they chose themselves they know.
+            Focus::View(InView::Approve(_) | InView::Deny(_)) => {
+                let chat = self.shown_chat()?;
+                let waiting = chat.waiting_calls().into_iter();
+                let waiting: Vec<_> = waiting.map(|ask| chat.number(ask)).collect();
+                Some(format!("{waiting:?} {}", chat.choices.turned()))
+            }
             Focus::View(InView::Always(call)) => {
                 let ask = self.shown_chat()?.numbered(*call)?;
                 Some(format!(
