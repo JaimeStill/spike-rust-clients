@@ -239,13 +239,23 @@ impl Always {
     }
 
     /// Where a target lies, seen from the context `session`. Only its way from the root says that, read as it is now: names
-    /// can begin alike, and one that is being read again, or couldn't be, may have moved.
-    pub(crate) fn reach(&self, target: Option<ContextId>, session: ContextId) -> Reach {
+    /// can begin alike, and one that is being read again, or couldn't be, may have moved. While nobody tells what others
+    /// change (`is_heard`), it may have moved unheard, so only the context itself is said to be within. That it is outside is
+    /// said all the same, since that is what warns.
+    pub(crate) fn reach(
+        &self,
+        target: Option<ContextId>,
+        session: ContextId,
+        is_heard: bool,
+    ) -> Reach {
         let way = target.and_then(|it| self.ways.get(&it));
         let way = way.filter(|it| !it.is_reading()).and_then(Load::current);
         let is_within = match (target, way) {
             (Some(target), _) if target == session => Some(true),
-            (_, way) => way.map(|way| way.passes(session)),
+            (_, way) => {
+                let is_within = way.map(|way| way.passes(session));
+                is_within.filter(|is_within| is_heard || !is_within)
+            }
         };
         let target = target.map(|it| self.named(it));
         match (is_within, target) {

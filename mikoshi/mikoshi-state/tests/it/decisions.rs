@@ -1842,6 +1842,70 @@ fn a_target_is_within_only_where_its_way_leads_through_the_context_of_the_sessio
     }
 }
 
+/// While nobody tells what others change, a target can be moved outside and the client doesn't hear of it. So it isn't said
+/// to be within until the feed is back and its way was read again since: not where the feed only breaks, not as the feed is lost, nor
+/// before it is connected for the first time. That it is outside is said all the same, for that warns.
+#[test]
+fn a_target_is_not_said_to_be_within_while_the_feed_of_events_is_lost() {
+    let place = |state: &State| lies(state.reach(&now(state, calls()[0]))).0;
+    let feed = |state: &mut State, heard: events::Heard| {
+        let events = the_events(state);
+        hear(state, &events, [Heard::Events(heard)]);
+    };
+    let lose = [events::Heard::Reconnecting, events::Heard::Lost(silence())];
+    for (is_first, heard) in lose
+        .into_iter()
+        .flat_map(|it| [(true, it.clone()), (false, it)])
+    {
+        let world = World::new();
+        world.keeps(waiting(), |held| {
+            let arguments = format!(r#"{{"target":"{}"}}"#, context(TAPES));
+            held.pending[0] = pending(&numbered(31), "call-6", "start_subagent", &arguments);
+        });
+        let mut state = State::new(Start {
+            location: Location::read(&chat_path(waiting())),
+            ..Start::in_zone(Zone::UTC)
+        });
+        world.settle(&mut state);
+        assert_eq!(place(&state), "unknown", "nobody listens yet");
+        if !is_first {
+            feed(&mut state, events::Heard::Connected { missed: false });
+            world.settle(&mut state);
+            assert_eq!(place(&state), "within");
+        }
+        feed(&mut state, heard);
+        assert_eq!(place(&state), "unknown");
+
+        // Another person moves it out, of which no event comes.
+        let (tapes, tour) = (context(TAPES).to_string(), context(TOUR).to_string());
+        world.store.contexts.relocate(&tapes, &tour, None).unwrap();
+        world.settle(&mut state);
+        assert_eq!(place(&state), "unknown");
+        feed(&mut state, events::Heard::Connected { missed: false });
+        assert_eq!(place(&state), "unknown", "its way was read before");
+        world.settle(&mut state);
+        assert_eq!(place(&state), "outside");
+        feed(&mut state, events::Heard::Lost(silence()));
+        assert_eq!(place(&state), "outside", "it warns still");
+    }
+}
+
+/// The context of the session is itself wherever it is moved to.
+#[test]
+fn the_context_of_the_session_is_within_though_nobody_listens() {
+    let world = World::new();
+    world.keeps(waiting(), |held| {
+        let arguments = format!(r#"{{"target":"{}"}}"#, context(PSYOPS));
+        held.pending[0] = pending(&numbered(31), "call-6", "start_subagent", &arguments);
+    });
+    let mut state = world.open(&chat_path(waiting()));
+    let events = the_events(&state);
+    let lost = events::Heard::Lost(silence());
+    hear(&mut state, &events, [Heard::Events(lost)]);
+    let (place, target, _) = lies(state.reach(&now(&state, calls()[0])));
+    assert_eq!((place, target.as_str()), ("within", "share/psyops"));
+}
+
 /// Nobody approves in a session that only reads, so no way is read for that. It isn't said to be on its way then.
 #[test]
 fn where_a_target_lies_is_not_known_where_nothing_may_be_changed() {
@@ -1872,6 +1936,9 @@ fn where_a_target_lies_is_known_only_while_its_way_is() {
         location: Location::read(&chat_path(waiting())),
         ..Start::in_zone(Zone::UTC)
     });
+    let connected = Heard::Events(events::Heard::Connected { missed: false });
+    let events = the_events(&state);
+    hear(&mut state, &events, [connected]);
     state.settle_with(|request| match request {
         Request::Path(id) if *id == context(TOUR) => None,
         request => world.answer(request),

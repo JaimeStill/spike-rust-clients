@@ -12,7 +12,7 @@ use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ContextId, SessionId};
 
 use super::State;
-use super::fresh::Topic;
+use super::fresh::{Live, Topic};
 use crate::always::{Allows, Called, Reach};
 use crate::chat::{Chat, ToSend};
 use crate::command::{Address, Choice, Refusal};
@@ -304,7 +304,8 @@ impl State {
     pub fn reach(&self, ask: &Pending) -> Option<Reach> {
         let session = self.shown_chat()?.context;
         let names = ask.names_target();
-        names.then(|| self.always.reach(ask.target(), session))
+        let is_heard = self.live == Live::Connected;
+        names.then(|| self.always.reach(ask.target(), session, is_heard))
     }
 
     /// Why the last decisions of a session weren't taken, or that nobody knows.
