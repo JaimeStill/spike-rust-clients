@@ -2,7 +2,8 @@
 //! keeps everything a person does from them.
 
 use super::{
-    Driver, Heard, LINES, Mark, Open, Seen, controls, focus, is_shown_by, settle, stand, start, wait,
+    Driver, Heard, LINES, Mark, Open, Seen, controls, focus, is_shown_by, settle, stand, start,
+    wait,
 };
 use native_frame::App;
 use native_interaction::Part;

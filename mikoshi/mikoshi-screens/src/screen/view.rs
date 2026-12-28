@@ -99,7 +99,10 @@ impl<F: Feed> Screen<F> {
             !matches!(id, Id::View(InView::Undo | InView::Top))
         });
         self.declare_controls(page, top, leave);
-        let is_in_a_context = !matches!(state.view(), View::Signals(_) | View::Unknown(_));
+        let is_in_a_context = !matches!(
+            state.view(),
+            View::Chats | View::Signals(_) | View::Unknown(_)
+        );
         self.declare_said(
             page,
             [
@@ -108,6 +111,7 @@ impl<F: Feed> Screen<F> {
             ],
         );
         match state.view() {
+            View::Chats => self.declare_chats(page, rest, (false, leave)),
             View::Session(_) => self.declare_session(page, rest, leave),
             View::Sessions(_) => self.declare_sessions(page, rest, leave),
             View::Context(_) | View::Search(_) => self.declare_entries(page, rest, leave),

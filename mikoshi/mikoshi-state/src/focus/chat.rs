@@ -82,10 +82,14 @@ impl State {
     }
 
     pub(super) fn sessions_controls(&self, view: &SessionsView) -> Vec<InView> {
-        let entries = view.sessions().entries().iter().flatten();
+        // Where the layout has areas, those of every context are listed in one.
+        let listed = (!self.has_areas()).then(|| view.sessions().entries());
+        let entries = listed.into_iter().flatten().flatten();
         let sessions = entries.map(|session| InView::Session(session.id));
-        let composer = [InView::Message, InView::Send, InView::Reload];
-        let controls = self.unsent_controls().chain(composer).chain(sessions);
+        let composer = [InView::Message, InView::Send];
+        let controls = self.unsent_controls().chain(composer);
+        let controls = controls.chain([InView::Chats, InView::Reload]);
+        let controls = controls.chain(sessions);
         controls.chain([InView::Older]).collect()
     }
 
@@ -97,11 +101,16 @@ impl State {
         let list = view.sessions();
         let has_failed = matches!(list.rest(), Rest::Failed(..));
         Some(match control {
+            InView::Session(_) | InView::Reload | InView::Chats | InView::Older
+                if self.has_areas() =>
+            {
+                return None;
+            }
+            InView::Chats => self.link("All chats", Location::Chats),
             InView::Session(id) => {
                 let mut entries = list.entries().iter().flatten();
                 let session = entries.find(|session| session.id == *id)?;
-                let made = session.created.local(self.zone()).in_words();
-                self.link(format!("Session of {made}"), self.side(*id, None))
+                self.link(session.called(self.zone()), self.side(*id, None))
             }
             InView::Reload if has_failed && list.entries().is_empty() => {
                 self.button(AGAIN, Command::Reload)

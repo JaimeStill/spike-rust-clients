@@ -4,12 +4,13 @@
 //! command, change, and answer belongs to. Three are closed modules, whose data only their own commands and answers
 //! change: [`crate::settings`], [`crate::uploads`] and `crate::drafts`. `settings_held`, `uploads_held` and `drafts_held`
 //! turn their events into notices and the outbox. Each other feature is still a file of `State`, sharing its privacy, with whether its commands can be run,
-//! what they do, and what its answers change: `places`, `contexts`, `items`, `content`, `search`, `rules`, `signals`,
+//! what they do, and what its answers change: `places`, `areas`, `contexts`, `items`, `content`, `search`, `rules`, `signals`,
 //! and for chat `chat`, `conversations`, `posts`, `decisions`, `answers`, and `keep`. The rest is what they share: `overlay` is
 //! what is open on top and what that covers, `changes` sends a change and takes it back, `fresh` reads again
 //! what an event made old, and `focus` keeps the focus on something a person can use.
 
 mod answers;
+mod areas;
 mod changes;
 mod chat;
 mod chats_deleted;
@@ -46,6 +47,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crate::always::Always;
+use crate::area;
 use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, Task};
 use crate::conversations::Conversations;
@@ -218,6 +220,9 @@ pub struct State {
     view: View,
     tree: Tree,
     pane: Pane,
+    has_areas: bool,
+    /// Where the person was last in each area.
+    left: area::Left,
     settings: settings::Model,
     uploads: uploads::Model,
     saves: Vec<Save>,
@@ -286,6 +291,8 @@ impl State {
             } else {
                 Pane::Drawer { is_open: false }
             },
+            has_areas: false,
+            left: area::Left::default(),
             settings: settings::Model::new(settings),
             uploads,
             saves: Vec::new(),
@@ -539,7 +546,7 @@ impl State {
             | Command::ShowHelp
             | Command::ShowSettings
             | Command::SetWide(_)
-            | Command::ShowConversations(_)
+            | Command::SetAreas(_)
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
@@ -654,6 +661,7 @@ impl State {
             Command::GoToMissing => self.go_to_missing(),
             Command::Settings(command) => self.apply_settings(command),
             Command::SetWide(is_wide) => self.fit_width(is_wide),
+            Command::SetAreas(has_areas) => self.set_areas(has_areas),
             Command::Close => self.close(),
             Command::EditSearch => {
                 self.put_over(None);
@@ -697,7 +705,6 @@ impl State {
             Command::Write(Field::Message, text) => self.write_message(text),
             Command::Write(Field::Note(call), note) => self.write_note(call, note),
             Command::ReadOlder => self.read_older(),
-            Command::ShowConversations(shows) => self.show_conversations(shows),
             Command::ReadMoreConversations => self.conversations.read_on(),
             Command::Say(address, message) => self.say(address, message),
             Command::SendAgain(id) => self.send_again(id)?,
@@ -814,6 +821,7 @@ impl State {
 
     fn settled(&mut self) {
         self.number_calls();
+        self.follow_conversations();
         self.follow_subject();
         self.follow_chat();
         self.follow_unsent();

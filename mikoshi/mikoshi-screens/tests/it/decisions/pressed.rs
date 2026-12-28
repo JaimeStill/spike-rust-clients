@@ -4,6 +4,7 @@
 use super::whole::{MESSAGE, SMALL, opened, places, with};
 use super::*;
 use mikoshi_state::focus::Act;
+use mikoshi_state::settings::Layout;
 
 /// Both small ones, and a window that has room for all.
 fn sizes() -> [(f32, f32, TextSize); 3] {
@@ -199,4 +200,109 @@ fn nothing_beneath_the_calls_moves_under_a_press_as_the_last_is_decided() {
             assert_eq!(shown(&window), 0, "{case}: then it goes");
         }
     }
+}
+
+/// All that a press here can change: what is decided and written, what was sent, and where the person is.
+fn stands(window: &Shown) -> String {
+    let state = window.app().app.state();
+    let chat = state.shown_chat().unwrap();
+    let chosen = [31, 32].map(|it| chat.chosen(call(window, it)));
+    let open = (
+        state.dialog().is_some(),
+        state.shows_notices(),
+        state.shows_contexts(),
+    );
+    let sent = posts(window);
+    format!(
+        "{chosen:?} {:?} {sent:?} {open:?} {}",
+        state.draft(),
+        state.location()
+    )
+}
+
+/// Every control that shows, in whichever part.
+fn all_places(window: &Shown) -> Vec<(Id, Rect)> {
+    let ids = window.app().page().ids().into_iter().map(|(_, id)| id);
+    let ids = ids.filter(|id| !matches!(id, Id::Region(_)));
+    let ids = ids.filter(|id| !support::is_gone(window, id) && !support::is_away(window, id));
+    ids.map(|id| (id.clone(), support::shows(window, &id)))
+        .collect()
+}
+
+/// A person tries the other layout, and goes back, with one call approved, the note on another and a message half written.
+/// All of it stays, and so does what each button is for.
+#[test]
+fn what_was_chosen_and_written_stays_as_the_layout_changes() {
+    for size in sizes() {
+        with(&[short(31, "c1"), short(32, "c2")]);
+        let mut window = opened(size);
+        choose(&mut window, 31, true);
+        let note = Command::Write(Field::Note(call(&window, 32)), "not".to_owned());
+        window.app_mut().app.ask(note);
+        go_to(&mut window, &MESSAGE);
+        window.text("half a");
+        rest(&mut window);
+        let before = stands(&window);
+        for layout in [Layout::Places, Layout::One] {
+            support::lay_out(&mut window, layout);
+            rest(&mut window);
+            assert_eq!(stands(&window), before, "{size:?} {layout:?}");
+            assert_eq!(window.app().focus(), Some(&MESSAGE));
+            // A press on a call's button, where it shows now, is for that call alone.
+            let other = deny(&window, 31);
+            go_to(&mut window, &other);
+            window.stand();
+            window.click(support::shows(&window, &other).center());
+            rest(&mut window);
+            let now = [31, 32].map(|it| chosen(&window, it));
+            assert_eq!(now, [Some(false), None]);
+            choose(&mut window, 31, true);
+            go_to(&mut window, &MESSAGE);
+            rest(&mut window);
+            assert_eq!(stands(&window), before, "{size:?} {layout:?}");
+        }
+    }
+}
+
+/// The layout changes with a button of the pointer down, as by the settings of another window: what comes to lie there isn't
+/// pressed as it is let go.
+#[test]
+fn a_press_under_which_the_layout_changes_is_for_nothing_that_came_there() {
+    let layouts = [Layout::One, Layout::Places];
+    let mut tried = 0;
+    for size in sizes() {
+        with(&[short(31, "c1"), short(32, "c2")]);
+        let mut window = opened(size);
+        choose(&mut window, 31, true);
+        go_to(&mut window, &MESSAGE);
+        window.text("half a");
+        rest(&mut window);
+        let shows = layouts.map(|layout| {
+            support::lay_out(&mut window, layout);
+            rest(&mut window);
+            all_places(&window)
+        });
+        let before = stands(&window);
+        for (from, to) in [(0, 1), (1, 0)] {
+            for (id, place) in &shows[from] {
+                let at = place.center();
+                let mut others = shows[to].iter().filter(|it| it.1.contains(at));
+                if !others.any(|it| it.0 != *id) {
+                    continue;
+                }
+                support::lay_out(&mut window, layouts[from]);
+                rest(&mut window);
+                window.point(at);
+                window.button(at, false, true);
+                window.frame();
+                support::lay_out(&mut window, layouts[to]);
+                window.frame();
+                window.button(at, false, false);
+                rest(&mut window);
+                assert_eq!(stands(&window), before, "{size:?} {id:?}");
+                tried += 1;
+            }
+        }
+    }
+    assert!(tried > 0, "nothing came to lie where another control was");
 }

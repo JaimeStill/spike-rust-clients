@@ -18,6 +18,7 @@ use std::time::Duration;
 /// What outlives the frames.
 pub struct Kit {
     pub fonts: Fonts,
+    pub paths: crate::path::Kept,
     pub fields: HashMap<NodeId, Kept>,
     /// What the last frame painted, as a painter would be told it.
     pub painted: Vec<Out>,
@@ -42,6 +43,7 @@ impl Kit {
     /// Forgets what holds for one frame.
     pub fn start_frame(&mut self) {
         self.fonts.start_frame();
+        self.paths.start_frame();
         self.painted.clear();
         (self.wake, self.shape) = (None, None);
     }
@@ -160,7 +162,7 @@ impl Backend for Frame<'_> {
             return;
         };
         if self.shows(&place) {
-            for ink in crate::path::paint(path, paint, &self.clip) {
+            for ink in self.kit.paths.paint(path, paint, &self.clip) {
                 self.paint(place, ink);
             }
         }

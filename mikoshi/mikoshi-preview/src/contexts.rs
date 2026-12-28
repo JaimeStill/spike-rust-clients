@@ -5,14 +5,14 @@ use crate::keeping::Keeping;
 use crate::rules::{Kept, Ruling};
 use crate::search::Went;
 use crate::session::{self, Talk};
-use mikoshi_domain::chat::Session;
+use mikoshi_domain::chat::{Conversation, Session};
 use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, NewContext, Path};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, SessionId};
 use mikoshi_domain::items::IngestState;
 use mikoshi_fixture::answers::item;
-use mikoshi_fixture::chat::{numbered, session as listed};
+use mikoshi_fixture::chat::{SESSION, conversation, numbered, session as listed};
 use mikoshi_state::command::Change;
 use mikoshi_state::request::{Answer, Covered, Outcome, Request, Trouble};
 use native_core::error::Error as ServiceError;
@@ -152,6 +152,30 @@ fn chats() -> Option<Page<Entry<Session, SessionId>>> {
         total: None,
     })
 }
+
+/// The chats of every context: what each began with, its context, and whether it waits for a decision. The first is the one
+/// that the preview opens on, and the third has no name, as an older service gives none.
+const TALKS: [(Option<&str>, u64, bool); 9] = [
+    (Some("How long must we keep records?"), session::IN, true),
+    (Some("Which warehouses take goods by sea?"), 12, false),
+    (None, 1, false),
+    (Some("東京倉庫との契約はいつ終わりますか"), 14, false),
+    (
+        Some(
+            "Compare the penalties for late delivery in all of the agreements with the carriers, and say which is the highest",
+        ),
+        8,
+        false,
+    ),
+    (Some("Summarize the order planning"), 2, false),
+    (Some("What changed since 1906?"), 0, false),
+    (
+        Some("Lagervereinbarungen-und-Zusatzvereinbarungen-für-Gefahrgut"),
+        13,
+        true,
+    ),
+    (Some("Tolls"), 1, false),
+];
 
 /// How many contexts are below any that is to be deleted.
 const BELOW: u64 = 12;
@@ -331,6 +355,9 @@ impl Service {
             Request::Pause(_) => Some(Answer::Paused),
             Request::Note(..) => Some(Answer::Note(Ok(()))),
             Request::Covered(..) => Some(Answer::Covered(Ok(items(self.talk)?))),
+            Request::Conversations(page) if page.at == At::First => {
+                Some(Answer::Conversations(Ok(self.conversations()?)))
+            }
             Request::Sessions(_, page) if self.has_chats.get() && page.at == At::First => {
                 Some(Answer::Sessions(Ok(chats()?)))
             }
@@ -370,6 +397,40 @@ impl Service {
             }
             _ => None,
         }
+    }
+
+    fn conversations(&self) -> Option<Page<Entry<Conversation, SessionId>>> {
+        let has_any = self.stock != Stock::Empty;
+        // The first is the one that shows, which may be gone.
+        let gone = usize::from(self.no_session.get().is_some());
+        let talks = TALKS.iter().filter(|_| has_any).enumerate().skip(gone).map(
+            |(at, (name, context, waits))| {
+                let path = self.path(*context)?;
+                let path = path.contexts();
+                let ids: Vec<_> = path.iter().map(|it| it.id().to_string()).collect();
+                let names = path.iter().map(|it| it.name().as_str());
+                let path: Vec<_> = ids.iter().map(String::as_str).zip(names).collect();
+                let id = if at == 0 {
+                    SESSION.to_owned()
+                } else {
+                    numbered(at as u32)
+                };
+                let own = listed(&id).replace("-12-19T", &format!("-12-{:02}T", 28 - at));
+                let mut own: serde_json::Value = serde_json::from_str(&own).ok()?;
+                own["name"] = serde_json::to_value(name).ok()?;
+                own["context_id"] = path.last()?.0.into();
+                let own = conversation(&own.to_string(), &path, *waits);
+                Some(Ok(serde_json::from_str(&own).ok()?))
+            },
+        );
+        Some(Page {
+            items: talks.collect::<Option<_>>()?,
+            size: 20,
+            more: has_any,
+            next: has_any.then(|| "after".to_owned()),
+            page: None,
+            total: None,
+        })
     }
 
     /// The way up from a context to the root, itself first.

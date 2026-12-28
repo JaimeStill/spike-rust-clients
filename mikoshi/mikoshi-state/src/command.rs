@@ -58,6 +58,9 @@ pub enum Command {
     Settings(settings::Command),
     /// The window has room for the side pane beside the view, or hasn't. The UI tells it when that changes.
     SetWide(bool),
+    /// The layout has a way to each [area](crate::area::Area) that always stands there, and lists the chats beside a chat, or it
+    /// hasn't. The UI tells it when that changes.
+    SetAreas(bool),
     /// Go to the search field.
     EditSearch,
     /// Leave the search field, keeping its text.
@@ -96,8 +99,6 @@ pub enum Command {
     EditRule(RuleEdit),
     /// Show more of the sessions.
     ReadOlder,
-    /// The list of every context's chats shows, or no longer does. The UI tells it when that changes, as it does the width.
-    ShowConversations(bool),
     /// Show more of them.
     ReadMoreConversations,
     /// Send a message, and listen to its answer. It isn't a [`Change`], since an answer can take minutes, and
@@ -239,6 +240,7 @@ impl Command {
             | Self::GoToSetting(_)
             | Self::Settings(_)
             | Self::SetWide(_)
+            | Self::SetAreas(_)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -264,7 +266,6 @@ impl Command {
             | Self::Write(Field::Search | Field::Page | Field::Condition(_), _)
             | Self::EditFilter(_)
             | Self::ReadOlder
-            | Self::ShowConversations(_)
             | Self::ReadMoreConversations
             | Self::Pick(Pick::Place(_))
             | Self::LeaveOut(_)
@@ -357,7 +358,7 @@ impl Command {
             Self::TryPage(page) => node_id(&(kind, page)),
             Self::Recording(playing) => node_id(&(kind, std::mem::discriminant(playing))),
             // The stages open by themselves too.
-            Self::SetWide(way) | Self::ShowConversations(way) | Self::ShowStages(way) => {
+            Self::SetWide(way) | Self::SetAreas(way) | Self::ShowStages(way) => {
                 node_id(&(kind, way))
             }
             Self::Expand(tree, context)
@@ -447,6 +448,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
+            | Self::SetAreas(_)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -460,7 +462,6 @@ impl Command {
             | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
-            | Self::ShowConversations(_)
             | Self::ReadMoreConversations
             | Self::Clear(_)
             | Self::Fetch
@@ -537,6 +538,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
+            | Self::SetAreas(_)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -549,7 +551,6 @@ impl Command {
             | Self::Close
             | Self::Leave(_)
             | Self::EditFilter(_)
-            | Self::ShowConversations(_)
             | Self::Clear(_)
             | Self::SeePages(..)
             | Self::ShowStages(_)
@@ -612,6 +613,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
+            | Self::SetAreas(_)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -625,7 +627,6 @@ impl Command {
             | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
-            | Self::ShowConversations(_)
             | Self::ReadMoreConversations
             | Self::Cancel(_)
             | Self::Clear(_)

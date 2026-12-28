@@ -47,9 +47,9 @@ pub enum Asks {
     Nothing,
     /// To know that it is still going on, or that they marked it.
     Notice,
-    /// To take care: it isn't whole.
+    /// To take care: it isn't whole, or waits for them.
     Care,
-    /// To act: it failed, or waits for them.
+    /// To act: it failed.
     Action,
 }
 
