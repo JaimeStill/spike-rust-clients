@@ -10,12 +10,14 @@ use std::fmt::Debug;
 /// How long what can't be taken back stands before a press is for it, in seconds, counted here on its own.
 const WAITS: f64 = 0.5;
 
-/// So high that all of a page shows, however it is laid out.
+/// High enough for all of a page to show, for the states that there are. The rule fails where it isn't.
 const WHOLE: f32 = 6000.0;
 
-/// How many frames a page has until it shows what it opens with. What can't be taken back and comes later isn't followed, and the
-/// page counts as having none: so each state says how many it has.
+/// How many frames a page has until it shows what it opens with. What can't be taken back and comes later isn't followed.
 const COMES: usize = 8;
+
+/// For how many more, one second, the page is looked at after all of it was followed: one that comes in that time fails.
+const LATE: usize = 60;
 
 /// What [can't be taken back](native_interface::Control::is_final) is told as ready for a press from the first frame on in which it has
 /// stood in view for half a second, and in none before. This reads what the window tells whoever paints it, and presses nothing: that
@@ -24,8 +26,8 @@ const COMES: usize = 8;
 ///
 /// It is followed from the frame that the window opens with, since nothing else has moved it by then. Then a desktop makes the
 /// window so high that all of the page shows. What that brings into view, or moves, takes no press until it has stood for that
-/// long again, however long it was on the page. So every one is followed, but what is covered: one that even this window shows less
-/// than half of fails. Returns each, with whether the first window showed less than half of it.
+/// long again, however long it was on the page. So every one is followed, but what is covered: one that the page has, and that
+/// comes late or that even this window shows less than half of, fails. Returns each, with whether the first window showed less than half of it.
 pub fn what_cant_be_taken_back_is_told_as_ready<D: Driver<A>, A: App<Id: Debug>>(
     open: &Open<'_, A>,
 ) -> Vec<(A::Id, bool)> {
@@ -45,7 +47,7 @@ pub fn what_cant_be_taken_back_is_told_as_ready<D: Driver<A>, A: App<Id: Debug>>
             now
         };
         let was = std::mem::take(&mut stand);
-        for it in finals(&window, |it| it.shown.height() >= it.rect.height() / 2.0) {
+        for it in finals(&window) {
             let own =
                 |(id, place, _): &&(A::Id, Rect, f64)| *id == it.id && is_near(place, &it.rect);
             let since = was.iter().find(own).map_or(came, |own| own.2);
@@ -67,12 +69,27 @@ pub fn what_cant_be_taken_back_is_told_as_ready<D: Driver<A>, A: App<Id: Debug>>
         if is_done {
             let mut ids = stand.iter().map(|it| it.0.clone());
             if let Some(first) = &first {
-                let hidden = finals(&window, |it| it.shown.height() < it.rect.height() / 2.0);
+                let followed: Vec<_> = ids.map(|id| (id.clone(), !first.contains(&id))).collect();
+                for _ in 0..LATE {
+                    window.frame();
+                }
+                let page = window.used();
+                let is_missed = |id: &A::Id| {
+                    page.find(id).is_some_and(|it| it.is_final)
+                        && !page.covers(id)
+                        && followed.iter().all(|it| it.0 != *id)
+                };
+                let missed: Vec<_> = page
+                    .ids()
+                    .into_iter()
+                    .map(|it| it.1)
+                    .filter(is_missed)
+                    .collect();
                 assert!(
-                    hidden.is_empty(),
-                    "stands: never in view, and so not followed: {hidden:?}"
+                    missed.is_empty(),
+                    "stands: it came late, or never into view, and so wasn't followed: {missed:?}"
                 );
-                return ids.map(|id| (id.clone(), !first.contains(&id))).collect();
+                return followed;
             }
             first = Some(ids.by_ref().collect());
             (still, waited) = (None, 0);
@@ -101,17 +118,14 @@ pub fn what_cant_be_taken_back_is_told_as_ready<D: Driver<A>, A: App<Id: Debug>>
     panic!("stands: what can't be taken back never stands still");
 }
 
-/// Each that has nothing over it and of which this holds.
-fn finals<A: App>(
-    window: &impl Driver<A>,
-    holds: impl Fn(&Seen<A::Id>) -> bool,
-) -> Vec<Seen<A::Id>> {
+/// What of it is in view, by at least half of its height, with nothing over it.
+fn finals<A: App>(window: &impl Driver<A>) -> Vec<Seen<A::Id>> {
     let page = window.used();
     let is_one = |it: &&Seen<A::Id>| {
         it.part == Part::Whole
             && page.find(&it.id).is_some_and(|it| it.is_final)
             && !page.covers(&it.id)
-            && holds(it)
+            && it.shown.height() >= it.rect.height() / 2.0
     };
     let drawn = window.app().drawn.iter().filter(is_one);
     drawn.cloned().collect()
