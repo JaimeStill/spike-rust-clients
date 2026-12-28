@@ -130,7 +130,7 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
         } = self;
         let went = |ui: &Ui<'_, I>, seen: &Seen| held.follow(ui, (seen, false), pieces);
         list.show_one(ui, view, &look, (height, focus), (came, went), paint);
-        let page = ui.inside(id).map(|(id, _)| id);
+        let page = ui.inside(id);
         self.pieces.hold_to(self.list.name(), ui, page);
         if ui.is_marked(id) {
             ring(ui, theme, view.inset(inside.0, inside.1));
