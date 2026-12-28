@@ -238,6 +238,12 @@ impl Chat {
         ask.map(|ask| self.choices.of(ask)).unwrap_or_default()
     }
 
+    /// Whether a decision that the person sent on a call may have arrived, though it waits as before.
+    pub fn may_be_decided(&self, call: CallNumber) -> bool {
+        let ask = self.numbered(call);
+        ask.is_some_and(|ask| self.choices.may_be_decided(ask))
+    }
+
     /// Which call it is of all that the state has seen. Each that shows has a number.
     pub fn number(&self, ask: &Pending) -> Option<CallNumber> {
         self.numbers.of(ask)

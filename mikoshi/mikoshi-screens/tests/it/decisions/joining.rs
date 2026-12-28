@@ -287,6 +287,42 @@ fn a_call_that_is_gone_says_so_where_its_buttons_were_until_a_person_goes_on() {
     }
 }
 
+/// The answer to a decision is lost, the call waits as before, and then it goes: it may have been the person's own decision. That is
+/// said where the call stood, and stays there with nobody's doing.
+#[test]
+fn a_call_that_the_person_may_have_decided_says_so_where_it_stood() {
+    const WORDS: &str = "This call no longer waits. Whether your choice decided it isn't known.";
+    for size in sizes() {
+        let calls = [lasting(31, "c1", 2), lasting(32, "c2", 2)];
+        let (mut window, _) = aimed(size, &calls, 31);
+        choose(&mut window, 32, true);
+        go_to_approve(&mut window, 31);
+        press(&mut window, Key::Enter);
+        let post = posts(&window).remove(0).0;
+        let lost = Trouble::Failed(Error::Service(native_core::error::Error::Timeout));
+        let state = &mut window.app_mut().app.feed_mut().state;
+        state.hear(&post, Heard::Refused(lost));
+        // Each time that it is read they still wait.
+        for _ in 0..4 {
+            super::reload(&mut window);
+        }
+        go_to_approve(&mut window, 31);
+        window.stand();
+        let first = call(&window, 31);
+        become_now(&mut window, &calls[1..]);
+        for seconds in [0.0, 20.0] {
+            pass(&mut window, seconds);
+            window.stand();
+            let ask = Id::Region(Region::Ask(first));
+            let told = support::heard(&window, &ask).unwrap().description;
+            assert_eq!(told.as_deref(), Some(WORDS), "{size:?}, {seconds}");
+            assert!(says(&window, WORDS), "{size:?}, {seconds}");
+        }
+        assert_eq!(chosen(&window, 32), None, "{size:?}: it is asked again");
+        assert_eq!(posts(&window), [], "{size:?}");
+    }
+}
+
 /// Somebody impatient presses again and again where Approve was: another call as high never comes up under that.
 #[test]
 fn no_press_on_a_call_that_is_gone_ever_approves_another() {

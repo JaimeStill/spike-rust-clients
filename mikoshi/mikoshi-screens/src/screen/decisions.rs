@@ -45,6 +45,8 @@ const TWICE: &str = "The model gave this call the name of another that waits, so
                      Sending a message ends the wait, and denies every call.";
 /// What is said of a call in view that waits no more, where its buttons were.
 const GONE: &str = "This call no longer waits.";
+/// The same where the person had sent a decision on it, and no answer came.
+const GONE_UNCLEAR: &str = "This call no longer waits. Whether your choice decided it isn't known.";
 /// What stands beside the count then.
 const SHARED: &str = "Two calls have one name, so nothing can be sent.";
 /// What stands above the buttons of a call that waits alone.
@@ -420,6 +422,8 @@ struct Shown {
     always: String,
     /// What its buttons do, or what was chosen by them.
     line: String,
+    /// Whether a decision that the person sent on it may have arrived, though it waited as before.
+    is_unclear: bool,
     /// Whether what the person sent answers it, so that they know why it goes.
     is_answered: bool,
     /// Whether they have pressed something else since it says that it is gone, by which it goes where none waits.
@@ -438,6 +442,11 @@ impl Shown {
         }
         own
     }
+
+    /// What is said of it once it waits no more.
+    fn gone(&self) -> &'static str {
+        if self.is_unclear { GONE_UNCLEAR } else { GONE }
+    }
 }
 
 impl Asks {
@@ -448,8 +457,16 @@ impl Asks {
 
     /// Takes in what a person does, which ends the stay of what says that it is gone. Not a press on that itself, nor a key
     /// while the `focus` is there: who tries a choice again that takes nothing any more would have another call's under the next
-    /// press. The focus of what has gone is on them all.
-    pub(super) fn see(&mut self, input: &Input, cards: &Cards, focus: Option<&Id>) {
+    /// press. The focus of what has gone is on them all. While another `waits` nothing that they press ends it, then nor later.
+    pub(super) fn see(
+        &mut self,
+        input: &Input,
+        cards: &Cards,
+        (focus, waits): (Option<&Id>, bool),
+    ) {
+        if waits {
+            return;
+        }
         let all = Id::Region(Region::Decisions);
         for own in &mut self.calls {
             let ask = Id::Region(Region::Ask(own.call));
@@ -760,6 +777,7 @@ impl<F: Feed> Screen<F> {
     /// The calls as they are to show now.
     pub(super) fn wanted_asks(&self) -> Asks {
         let shown = &self.here.turned.asks;
+        let chat = self.feed.state().shown_chat();
         let calls = self.wanted_calls().into_iter();
         let calls = calls.filter_map(|(call, ask, stands)| {
             let before = shown.shown(call);
@@ -777,6 +795,7 @@ impl<F: Feed> Screen<F> {
                 adds: adds.map(|it| it.to_string()).unwrap_or_default(),
                 always: self.feed.state().always_label(ask),
                 line: self.line((call, ask), stands),
+                is_unclear: chat.is_some_and(|it| it.may_be_decided(call)),
                 is_answered: before.is_some_and(|it| it.is_answered),
                 is_left: false,
             })
@@ -1011,20 +1030,20 @@ impl<F: Feed> Screen<F> {
                 None => self.declare_control(page, at, leave),
             }
         };
-        for Shown {
-            call,
-            title,
-            said,
-            stands,
-            line,
-            ..
-        } in &asks.calls
-        {
+        for shown in &asks.calls {
+            let Shown {
+                call,
+                title,
+                said,
+                stands,
+                line,
+                ..
+            } = shown;
             // The focus goes there from what leads to it.
             let own = Control {
                 stop: Stop::Program,
                 // First, and not after all that it was given.
-                about: (*stands == Stands::Gone).then(|| GONE.to_owned()),
+                about: (*stands == Stands::Gone).then(|| shown.gone().to_owned()),
                 ..Control::inert(format!("{}, {}", title.0, title.1), Role::Group)
             };
             page.open(Id::Region(Region::Ask(*call)), own, Vec::new());
@@ -1032,7 +1051,10 @@ impl<F: Feed> Screen<F> {
             let said = said.iter().map(|(of, text)| (part(*of), text.clone()));
             page.text(Id::Region(Region::Asked(*call)), said);
             if *stands == Stands::Gone {
-                page.add(part(AskedPart::Gone), Control::inert(GONE, Role::Text));
+                page.add(
+                    part(AskedPart::Gone),
+                    Control::inert(shown.gone(), Role::Text),
+                );
             } else {
                 for at in own_controls(controls, *call) {
                     if !line.is_empty() && matches!(at, Focus::View(InView::Approve(_))) {

@@ -29,6 +29,8 @@ pub enum Again {
     OtherWent,
     /// It was sent with the others, and didn't go or wasn't taken.
     NotSent,
+    /// It was sent with the others, and nobody knows whether it arrived. It waits as before.
+    NoAnswer,
     /// The person changed another before they went.
     Changed,
     /// What approving it for always adds isn't what they were told.
@@ -37,9 +39,10 @@ pub enum Again {
 
 impl Again {
     /// All of them, for the room that what is said of it takes.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::OtherWent,
         Self::NotSent,
+        Self::NoAnswer,
         Self::Changed,
         Self::AlwaysOther,
     ];
@@ -50,6 +53,7 @@ impl fmt::Display for Again {
         f.write_str(match self {
             Self::OtherWent => "The other call went away, so please decide this one again.",
             Self::NotSent => "This wasn't sent, so please decide it again.",
+            Self::NoAnswer => "No answer came to this, so please decide it again.",
             Self::Changed => "You changed another choice, so please decide this one again.",
             Self::AlwaysOther => {
                 "What would always be allowed has changed, so please decide this again."
@@ -156,6 +160,12 @@ impl Choices {
         self.held.iter().any(|own| own.sent_all && own.ask == *ask)
     }
 
+    /// Whether a decision on this one may have arrived, though it waits as before.
+    pub(crate) fn may_be_decided(&self, ask: &Pending) -> bool {
+        let own = self.held.iter().find(|own| own.ask == *ask);
+        own.is_some_and(|own| own.may_have_arrived)
+    }
+
     /// How often one was lost or asked again without the person's doing.
     pub(crate) fn turned(&self) -> u64 {
         self.turned
@@ -191,7 +201,7 @@ impl Choices {
     }
 
     /// Has the person decide the one again that sent them all, or else the one that they chose on last. Its box and its note stay.
-    /// `why` is said beside it, or else that it wasn't sent, or that the other went.
+    /// `why` is said beside it, or else that it wasn't sent, that no answer came, or that the other went.
     pub(crate) fn ask_again(&mut self, why: Option<Again>) {
         if why != Some(Again::Changed) {
             self.turned += 1;
@@ -201,10 +211,10 @@ impl Choices {
             .iter_mut()
             .filter(|own| own.chosen.approves.is_some());
         if let Some(own) = chosen.max_by_key(|own| (own.sent_all, own.made)) {
-            let known = if own.sent_all {
-                Again::NotSent
-            } else {
-                Again::OtherWent
+            let known = match (own.sent_all, own.may_have_arrived) {
+                (false, _) => Again::OtherWent,
+                (true, false) => Again::NotSent,
+                (true, true) => Again::NoAnswer,
             };
             own.ask_again(why.unwrap_or(known));
         }

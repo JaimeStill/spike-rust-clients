@@ -1326,10 +1326,11 @@ impl Life {
         let shown = self.shown();
         let made = self.made.iter_mut().filter(|it| shown.contains(&it.ask));
         let last = made.max_by_key(|it| (it.sent_all, it.at)).unwrap();
-        let why = if last.sent_all {
-            Again::NotSent
-        } else {
-            Again::OtherWent
+        let may_have = last.may_have_arrived || last.may_have_before;
+        let why = match last.sent_all {
+            true if may_have => Again::NoAnswer,
+            true => Again::NotSent,
+            false => Again::OtherWent,
         };
         last.ask_again(why);
     }
