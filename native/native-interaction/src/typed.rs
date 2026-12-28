@@ -88,7 +88,8 @@ impl Typed {
         true
     }
 
-    /// Takes in that an event was a command: what its key types isn't for a field, should one have the focus by then.
+    /// Takes in that an event was a command, or stood for an arrow: what its key types is for nobody, whatever has the focus by
+    /// then.
     pub fn spend(&mut self, event: &Event) {
         self.spent = letter(event).or(self.spent);
     }

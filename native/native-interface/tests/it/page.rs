@@ -3,7 +3,7 @@
 
 use native_interface::aria::{Node, Role};
 use native_interface::{
-    Control, Entry, Key, Kind, Many, Modifiers, Press, Slider, Stop, Tells, Text, node_id,
+    Control, Entry, Key, Kind, Many, Modifiers, Press, Shortcut, Slider, Stop, Tells, Text, node_id,
 };
 
 type Page<'a> = native_interface::Page<'a, &'static str, &'static str, ()>;
@@ -589,6 +589,70 @@ fn a_slider_in_a_row_without_a_command_is_a_mistake_as_it_is_moved() {
     let mut page = Page::default();
     page.add_many("mixer", Mixer);
     page.slid(&"volume", 2.0);
+}
+
+/// The arrow that J is on a button of a page whose letters steer or don't, and which has this shortcut.
+fn steers(steers: bool, shortcut: char) -> Key {
+    let mut page = Page::default();
+    page.add("ok", Control::button("OK", "ok"));
+    page.steers = steers;
+    page.shortcuts.push(Shortcut {
+        character: shortcut,
+        command: "go",
+    });
+    let page = page.used(&[]);
+    page.steered(&"ok", Key::Char('j').into()).key
+}
+
+#[test]
+fn a_letter_is_an_arrow_only_where_the_page_says_so() {
+    assert_eq!(steers(true, 'd'), Key::Down);
+    // With Shift it is another key.
+    assert_eq!(steers(true, 'J'), Key::Down);
+    assert_eq!(steers(false, 'j'), Key::Char('j'));
+}
+
+/// Who has chosen, and types on, would choose another by an arrow's letter, or be led away by a shortcut's.
+#[test]
+fn a_final_choice_hears_no_letter_and_another_choice_hears_all() {
+    for is_final in [false, true] {
+        let kind = Kind::Choice {
+            options: vec![("Approve".into(), "yes"), ("Deny".into(), "no")],
+            chosen: Some(0),
+            keys: Vec::new(),
+        };
+        let mut page = Page::default();
+        page.add(
+            "verdict",
+            Control {
+                is_final,
+                ..Control::new("Verdict", kind)
+            },
+        );
+        page.steers = true;
+        page.shortcuts.push(Shortcut {
+            character: 's',
+            command: "settings",
+        });
+        let page = page.used(&[]);
+        let does = |key: Key| page.pressed(&"verdict", &page.steered(&"verdict", key.into()));
+        assert_eq!(does(Key::Down), Some("no"));
+        let by_letters = [does(Key::Char('j')), does(Key::Char('s'))];
+        let expected = match is_final {
+            true => [None, None],
+            false => [Some("no"), Some("settings")],
+        };
+        assert_eq!(by_letters, expected, "final: {is_final}");
+    }
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "a letter that stands for an arrow is a shortcut too")
+)]
+fn a_shortcut_by_a_letter_that_stands_for_an_arrow_is_a_mistake() {
+    steers(true, 'j');
 }
 
 #[test]

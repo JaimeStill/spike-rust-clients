@@ -9,7 +9,9 @@ use native_http::digest::Digest;
 use serde_json::{Value, json};
 
 use crate::answers::{self, DIGEST, PDF, ROOT, SHARE, TOUR, hit, item, occurrence, page, problem};
+use crate::chat::TIME;
 use crate::contexts::{Context, Contexts, Refusal};
+use crate::ingest;
 use crate::pages::{List, Part, USUAL, param, params};
 use crate::server::{Connection, Received, Service, reply, respond_and_stay};
 use crate::sessions::Sessions;
@@ -56,6 +58,25 @@ impl Held {
             json += &format!(r#","origin":{origin}}}"#);
         }
         json
+    }
+
+    /// What happened to its content: one run, which ended as its ingest did.
+    pub fn story(&self) -> String {
+        let item: Value = serde_json::from_str(&self.json()).unwrap();
+        let has_ended = !matches!(&*self.ingest, "pending" | "running");
+        let ended = has_ended.then_some(TIME);
+        let run = ingest::Run {
+            started: Some(TIME),
+            processed: ended,
+            ended,
+            outcome: has_ended.then_some(&*self.ingest),
+            ..ingest::Run::queued(0)
+        };
+        ingest::story(
+            item["sha256"].as_str().unwrap(),
+            Some(&self.ingest),
+            &[run.json()],
+        )
     }
 
     /// The item as a list has it.
@@ -198,7 +219,8 @@ impl Store {
                     return Connection::Closes;
                 }
                 answers.answer(request, stream).unwrap_or_else(|| {
-                    let (status, body) = problem(404, "no such thing", "");
+                    // As the service answers for a path that it has no route for.
+                    let (status, body) = problem(404, "", "");
                     respond_and_stay(stream, status, &body)
                 })
             },
@@ -270,7 +292,7 @@ impl Store {
         let missing = || problem(404, "", "");
         let asked = (method, &parts[..], query);
         let mut sessions = self.sessions.lock().unwrap();
-        let of_sessions = sessions.answer(&self.contexts, asked, self.usual);
+        let of_sessions = sessions.answer(&self.contexts, asked, request, self.usual);
         drop(sessions);
         let of_items = match parts[..] {
             ["contexts", context, "items"] if method == "GET" => Some(self.below(context, query)),
@@ -315,6 +337,13 @@ impl Store {
                     return Some(Connection::Closes);
                 }
                 missing()
+            }
+            ("GET", ["items", id, "ingest"]) => {
+                let held = items.iter().find(|held| held.id == *id);
+                held.map_or_else(
+                    || problem(404, "the item does not exist", ""),
+                    |held| (200, held.story()),
+                )
             }
             ("GET", ["items", id]) => {
                 let held = items.iter().find(|held| held.id == *id);

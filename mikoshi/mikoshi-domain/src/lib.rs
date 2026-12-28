@@ -23,6 +23,9 @@
 //!   its own row: an [`Unreadable`](entry::Unreadable) in its place, with its id if that could be read.
 //!   A read of one thing fails.
 //!
+//! - An **operation that an older service hasn't got** is refused as [`Error::Lacks`](error::Error::Lacks), which says that and
+//!   nothing about what was asked for.
+//!
 //! An event of an answer, or of the service, is read the same way: one that breaks a promise is named in
 //! its place, and the ones after it still come.
 //!
@@ -54,6 +57,7 @@ pub mod rules;
 pub mod search;
 pub mod signals;
 pub mod stages;
+pub mod story;
 pub mod time;
 pub mod uploads;
 pub mod word;

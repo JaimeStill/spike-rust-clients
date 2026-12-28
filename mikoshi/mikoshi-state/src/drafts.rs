@@ -13,9 +13,8 @@
 //!
 //! # What was written in a session that is gone
 //!
-//! The service has no command that deletes a session. One goes by age, where nobody saved it and it lies idle, or with its
-//! context. Once that is known, what is written there is an
-//! unsent message too, [for no session](Unsent::is_homeless): there is no agent left to write to, so none of it is a
+//! A session goes as a person deletes it, here or in another client, or with its context; an older service deletes one by its
+//! age too. Once that is known, what is written there is an unsent message too, [for no session](Unsent::is_homeless): there is no agent left to write to, so none of it is a
 //! draft any more. It stays where the session was, until the person sends it as a new session or discards it. Should the
 //! session be there after all, what was only written is in its draft again.
 //!
@@ -288,6 +287,12 @@ impl Model {
             .any(|it| !it.is_dismissed && !it.is_discarded)
     }
 
+    /// The context that a session was in that is gone, where anything is kept of it.
+    pub(crate) fn home_of(&self, session: SessionId) -> Option<ContextId> {
+        let first = self.homeless(session).next()?;
+        Some(first.to.0.context())
+    }
+
     fn homeless(&self, session: SessionId) -> impl Iterator<Item = &Unsent> {
         let unsent = self.unsent.iter();
         unsent.filter(move |it| it.is_homeless && is_in(it.to, session))
@@ -305,11 +310,20 @@ impl Model {
 
     /// The contexts that have something written which wasn't sent.
     pub(crate) fn contexts(&self) -> impl Iterator<Item = ContextId> {
+        self.written().map(|(to, _)| to.context())
+    }
+
+    /// Whether something is written in a session, to any agent, which wasn't sent.
+    pub(crate) fn holds(&self, session: SessionId) -> bool {
+        self.written().any(|to| is_in(*to, session))
+    }
+
+    /// Where something is written which wasn't sent.
+    fn written(&self) -> impl Iterator<Item = &Draft> {
         let apart = self.unsent.iter().filter(|it| it.is_apart);
         let apart = apart.filter(|it| !it.is_discarded);
         let drafts = self.drafts.iter().map(|(to, _)| to);
-        let all = drafts.chain(apart.map(|it| &it.to));
-        all.map(|(to, _)| to.context())
+        drafts.chain(apart.map(|it| &it.to))
     }
 
     /// Whether a message of this session came back and is there still, and whether one of those is in doubt that a look at

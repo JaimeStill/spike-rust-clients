@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mikoshi_domain::chat::answer::Update;
-use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session, SubagentTranscript, Transcript};
+use mikoshi_domain::chat::{
+    Conversation, Decided, Lasts, NewMessage, Queued, Session, SubagentTranscript, Transcript,
+};
 use mikoshi_domain::content::copy::{Handed, Step};
 use mikoshi_domain::content::pdf::{Came, Page as Sheet};
 use mikoshi_domain::content::recording::{Ear, Event};
@@ -190,6 +192,8 @@ pub enum Request {
     Search(Search),
     /// A page of a context's chat sessions.
     Sessions(ContextId, PageRequest),
+    /// A page of every context's chats.
+    Conversations(PageRequest),
     /// A chat session with everything in it.
     Session(ContextId, SessionId),
     /// What a sub-agent of a session did.
@@ -230,6 +234,15 @@ pub enum Expected {
         /// The names down to each that was shown by them.
         names: Vec<(ContextId, Vec<String>)>,
     },
+    /// The session to delete as the person was shown it.
+    Chat {
+        /// What it was called, if anything.
+        name: Option<String>,
+        /// When something had last happened in it.
+        active: Timestamp,
+        /// Whether they were told that a call in it waits for a decision.
+        waits: bool,
+    },
 }
 
 /// What became of the [`Request`] of the same name.
@@ -252,6 +265,8 @@ pub enum Answer {
     Search(Result<Found, Error>),
     /// For [`Request::Sessions`].
     Sessions(Result<Page<Entry<Session, SessionId>>, Error>),
+    /// For [`Request::Conversations`].
+    Conversations(Result<Page<Entry<Conversation, SessionId>>, Error>),
     /// For [`Request::Session`].
     Session(Box<Result<Transcript, Error>>),
     /// For [`Request::Subagent`].
@@ -284,6 +299,7 @@ impl Request {
             Self::ContentName(_) => Answer::ContentName(Err(error)),
             Self::Search(_) => Answer::Search(Err(error)),
             Self::Sessions(..) => Answer::Sessions(Err(error)),
+            Self::Conversations(_) => Answer::Conversations(Err(error)),
             Self::Session(..) => Answer::Session(Box::new(Err(error))),
             Self::Subagent(..) => Answer::Subagent(Box::new(Err(error))),
             Self::SavedAs(..) => Answer::SavedAs(Err(error)),
@@ -428,8 +444,10 @@ pub enum Outcome {
     ItemDeleted,
     /// It started the ingest again, which is now in this state.
     Retried(IngestState),
-    /// It keeps the session, or lets it go.
+    /// It marked the session as saved, or took the mark away.
     SessionSaved(bool),
+    /// It deleted the session.
+    SessionDeleted,
     /// It saved the answer as this item.
     AnswerSaved(Box<Item>),
     /// It added this rule.
@@ -447,7 +465,8 @@ pub struct Report {
     pub result: Result<Outcome, Trouble>,
     /// What it is about, by name, where that is known.
     pub name: Option<String>,
-    /// What the line says of it that offered to take a change back, where this did so and the line shows still.
+    /// What there is to say of it, where that is more than its own words: what the line says that offered to take a change back,
+    /// where this did so and the line shows still, or how long the service keeps a session that is no longer saved.
     pub said: Option<String>,
 }
 
@@ -469,7 +488,7 @@ impl fmt::Display for Report {
                 Change::RenameContext(..) => write!(f, "It is called {} already.", after.name()),
                 _ => write!(f, "{} is there already.", after.name()),
             },
-            Ok(Outcome::Deleted | Outcome::ItemDeleted) => {
+            Ok(Outcome::Deleted | Outcome::ItemDeleted | Outcome::SessionDeleted) => {
                 let descendants = match &self.change {
                     Change::DeleteContext { descendants, .. } => *descendants,
                     _ => 0,
@@ -483,7 +502,9 @@ impl fmt::Display for Report {
                 let of: String = of.collect();
                 write!(f, "The ingest{of} is {}.", state.as_str())
             }
-            Ok(Outcome::SessionSaved(is_saved)) => f.write_str(&session_saved(*is_saved)),
+            Ok(Outcome::SessionSaved(is_saved)) => {
+                f.write_str(&session_saved(*is_saved, Lasts::UntilDeleted))
+            }
             Ok(Outcome::AnswerSaved(item)) => match &self.change {
                 Change::SaveAnswer { seq, .. } => f.write_str(&answer_saved(*seq, &item.name)),
                 _ => write!(f, "Saved {}.", item.name),
@@ -543,6 +564,14 @@ pub enum Trouble {
         now: Vec<ContextId>,
         /// The way down to each of those that were compared, where they are the same contexts.
         names: Names,
+    },
+    /// The session has another name since, or something has happened in it, or a call waits in it that nobody told of. So it
+    /// was left as it is.
+    ChatChanged {
+        /// The session as it is.
+        now: Box<Session>,
+        /// Whether a call in it waits for a decision.
+        waits: bool,
     },
     /// What it was about is gone, and not by an earlier try of this client's.
     Gone,
@@ -673,6 +702,7 @@ impl Trouble {
             | Self::NotMade(_)
             | Self::Changed { .. }
             | Self::PlacedAnew { .. }
+            | Self::ChatChanged { .. }
             | Self::Gone
             | Self::NoPlace { .. }
             | Self::ChoiceLost { .. }
@@ -794,6 +824,13 @@ impl Trouble {
             Self::PlacedAnew { .. } => f.write_str(
                 "Someone else has changed the contexts it is in since, so it was left as it is.",
             ),
+            // The question over it says so.
+            Self::ChatChanged { waits: true, .. } => {
+                f.write_str("A call in it waits for a decision, so it was left as it is.")
+            }
+            Self::ChatChanged { .. } => f.write_str(
+                "It has another name since, or something has happened in it, so it was left as it is.",
+            ),
             Self::Gone => f.write_str("It was gone already."),
             Self::NoPlace { name } => f.write_str(&is_gone(name)),
             Self::ChoiceLost { name } => write!(
@@ -902,34 +939,38 @@ impl Trouble {
 
 /// What a person is told of a session that was saved, or is no longer. What the service does then, they are told as they do
 /// it: that is no loss yet, and doing it again takes it back.
-pub(crate) fn session_saved(is_saved: bool) -> String {
-    if is_saved {
-        return "Saved the session.".to_owned();
+pub(crate) fn session_saved(is_saved: bool, lasts: Lasts) -> String {
+    match when_deleted(lasts) {
+        _ if is_saved => "Saved the session.".to_owned(),
+        None => "The session is no longer saved.".to_owned(),
+        Some(when) => {
+            format!("The session is no longer saved. The server deletes it {when}.")
+        }
     }
-    format!(
-        "The session is no longer saved. The server deletes it {}.",
-        when_deleted()
-    )
 }
 
 /// What becomes of a session that isn't saved, and of one that is, which the control that saves it says of itself.
-pub(crate) fn becomes_of(is_saved: bool) -> String {
-    let when = when_deleted();
-    if is_saved {
-        format!("the server keeps it; once unsaved, it is deleted {when}")
-    } else {
-        format!("until it is saved, the server deletes it {when}")
+pub(crate) fn becomes_of(is_saved: bool, lasts: Lasts) -> String {
+    match when_deleted(lasts) {
+        None => "the server keeps it until it is deleted, saved or not".to_owned(),
+        Some(when) if is_saved => {
+            format!("the server keeps it; once unsaved, it is deleted {when}")
+        }
+        Some(when) => format!("until it is saved, the server deletes it {when}"),
     }
 }
 
-/// When the service deletes a session that isn't saved. What it counts from is what the service moves its `active_at` for:
-/// a message, a turn of the answer, and an unsave. To read it counts for nothing, nor does saving an answer. It says nowhere
-/// how many days it was set to.
-fn when_deleted() -> String {
-    format!(
-        "{} days after its last message or its unsaving, unless the server is set otherwise",
-        Session::IDLE_DAYS
-    )
+/// When the service deletes a session that isn't saved, or `None` where a person alone deletes one. An older service, which
+/// does, counts from what it moves a session's `active_at` for: a message, a turn of the answer, and an unsave. To read it
+/// counts for nothing, nor does saving an answer. It says nowhere how many days it was set to.
+fn when_deleted(lasts: Lasts) -> Option<String> {
+    // The moment that one names is that of a session as it was read, and moves with each message.
+    (lasts != Lasts::UntilDeleted).then(|| {
+        format!(
+            "{} days after its last message or its unsaving, unless the server is set otherwise",
+            Session::IDLE_DAYS
+        )
+    })
 }
 
 /// What a person is told of the answer of a turn that was saved: as what, and where that is found from the session.

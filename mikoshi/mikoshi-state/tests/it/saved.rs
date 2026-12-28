@@ -497,9 +497,29 @@ fn a_session_is_saved_and_unsaved_and_a_person_is_told_what_becomes_of_it() {
     assert_eq!(toggle(&mut state), ["Saved the session."]);
     let keep = state.control(&KEEP).unwrap();
     assert!(matches!(keep.kind, Kind::Check { checked: true, .. }));
-    let told = "The session is no longer saved. The server deletes it 30 days after its last message or its unsaving, unless the server is set otherwise.";
-    assert_eq!(toggle(&mut state), [told]);
+    assert_eq!(toggle(&mut state), ["The session is no longer saved."]);
     assert!(!is_saved(&state, quiet()));
+    let kept = "the server keeps it until it is deleted, saved or not";
+    assert_eq!(state.becomes_of_session(), kept);
+}
+
+/// An older service deletes a session that isn't saved by its age, and a person is told that before and after.
+#[test]
+fn an_older_service_deletes_a_session_that_is_no_longer_saved_and_a_person_is_told() {
+    let world = World::new();
+    world.store.sessions.lock().unwrap().is_older = true;
+    let mut state = world.open(&chat_path(quiet()));
+    let when = "30 days after its last message or its unsaving, unless the server is set otherwise";
+    let before = format!("until it is saved, the server deletes it {when}");
+    assert_eq!(state.becomes_of_session(), before);
+    for expected in [
+        "Saved the session.".to_owned(),
+        format!("The session is no longer saved. The server deletes it {when}."),
+    ] {
+        let toggle = press(&state, &KEEP).unwrap();
+        world.run(&mut state, toggle);
+        assert_eq!(state.told(), [expected]);
+    }
 }
 
 /// The session itself says whether it is saved, so it is read again, also while an answer streams into it.

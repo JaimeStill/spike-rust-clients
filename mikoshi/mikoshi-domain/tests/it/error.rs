@@ -1,6 +1,6 @@
 //! What a person is told of an error, and what is kept for who looks closer.
 
-use mikoshi_domain::error::{Error, sentence};
+use mikoshi_domain::error::{Error, Lack, sentence};
 use mikoshi_domain::items::IngestState;
 use native_core::error::{Distrust, Error as ServiceError, Unlogged};
 use native_core::problem::Problem;
@@ -96,6 +96,22 @@ fn every_error_of_our_own_is_a_sentence() {
                 detail: "filter[0]: no such kind".to_owned(),
             },
             "Filter[0]: no such kind.",
+        ),
+        (
+            Error::Lacks(Lack::Conversations),
+            "This server can't list the chats of all contexts. It is older than this client.",
+        ),
+        (
+            Error::Lacks(Lack::RenameSession),
+            "This server can't rename a chat. It is older than this client.",
+        ),
+        (
+            Error::Lacks(Lack::DeleteSession),
+            "This server can't delete a chat. It is older than this client.",
+        ),
+        (
+            Error::Lacks(Lack::Story),
+            "This server can't tell what happened to an item. It is older than this client.",
         ),
     ] {
         assert_eq!(error.to_string(), told);

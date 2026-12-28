@@ -618,6 +618,13 @@ impl Thread {
         }
     }
 
+    /// Takes the session itself as it is now, such as by another name. What was said in it is as it was read.
+    pub fn see(&mut self, session: Session) {
+        if session.id == self.session.id {
+            self.session = session;
+        }
+    }
+
     /// Says whether the session is kept, after that was changed.
     pub fn set_saved(&mut self, is_saved: bool) {
         self.session.is_saved = is_saved;

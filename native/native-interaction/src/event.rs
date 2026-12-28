@@ -46,14 +46,21 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             if !self.typed.take(event, self.input.time, at) {
                 continue;
             }
-            self.hush_by(event);
-            acting.before = Some(self.focus.hear(event));
-            if self.moves_on(event, page) {
+            // What a letter types goes by the letter, and what it does by the arrow that it may stand for.
+            let arrow = self.steered(event, page);
+            let meant = arrow.as_ref().unwrap_or(event);
+            if arrow.is_some() {
+                // Then it types nothing, no more than that arrow would.
+                self.typed.spend(event);
+            }
+            self.hush_by(meant);
+            acting.before = Some(self.focus.hear(meant));
+            if self.moves_on(meant, page) {
                 acting.goes();
                 // It comes into view also where that is where it is already, as End does on the last row that is scrolled away.
                 self.focus.bring();
             }
-            match self.take(event, page) {
+            match self.take(meant, page) {
                 Outcome::Nothing => {}
                 Outcome::Reveal => self.focus.bring(),
                 Outcome::Command(command) => {
@@ -118,6 +125,16 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         } else {
             !self.last.rooms.is_cramped(&lists)
         }
+    }
+
+    /// The arrow that an event [stands for](native_interface::Page::steered) on the control that has the focus, where it is a
+    /// letter that does.
+    fn steered<C: Clone>(&self, event: &Event, page: &Used<'_, I, C>) -> Option<Event> {
+        let Event::Key(press) = event else {
+            return None;
+        };
+        let meant = page.steered(self.focus.id()?, *press);
+        (meant != *press).then_some(Event::Key(meant))
     }
 
     /// Whether an event presses something that the focus came to unseen. By the next frame that would be seen, and the event was

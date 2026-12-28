@@ -7,7 +7,7 @@ use std::time::Duration;
 use crate::support::{PDF, SHARE, Service, TOUR, problem, runtime, wait_for_close};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::events::{Event, Events, Feed, Happening, Heard, KNOWN_TYPES, Put};
-use mikoshi_domain::id::ContextId;
+use mikoshi_domain::id::{ContextId, SessionId};
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::chat::{OTHER, SESSION, happened, numbered, turn_happened};
 use mikoshi_fixture::server::{end, open_events, respond, resumable, send};
@@ -66,6 +66,11 @@ fn each_event_says_what_happened() {
         let decided = format!(
             r#"{{"session_id":"{SESSION}","decision_id":"x","calls":[{{"interaction_id":"{TOUR}","tool":"extract","decision":"deny"}},{{"interaction_id":"{TOUR}","tool":"list","decision":"approve","rule_id":"{SHARE}"}}]}}"#
         );
+        let session = format!(r#"{{"id":"{SESSION}","context_id":"{SHARE}","name":null}}"#);
+        let ended = format!(r#"{{"id":"{SESSION}","context_id":"{SHARE}"}}"#);
+        let asks = format!(
+            r#"{{"session_id":"{SESSION}","calls":[{{"interaction_id":"{TOUR}","tool":"extract"}}]}}"#
+        );
         let id = numbered(1);
         let removed =
             format!(r#"{{"id":"{id}","context_id":"{SHARE}","tool":"extract","effect":"deny"}}"#);
@@ -79,11 +84,18 @@ fn each_event_says_what_happened() {
             ("mikoshi.content.ingest.ended", DIGEST, &content),
             ("mikoshi.chat.interaction.decided", SESSION, &decided),
             ("mikoshi.chat.rule.removed", SHARE, &removed),
+            ("mikoshi.chat.session.created", SHARE, &session),
+            ("mikoshi.chat.session.renamed", SHARE, &session),
+            ("mikoshi.chat.session.deleted", SHARE, &ended),
+            ("mikoshi.chat.interaction.required", SESSION, &asks),
+            ("mikoshi.database.reset", "database", r#""x""#),
             ("mikoshi.seance.held", SHARE, "{}"),
         ]
         .into_iter()
         .enumerate()
         {
+            let is_asked_for = KNOWN_TYPES.contains(&kind);
+            assert_eq!(is_asked_for, kind != "mikoshi.seance.held", "{kind}");
             let sent = happened(&index.to_string(), kind, subject, data);
             resumable(stream, &format!("1:{index}:0:0"), &sent);
         }
@@ -100,6 +112,11 @@ fn each_event_says_what_happened() {
     }
     let (share, tour): (ContextId, ContextId) = (SHARE.parse().unwrap(), TOUR.parse().unwrap());
     let item = PDF.parse().unwrap();
+    let session: SessionId = SESSION.parse().unwrap();
+    let put = Happening::SessionPut {
+        context: share,
+        session,
+    };
     let placed = Happening::Placed {
         item,
         context: share,
@@ -121,6 +138,14 @@ fn each_event_says_what_happened() {
             rules: vec![SHARE.parse().unwrap()],
         },
         Happening::Rules(share),
+        put.clone(),
+        put,
+        Happening::SessionDeleted {
+            context: share,
+            session,
+        },
+        Happening::Asks(session),
+        Happening::Reset,
     ] {
         let event = event(next(&runtime, &mut feed)).unwrap();
         assert_eq!(event.what, expected);

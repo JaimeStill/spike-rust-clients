@@ -75,7 +75,7 @@ pub enum Dialog {
         /// The context to move it into, as it is chosen.
         to: Picker,
     },
-    /// Deleting a context or an item.
+    /// Deleting a context, an item or a chat.
     Delete(Removal),
     /// The tool rules of a context. It stays open while rules are added and removed.
     Rules {
@@ -138,6 +138,7 @@ impl Dialog {
             Self::Delete(removal) => match removal.target() {
                 Target::Context(_) => "Delete context",
                 Target::Item(_) => "Delete item",
+                Target::Chat(..) => "Delete chat",
             },
             Self::Rules { .. } => "Tool rules",
             Self::FilterSearch { .. } => "Filters",
@@ -375,9 +376,10 @@ impl Dialog {
     /// Whether it is about `what`, so that it is of no use once that is gone.
     pub(crate) fn is_about(&self, what: Target) -> bool {
         match (self, what) {
+            (Self::Delete(removal), Target::Context(id)) if removal.goes_with(id) => true,
             (Self::Delete(removal), what) => removal.target() == what,
             (_, Target::Context(id)) => self.subject().is_some_and(|it| it.id == id),
-            (_, Target::Item(_)) => false,
+            (_, Target::Item(_) | Target::Chat(..)) => false,
         }
     }
 

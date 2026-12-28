@@ -96,6 +96,10 @@ pub enum Command {
     EditRule(RuleEdit),
     /// Show more of the sessions.
     ReadOlder,
+    /// The list of every context's chats shows, or no longer does. The UI tells it when that changes, as it does the width.
+    ShowConversations(bool),
+    /// Show more of them.
+    ReadMoreConversations,
     /// Send a message, and listen to its answer. It isn't a [`Change`], since an answer can take minutes, and
     /// changes wait for each other.
     Say(Address, NewMessage),
@@ -214,6 +218,7 @@ impl Command {
                 | Task::MoveContext
                 | Task::DeleteContext
                 | Task::DeleteItem
+                | Task::DeleteChat(..)
                 | Task::Answers,
             ) => true,
             Self::Open(_)
@@ -254,6 +259,8 @@ impl Command {
             | Self::Write(Field::Search | Field::Page | Field::Condition(_), _)
             | Self::EditFilter(_)
             | Self::ReadOlder
+            | Self::ShowConversations(_)
+            | Self::ReadMoreConversations
             | Self::Pick(Pick::Place(_))
             | Self::LeaveOut(_)
             | Self::LeaveAllOut
@@ -302,6 +309,7 @@ impl Command {
             | Self::ShowTypedPage
             | Self::Close
             | Self::ReadOlder
+            | Self::ReadMoreConversations
             | Self::HoldDraft
             | Self::LeaveAllOut
             | Self::ClearRefused
@@ -340,7 +348,9 @@ impl Command {
             Self::TryPage(page) => node_id(&(kind, page)),
             Self::Recording(playing) => node_id(&(kind, std::mem::discriminant(playing))),
             // The stages open by themselves too.
-            Self::SetWide(way) | Self::ShowStages(way) => node_id(&(kind, way)),
+            Self::SetWide(way) | Self::ShowConversations(way) | Self::ShowStages(way) => {
+                node_id(&(kind, way))
+            }
             Self::Expand(tree, context)
             | Self::Collapse(tree, context)
             | Self::ReadMore(tree, context) => node_id(&(kind, tree, context)),
@@ -440,6 +450,8 @@ impl Command {
             | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
+            | Self::ShowConversations(_)
+            | Self::ReadMoreConversations
             | Self::Clear(_)
             | Self::Fetch
             | Self::SeePages(..)
@@ -462,6 +474,7 @@ impl Command {
         match self {
             Self::Reload
             | Self::ReadOlder
+            | Self::ReadMoreConversations
             | Self::Say(..)
             | Self::SendAgain(_)
             | Self::SendAnew(_)
@@ -525,6 +538,7 @@ impl Command {
             | Self::Close
             | Self::Leave(_)
             | Self::EditFilter(_)
+            | Self::ShowConversations(_)
             | Self::Clear(_)
             | Self::SeePages(..)
             | Self::ShowStages(_)
@@ -599,6 +613,8 @@ impl Command {
             | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
+            | Self::ShowConversations(_)
+            | Self::ReadMoreConversations
             | Self::Cancel(_)
             | Self::Clear(_)
             | Self::Fetch
@@ -691,6 +707,8 @@ pub enum Task {
     DeleteContext,
     /// Deleting the item that shows.
     DeleteItem,
+    /// Deleting a session of a context, wherever a person sees it.
+    DeleteChat(ContextId, SessionId),
     /// Narrowing the search that shows.
     FilterSearch,
     /// Seeing, adding, and removing the tool rules of the selected context.
@@ -726,8 +744,11 @@ pub enum Change {
     DeleteItem(ItemId),
     /// Ingest an item's content again.
     RetryIngest(ItemId),
-    /// Keep a session of a context, or let it go once it has not been used for a while.
+    /// Mark a session of a context as saved, or take the mark away. What that means for how long it is kept is the service's to
+    /// [say](mikoshi_domain::chat::Lasts).
     SaveSession(ContextId, SessionId, bool),
+    /// Delete a session of a context, with everything in it.
+    DeleteSession(ContextId, SessionId),
     /// Save what the main agent said in one turn as an analysis.
     SaveAnswer {
         /// The session's context.
@@ -766,6 +787,7 @@ impl Change {
             | Self::MoveContext(..)
             | Self::DeleteContext { .. }
             | Self::DeleteItem(_)
+            | Self::DeleteSession(..)
             | Self::RetryIngest(_)
             | Self::SaveAnswer { .. }
             | Self::AddRule(..)
@@ -779,7 +801,7 @@ impl Change {
     fn is_final(&self) -> bool {
         match self {
             // It asks in a dialog of its own, which nothing else brings up, and which says what goes with it.
-            Self::DeleteContext { .. } | Self::DeleteItem(_) => false,
+            Self::DeleteContext { .. } | Self::DeleteItem(_) | Self::DeleteSession(..) => false,
             // The person fills it in, in a dialog, or it can be made undone from there.
             Self::CreateContext(_)
             | Self::RenameContext(..)
@@ -806,6 +828,7 @@ impl Change {
             Self::DeleteContext { .. }
             | Self::SaveSession(..)
             | Self::DeleteItem(_)
+            | Self::DeleteSession(..)
             | Self::RetryIngest(_)
             | Self::RemoveRule(..) => node_id(self),
         };

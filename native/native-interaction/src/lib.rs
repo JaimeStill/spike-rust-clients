@@ -62,7 +62,7 @@ use event::Came;
 use focus::{Before, Focus};
 use hint::Hints;
 use native_interface::aria::{Node, NodeId};
-use native_interface::{Control, Entry};
+use native_interface::{Control, Entry, Key, Press};
 use native_surface::{Event, Files, Input, Wheel};
 use places::Layers;
 use pointer::Pointer;
@@ -109,6 +109,8 @@ pub struct Interaction<I> {
     /// The generations of the page's regions as it was last shown and told: a control in one of another is one that nobody
     /// has seen, whatever its name.
     generations: Vec<(I, u64)>,
+    /// Whether letters [stood for arrows](native_interface::Page::steered) on what has the focus, on that page.
+    steers: bool,
     /// The frame's number.
     frame: u64,
 }
@@ -132,6 +134,7 @@ impl<I> Default for Interaction<I> {
             input: Input::default(),
             controls: Vec::new(),
             generations: Vec::new(),
+            steers: false,
             frame: 0,
         }
     }
@@ -273,7 +276,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     pub fn begin(&mut self, input: Input) -> Round<'_, I, Changed<Acting>> {
         self.input = input;
         self.typed.start_frame(&mut self.input.events);
-        self.pressing.note(&self.input);
+        self.pressing.note(&self.input, self.steers);
         self.telling.start_frame(self.input.listener);
         self.pointer.start_frame();
         self.scroll.start_frame();
@@ -319,6 +322,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         let was_seen = |id: &I| drawn.shows(id);
         self.alternates.follow(page, was_seen, self.input.time);
         self.standing.follow(page, self.input.time);
+        let letter = Press::from(Key::Char('j'));
+        let on = self.focus.id();
+        self.steers = on.is_some_and(|id| page.steered(id, letter) != letter);
         let before = std::mem::replace(&mut self.controls, declared(page));
         self.alternates
             .turn(&before, &self.controls, self.input.time);

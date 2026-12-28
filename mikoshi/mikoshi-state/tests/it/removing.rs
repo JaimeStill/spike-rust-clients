@@ -345,6 +345,7 @@ impl<'a> Life<'a> {
                     let news = match self.target() {
                         Target::Item(id) => Happening::ItemDeleted(id),
                         Target::Context(id) => Happening::ContextDeleted(id),
+                        Target::Chat(..) => unreachable!("no chat is deleted here"),
                     };
                     self.is_known_gone = self.asked().is_some();
                     let events = the_events(&self.state);
