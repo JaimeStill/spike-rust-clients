@@ -1,14 +1,17 @@
 //! How wide a table's columns are, as CSS's automatic table layout has them, read from what is painted.
 
 use crate::reading::usual;
-use native_components::{Cell, Table, TableLaid, Theme};
+use native_components::{Cap, Cell, Table, TableLaid, Theme};
 use native_contract::{Driver, Mark, Watched};
 use native_frame::App;
 use native_interface::Control;
-use native_surface::{Backend, Point};
+use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(a_table_s_columns_are_as_wide_as_their_words_or_as_the_room_has_it);
+on_each_backend!(
+    a_table_s_columns_are_as_wide_as_their_words_or_as_the_room_has_it,
+    keys_stand_beside_each_other_or_below_and_are_parted_only_where_one_has_no_room,
+);
 
 /// A table laid out within two bounds, and what came of it.
 struct Sheet {
@@ -141,4 +144,66 @@ fn a_table_s_columns_are_as_wide_as_their_words_or_as_the_room_has_it<D: Driver<
     // With less than its longest words, it is still no wider than the room.
     let (least, _) = columns::<D>(0.0, 60.0);
     assert!(is_near(least.iter().sum(), 60.0), "{least:?}");
+}
+
+/// The names of keys as they are painted in a table this wide, each with its place, and where their cell is.
+fn keys_in<D: Driver<Sheet>>(most: f32) -> (Vec<(String, Rect)>, Rect) {
+    let cap = |name: &str, off: Option<&str>| Cap {
+        name: name.to_owned(),
+        off: off.map(str::to_owned),
+    };
+    let keys = vec![cap("Shift+H", Some("off")), cap("Alt+Home", None)];
+    let sheet = Sheet {
+        theme: usual(false),
+        table: Table {
+            head: vec!["K".to_owned(), "A".to_owned()],
+            rows: vec![vec![Cell::Keys(keys), Cell::Words("Home".to_owned())]],
+            is_striped: false,
+        },
+        least: 0.0,
+        most,
+        laid: None,
+    };
+    let mut window = D::open((900.0, 600.0), Watched::new(sheet));
+    window.frame();
+    let app = window.app();
+    let laid = app.app.laid.as_ref().unwrap_or_else(|| panic!("not shown"));
+    let cell = laid.cells(Point::ZERO)[1][0];
+    let texts = app.marks().iter().filter_map(|mark| match mark {
+        Mark::Text(it) if it.rect.left < cell.right && it.rect.top >= cell.top => {
+            Some((it.text.clone(), it.rect))
+        }
+        _ => None,
+    });
+    (texts.collect(), cell)
+}
+
+fn keys_stand_beside_each_other_or_below_and_are_parted_only_where_one_has_no_room<
+    D: Driver<Sheet>,
+>() {
+    let parted = ["Shift+", "H", "off", "Alt+", "Home"];
+    let whole = ["Shift+H", "off", "Alt+Home"];
+    // How many lines there are: all on one, the second key below the first, and then their parts.
+    for (most, names, lines) in [
+        (900.0, &whole[..], 1),
+        (190.0, &whole, 2),
+        (110.0, &parted, 4),
+    ] {
+        let (texts, cell) = keys_in::<D>(most);
+        let found: Vec<_> = texts.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(found, names, "in {most}");
+        let mut middles: Vec<_> = texts.iter().map(|(_, at)| at.center().y.round()).collect();
+        middles.dedup_by(|a, b| (*a - *b).abs() < 3.0);
+        assert_eq!(middles.len(), lines, "in {most}: {texts:?}");
+        for (index, (name, at)) in texts.iter().enumerate() {
+            let is_inside = at.left >= cell.left && at.right <= cell.right;
+            let is_inside = is_inside && at.top >= cell.top && at.bottom <= cell.bottom;
+            assert!(is_inside, "{name} at {at:?} in {cell:?}, in {most}");
+            for (other, there) in &texts[index + 1..] {
+                let both = at.cut(there);
+                let is_beside = both.width() <= 0.0 || both.height() <= 0.0;
+                assert!(is_beside, "{name} lies on {other}, in {most}");
+            }
+        }
+    }
 }

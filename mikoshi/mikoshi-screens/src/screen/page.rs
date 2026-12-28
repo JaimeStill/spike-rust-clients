@@ -224,7 +224,9 @@ impl<F: Feed> Screen<F> {
         self.declare_said(&mut page, [(Region::Over, self.is_over)]);
         self.declare_focus(&mut page);
         if place.hears_shortcuts {
+            // A key that has nowhere to go says nothing, as in a browser.
             let shortcuts = state.shortcuts().into_iter();
+            let shortcuts = shortcuts.filter(|it| it.command != Err(Refusal::NowhereToGo));
             let shortcuts = shortcuts.map(|it| Shortcut {
                 character: it.character,
                 command: offered(it.command),

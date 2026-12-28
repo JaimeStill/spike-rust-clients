@@ -2,6 +2,7 @@
 
 use crate::support::{self, Shown, focus_on, open, press, rest, silent};
 use mikoshi_domain::time::Zone;
+use mikoshi_fixture::answers::SHARE;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Command;
 use mikoshi_state::focus::{BINDINGS, InDialog, InHeader};
@@ -43,7 +44,21 @@ fn found(window: &Shown) -> Found {
 #[test]
 fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_or_under_a_dialog() {
     for width in [1280.0, 390.0] {
-        let start = || open(Start::in_zone(Zone::UTC), silent, width);
+        // With a place to go back to, and one forward.
+        let start = || {
+            let mut window = open(Start::in_zone(Zone::UTC), silent, width);
+            let share = Location::Context(SHARE.parse().unwrap());
+            for command in [
+                Command::Open(Location::Signals),
+                Command::Open(share),
+                Command::Open(Location::Signals),
+                Command::Back,
+            ] {
+                window.app_mut().app.ask(command);
+                rest(&mut window);
+            }
+            window
+        };
         let before = found(&start());
         for binding in BINDINGS {
             let (Some(character), Some(control)) = (binding.character, binding.does.in_header())
@@ -118,12 +133,9 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
     let web = [
         ["Keys", "Action"],
         ["T", "Contexts"],
-        ["Shift+H", "Back"],
-        [BACK, "Back"],
-        ["Shift+L", "Forward"],
-        [FORWARD, "Forward"],
-        ["~", "Home"],
-        [HOME, "Home"],
+        [&format!("Shift+H or {BACK}"), "Back"],
+        [&format!("Shift+L or {FORWARD}"), "Forward"],
+        [&format!("~ or {HOME}"), "Home"],
         ["/", "Search"],
         ["U", "Upload"],
         ["N", "Notices"],
@@ -142,8 +154,8 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         it if it.is_uppercase() => format!("Shift+{it}"),
         it => it.to_uppercase().to_string(),
     });
-    let letters = listed[1..].iter().map(|it| it[0].clone());
-    let letters = letters.filter(|it| ![BACK, FORWARD, HOME, UNDO].contains(&it.as_str()));
+    let letters = listed[1..].iter().flat_map(|it| it[0].split(" or "));
+    let letters = letters.filter(|it| ![BACK, FORWARD, HOME, UNDO].contains(it));
     assert!(keys.eq(letters));
     // Turned off, they are listed still, each with the word that says so, drawn too.
     press(&mut window, Key::Escape);
@@ -157,12 +169,9 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         keys,
         [
             "T, off",
-            "Shift+H, off",
-            BACK,
-            "Shift+L, off",
-            FORWARD,
-            "~, off",
-            HOME,
+            &format!("Shift+H, off or {BACK}"),
+            &format!("Shift+L, off or {FORWARD}"),
+            &format!("~, off or {HOME}"),
             "/, off",
             "U, off",
             "N, off",
@@ -297,6 +306,8 @@ fn stops(window: &mut Shown) -> Vec<Id> {
 fn the_keyboard_reaches_the_end_of_the_help_where_it_doesn_t_fit_its_window() {
     let body = Id::Region(Region::Body);
     let mut window = open(Start::in_zone(Zone::UTC), silent, 390.0);
+    // A phone's.
+    window.resize((390.0, 844.0));
     press(&mut window, Key::Char('?'));
     let close = Id::Dialog(InDialog::Close);
     assert_eq!(

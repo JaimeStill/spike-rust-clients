@@ -3,9 +3,9 @@
 //! that a client's own screens needn't look for that again in each of their states.
 
 use native_components::{
-    Cell, Kind as Look, Label, Rows, Table, Theme, Tone, Tree, Words, button, check, check_size,
-    choice, choice_height, field, field_height, glyph, glyph_button, glyph_button_size, preview,
-    preview_height, select, select_height, select_width, stepper, stepper_height,
+    Cap, Cell, Kind as Look, Label, Rows, Table, Theme, Tone, Tree, Words, button, check,
+    check_size, choice, choice_height, field, field_height, glyph, glyph_button, glyph_button_size,
+    preview, preview_height, select, select_height, select_width, stepper, stepper_height,
 };
 use native_frame::{App, Effect};
 use native_interface::aria::Role;
@@ -385,11 +385,15 @@ impl App for Wall {
         let face = (glyph::octicons::X, Some("Esc"));
         glyph_button(ui, &theme, &Id::Close, face, close);
         let row = |key, does: &str| vec![key, Cell::Words(does.to_owned())];
+        let key = |name: &str, off: Option<&str>| {
+            let (name, off) = (name.to_owned(), off.map(str::to_owned));
+            Cell::Keys(vec![Cap { name, off }])
+        };
         let table = Table {
             head: vec!["Keys".to_owned(), "Action".to_owned()],
             rows: vec![
-                row(Cell::Key("S".to_owned()), "Open the settings"),
-                row(Cell::KeyOff("?".to_owned(), "off".to_owned()), "Help"),
+                row(key("S", None), "Open the settings"),
+                row(key("?", Some("off")), "Help"),
             ],
             is_striped: true,
         };

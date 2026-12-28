@@ -663,7 +663,7 @@ impl Client {
     }
 
     /// Gives the context another name, and brings it to where this leaves it.
-    fn rename(&mut self, since: Since) {
+    pub(crate) fn rename(&mut self, since: Since) {
         self.ask(Asked::Write(Field::Name, "Harbor".to_owned()));
         self.confirm();
         self.screen.feed_mut().settle();

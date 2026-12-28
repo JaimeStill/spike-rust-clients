@@ -3,9 +3,8 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::client::{Client, Id, Options, shipped};
-use mikoshi_domain::contexts::Name;
-use mikoshi_state::command::{Change, Command, Task};
+use crate::client::{Client, Id, Options, Since, shipped};
+use mikoshi_state::command::{Command, Task};
 use mikoshi_state::focus::{BINDINGS, Binding, Bound, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings};
@@ -28,19 +27,19 @@ fn open<D: Driver<Client>>(has_shortcuts: bool) -> D {
     let client = Client::new(options, shipped(), "none");
     let mut window = D::open((1280.0, 800.0), Watched::new(client));
     window.rest();
-    let own = window.app().app.state().selected();
-    let renamed = Change::RenameContext(own, Name::new("another").unwrap());
     for command in [
         Command::Open(Location::Signals),
         Command::Open(items()),
         Command::Open(Location::Signals),
         Command::Back,
-        Command::Begin(Task::RenameContext),
-        Command::Change(renamed),
     ] {
         window.app_mut().app.ask(command);
         window.rest();
     }
+    let client = &mut window.app_mut().app;
+    client.ask(Command::Begin(Task::RenameContext));
+    client.rename(Since::Nothing);
+    window.rest();
     assert!(window.app().app.state().altered().is_some());
     window
 }

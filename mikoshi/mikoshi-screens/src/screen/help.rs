@@ -3,7 +3,7 @@
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::focus::{BINDINGS, Binding, KeyName};
-use native_components::{Cell, Table};
+use native_components::{Cap, Cell, Table};
 use native_interface::Control;
 use native_interface::aria::Role;
 use native_view::Page;
@@ -16,30 +16,26 @@ const HEAD: [&str; 2] = ["Keys", "Action"];
 /// What stands after a key that the settings turn off.
 const OFF: &str = "off";
 
-/// Every key of these, each in a row of its own with what it does.
-fn listed(bindings: &[Binding]) -> impl Iterator<Item = (KeyName, &'static str)> {
-    let each = |it: &Binding| {
-        let name = it.does.name();
-        it.keys().map(move |key| (key, name))
-    };
-    bindings.iter().flat_map(each)
-}
-
 /// The table of these keys, each with the word that says so where the settings turn it off.
 pub(super) fn table(bindings: &[Binding], has_shortcuts: bool) -> Table {
-    let row = |(key, name): (KeyName, &'static str)| {
-        let cell = if has_shortcuts || !key.is_character {
-            Cell::Key(key.name)
-        } else {
-            Cell::KeyOff(key.name, OFF.to_owned())
-        };
-        vec![cell, Cell::Words(name.to_owned())]
+    let row = |binding: &Binding| {
+        let caps = binding.keys().map(|key| Cap {
+            off: is_off(&key, has_shortcuts).then(|| OFF.to_owned()),
+            name: key.name,
+        });
+        let does = Cell::Words(binding.does.name().to_owned());
+        vec![Cell::Keys(caps.collect()), does]
     };
     Table {
         head: HEAD.map(str::to_owned).into(),
-        rows: listed(bindings).map(row).collect(),
+        rows: bindings.iter().map(row).collect(),
         is_striped: false,
     }
+}
+
+/// Whether the settings turn a key off.
+fn is_off(key: &KeyName, has_shortcuts: bool) -> bool {
+    key.is_character && !has_shortcuts
 }
 
 impl<F: Feed> Screen<F> {
@@ -57,12 +53,14 @@ impl<F: Feed> Screen<F> {
             page.close();
         };
         row(page, 0, Role::ColumnHeader, HEAD);
-        for (index, (key, name)) in listed(&BINDINGS).enumerate() {
-            let mut said = key.name;
-            if !has_shortcuts && key.is_character {
-                said = format!("{said}, {OFF}");
-            }
-            row(page, index + 1, Role::Cell, [&said, name]);
+        for (index, binding) in BINDINGS.iter().enumerate() {
+            let keys = binding.keys().map(|key| match is_off(&key, has_shortcuts) {
+                true => format!("{}, {OFF}", key.name),
+                false => key.name,
+            });
+            let keys: Vec<_> = keys.collect();
+            let said = [&*keys.join(" or "), binding.does.name()];
+            row(page, index + 1, Role::Cell, said);
         }
         page.close();
         page.add(Id::Region(Region::Note), Control::inert(NOTE, Role::Text));
