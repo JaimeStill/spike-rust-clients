@@ -214,10 +214,10 @@ fn each_stage_says_how_it_stands_and_all_of_it_is_drawn_in_its_order() {
         assert_eq!(
             stages(&window),
             [
-                "Uploaded | Complete | Dec 19, 2026, 4:00:00 PM",
-                "Queued | Complete | Dec 19, 2026, 4:00:01 PM",
-                "Processing | In progress | since Dec 19, 2026, 4:01:05 PM | Attempt 2 | replica-2 | The attempt before failed: no answer",
-                "Batches committed | In progress | since Dec 19, 2026, 4:00:02 PM | 2 batches committed",
+                "Uploaded | Complete | Dec 19, 2026, 4:00:00\u{a0}PM",
+                "Queued | Complete | Dec 19, 2026, 4:00:01\u{a0}PM",
+                "Processing | In progress | since Dec 19, 2026, 4:01:05\u{a0}PM | Attempt 2 | replica-2 | The attempt before failed: no answer",
+                "Batches committed | In progress | since Dec 19, 2026, 4:00:02\u{a0}PM | 2 batches committed",
                 "Ingested | Pending",
             ],
             "{size:?}"
@@ -428,7 +428,10 @@ fn where_nothing_is_known_of_them_or_no_more_is_heard_that_is_said() {
         assert!(said(&window).starts_with("Some details are no longer kept"));
         let known = stages(&window);
         // When the item was made, which is no event.
-        assert_eq!(known[0], "Uploaded | Complete | Dec 19, 2026, 4:03:28 PM");
+        assert_eq!(
+            known[0],
+            "Uploaded | Complete | Dec 19, 2026, 4:03:28\u{a0}PM"
+        );
         let rest = ["Queued", "Processing", "Batches committed", "Ingested"];
         let rest = rest.map(|name| format!("{name} | Complete | Its time is no longer kept"));
         assert_eq!(known[1..], rest, "nothing is said to be under way");
@@ -557,11 +560,11 @@ fn what_is_no_longer_kept_of_an_ingest_that_is_over_is_said_so() {
             let mut window = at(outcome.clone(), size);
             tell(&mut window, job());
             let kept = [
-                "Queued | Complete | Dec 19, 2026, 4:00:01 PM",
+                "Queued | Complete | Dec 19, 2026, 4:00:01\u{a0}PM",
                 "Processing | Complete | took 29s | replica-1",
             ];
             let plain = [
-                "Uploaded | Complete | Dec 19, 2026, 4:03:28 PM".to_owned(),
+                "Uploaded | Complete | Dec 19, 2026, 4:03:28\u{a0}PM".to_owned(),
                 kept[0].to_owned(),
                 kept[1].to_owned(),
                 format!("Batches committed | {stands} | Its time is no longer kept"),

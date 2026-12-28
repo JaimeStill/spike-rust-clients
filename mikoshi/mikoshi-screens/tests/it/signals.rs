@@ -358,13 +358,16 @@ fn the_closed_choice_shows_the_whole_time_whatever_the_name() {
     let name = "a-collection-of-every-intercept-of-the-night.pdf";
     for size in SIZES {
         let window = read(size, &Run::new(1, name, 0).whole(1));
-        let shown = support::text_with(&window, "\u{b7} 4:03:00 PM");
+        let shown = support::text_with(&window, "\u{b7} 4:03:00\u{a0}PM");
         let shown = &shown.unwrap_or_else(|| panic!("no time at {size:?}")).text;
         assert!(shown.contains('\u{2026}'), "{shown}");
         assert!(shown.starts_with("a-c") || size.0 < 400.0, "{shown}");
         let heard = support::heard(&window, &JOB).unwrap().value;
         let heard = heard.map(|it| it.to_string()).unwrap_or_default();
-        assert_eq!(heard, format!("{name} \u{b7} Dec 19, 2026, 4:03:00 PM"));
+        assert_eq!(
+            heard,
+            format!("{name} \u{b7} Dec 19, 2026, 4:03:00\u{a0}PM")
+        );
     }
 }
 
@@ -375,7 +378,7 @@ fn with_the_largest_text_on_a_phone_the_closed_choice_keeps_the_name() {
     let mut window = opened(SIZES[1], TextSize::Largest);
     connect(&mut window);
     tell(&mut window, &Run::new(1, name, 0).whole(1));
-    assert!(!says(&window, "4:03:00 PM"));
+    assert!(!says(&window, "4:03:00\u{a0}PM"));
     let shown = support::text_with(&window, "\u{2026}").unwrap();
     assert!(shown.text.starts_with("a-co"), "{}", shown.text);
     assert!(shown.text.ends_with(".pdf"), "{}", shown.text);
