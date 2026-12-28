@@ -356,6 +356,10 @@ struct Sends {
 /// What a command of [`Sends`] is: this was written there, or it is to be sent.
 type Act = Option<(usize, String)>;
 
+/// A name for what comes after a word was begun, what does, and how many of the two Enters that follow send: where each of it
+/// has its own frame, and where all of it is in one, if it can be.
+type Way = (&'static str, Vec<Vec<egui::Event>>, usize, Option<usize>);
+
 impl App for Sends {
     type Id = usize;
     type Command = Act;
@@ -436,10 +440,8 @@ fn an_enter_that_may_be_for_an_input_method_sends_nothing() {
     let had = || vec![Event::WindowFocused(true)];
     let committed = || vec![Event::Ime(ImeEvent::Commit("ni".into()))];
     let written = || vec![Event::Text("x".into())];
-    // What comes after the word was begun, and how many of the two Enters that follow send, where each of it has its own frame
-    // and where all is in one. An Enter in the frame of a word's end may be the one that ended it. Where Tab is in it, or the
-    // field goes, it takes its frames.
-    let ways: [(&str, Vec<Vec<Event>>, usize, Option<usize>); 18] = [
+    // An Enter in the frame of a word's end may be the one that ended it. Where Tab is in it, or the field goes, it takes its frames.
+    let ways: [Way; 18] = [
         ("goes on", vec![], 0, Some(0)),
         ("confirmed", vec![committed()], 2, Some(1)),
         (
