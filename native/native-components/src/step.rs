@@ -23,13 +23,15 @@ pub enum StepMark {
     Done,
     /// It failed: a cross.
     Failed,
+    /// Nobody can say how it stands: a question mark. It isn't one that waits, whose number says that it is still to come.
+    Unknown,
 }
 
 impl StepMark {
     /// Its color, where a step has begun.
     fn scale(self, theme: &Theme) -> Option<&Scale> {
         match self {
-            Self::Waiting(_) => None,
+            Self::Waiting(_) | Self::Unknown => None,
             Self::Active => Some(&theme.accent),
             Self::Done => Some(&theme.success),
             Self::Failed => Some(&theme.danger),
@@ -69,14 +71,8 @@ pub fn step<I: Clone + PartialEq + Hash>(
     let corner = middle.moved(-sign / 2.0, -sign / 2.0);
     let scale = mark.scale(theme);
     match (mark, scale) {
-        (StepMark::Waiting(number), _) => {
-            ui.backend.edge(place, round, thick, theme.outline);
-            let mut style = theme.small(theme.muted);
-            style.size = theme.size.xs;
-            let words = ui.words(&number.to_string(), style);
-            let at = middle.moved(-words.width / 2.0, -words.height / 2.0);
-            ui.backend.text(at, &words, None);
-        }
+        (StepMark::Waiting(number), _) => ring(ui, theme, place, &number.to_string()),
+        (StepMark::Unknown, _) => ring(ui, theme, place, "?"),
         (StepMark::Active, Some(scale)) => {
             ui.backend.edge(place, round, thick, scale.stroke);
             let half = (size * DOT / 2.0).round();
@@ -93,4 +89,18 @@ pub fn step<I: Clone + PartialEq + Hash>(
         }
         (_, None) => {}
     }
+}
+
+/// A sign in letters, in a ring without a color of its own.
+fn ring<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, place: Rect, sign: &str) {
+    let round = place.height() / 2.0;
+    ui.backend
+        .edge(place, round, theme.width.thick, theme.outline);
+    let mut style = theme.small(theme.muted);
+    style.size = theme.size.xs;
+    let words = ui.words(sign, style);
+    let at = place
+        .center()
+        .moved(-words.width / 2.0, -words.height / 2.0);
+    ui.backend.text(at, &words, None);
 }
