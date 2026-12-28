@@ -1343,12 +1343,13 @@ fn a_call_that_changed_shows_what_it_is_given_now_in_the_width_there_is_now() {
     keeps(&held(&given));
     let first = call(&window, 31);
     reload(&mut window);
-    // The one that was read keeps its room until the person goes on.
+    // The one that was read keeps its room while it shows, with what it was given.
     let gone = Region::AskedPart(first, AskedPart::Gone);
     assert!(support::declared(&window, gone).is_some());
     press(&mut window, Key::Left);
     window.stand();
-    assert!(!says(&window, "\"all\""));
+    let before = support::declared(&window, Region::Asked(first)).unwrap();
+    assert!(before.contains("\"all\""), "{before}");
     let whole = mikoshi_domain::legible::json(&given).unwrap();
     assert_eq!(
         support::declared(&window, Region::Asked(call(&window, 31))).unwrap(),
