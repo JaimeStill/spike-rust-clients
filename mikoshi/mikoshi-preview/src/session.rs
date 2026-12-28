@@ -48,6 +48,9 @@ pub enum Talk {
     /// Calls that wait for a decision: two of the main agent's, one of them long, and one of a sub-agent's; and two messages
     /// that wait too.
     Asking,
+    /// Three calls that name a target: beneath the session's context, outside it by a long way, and one whose name isn't
+    /// answered.
+    Reaching,
     /// This many calls that wait, and nothing else.
     Waiting(usize),
     /// The same three, once the first was decided elsewhere and a fourth has come.
@@ -351,6 +354,32 @@ fn huge() -> Held {
     }
 }
 
+/// What waits in [`Talk::Reaching`].
+fn reaching() -> Option<Held> {
+    let start = |id: u64| {
+        let target = name_of(id)?;
+        Some(format!(
+            r#"{{"target":"{target}","instruction":"List the agreements that have no end.","name":"Survey"}}"#
+        ))
+    };
+    let asks = [(31, "call-1", 11), (32, "call-2", 12), (33, "call-3", 99)];
+    let asks =
+        asks.map(|(id, call, target)| Some((name_of(id)?.to_string(), call, start(target)?)));
+    let asks: Vec<_> = asks.into_iter().collect::<Option<_>>()?;
+    let calls = asks
+        .iter()
+        .map(|(_, call, given)| called(call, "start_subagent", given));
+    let parts: Vec<_> = [asked(QUESTION)].into_iter().chain(calls).collect();
+    let waits = asks
+        .iter()
+        .map(|(id, call, given)| pending(id, call, "start_subagent", given));
+    Some(Held {
+        turns: vec![turn(1, &parts)],
+        pending: waits.collect(),
+        ..Held::default()
+    })
+}
+
 /// The same of a call that says little for itself, and of one that nobody can say the agent of, which gives a key twice and
 /// dresses up as the client's own words.
 fn strange() -> Held {
@@ -392,6 +421,7 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
         Talk::Empty
         | Talk::Unanswered
         | Talk::Asking
+        | Talk::Reaching
         | Talk::Waiting(_)
         | Talk::Passed
         | Talk::Agents
@@ -428,6 +458,7 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
     };
     let held = match talk {
         Talk::Asking => asking()?,
+        Talk::Reaching => reaching()?,
         Talk::Waiting(count) => waiting(1..=count),
         Talk::Passed => waiting(2..=4),
         Talk::Agents | Talk::AgentsEnded | Talk::EightAgents => told_of(talk)?,

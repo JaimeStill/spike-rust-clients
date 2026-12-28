@@ -290,7 +290,7 @@ impl Client {
             Open::Rules(ruling) => Some(ruling),
             _ if matches!(
                 options.talk,
-                Talk::Asking | Talk::Waiting(_) | Talk::Strange | Talk::Huge
+                Talk::Asking | Talk::Reaching | Talk::Waiting(_) | Talk::Strange | Talk::Huge
             ) =>
             {
                 Some(Ruling::Nothing)
