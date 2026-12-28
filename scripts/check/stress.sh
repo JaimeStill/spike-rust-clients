@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The stress tests of each workspace, of load, scale and endurance, apart from the suite (STANDARDS C10): nextest's
 # stress profile, in release, ignored ones included, since a measure is ignored in a debug build. `mise run stress`
-# runs it, and CI on a push to main. A test that passes shows what it measured too, so that main's runs tell a slower
+# runs it, and CI each night. A test that passes shows what it measured too, so that main's runs tell a slower
 # machine from slower code. Arguments go to nextest.
 set -euo pipefail
 # shellcheck source=scripts/check/workspaces.sh

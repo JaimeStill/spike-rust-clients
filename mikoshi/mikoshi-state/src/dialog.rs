@@ -13,6 +13,7 @@ use mikoshi_domain::time::Zone;
 use crate::adding::Adding;
 use crate::command::{Change, Command, Field, Kind, Pick, Refusal};
 use crate::filter::{FilterDraft, Purpose};
+use crate::handed::shown;
 use crate::kit::load::Load;
 use crate::location::{Location, Terms};
 use crate::picker::Picker;
@@ -99,7 +100,8 @@ pub enum Dialog {
     },
 }
 
-/// The context a dialog is about. It shows as its path of names, or as its id when they aren't known.
+/// The context a dialog is about. It shows as its path of names, each as it can be [`shown`], or as its id when they aren't
+/// known.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Subject {
     /// Its id.
@@ -113,7 +115,10 @@ impl fmt::Display for Subject {
         match &self.names[..] {
             [] if self.id == ContextId::ROOT => f.write_str("root"),
             [] => self.id.fmt(f),
-            names => f.write_str(&names.join("/")),
+            names => {
+                let names: Vec<_> = names.iter().map(|it| shown(it)).collect();
+                f.write_str(&names.join("/"))
+            }
         }
     }
 }
