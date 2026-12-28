@@ -74,7 +74,7 @@ fn taken(events: &[Told]) -> Stages {
             Told::Retried => (None, Step::Retried),
         };
         stages.take(Progress {
-            time: Some("2026-12-19T16:03:00Z".parse().unwrap()),
+            time: "2026-12-19T16:03:00Z".parse().ok(),
             job: job.map(str::to_owned),
             step,
         });

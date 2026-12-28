@@ -389,7 +389,7 @@ impl Stages {
             plain("Queued", passed(is_queued), run.queued),
             run.processing(end, reason.as_ref(), (untold, is_whole)),
             Stage {
-                note: Some(batches).filter(|_| !is_uncounted),
+                note: (!is_uncounted).then_some(batches),
                 began: run.first_start.flatten(),
                 is_unkept: is_uncounted,
                 ..plain("Batches committed", committing, over.map(|(at, ..)| *at))
