@@ -156,7 +156,7 @@ class Plan(unittest.TestCase):
         self.rows(["policy"], ".agent/scripts/look.sh", ".agent/mise-tasks/pr", "scripts/lint-private.sh",
                   "scripts/hooks/pre-push", "mise-tasks/crate/new", "native/deny.toml")
         self.rows(["policy"], "scripts/check/test_plan.py", "scripts/check/rules_names.py", "scripts/check/ignored.py",
-                  "scripts/check/deps.sh", "scripts/check/targets.sh")
+                  "scripts/check/deps.sh", "scripts/check/names.sh", "scripts/check/targets.sh")
 
     def test_a_document_is_nothing_unless_a_source_includes_it(self):
         self.rows([], "docs/notes.md", "README.md", "bakeoff/README.md", ".claude/agents/scout.md")
