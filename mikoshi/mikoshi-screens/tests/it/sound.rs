@@ -66,7 +66,7 @@ fn hear(window: &mut Shown, heard: Heard) {
 }
 
 /// Nobody asked to play it yet.
-fn unasked(size: (f32, f32), text: TextSize) -> Shown {
+pub(crate) fn unasked(size: (f32, f32), text: TextSize) -> Shown {
     opened(size, text, Preview::Playable(Kind::Audio, None))
 }
 

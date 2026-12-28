@@ -148,7 +148,9 @@ pub(super) struct Placed {
     pub pieces: Vec<Said>,
     /// The line beneath the tabs.
     pub rule: f32,
-    /// The line over the strip beneath an item's content, and how far to the right it goes.
+    /// The viewer's own controls beneath an item's content, at the end of the view, which the rest scrolls over.
+    pub strip: Option<Rc<Placed>>,
+    /// The line over what stands beneath, and how far to the right it goes.
     pub line: Option<(f32, f32)>,
     /// The place of an item's details beside its content.
     pub details: Option<Rect>,
@@ -329,7 +331,7 @@ impl Placed {
         }
     }
 
-    /// Takes in what `other` has of controls, words and regions, and the bar of a player, moved down by `down`.
+    /// Takes in what `other` has of controls, words and regions, moved down by `down`.
     pub(super) fn append(&mut self, other: Self, down: f32) {
         let moved = |(id, place): (Id, Rect)| (id, place.moved(0.0, down));
         self.controls.extend(other.controls.into_iter().map(moved));
@@ -348,7 +350,6 @@ impl Placed {
         let regions = other.regions.into_iter();
         self.regions
             .extend(regions.map(|(id, place)| (id, place.moved(0.0, down))));
-        self.player = other.player.map(|it| it.moved(0.0, down)).or(self.player);
     }
 
     /// Takes in what a part of it has, found from that part's own corner, which goes here.
@@ -532,6 +533,14 @@ impl<F: Feed> Screen<F> {
         let focus = focus.or_else(|| focused_banner(ui, banners, reach));
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
+        let strip = placed
+            .strip
+            .clone()
+            .map(|it| (inside.bottom - it.bottom, it));
+        let shown = Rect {
+            bottom: strip.as_ref().map_or(shown.bottom, |it| it.0),
+            ..shown
+        };
         let height = over + placed.bottom + 2.0 * reach;
         let pieces = |each: &mut dyn FnMut(&Id, (f32, f32))| {
             each_banner(banners, reach, each);
@@ -556,12 +565,11 @@ impl<F: Feed> Screen<F> {
                 let view = place.moved(inside.left, top);
                 if it.pdf().is_some() {
                     let room = place.height().max(inside.height() - place.top);
-                    let foot = Rect {
-                        top: view.bottom,
-                        bottom: top + placed.bottom,
+                    let foot = strip.as_ref().map(|(top, strip)| Rect {
+                        top: *top,
+                        bottom: top + strip.bottom,
                         ..view
-                    };
-                    let foot = Some(foot).filter(|it| it.height() > 0.0);
+                    });
                     it.show_pages(ui, &theme, (view, room, foot), parts);
                 } else {
                     it.show_text(ui, &theme, view, parts);
@@ -576,11 +584,14 @@ impl<F: Feed> Screen<F> {
                 }
             }
         });
+        if let Some((top, strip)) = &strip {
+            self.show_session(ui, &theme, strip, (inside, *top));
+        }
         if let Some(place) = details {
             // A region of its own, which stays in view as the item's name scrolls away in a low window.
             let place = Rect {
                 top: place.top.max(shown.top),
-                bottom: place.bottom.min(shown.bottom),
+                bottom: place.bottom.min(inside.bottom),
                 ..place
             };
             self.show_details(ui, place, false);

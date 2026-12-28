@@ -80,7 +80,7 @@ fn opened(size: (f32, f32), text: TextSize) -> Shown {
     open_at(begin, answer as Answers, size)
 }
 
-fn unasked(size: (f32, f32), text: TextSize) -> Shown {
+pub(crate) fn unasked(size: (f32, f32), text: TextSize) -> Shown {
     let mut window = opened(size, text);
     hear(
         &mut window,
@@ -159,8 +159,8 @@ fn from_play_to_the_picture_nothing_moves_whatever_its_shape() {
                     let now = support::extent(&window, &PLAY);
                     // It says Stop now, which is narrower.
                     assert_eq!(
-                        (now.top, now.center().x),
-                        (play.top, play.center().x),
+                        (now.top, now.left),
+                        (play.top, play.left),
                         "{case}, {read:?}"
                     );
                     assert_eq!(places(&window), ours, "{case}, {read:?}");
@@ -177,7 +177,7 @@ fn from_play_to_the_picture_nothing_moves_whatever_its_shape() {
     }
 }
 
-/// The picture takes half the window at the most, and its bar is in view with it, so that a person who watches can stop it.
+/// The picture takes no more than the content's room, and its bar is in view with it, so that a person who watches can stop it.
 #[test]
 fn a_picture_leaves_room_for_its_bar_in_every_window() {
     for size in SIZES
@@ -189,7 +189,11 @@ fn a_picture_leaves_room_for_its_bar_in_every_window() {
                 let case = format!("{size:?}, {text:?}, {shape:?}");
                 let (mut window, _) = played(size, text, film(shape));
                 let place = support::extent(&window, &PICTURE);
-                assert!(place.height() <= size.1 / 2.0 + 0.5, "{case}: {place:?}");
+                let listed = support::extent(&window, &Id::Region(Region::Listed));
+                assert!(
+                    place.height() <= listed.height(),
+                    "{case}: {place:?} in {listed:?}"
+                );
                 // It asks for frames as it plays, so nobody waits for it to rest.
                 let settle = |window: &mut Shown| (0..90).for_each(|_| window.frame());
                 window.ask(Action::Focus, node_id(&OWN));

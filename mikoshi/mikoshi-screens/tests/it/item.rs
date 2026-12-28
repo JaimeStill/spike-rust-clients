@@ -91,6 +91,13 @@ pub(crate) fn text(kind: Kind, text: &str, part: Part, note: Option<Unlaid>) -> 
     Heard::Preview(Preview::Text(text.unwrap()))
 }
 
+/// Many lines, each with its number.
+pub(crate) fn lines(size: (f32, f32)) -> Shown {
+    let lines: String = (0..300).map(|at| format!("a line <{at}>\n\n")).collect();
+    let it = text(Kind::Markdown, &lines, Part::Whole, None);
+    holding(answer::<0>, size, it)
+}
+
 fn picture() -> Heard {
     Heard::Preview(Preview::Picture(native_picture::read(DOT).unwrap()))
 }

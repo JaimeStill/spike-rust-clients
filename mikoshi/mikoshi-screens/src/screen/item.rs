@@ -461,7 +461,7 @@ impl<F: Feed> Screen<F> {
         inside: Rect,
         tools: Vec<Id>,
     ) -> Placed {
-        let (width, high) = (inside.width(), inside.height());
+        let width = inside.width();
         let (mut placed, tools) = self.masthead(ui, width, tools);
         let head = self.arrange_head(ui, theme, width);
         let top = placed.rule + theme.space.xs + head.bottom + theme.space.xs2;
@@ -484,18 +484,21 @@ impl<F: Feed> Screen<F> {
         let details = self.details_beside();
         let across = width - details.map_or(0.0, |it| it + theme.space.s);
         let strip = self.arrange_strip(ui, theme, across);
-        let beneath = strip.as_ref().map_or(0.0, |it| it.bottom);
-        // Where the item's head and the strip would leave the content too little, the content gets all that the strip leaves of
-        // the view, and has it once a person has scrolled the head away: the strip is never what goes out of view. What is said over
-        // its buttons for a while doesn't count, or the content would jump by it.
-        let own = strip.as_ref().map_or(0.0, |it| beneath - it.tops());
-        let is_low = strip.is_some() && high - top - own < least;
-        let least = if is_low {
-            (high - beneath).max(line)
-        } else {
-            least
+        // The strip stands at the end of the view, and the rest scrolls over it. The ring around the content has room before it.
+        let beneath = strip
+            .as_ref()
+            .map_or(0.0, |it| it.bottom + theme.focus_reach);
+        let over = Rect {
+            bottom: inside.bottom - beneath,
+            ..inside
         };
-        let room = fit(theme.focus_reach, inside, high - top - beneath, least);
+        // Where the item's head would leave the content too little, it gets all that the strip leaves of the view, and shows whole
+        // once a person has scrolled the head away. What is said on the strip for a while doesn't count, or the content would jump
+        // by it.
+        let said = strip.as_ref().map_or(0.0, Placed::tops);
+        let is_low = strip.is_some() && over.height() + said - top < least;
+        let least = if is_low { over.height() } else { least };
+        let room = fit(theme.focus_reach, over, over.height() - top, least);
         let place = Rect::new(0.0, top, across, top + room);
         let (own, under) = self.arrange_own(ui, theme, (across, room), &tools);
         if self.has_text() || self.pdf().is_some() {
@@ -503,17 +506,17 @@ impl<F: Feed> Screen<F> {
         } else {
             placed.listed = Some((place, Rc::new(own)));
         }
-        placed.bottom = place.bottom + beneath;
+        placed.bottom = place.bottom;
         placed.details = details.map(|wide| Rect {
             left: width - wide,
             right: width,
-            bottom: placed.bottom,
+            bottom: place.bottom + beneath,
             ..place
         });
-        if let Some(strip) = strip {
-            placed.append(strip, place.bottom);
-            placed.line = Some((place.bottom, across));
-        }
+        placed.strip = strip.map(|mut strip| {
+            strip.line = Some((0.0, across));
+            Rc::new(strip)
+        });
         placed
     }
 

@@ -104,6 +104,14 @@ fn draw(window: &mut Shown, comes: Comes) -> Vec<(usize, u32)> {
     asked
 }
 
+/// A few pages, in a window with letters this large.
+pub(crate) fn nine(size: (f32, f32), text: TextSize) -> Shown {
+    let mut window = empty(size, text);
+    give(&mut window, pages(9));
+    draw(&mut window, WHOLE);
+    window
+}
+
 /// A window at rest with so many pages, each drawn that shows.
 fn open(count: usize, size: (f32, f32), comes: Comes) -> Shown {
     let mut window = empty(size, TextSize::default());
@@ -468,7 +476,7 @@ fn the_wheel_over_the_line_beneath_the_pages_turns_them() {
     }
 }
 
-/// The line stands over them there and scrolls away, for beneath them it would leave next to nothing.
+/// The head goes out of view as they are scrolled to, and the strip beneath them stays.
 #[test]
 fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them() {
     let largest = *TextSize::ALL.last().unwrap();
@@ -496,7 +504,9 @@ fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them()
         }
         assert_ne!(read(&window), "Page 1 of 9", "{size:?}: the wheel stopped");
         let shown = support::shows(&window, &PAGES);
-        let left = main.height().min(size.1 - main.top);
+        let strip = support::whole(&window, &Id::Region(Region::PageRead));
+        assert!(strip.bottom <= size.1, "{size:?}: {strip:?}");
+        let left = strip.top - main.top;
         assert!(
             shown.height() > left - 30.0,
             "{size:?}: {shown:?} of {left}"
@@ -618,31 +628,24 @@ fn the_line_beneath_the_pages_is_in_view_and_leaves_enough_of_the_page() {
     }
 }
 
-/// Whatever the window's height, the line is whole at first where it stands beneath the pages, or it stands over them.
+/// Whatever the window's height, the strip beneath the pages is whole and over none of them.
 #[test]
 fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
     let line = Id::Region(Region::PageRead);
     for width in [390.0, 1280.0] {
         for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
-            let mut stood = [0, 0];
             for height in (300_u16..=900).step_by(20).map(f32::from) {
-                let mut window = empty((width, height), text);
-                give(&mut window, pages(9));
-                draw(&mut window, WHOLE);
-                let at = support::extent(&window, &line);
-                let is_beneath = at.top > support::extent(&window, &PAGES).top;
-                stood[usize::from(is_beneath)] += 1;
-                if is_beneath {
-                    for id in [&line, &SAVE] {
-                        let shows = shows_whole(&window, id).map(|_| ());
-                        assert_eq!(shows, Ok(()), "{width} by {height}, {text:?}: {id:?}");
-                    }
-                }
+                let window = nine((width, height), text);
+                let case = format!("{width} by {height}, {text:?}");
+                let shows = shows_whole(&window, &line).map(|_| ());
+                assert_eq!(shows, Ok(()), "{case}");
+                let content = window.app().extent(&Id::Region(Region::Listed));
+                let top = support::extent(&window, &line).top;
+                assert!(
+                    content.is_none_or(|it| it.bottom <= top),
+                    "{case}: {content:?}"
+                );
             }
-            assert!(
-                stood.iter().all(|it| *it > 0),
-                "{width}, {text:?}: {stood:?}"
-            );
         }
     }
 }
