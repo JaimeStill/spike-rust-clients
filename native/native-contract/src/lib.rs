@@ -23,6 +23,7 @@ mod low;
 mod rest;
 mod screen;
 mod select;
+mod stands;
 
 pub use form::{Act, Form, keep_backend};
 pub use native_surface::adapter::Heard;
@@ -71,6 +72,8 @@ pub trait Driver<A: App>: Sized {
     fn open(size: (f32, f32), app: Watched<A>) -> Self;
     /// Shows a frame.
     fn frame(&mut self);
+    /// Has so much time go by without a frame: the next one comes that much later.
+    fn idle(&mut self, time: Duration);
     /// Makes it as wide and high as this.
     fn resize(&mut self, size: (f32, f32));
     /// A key goes down, as the system says it, which says it again and again for one that is held. One that
@@ -172,12 +175,26 @@ pub trait Driver<A: App>: Sized {
         }
         panic!("rest: it still asks for frames after {PATIENCE}");
     }
-    /// Shows frames until what shows has stood for so long that a press is for it, where that
+    /// Shows what was done since the last frame, and has so much time pass as it does for a person who waits: the window shows each
+    /// frame that it asked for, when it asked for it, and none besides. So what has to come by itself, such as a button that takes
+    /// a press after a while, comes only if the window asks for the frame that it comes in.
+    fn pass(&mut self, time: Duration) {
+        self.frame();
+        let mut left = time;
+        while let Some(next) = self.wakes().map(|it| it.max(FRAME_TIME)) {
+            if next > left {
+                break;
+            }
+            self.idle(next - FRAME_TIME);
+            self.frame();
+            left -= next;
+        }
+        self.idle(left);
+    }
+    /// Waits until what shows has stood for so long that a press is for it, where that
     /// [can't be taken back](native_interface::Control::is_final).
     fn stand(&mut self) {
-        for _ in 0..STOOD {
-            self.frame();
-        }
+        self.pass(FRAME_TIME * STOOD);
     }
     /// Presses a key and lets go of it, with a frame after each.
     fn press(&mut self, key: Key, modifiers: Modifiers) {
@@ -305,6 +322,8 @@ pub const STEPS: usize = 32;
 pub fn budget() -> Budget {
     Budget::steps(STEPS)
 }
+/// How long after the one before a frame comes in a [`Driver`]'s window, where nothing [idles](Driver::idle).
+pub const FRAME_TIME: Duration = Duration::from_millis(16);
 /// What is so far off that the window counts as resting.
 const LONG: Duration = Duration::from_secs(1);
 const KEYS: [Key; 12] = [
@@ -342,6 +361,8 @@ pub struct Used {
     pub steered: usize,
     /// How many acts were looked at again after three frames that nobody asked for, and showed no more.
     pub rested: usize,
+    /// How many controls whose press can't be taken back were followed until they took one.
+    pub stood: usize,
 }
 
 /// What was found while the rules of what is drawn were kept.
@@ -395,6 +416,7 @@ where
     let mut used = Used::default();
     the_first_key_shows_where_the_focus_is::<D, A>(&open);
     tab_goes_round::<D, A>(&open);
+    used.stood = stands::what_cant_be_taken_back_waits::<D, A>(&open).len();
     used.sent += keys_send_once::<D, A>(&open);
     fields_take_text::<D, A>(&open);
     used.sent += click_sends_once::<D, A>(&open);
@@ -424,6 +446,21 @@ where
     A: App<Id: Debug>,
 {
     rest::all_of_it_comes::<D, A>(&Open { app: &open, width }, is_tried)
+}
+
+/// Keeps the one rule that a press is for what [can't be taken back](native_interface::Control::is_final) once that has stood for
+/// half a second, frame by frame, in a window this wide, which is then made so high that all of the page shows. Returns those that it
+/// followed, so that a test can say which there have to be, each with whether it was out of view until then.
+///
+/// # Panics
+///
+/// Where one takes a press a frame too early or too late, or something else moves meanwhile.
+pub fn keep_stands<D, A>(width: f32, open: impl Fn(Look) -> A) -> Vec<(A::Id, bool)>
+where
+    D: Driver<A>,
+    A: App<Id: Debug>,
+{
+    stands::what_cant_be_taken_back_waits::<D, A>(&Open { app: &open, width })
 }
 
 /// Keeps the rules of what a backend draws and tells of a page, in a window that starts this wide, or panics.
@@ -1125,7 +1162,8 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
     }
 }
 
-/// A letter that means a command means none with Control, Alt, or Meta held, and types nothing.
+/// A letter that means a command means none with Control, Alt, or Meta held, and types nothing. Where the page hears that
+/// press as a key of its own, such as the one that copies, that is what it does.
 fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>(
     window: &mut D,
     letter: char,
@@ -1138,8 +1176,14 @@ fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>
         Modifiers { meta, ..none },
     ] {
         let key = Key::Char(letter);
+        // A page hears a command as Control on every system. So Command and C on a Mac, which copies, is Control and C here.
+        let heard = if modifiers == D::COMMAND {
+            Modifiers { control, ..none }
+        } else {
+            modifiers
+        };
         let press = Press {
-            modifiers,
+            modifiers: heard,
             ..key.into()
         };
         if window.used().keys().any(|known| *known == press) {
@@ -1235,13 +1279,11 @@ pub const WITHIN: usize = DOUBLE - 3;
 /// A press that comes this many frames after a click is just no longer the second of a double click.
 pub const PAST: usize = DOUBLE + 2;
 /// After how many frames a control that can't be undone has stood long enough to be pressed.
-const STOOD: usize = 32;
+const STOOD: u32 = 32;
 
-/// Shows frames until a press is neither the second of a double click, nor for what stood there before.
+/// Waits until a press is neither the second of a double click, nor for what stood there before.
 fn wait<A: App>(window: &mut impl Driver<A>) {
-    for _ in 0..PAST {
-        window.frame();
-    }
+    window.pass(Duration::from_secs_f64(native_surface::DOUBLE_CLICK) + FRAME_TIME * 2);
 }
 
 /// A click, and a finger's tap, send what the control on top declares, once, and wherever they land, the focus is
@@ -1824,6 +1866,9 @@ pub struct Watched<A: App> {
     shape: Option<Shape>,
     /// How often all was to be laid out anew.
     anew: u64,
+    /// The window's time in the last frame, and in the first, in seconds.
+    now: f64,
+    opened: Option<f64>,
     started: Instant,
     took: Duration,
 }
@@ -1894,6 +1939,8 @@ impl<A: App> Watched<A> {
             window: Rect::sized(Point::ZERO, 0.0, 0.0),
             shape: None,
             anew: 0,
+            now: 0.0,
+            opened: None,
             started: Instant::now(),
             took: Duration::ZERO,
         }
@@ -1981,6 +2028,8 @@ impl<A: App> App for Watched<A> {
 
     fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         self.started = Instant::now();
+        self.now = input.time;
+        self.opened.get_or_insert(input.time);
         let by_key = |event: &Event| match event {
             Event::Key(_) | Event::Tab { .. } | Event::Asked(..) | Event::AskedValue(..) => {
                 Some(true)
@@ -2051,8 +2100,9 @@ impl<A: App> App for Watched<A> {
             let is_final = ui.control(&it.id).is_some_and(|it| it.is_final);
             it.is_held = is_final && !ui.is_told_ready(&it.id);
         }
-        rows_stop_nothing::<A>(&self.app.page(), &self.drawn);
-        only_buttons_start::<A>(&self.app.page(), &self.drawn);
+        let page = self.app.page();
+        rows_stop_nothing::<A>(&page, &self.drawn);
+        only_buttons_start::<A>(&page, &self.drawn);
     }
 
     fn landed(&mut self, command: A::Command, backend: &mut dyn Backend) {
