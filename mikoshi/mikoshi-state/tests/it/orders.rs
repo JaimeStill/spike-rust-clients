@@ -229,7 +229,9 @@ impl Fate {
         match self {
             Self::Made => None,
             Self::Refused => Some("T: busy."),
-            Self::Lost => Some("LOST"),
+            Self::Lost => Some(
+                "Creating one: No answer came, so it may have been done. The connection to the service failed.",
+            ),
             Self::MadeUnheard => Some(
                 "Creating one: No answer came, but there is a context called one there now. It may be the one just made.",
             ),

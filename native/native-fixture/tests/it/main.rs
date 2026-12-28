@@ -4,14 +4,15 @@
 use std::io::Read;
 use std::net::TcpStream;
 
-use native_fixture::server::Service;
+use native_fixture::server::{SOON, Service};
 
 /// Asks a service whose connections all fail, and waits until this one has.
 fn asked() -> Service {
     let service = Service::handled(|request, _| assert_eq!(request.line, "GET /api/other"));
     let mut stream = TcpStream::connect(service.address()).unwrap();
     std::io::Write::write_all(&mut stream, b"GET /api/this HTTP/1.1\r\n\r\n").unwrap();
-    _ = stream.read(&mut [0]);
+    stream.set_read_timeout(Some(SOON)).unwrap();
+    assert_eq!(stream.read(&mut [0]).unwrap(), 0, "the connection ends");
     service
 }
 
