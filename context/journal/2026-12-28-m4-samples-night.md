@@ -16,5 +16,14 @@ each workflow.
 | 1 | On `m3-organize`, the iOS sample didn't compile after a field had another name |
 | 1 | `cargo deny` told of a new advisory |
 
-The break in compiling is one that `scripts/check/targets.sh` finds in every pull request, since it checks the iOS sample. The lock file and an advisory for the desktop
-sample are now found in the morning. No critical base is held by a sample.
+The break in compiling was on iOS, and `scripts/check/targets.sh` finds such a one in every pull request, since it checks the iOS sample. It checks nothing for
+Android.
+
+**What now waits for the night:**
+
+- Code for Android alone. Eleven source files and four manifests name that system, ten and three of them in the platform's crates. Until M6 nothing compiles it before
+  a merge that touches no part of the Android sample, so a break is found the next morning.
+- `cargo deny` on the three samples, their lock files and advisories with it.
+- The Android sample's build after a change in `bakeoff/egui`, which it depends on.
+
+M6 brings the phones back into each pull request. No critical base is held by a sample.
