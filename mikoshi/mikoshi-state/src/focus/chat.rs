@@ -73,18 +73,11 @@ impl State {
         entries.find(|session| session.id == id)
     }
 
-    /// What a session is called: its own name, or by when it was made, where it has none.
-    fn called_session(&self, session: &Session) -> String {
-        let made = || session.created.local(self.zone()).in_words();
-        let name = session.name.clone();
-        name.unwrap_or_else(|| format!("Session of {}", made()))
-    }
-
     /// What the session that shows is called, once it is read.
     pub(super) fn session_called(&self) -> String {
         let thread = self.shown_chat().and_then(|chat| chat.thread().shown());
         thread.map_or("Chat session".to_owned(), |thread| {
-            self.called_session(thread.session())
+            thread.session().called(self.zone())
         })
     }
 
@@ -117,7 +110,7 @@ impl State {
             InView::Session(id) => {
                 let mut entries = list.entries().iter().flatten();
                 let session = entries.find(|session| session.id == *id)?;
-                self.link(self.called_session(session), self.side(*id, None))
+                self.link(session.called(self.zone()), self.side(*id, None))
             }
             InView::Reload if has_failed && list.entries().is_empty() => {
                 self.button(AGAIN, Command::Reload)

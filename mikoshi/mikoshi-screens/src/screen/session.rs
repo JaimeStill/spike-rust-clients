@@ -477,6 +477,7 @@ impl<F: Feed> Screen<F> {
             self.here.transcript.declare_around(page);
         }
         self.declare_controls(page, name, leave);
+        self.declare_path_under(page);
         self.declare_actions(page, actions, leave);
         self.declare_controls(page, tools, leave);
         let has_talk = self.has_talk();
@@ -684,6 +685,25 @@ impl<F: Feed> Screen<F> {
         matches!(self.feed.state().view(), View::Item(_) | View::Session(_))
     }
 
+    /// Whether the context is a quiet line under the name of what is in it, as in a row of a list. Only tabs belong to the context
+    /// itself, so where they stand its path is over them, and said there alone.
+    pub(super) fn has_path_under(&self) -> bool {
+        self.has_own_name() && self.feed.state().has_areas()
+    }
+
+    /// Declares the context after the name that it is under.
+    pub(super) fn declare_path_under(&self, page: &mut Page<'_, Id, Command>) {
+        let holds = self.has_path_under() && self.feed.state().path_said().is_some();
+        self.declare_said(page, [(Region::Path, holds)]);
+    }
+
+    /// Whether the docked tree says which context it is: it has that marked and named, so it isn't said again. A tree that was put
+    /// away says nothing.
+    fn is_path_beside(&self) -> bool {
+        let state = self.feed.state();
+        state.is_wide() && state.shows_contexts() && !state.pane_has_chats()
+    }
+
     /// The context's path over the tabs, which are each view's of a context, with what can be done with it beside them.
     fn mast(&self, path: Option<String>, tabs: Vec<Id>) -> Piece {
         let theme = &self.theme;
@@ -695,9 +715,7 @@ impl<F: Feed> Screen<F> {
         // Until the path is read, the heading's own words stand there, or none where they say nothing of the context.
         let is_blank =
             (self.has_items() || self.has_search() || is_named) && state.path_said().is_none();
-        // Beside the docked tree, which has the context marked and named, it isn't said again. A tree that was put away says
-        // nothing.
-        let is_told = state.is_wide() && state.shows_contexts() && !state.pane_has_chats();
+        let is_told = self.is_path_beside();
         // Until the path is read the page has no region for it, and one that the page doesn't have would keep the wheel from
         // what scrolls beneath it.
         let head = if is_named {
@@ -709,11 +727,13 @@ impl<F: Feed> Screen<F> {
             Some(head) => part.key(head),
             None => part,
         };
-        let path = path.filter(|_| !is_told).map(|path| {
-            let said = if is_blank { " " } else { &path };
-            let style = theme.reading(theme.ink).weighing(theme.strong);
-            Job::new(said, style)
-        });
+        let path = path
+            .filter(|_| !is_told && !self.has_path_under())
+            .map(|path| {
+                let said = if is_blank { " " } else { &path };
+                let style = theme.reading(theme.ink).weighing(theme.strong);
+                Job::new(said, style)
+            });
         // Where no tabs stand beside what can be done with the context, its path does, as the name of a file or a chat does.
         let (name, path) = if is_of_context && tabs.is_empty() {
             (path, None)
@@ -734,7 +754,7 @@ impl<F: Feed> Screen<F> {
         let row = row.min_height(high + clear);
         let tabs = row.gap(theme.space.xs).with(tabs);
         let actions = is_of_context.then(|| {
-            let bar = self.lay_actions(theme, name).flex_share(1.0);
+            let bar = self.lay_actions(theme, name, None).flex_share(1.0);
             // Clear of the line beneath the tabs.
             bar.margin_bottom(clear)
         });
@@ -751,7 +771,17 @@ impl<F: Feed> Screen<F> {
     pub(super) fn lay_head(&self, theme: &Theme) -> Piece {
         let name = self.control(&Focus::View(InView::Top));
         let name = name.map_or(String::new(), |it| it.name.to_string());
-        self.lay_actions(theme, Some(Job::new(name, theme.title(theme.size.l))))
+        let name = Job::new(name, theme.title(theme.size.l));
+        let has_path = self.has_path_under() && !self.is_path_beside();
+        let under = has_path.then(|| {
+            let quiet = theme.small(theme.muted);
+            // Its line is there before it is read, so that nothing moves as it comes.
+            match self.feed.state().path_said() {
+                Some(path) => Part::words(Job::new(path, quiet)).key(Id::Region(Region::Path)),
+                None => Part::words(Job::new(" ", quiet)),
+            }
+        });
+        self.lay_actions(theme, Some(name), under)
     }
 
     /// Finds the place of the context's path and of the tabs, and gives back the rest of the `tools`. What follows starts
@@ -843,10 +873,11 @@ impl<F: Feed> Screen<F> {
         });
         let failure = failure.map(|it| it.margin_bottom(gap));
         let standing = Part::named(Id::Region(self.standing_region())).margin_bottom(close);
-        let page = Part::column().min_height(high).with([
-            self.mast(path, tabs).margin_bottom(theme.space.xs),
-            self.lay_head(theme).margin_bottom(gap),
-        ]);
+        // Over the name are the tabs, with the way to the next call at their end, or nothing.
+        let has_mast = !self.has_path_under() || self.next_call().is_some();
+        let mast = has_mast.then(|| self.mast(path, tabs).margin_bottom(theme.space.xs));
+        let page = Part::column().min_height(high).with(mast);
+        let page = page.with([self.lay_head(theme).margin_bottom(gap)]);
         let page = page.with(self.tools(tools).map(|it| it.margin_bottom(gap)));
         if !self.has_talk() {
             // Under what reads it again stands that it is read, or why it can't be, and the message to send where it will be.

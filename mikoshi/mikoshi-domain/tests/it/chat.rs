@@ -15,9 +15,11 @@ use mikoshi_domain::chat::{
     Decided, Decision, Lasts, NewMessage, NoRule, Pending, Reply, Session, SessionName, Sessions,
 };
 use mikoshi_domain::error::{Error, Lack};
+use mikoshi_domain::hidden::marked;
 use mikoshi_domain::id::SubagentId;
 use mikoshi_domain::operation::Operation;
 use mikoshi_domain::rules::{Effect, NewRule, Tool};
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::chat::{
     AGENT, Held, OTHER, SESSION, TIME, answered, asked, by, called, child, child_transcript,
     committed, conversation, delta, interactions, numbered, pending, queued, result, returned,
@@ -48,6 +50,36 @@ async fn asked_of(service: &Service) -> AnswerStream {
         Ok(Reply::Answer(answer)) => answer,
         other => panic!("{other:?}"),
     }
+}
+
+/// Two that nothing named, of one day, are told apart.
+#[test]
+fn a_session_is_called_by_its_name_or_else_when_it_was_made() {
+    let made = |name: Option<&str>, at: &str| {
+        let own = session(SESSION).replace(TIME, at);
+        Session {
+            name: name.map(str::to_owned),
+            ..serde_json::from_str(&own).unwrap()
+        }
+    };
+    let (noon, later) = ("2026-12-26T12:00:00Z", "2026-12-26T16:03:28Z");
+    let kolkata = Zone::named("Asia/Kolkata").unwrap();
+    for (name, at, zone, called) in [
+        (None, noon, &Zone::UTC, "Chat of Dec 26, 2026, 12:00 PM"),
+        (None, later, &Zone::UTC, "Chat of Dec 26, 2026, 4:03 PM"),
+        (None, later, &kolkata, "Chat of Dec 26, 2026, 9:33 PM"),
+        (Some("Tapes"), later, &Zone::UTC, "Tapes"),
+        // What turns the text after it is marked, as in every other name.
+        (
+            Some("a\u{202e}b"),
+            later,
+            &Zone::UTC,
+            marked("a\u{202e}b").as_str(),
+        ),
+    ] {
+        assert_eq!(made(name, at).called(zone), called);
+    }
+    assert_ne!(marked("a\u{202e}b"), "a\u{202e}b");
 }
 
 #[test]

@@ -52,7 +52,9 @@
 //!
 //! A person chooses a layout in the settings, from a short list. [`arrangement`] is the one table of which part stands where in each,
 //! as wide as the window is. The screen draws by it, and tells the state what follows from it (`Command::SetWide`, `SetAreas`); the
-//! state then says what each part holds. A layout moves whole parts, and nothing within one: a view is written once for all.
+//! state then says what each part holds. A layout moves whole parts: a view is written once for all, with
+//! the same rows, actions and keys. What a layout has another way to can go from a view. In "Places" these are the tabs Context and
+//! Chat, for the strip leads there, and with them the list of one context's own chats, for all are in one list.
 //!
 //! # To add a view
 //!

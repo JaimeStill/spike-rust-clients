@@ -183,7 +183,12 @@ impl State {
             | Change::DeleteContext { context, .. } => self.check_not_root(*context),
             Change::RetryIngest(item) => self.check_retry(*item),
             Change::DeleteItem(_) | Change::SaveSession(..) | Change::RemoveRule(..) => Ok(()),
-            Change::DeleteSession(_, session) => self.check_idle(*session),
+            Change::DeleteSession(_, session) => {
+                self.check_idle(*session)?;
+                // Only the chat that a person was asked about goes, and only as they were shown it.
+                let is_asked = self.is_dialogs(&Command::Change(change.clone()));
+                is_asked.then_some(()).ok_or(Refusal::NotThere)
+            }
             Change::SaveAnswer { session, seq, .. } => self.check_save_answer(*session, *seq),
             // The service takes the same rule twice.
             Change::AddRule(context, _) if self.doubts.may_have_added(*context) => {
@@ -199,7 +204,8 @@ impl State {
         } else {
             Origin::Command
         };
-        let expected = self.removal().and_then(Removal::expected);
+        let asked = self.removal().filter(|it| it.change() == change);
+        let expected = asked.and_then(Removal::expected);
         self.send(change, expected, from);
     }
 

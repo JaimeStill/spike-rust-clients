@@ -192,11 +192,17 @@ impl<F: Feed> Screen<F> {
     }
 
     /// The bar of the actions, beside the `name` of what they are on. Its first line is level with them.
-    pub(super) fn lay_actions(&self, theme: &Theme, name: Option<Job>) -> Piece {
+    pub(super) fn lay_actions(
+        &self,
+        theme: &Theme,
+        name: Option<Job>,
+        under: Option<Piece>,
+    ) -> Piece {
         let name = name.map(|job| {
             let line = job.styles.first().map_or(0.0, |(_, style)| style.line);
             let down = ((self.actions.high() - line) / 2.0).max(0.0).round();
-            Part::words(job).key(Id::View(InView::Top)).margin_top(down)
+            let name = Part::words(job).key(Id::View(InView::Top));
+            Part::column().with([name.margin_top(down)]).with(under)
         });
         self.actions.bar(theme, name, Id::More)
     }

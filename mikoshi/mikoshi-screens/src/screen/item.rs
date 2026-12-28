@@ -136,6 +136,7 @@ impl<F: Feed> Screen<F> {
         });
         self.declare_controls(page, tabs, leave);
         self.declare_controls(page, name, leave);
+        self.declare_path_under(page);
         self.declare_actions(page, actions, leave);
         self.declare_said(page, [(Region::Unwhole, self.unwhole_told().is_some())]);
         self.declare_controls(page, again, leave);

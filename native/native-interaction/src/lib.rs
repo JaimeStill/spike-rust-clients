@@ -11,11 +11,12 @@
 //! | The round | What it takes on | What that gives |
 //! |---|---|---|
 //! | | [`Interaction::begin`], with what happened | `Changed<Acting>` |
-//! | [`Changed`], whatever is after it | [`Round::follow`], with the page | The same again, with a command for the program, or what is after it |
-//! | [`Acting`] | [`Round::next`], with the page | `Changed<Acting>`, with a command or without, or [`Rested`] |
+//! | [`Changed<Acting>`](Acting) | [`Round::next`], with the page | The same again, with a command or without, or [`Rested`] |
 //! | [`Rested`] | [`Round::show`], with what shows it by what it [lends](Lent) and says it to the [`Scene`] | [`Seen`] |
-//! | [`Seen`] | [`Round::tell`], with the page and what hands a tool what it is told | [`Told`], or `Changed<Told>` with what was written in the fields |
-//! | [`Told`] | [`Round::end`], with the page | When another frame is wanted |
+//! | [`Seen`] | [`Round::tell`], with the page and what hands a tool what it is told | When another frame is wanted, or `Changed<Told>` with what was written in the fields |
+//! | [`Changed<Told>`](Told) | [`Round::finish`], with the page | The same again, with a command, or when another frame is wanted |
+//!
+//! Each step takes the page once, and all that it does is on that one, since the program does nothing meanwhile.
 //!
 //! A round that is dropped halfway leaves everything as it was by then, and the next begins as any does. What a person did
 //! in it and wasn't gone through is lost, and where that is before [`Rested`], so is what had waited for it from the frame
@@ -157,7 +158,7 @@ pub struct Round<'a, I, Step> {
     step: Step,
 }
 
-/// The program may have changed the page, so the focus [follows](Round::follow) it before anything else.
+/// The program may have changed the page, so the focus follows it before anything else.
 pub struct Changed<Then> {
     /// How often the program may still be told where the focus landed.
     left: usize,
@@ -191,16 +192,10 @@ pub struct Seen(Again);
 /// What a tool is to be told of it is said.
 pub struct Told(Again);
 
-/// What came of the focus following the page.
-pub enum Followed<'a, I, C, Then> {
-    /// It landed on a control that declares this for it, which the program is told.
-    Landed(C, Round<'a, I, Changed<Then>>),
-    /// It stays where it is.
-    Stays(Round<'a, I, Then>),
-}
-
 /// What comes of what a person did.
 pub enum Next<'a, I, C> {
+    /// The focus landed on a control that declares this for it, which the program is told.
+    Landed(C, Round<'a, I, Changed<Acting>>),
     /// The program is asked for this.
     Command(C, Round<'a, I, Changed<Acting>>),
     /// The focus went elsewhere.
@@ -210,11 +205,21 @@ pub enum Next<'a, I, C> {
 }
 
 /// What a person wrote in the frame that was shown.
+#[must_use = "nothing else asks for another frame"]
 pub enum Wrote<'a, I> {
     /// Each field that they changed, with what it says now.
     Fields(Vec<(I, String)>, Round<'a, I, Changed<Told>>),
-    /// Nothing.
-    Nothing(Round<'a, I, Told>),
+    /// Nothing, so the frame has ended on the page that was told. Another is wanted in this time, if one is.
+    Nothing(Option<Duration>),
+}
+
+/// What comes of the program's answer to what was written.
+#[must_use = "nothing else asks for another frame"]
+pub enum End<'a, I, C> {
+    /// The focus landed on a control that declares this for it, which the program is told.
+    Landed(C, Round<'a, I, Changed<Told>>),
+    /// The frame has ended. Another is wanted in this time, if one is.
+    Rest(Option<Duration>),
 }
 
 /// How often in a row the focus may move by what its control's command asked, before it stays where it is. What
@@ -384,46 +389,61 @@ impl<I: Clone + PartialEq + Hash> Round<'_, I, Changed<Acting>> {
 
 impl<'a, I: Clone + PartialEq + Hash, Then> Round<'a, I, Changed<Then>> {
     /// Keeps the focus on what can have it, as the page is now: goes where a layer that opens or closes, or the program by
-    /// what it `asked`, sends it, and from a control that is gone or covered to its fallback. Says what the control where it
-    /// landed declares for that, once for each landing. The program may send it on by that, `HEARD` times at most.
-    pub fn follow<C: Clone>(
-        self,
-        page: Page<'_, I, C>,
+    /// what it `asked`, sends it, and from a control that is gone or covered to its fallback. Gives the page as a person uses it,
+    /// and what the control where it landed declares for that, once for each landing. The program may send it on by that, `HEARD`
+    /// times at most.
+    fn follow<'p, C: Clone>(
+        &mut self,
+        page: Page<'p, I, C>,
         asked: Vec<Effect<I>>,
-    ) -> Followed<'a, I, C, Then> {
-        let Self { own, step } = self;
-        let Changed { left, then } = step;
-        let Some(left) = left.checked_sub(1) else {
-            return Followed::Stays(Round { own, step: then });
-        };
+    ) -> (Used<'p, I, C>, Option<C>) {
+        let own = &mut *self.own;
         let page = own.used(page);
+        let Some(left) = self.step.left.checked_sub(1) else {
+            return (page, None);
+        };
+        self.step.left = left;
         let landed = own.focus.follow(&page, asked);
         let command = landed.and_then(|(id, from)| page.on_focus?(id, from.as_ref()));
         own.select.follow(&own.focus, &page);
-        match command {
-            Some(command) => {
-                let step = Changed { left, then };
-                Followed::Landed(command, Round { own, step })
-            }
-            None => Followed::Stays(Round { own, step: then }),
+        (page, command)
+    }
+
+    /// The focus stays where it is.
+    fn stays(self) -> Round<'a, I, Then> {
+        Round {
+            own: self.own,
+            step: self.step.then,
         }
     }
 }
 
-impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Acting> {
-    /// Goes through what a person did, in order, until something comes of it, on the page as it is now. Where nothing more
-    /// does, it settles where they are on that page, for it to be shown.
+impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Changed<Acting>> {
+    /// Has the focus follow the page as it is now and what the program `asked`, and once it stays, goes through what a person
+    /// did, in order, until something comes of it. Where nothing more does, it settles where they are on that page, for it to be
+    /// shown.
+    ///
+    /// The program runs nothing between those, so they are on one page. Whatever it runs, it is asked for its page again.
     ///
     /// A field takes what was typed while it's shown, so what comes after that and means something outside of it waits for the
     /// next frame, such as the Enter that sends the text.
     ///
     /// It comes to rest, whatever the program does meanwhile: the events were all there as the frame began, and each time it
     /// says something it has taken one of them, or closed a list that only another event can open again.
-    pub fn next<C: Clone>(mut self, page: Page<'_, I, C>) -> Next<'a, I, C> {
+    pub fn next<C: Clone>(mut self, page: Page<'_, I, C>, asked: Vec<Effect<I>>) -> Next<'a, I, C> {
+        let (page, landed) = self.follow(page, asked);
+        match landed {
+            Some(command) => Next::Landed(command, self),
+            None => self.stays().act(&page),
+        }
+    }
+}
+
+impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Acting> {
+    fn act<C: Clone>(mut self, page: &Used<'_, I, C>) -> Next<'a, I, C> {
         let own = &mut *self.own;
-        let page = own.used(page);
         let events = std::mem::take(&mut own.input.events);
-        let came = own.go_through(&events, &mut self.step, &page);
+        let came = own.go_through(&events, &mut self.step, page);
         own.input.events = events;
         match came {
             Some(Came::Command(command)) => Next::Command(command, self.change()),
@@ -431,7 +451,7 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Acting> {
             None => {
                 let later = own.input.events.split_off(self.step.next);
                 own.typed.keep(later);
-                let again = own.settle(&page);
+                let again = own.settle(page);
                 Next::Rest(self.on(Rested(again)))
             }
         }
@@ -478,7 +498,8 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Rested> {
 
 impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
     /// Has `hand` tell an accessibility tool of the page that was shown, if one listens: of the nodes that have changed since it
-    /// was told last, and the one with the focus. Gives what was written in the page's fields, for the program.
+    /// was told last, and the one with the focus. Gives what was written in the page's fields, for the program, and ends the
+    /// frame on that page where nothing was.
     ///
     /// The tool is told of the page before that: what was written may bring another, and a dialog that an answer closes
     /// there has its field drawn already, and nothing that the field would be in. What comes of it is drawn and told in the
@@ -515,7 +536,7 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
             step: Told(again),
         };
         if edits.is_empty() {
-            Wrote::Nothing(round)
+            Wrote::Nothing(round.end(&page))
         } else {
             let Round { own, step } = round;
             let step = changed(step);
@@ -524,11 +545,26 @@ impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Seen> {
     }
 }
 
+impl<'a, I: Clone + PartialEq + Hash> Round<'a, I, Changed<Told>> {
+    /// Has the focus follow the page that came of what was written and what the program `asked`, and once it stays, ends the
+    /// frame on that page.
+    pub fn finish<C: Clone>(
+        mut self,
+        page: Page<'_, I, C>,
+        asked: Vec<Effect<I>>,
+    ) -> End<'a, I, C> {
+        let (page, landed) = self.follow(page, asked);
+        match landed {
+            Some(command) => End::Landed(command, self),
+            None => End::Rest(self.stays().end(&page)),
+        }
+    }
+}
+
 impl<I: Clone + PartialEq + Hash> Round<'_, I, Told> {
-    /// Ends the frame, on the page as it is now. Says in what time another is wanted, if one is: where a person has to see
-    /// something that this didn't show.
-    #[must_use = "nothing else asks for another frame"]
-    pub fn end<C: Clone>(self, page: Page<'_, I, C>) -> Option<Duration> {
+    /// Ends the frame on this page. Says in what time another is wanted, if one is: where a person has to see something that this
+    /// didn't show.
+    fn end<C: Clone>(self, page: &Used<'_, I, C>) -> Option<Duration> {
         let Self { own, step } = self;
         let Told(mut again) = step;
         if own.last.fields.is_used() {
@@ -537,7 +573,7 @@ impl<I: Clone + PartialEq + Hash> Round<'_, I, Told> {
             own.focus.bring();
             again.now();
         }
-        if !own.pointer.rests_on(own.reach(&own.used(page)).as_ref()) {
+        if !own.pointer.rests_on(own.reach(page).as_ref()) {
             // Something else has come under the pointer, and shows it in the next frame.
             again.now();
         }

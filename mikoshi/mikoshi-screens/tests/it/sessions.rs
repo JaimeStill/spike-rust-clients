@@ -80,7 +80,7 @@ fn each_session_says_what_it_is_called_and_when_it_was_used() {
     };
     assert_eq!(&*said(1).0, "Carriers and their terms");
     let (name, about) = said(2);
-    assert!(name.starts_with("Session of Dec "), "{name}");
+    assert!(name.starts_with("Chat of Dec "), "{name}");
     assert!(name.ends_with(" AM") || name.ends_with(" PM"), "{name}");
     assert_eq!(about, "active 4:03 PM", "nothing else says when");
     let mut above = 0.0;

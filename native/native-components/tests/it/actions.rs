@@ -428,6 +428,19 @@ fn an_action_that_can_t_be_used_says_why_and_is_not_done<D: Driver<Bar>>() {
     press(&mut window, Key::Down);
     press(&mut window, Key::Enter);
     assert_eq!(did(&mut window), [Act::Do(DELETE)]);
+    // One that could be used by now does nothing for as long as the menu says why not, and is done once a person opens it again.
+    let mut window = at_the_menu::<D>(|bar| bar.refused = Some(2));
+    press(&mut window, Key::Enter);
+    press(&mut window, Key::Down);
+    window.app_mut().app.refused = None;
+    window.rest();
+    assert!(says(&window));
+    press(&mut window, Key::Enter);
+    assert_eq!((did(&mut window), is_open(&window)), (vec![], true));
+    for key in [Key::Escape, Key::Enter, Key::Down, Key::Enter] {
+        press(&mut window, key);
+    }
+    assert_eq!(did(&mut window), [Act::Do(2)]);
     // Where it shows as itself, a person who points at it reads the same.
     let mut window = open::<D>(1200.0, |bar| bar.refused = Some(2));
     assert!(!says(&window));

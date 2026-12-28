@@ -4,6 +4,7 @@
 mod reading;
 mod actions;
 mod adrift;
+mod anew;
 mod arriving;
 mod away;
 mod buttons;

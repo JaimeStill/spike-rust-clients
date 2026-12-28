@@ -11,7 +11,7 @@ use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request, Source};
-use mikoshi_state::settings::{self, Setting, Settings, TextSize};
+use mikoshi_state::settings::{self, Layout, Setting, Settings, TextSize};
 use mikoshi_state::state::{Event, Start, State};
 use native_catalog::Themes;
 use native_components::tokens::Scheme;
@@ -454,6 +454,12 @@ enum Way {
     Finger,
     Key,
     Tool,
+}
+
+/// Has the parts of the window stand as in this layout, as the settings do. The next frame shows it.
+pub fn lay_out<F: Feed>(window: &mut Window<Screen<F>>, layout: Layout) {
+    let set = settings::Command::Set(Setting::Layout(layout));
+    window.app_mut().app.ask(Command::Settings(set));
 }
 
 /// Lets the time pass in which a press on what has just come to do something else is for nothing, where a page

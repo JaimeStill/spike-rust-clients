@@ -9,7 +9,7 @@ use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events;
-use mikoshi_domain::id::ItemId;
+use mikoshi_domain::id::{ItemId, SessionId};
 use mikoshi_domain::items::ItemDetail;
 use mikoshi_fixture::answers::{PDF, SHARE, TOUR, item, occurrence};
 use mikoshi_fixture::chat::{self as fixture, AGENT, Held, SESSION, answered, asked, numbered};
@@ -43,6 +43,8 @@ struct Service {
     loses: bool,
     /// Whether it deletes a session by its age, as an older service does.
     is_older: bool,
+    /// The chats that it was told to delete.
+    deleted: Vec<SessionId>,
     /// Why the next change isn't made.
     refuses: Option<&'static str>,
     /// Where the item that shows came from, and whether what that names is gone.
@@ -68,7 +70,10 @@ impl Service {
                 self.is_saved = *is_saved;
                 Outcome::SessionSaved(*is_saved)
             }
-            Change::DeleteSession(..) => Outcome::SessionDeleted,
+            Change::DeleteSession(_, session) => {
+                self.deleted.push(*session);
+                Outcome::SessionDeleted
+            }
             Change::SaveAnswer { seq, name, .. } => {
                 let name = name.clone().unwrap_or(format!("answer-{seq}.md"));
                 self.analyses.push((*seq, name));
@@ -87,9 +92,9 @@ impl Service {
 impl support::Service for Service {
     fn answer(&mut self, request: &Request) -> Option<Answer> {
         Some(match request {
-            Request::Session(..) => {
-                let mut read: Value =
-                    serde_json::from_str(&fixture::transcript(SESSION, &self.held)).unwrap();
+            Request::Session(_, id) => {
+                let read = fixture::transcript(&id.to_string(), &self.held);
+                let mut read: Value = serde_json::from_str(&read).unwrap();
                 assert!(read["saved"].is_boolean(), "{read}");
                 read["saved"] = json!(self.is_saved);
                 if self.is_older {
@@ -158,6 +163,7 @@ fn over(origin: (Value, bool), is_older: bool) -> Service {
         is_silent: false,
         loses: false,
         is_older,
+        deleted: Vec::new(),
         refuses: None,
         origin: origin.0,
         has_lost: origin.1,
@@ -373,7 +379,7 @@ fn a_chat_is_deleted_after_what_goes_with_it_is_said() {
         window.app_mut().app.ask(begin);
         rest(&mut window);
         let subject = support::words(&window, Region::Subject).unwrap();
-        assert_eq!(subject, "Delete the chat?");
+        assert_eq!(subject, "Delete Chat of Dec 19, 2026, 4:03 PM?");
         let costs = support::words(&window, Region::Costs).unwrap();
         let goes = "Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
         // This service gives no way to its context, so nothing is said of where it is.
@@ -416,6 +422,41 @@ fn a_chat_s_actions_stand_beside_its_name_and_say_why_one_cant_be_done() {
             let subject = support::words(&window, Region::Subject).unwrap();
             assert_eq!(subject, "Delete the chat?", "{case}");
         }
+    }
+}
+
+/// A press on Delete deletes nothing: it asks, and what it asks about is the chat that it began on. Where another shows by the
+/// time that it ends, it asks nothing.
+#[test]
+fn a_press_on_delete_only_asks_and_never_about_a_chat_that_came_under_it() {
+    for size in SIZES {
+        let mut window = chatting(size, TextSize::default());
+        let delete = Id::View(InView::Delete);
+        let at = support::whole(&window, &delete).center();
+        window.click(at);
+        rest(&mut window);
+        assert!(support::state(&window).dialog().is_some(), "{size:?}");
+        assert_eq!(service(&mut window).deleted, []);
+        window.app_mut().app.ask(Command::Close);
+        rest(&mut window);
+        support::let_click_pass(&mut window);
+
+        window.button(at, false, true);
+        window.frame();
+        let other = Location::Session {
+            context: SHARE.parse().unwrap(),
+            session: numbered(77).parse().unwrap(),
+            agent: None,
+        };
+        window.app_mut().app.ask(Command::Open(other.clone()));
+        window.frame();
+        window.frame();
+        assert_eq!(support::state(&window).location(), other);
+        assert_eq!(support::whole(&window, &delete).center(), at, "{size:?}");
+        window.button(at, false, false);
+        rest(&mut window);
+        assert!(support::state(&window).dialog().is_none(), "{size:?}");
+        assert_eq!(service(&mut window).deleted, []);
     }
 }
 

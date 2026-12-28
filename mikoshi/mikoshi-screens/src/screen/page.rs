@@ -2,7 +2,6 @@
 //! covers it. What is in a part is declared by the module that draws it: `pane`, `view` and what that shows, `dialog`.
 
 use super::answers::SAVED_AS;
-use super::chats::CHOOSE;
 use super::dialog::{KEYBOARD, THEME};
 use super::events::NONE;
 use super::names::{asked, field_of, name, offered};
@@ -66,6 +65,7 @@ const KEPT: &str = "What you wrote stays, to copy.";
 const SESSION_GONE: &str = "This session is gone.";
 const SESSION_REFUSED: &str = "This session can't be shown.";
 const OTHER_SESSIONS: &str = "The others of this context are under Chat.";
+const OTHER_CHATS: &str = "The other chats are under Chats.";
 /// What there is to know before a copy of a file is opened.
 const OPENS_COPY: &str = "It opens in another program. Changes there don't come back to Mikoshi.";
 /// What a tool is told the calls that wait for a person are.
@@ -517,7 +517,7 @@ impl<F: Feed> Screen<F> {
             Region::Areas => ("Files and chats".to_owned(), Role::Navigation),
             Region::Chats => ("Chats".to_owned(), Role::Group),
             Region::NoChats => (self.chats_said().to_owned(), Role::Status),
-            Region::ChooseChat => (CHOOSE.to_owned(), Role::Text),
+            Region::ChooseChat => (self.chats_ask().to_owned(), Role::Text),
             Region::Contexts => ("Context tree".to_owned(), Role::Tree),
             Region::Details => {
                 let access = if self.feed.state().has_details_over() {
@@ -918,10 +918,15 @@ impl<F: Feed> Screen<F> {
         }
         let refused = chat.thread().error().filter(|it| !it.is_transient());
         if let Some(error) = refused {
-            return Some(if error.is_gone() {
-                format!("{SESSION_GONE} {OTHER_SESSIONS}")
+            let others = if self.feed.state().has_areas() {
+                OTHER_CHATS
             } else {
-                format!("{SESSION_REFUSED} {error} {OTHER_SESSIONS}")
+                OTHER_SESSIONS
+            };
+            return Some(if error.is_gone() {
+                format!("{SESSION_GONE} {others}")
+            } else {
+                format!("{SESSION_REFUSED} {error} {others}")
             });
         }
         let side = chat.side().and_then(|side| side.error());
