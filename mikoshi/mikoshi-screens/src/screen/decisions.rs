@@ -21,7 +21,7 @@ use mikoshi_state::always::{Called, Reach};
 use mikoshi_state::chat::{Chat, Standing};
 use mikoshi_state::command::Refusal;
 use mikoshi_state::decisions::{Again, Chosen};
-use mikoshi_state::focus::{Focus, InView, KEPT, NOTE, SENDS_ALL};
+use mikoshi_state::focus::{ADD_NOTE, Focus, InView, KEPT, NOTE, SENDS_ALL};
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::Source;
 use mikoshi_state::view::View;
@@ -55,6 +55,10 @@ const DENIED: &str = "Denied. You can change it until all are decided.";
 /// How wide a button that decides is, in em: beside the other from the first on, and else on a row of its own, as wide as the
 /// second at the most.
 const BUTTON: (f32, f32) = (8.0, 14.0);
+
+/// As long as most of what is said about allowing always once the rules are read. It never shows: the room is kept for it, so that
+/// the buttons beneath don't move by that. A longer one does move them, and they take no press then before they have stood there.
+const RULE: &str = "Adds a rule to a context of some length and everything below it.";
 /// How much of what a call was given is laid out in one piece, in bytes.
 const PIECE: usize = 8 * 1024;
 /// How many lines of a note show. The rest scrolls.
@@ -537,6 +541,7 @@ impl<F: Feed> Measure<Id> for Card<'_, '_, '_, F> {
         let theme = &screen.theme;
         Some(match id {
             Id::View(InView::Always(_)) => check_size(ui, theme, self.always, width),
+            Id::View(InView::AddNote(_)) => label_size_within(ui, theme, ADD_NOTE, width),
             Id::View(InView::Note(_)) => (0.0, note_height(ui, theme, width)),
             Id::View(InView::Approve(_) | InView::Deny(_)) => self.button,
             Id::Region(Region::AskedPart(.., AskedPart::Given)) => {
@@ -1253,7 +1258,9 @@ impl<F: Feed> Screen<F> {
             has.contains(&id).then(|| Part::named(id))
         };
         // What it adds stands before the box, so that whoever comes down to the box has passed it.
-        let adds = Part::words(Job::new(&*own.adds, quiet.clone()));
+        let adds = [&*own.adds, RULE].map(|it| Part::words(Job::new(it, quiet.clone())));
+        let [adds, room] = adds;
+        let adds = Part::stack().with([adds, room.hidden(true)]);
         let options = Part::row().wrap().gap(theme.space.s);
         let options = options.row_gap(gap).align_items(Align::Center);
         let options = options.with(

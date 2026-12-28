@@ -839,6 +839,9 @@ fn the_reason_opens_away_from_the_pointer_and_no_press_after_that_decides() {
         let moved = support::extent(&window, &over).top - stood.top;
         assert!(by - moved > 20.0, "{width}: {was:?} to {now:?}, by {moved}");
         assert_eq!(posts(&window), [], "{width}");
+        // A lower window has them out of view, and they come to where the person scrolls them.
+        go_to_approve(&mut window, 32);
+        window.frame();
         window.click(support::shows(&window, &approve(&window, 32)).center());
         window.frame();
         assert_eq!(posts(&window), [], "{width}: it just came there");
@@ -1314,7 +1317,7 @@ fn a_lost_answer_is_said_beside_the_message_and_sends_nothing_again() {
     let said = "The calls still waited each time the session was read, so your decisions don't seem to have arrived.";
     assert!(failure.starts_with(said), "{failure}");
     assert_eq!([31, 32].map(|it| chosen(&window, it)), [Some(true), None]);
-    let again = "This wasn't sent, so please decide it again.";
+    let again = "This wasn't sent, so please decide it again. 1 is out of view.";
     assert_eq!(line(&window, 32).as_deref(), Some(again));
     assert_eq!(posts(&window), []);
 }
