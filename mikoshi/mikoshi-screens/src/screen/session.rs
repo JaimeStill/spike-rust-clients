@@ -698,9 +698,17 @@ impl<F: Feed> Screen<F> {
         // The areas and the tree lead to what the tabs do, where there are those, and then no room is kept for tabs.
         let has_row = tabs.len() > 0 || is_of_context || self.next_call().is_some();
         let row = row.min_height(high + clear);
+        let has_both = is_of_context && tabs.len() > 0;
+        // In the narrowest view with the largest text the actions may go to a line of their own beneath the tabs.
+        let row = if has_both { row.wrap() } else { row };
         let tabs = row.gap(theme.space.xs).with(tabs);
         let actions = is_of_context.then(|| {
-            let bar = self.lay_actions(theme, name, None).flex_share(1.0);
+            let bar = self.lay_actions(theme, name, None);
+            let bar = if has_both {
+                bar.grow(1.0)
+            } else {
+                bar.flex_share(1.0)
+            };
             // Clear of the line beneath the tabs.
             bar.margin_bottom(clear)
         });

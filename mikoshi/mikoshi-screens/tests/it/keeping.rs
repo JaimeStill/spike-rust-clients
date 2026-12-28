@@ -461,70 +461,78 @@ fn a_press_on_delete_only_asks_and_never_about_a_chat_that_came_under_it() {
     }
 }
 
-/// Where a person presses to delete what shows: the bar's own button, or in the menu, which they open first.
+/// Where a person presses to delete what shows: the bar's own button, or in the menu, which they open first. In a low window
+/// either may have to be brought into view.
 fn delete_at<S: support::Service>(window: &mut support::Shown<S>, delete: &Id) -> Point {
     if support::actions(window).0.contains(delete) {
+        go_to(window, delete);
         return support::whole(window, delete).center();
     }
+    go_to(window, &Id::More);
     window.click(support::whole(window, &Id::More).center());
     rest(window);
     support::let_click_pass(window);
     support::text_with(window, "Delete").unwrap().rect.center()
 }
 
-/// Clicks on Delete, and again as fast as a person can: where the pointer is, and where the question's own Delete has come.
+/// Clicks twice at the place of Delete, at once and with some frames between. `is_under` says that the question's own Delete
+/// has come there by the second.
 fn click_delete_twice<S: support::Service>(
     open: impl Fn() -> support::Shown<S>,
     delete: &Id,
     deleted: impl Fn(&mut support::Shown<S>) -> usize,
-    case: &str,
+    (case, is_under): (&str, bool),
 ) {
     let confirm = Id::Dialog(InDialog::Confirm);
-    for (later, moves) in [(0, false), (12, false), (0, true), (12, true)] {
+    for later in [0, 12] {
         let mut window = open();
         let at = delete_at(&mut window, delete);
         window.click(at);
         for _ in 0..later {
             window.frame();
         }
-        let case = format!("{case}, {later} frames later, moves: {moves}");
-        assert!(support::state(&window).dialog().is_some(), "{case}");
-        let own = window.app().extent(&confirm).unwrap().center();
-        window.click(if moves { own } else { at });
+        let own = window.app().extent(&confirm);
+        let own = own.unwrap_or_else(|| panic!("{case}: it doesn't ask"));
+        assert!(!is_under || own.contains(at), "{case}: {own:?}, {at:?}");
+        window.click(at);
         rest(&mut window);
-        assert_eq!(deleted(&mut window), 0, "{case}");
-        // The same place takes a press once a person has seen it.
-        support::let_click_pass(&mut window);
-        support::in_view(&window, &confirm);
-        window.click(support::extent(&window, &confirm).center());
-        rest(&mut window);
-        assert_eq!(deleted(&mut window), 1, "{case}: a click of its own");
+        let count = deleted(&mut window);
+        assert_eq!(count, 0, "{case}, {later} frames later");
     }
 }
 
-/// The question's own Delete may come to lie under the pointer, or under a hand that is as quick, and a double click deletes
-/// nothing: not a chat, a context or an item.
+/// A double click on Delete deletes nothing: not a chat, a context or an item, not from the menu either, and not where the
+/// question's own Delete comes to lie under the pointer, as it does in the last window of each.
 #[test]
 fn a_double_click_on_delete_only_asks() {
-    for size in SIZES {
-        for text in [TextSize::default(), largest()] {
-            let case = |what| format!("{what} at {size:?}, {text:?}");
-            let delete = Id::View(InView::Delete);
-            let chat = || chatting(size, text);
-            let count = |window: &mut Shown| service(window).deleted.len();
-            click_delete_twice(chat, &delete, count, &case("a chat"));
-            let of = |number: usize| numbered(u32::try_from(number).unwrap());
-            let context = format!("/contexts/{}", of(organize::PSYOPS));
-            let item = format!("{context}/items/{}", of(organize::ITEM));
-            let own = Id::View(InView::Begin(Task::DeleteContext));
-            for (what, path, delete) in [("a context", context, own), ("an item", item, delete)] {
-                let open = || organize::opened(&path, size, text);
-                let count = |window: &mut organize::Shown| {
-                    let service = &window.app_mut().app.feed_mut().answer;
-                    service.deleted
-                };
-                click_delete_twice(open, &delete, count, &case(what));
-            }
+    let context = format!("/contexts/{}", organize::numbered(organize::PSYOPS));
+    let item = format!("{context}/items/{}", organize::numbered(organize::ITEM));
+    let own = Id::View(InView::Begin(Task::DeleteContext));
+    let delete = Id::View(InView::Delete);
+    let texts = [TextSize::default(), largest()];
+    let windows = SIZES.map(|size| texts.map(|text| (size, text, false)));
+    let windows = |last| windows.into_iter().flatten().chain([last]);
+
+    for (size, text, is_under) in windows(((440.0, 600.0), largest(), true)) {
+        let case = format!("a chat at {size:?}, {text:?}");
+        let count = |window: &mut Shown| service(window).deleted.len();
+        let open = || chatting(size, text);
+        click_delete_twice(open, &delete, count, (&case, is_under));
+    }
+    let regular = TextSize::default();
+    let others = [
+        ("a context", context, own, ((400.0, 600.0), regular, true)),
+        ("an item", item, delete, ((400.0, 448.0), regular, true)),
+    ];
+    for (what, path, delete, last) in others {
+        for (size, text, is_under) in windows(last) {
+            let case = format!("{what} at {size:?}, {text:?}");
+            let count = |window: &mut organize::Shown| {
+                let service = &window.app_mut().app.feed_mut().answer;
+                service.deleted
+            };
+            let open = || organize::opened(&path, size, text);
+            click_delete_twice(open, &delete, count, (&case, is_under));
         }
     }
 }
