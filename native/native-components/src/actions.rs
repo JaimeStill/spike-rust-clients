@@ -172,10 +172,12 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
     pub fn bar(&self, theme: &Theme, name: Option<Part<I>>, more: I) -> Part<I> {
         let (gap, apart) = gaps(theme);
         let mut bar = Part::row().gap(gap).align_items(Align::Start);
-        // An empty one takes the room too, so that the actions are at the right either way.
-        let name = name.unwrap_or_else(Part::row);
-        // It breaks onto lines in the room that is kept for it, and never pushes the actions out.
-        bar = bar.with([name.flex_share(1.0).min_width(0.0)]);
+        bar = match name {
+            // It breaks onto lines in the room that is kept for it, and never pushes the actions out.
+            Some(name) => bar.with([name.flex_share(1.0).min_width(0.0)]),
+            // Something else is beside the bar, and no gap is kept for a name.
+            None => bar.justify_end(),
+        };
         for action in self.shown() {
             // What destroys is by itself, a gap of the bar on either side of this.
             let apart = action

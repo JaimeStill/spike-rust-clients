@@ -56,6 +56,8 @@ pub struct Service {
     is_silent: bool,
     /// Whether that answer comes as the next command runs, such as a letter that is typed.
     comes_with_a_command: bool,
+    /// How often it was told to delete a context or an item.
+    pub deleted: usize,
 }
 
 fn parse<T: DeserializeOwned>(json: &str) -> T {
@@ -181,6 +183,9 @@ impl support::Service for Service {
             }),
             Request::Pause(_) => Answer::Paused,
             Request::Change(change, _) => {
+                if matches!(change, Change::DeleteContext { .. } | Change::DeleteItem(_)) {
+                    self.deleted += 1;
+                }
                 if self.is_silent {
                     return None;
                 }
@@ -227,6 +232,7 @@ pub fn opened(path: &str, size: (f32, f32), text: TextSize) -> Shown {
         refused: Vec::new(),
         is_silent: false,
         comes_with_a_command: false,
+        deleted: 0,
     };
     open_at(start(Location::read(path), text), service, size)
 }
@@ -752,6 +758,19 @@ fn what_can_be_done_with_a_context_is_done_by_the_keyboard_at_every_width() {
             );
             assert_ne!(menu.len(), 1, "{case}");
             menus += usize::from(!menu.is_empty());
+            // They end where everything ends, also where the tabs leave them the least room.
+            let view = support::extent(&window, &Id::Region(Region::View));
+            let margin = support::extent(&window, &Id::View(InView::Context)).left - view.left;
+            let last = if menu.is_empty() {
+                shown.last().unwrap()
+            } else {
+                &Id::More
+            };
+            let right = support::extent(&window, last).right;
+            assert!(
+                (view.right - margin - right).abs() < 1.0,
+                "{case}: {last:?} ends at {right}"
+            );
             for (at, (task, word)) in all.into_iter().enumerate() {
                 let id = Id::View(InView::Begin(task));
                 let from = match shown.get(at) {
