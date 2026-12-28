@@ -259,7 +259,7 @@ impl Stages {
 
     fn begin_again(&mut self) {
         let run = std::mem::take(&mut self.run);
-        // One that was refused again had no job, so the one before it may still go on.
+        // A person's own retry is told of twice: by the answer to it, and by its event.
         let before = self.held.take().map_or(run, |it| it.before);
         self.held = Some(Held {
             said: Run::default(),

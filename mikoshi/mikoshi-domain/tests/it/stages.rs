@@ -52,7 +52,12 @@ fn after_sent(events: Vec<String>) -> Stages {
 /// The stages after `events`, without a service to send them, for a test of very many.
 fn taken(events: &[Told]) -> Stages {
     let mut stages = Stages::default();
-    for told in events {
+    steps(events).into_iter().for_each(|it| stages.take(it));
+    stages
+}
+
+fn steps(events: &[Told]) -> Vec<Progress> {
+    let step = |told: &Told| {
         let reason = |it: &str| Some(it.to_owned());
         let (job, step) = match *told {
             Told::Created => (None, Step::Uploaded),
@@ -73,13 +78,13 @@ fn taken(events: &[Told]) -> Stages {
             }
             Told::Retried => (None, Step::Retried),
         };
-        stages.take(Progress {
+        Progress {
             time: "2026-12-19T16:03:00Z".parse().ok(),
             job: job.map(str::to_owned),
             step,
-        });
-    }
-    stages
+        }
+    };
+    events.iter().map(step).collect()
 }
 
 /// How each stage stands, in a letter: pending, active, complete, failed, or unknown.
@@ -741,4 +746,37 @@ fn an_item_over_content_that_was_ingested_long_ago_is_not_said_to_have_no_batche
     let left = [Queued(J1), Started(J1, 1), Completed(J1), Created];
     let [.., batches, _] = after(&left).each(&IngestState::Completed);
     assert_eq!((batches.note.as_deref(), batches.is_unkept), (None, true));
+}
+
+/// The answer to a person's own retry comes, and the event of it, in either order. Where the same job goes on, what it had
+/// committed counts whichever was first.
+#[test]
+fn a_retry_that_is_told_of_twice_keeps_what_its_job_had_committed() {
+    use Told::{Batch, Created, Ended, Ingested, Queued};
+    let first = [
+        Created,
+        Queued(J1),
+        Batch(J1, 4),
+        Ended(Some(J1), "failed", None),
+    ];
+    for answer_comes_first in [true, false] {
+        let mut stages = taken(&first);
+        let mut told = [Told::Retried, Ingested(J1)]
+            .into_iter()
+            .map(|it| steps(&[it]).remove(0));
+        if answer_comes_first {
+            stages.start_over();
+        }
+        stages.take(told.next().unwrap());
+        if !answer_comes_first {
+            stages.start_over();
+        }
+        stages.take(told.next().unwrap());
+        let [.., batches, _] = stages.each(&IngestState::Completed);
+        assert_eq!(
+            batches.note.as_deref(),
+            Some("1 batch committed"),
+            "{answer_comes_first}"
+        );
+    }
 }
