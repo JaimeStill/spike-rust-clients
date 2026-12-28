@@ -449,13 +449,13 @@ where
 }
 
 /// Keeps the one rule that a press is for what [can't be taken back](native_interface::Control::is_final) once that has stood for
-/// half a second, frame by frame, in a window this wide and so high that all of the page shows. Returns those that it followed, so that a test can say which there
-/// have to be.
+/// half a second, frame by frame, in a window this wide, which is then made so high that all of the page shows. Returns those that it
+/// followed, so that a test can say which there have to be, each with whether it was out of view until then.
 ///
 /// # Panics
 ///
 /// Where one takes a press a frame too early or too late, or something else moves meanwhile.
-pub fn keep_stands<D, A>(width: f32, open: impl Fn(Look) -> A) -> Vec<A::Id>
+pub fn keep_stands<D, A>(width: f32, open: impl Fn(Look) -> A) -> Vec<(A::Id, bool)>
 where
     D: Driver<A>,
     A: App<Id: Debug>,

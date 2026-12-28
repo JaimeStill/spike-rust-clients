@@ -316,7 +316,7 @@ mod decisions {
     on_each_backend!(each_kind_of_decision_takes_a_press_once_it_has_stood);
 
     /// Frame by frame, since the page's other rules go through that time in the few frames that a window shows. Each kind has to
-    /// have been in view, or nothing was shown of it.
+    /// have been in view, or nothing was shown of it, and one of them out of view at first.
     fn each_kind_of_decision_takes_a_press_once_it_has_stood<D: Driver<Client>>() {
         let followed = |open, talk| {
             let state = talking(WIDE, open, talk);
@@ -324,12 +324,17 @@ mod decisions {
             println!("{state:?} {ids:?}");
             ids
         };
-        let ids: Vec<client::Id> = [
+        let followed: Vec<(client::Id, bool)> = [
             followed(Open::Nothing, Talk::Asking),
             followed(Open::Chosen, Talk::Asking),
             followed(Open::Nothing, Talk::Strange),
         ]
         .concat();
+        assert!(
+            followed.iter().any(|(_, was_out)| *was_out),
+            "one that was out of view: {followed:?}"
+        );
+        let ids: Vec<_> = followed.into_iter().map(|it| it.0).collect();
         let is_verdict = |id: &client::Id| matches!(id, client::Id::View(InView::Verdict(_)));
         let is_always = |id: &client::Id| matches!(id, client::Id::View(InView::Always(_)));
         let is_sent = |id: &client::Id| matches!(id, client::Id::View(InView::Decide));
