@@ -15,7 +15,8 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
    `reviewed`, which the ruleset requires, and GitHub merges it once CI passes. No person approves a pull request.
    Read each run's result when the next report comes: a failure on one system alone shows nowhere else.
    Close the last round by name; what comes after is an issue, unless it loses a person's work or place.
-   **Push once the author has handed the commit over,** and not before.
+   The author pushes once its own checks pass, and opens the draft, since CI's is the one whole check (2026-12-28).
+   From the review on, a push is a mend that a reviewer or CI asked for.
 5. A slice writes one record, its own file in [`journal/`](journal/), with its evidence and the rows it is for. The lead
    alone sets README and the parity matrix, on the records' branch, after the tester's look; a row says how it stands and
    links to the journal. Since 2026-12-22, 27 of 46 merges of main had files resolved by hand, the matrix in 8 of them.
@@ -135,8 +136,9 @@ A drawing that worked had:
   The lead weighs the profiles again when a crate graduates and at each checkpoint's end, by the faults that came back
   and the rounds they cost, and changes them as the pillars shift. Jaime: "You should definitely evolve the subagent
   instructions as we make progress" (2026-12-28). So the lead changes the files in `.claude/agents/` without asking each
-  time, in a reviewed pull request. That covers no other instruction: not CLAUDE.md, the settings, the hooks, or what an
-  agent is permitted. Since checkpoint B: interaction, design, the client's screens, the core, the platforms, use of the
+  time, in a reviewed pull request; and so CLAUDE.md, with what the work taught: "feel free to keep CLAUDE.md updated with
+  emergent details" (Jaime, 2026-12-28). Its boundaries and when to stop and ask stay Jaime's, and so do the settings, the
+  hooks, and what an agent is permitted. Since checkpoint B: interaction, design, the client's screens, the core, the platforms, use of the
   app, research, and review.
 - **A brief caps what it asks to be timed** (2026-12-24: one timing held both lanes for over an hour, and its median
   could not tell two builds apart on the base alone). Count first what a frame does; time the mean, in short turns.
@@ -146,7 +148,7 @@ A drawing that worked had:
 - `.agent/repos/capstone-mikoshi` at `ce3a365`, the parity baseline, and beside it
   `.agent/repos/capstone-data-intelligence`, whose tooling loads the demo tree. Run `mise trust` and `mise install` in
   each, and in the first one's `web/`. The gateway keys come from the clone's own fnox setup.
-- `.agent/remote-host`, the name of the machine that `.agent/scripts/remote.sh` runs whole checks on, with a container there
+- `.agent/remote-host`, the name of the machine that `.agent/scripts/remote.sh` runs long tests on, with a container there
   as its other side, `remote-side.sh`, says. Without it all goes by `bounded.sh`.
 - `.agent/private-patterns.txt`, one regular expression per private name, and `.agent/private-allowed.txt`, the lines
   that match by chance.

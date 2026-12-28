@@ -8,11 +8,11 @@
 #                  off, and only then is the push made: what is new hasn't been reviewed. It warns of a conflict with main.
 #   pr ready SHA   only the lead, once the review and the acceptance test have accepted the commit SHA: refuses unless
 #                  SHA is the branch's head on GitHub and merges with main without a conflict, marks the commit `reviewed`, marks the pull request ready, and
-#                  turns on auto-merge.
+#                  turns on auto-merge. It says first when main's newest finished run failed, and goes on: the mend has to pass.
 # What has been reviewed is owned by the `reviewed` status of one commit, which the ruleset requires: a commit pushed
 # by any route, `git push` included, has none, so it can't merge until `pr ready` names it.
 set -euo pipefail
-usage() { sed -n '5,13p' "$0" >&2; exit 2; }
+usage() { sed -n '5,14p' "$0" >&2; exit 2; }
 case "${1:-}" in "") ;; ready) [ $# -eq 2 ] || usage ;; *) usage ;; esac
 branch=$(git symbolic-ref --short HEAD)
 [ "$branch" != main ] || { echo "pr: on main; a pull request needs its own branch" >&2; exit 2; }
@@ -33,6 +33,28 @@ merges() {
   tail -n +2 <<<"$said" | sed 's/^/pr:   /' >&2
   return 1
 }
+
+# Says so when main's newest finished run of `ci` failed: the stress tests run only there, and no pull request waits for them.
+# A run that a newer push replaced while it waited has no jobs, and is passed over. One that was cancelled and has jobs ran out
+# of its time, since on main no push ends a run that began.
+main_is_red() {
+  local runs id conclusion commit url jobs
+  runs=$(timeout 30 gh run list --branch main --event push --workflow ci --status completed --limit 40 \
+    --json databaseId,conclusion,headSha,url -q '.[] | [.databaseId, .conclusion, .headSha[0:8], .url] | @tsv') || runs=
+  while IFS=$'\t' read -r id conclusion commit url; do
+    [ -n "$id" ] || break
+    [ "$conclusion" != success ] || return 0
+    jobs=$(timeout 30 gh run view "$id" --json jobs \
+      -q '.jobs[] | [(.conclusion | IN("success", "skipped") | not), .name, .conclusion, .url] | @tsv') || break
+    [ -n "$jobs" ] || [ "$conclusion" = cancelled ] || jobs=$'true\t'"the run itself"$'\t'"$conclusion"$'\t'"$url"
+    [ -n "$jobs" ] || continue
+    { echo "pr: ======== MAIN IS RED: its newest finished run, at $commit, failed ========"
+      sed -n 's/^true\t\(.*\)\t\(.*\)\t\(.*\)$/pr:   \1 (\2): \3/p' <<<"$jobs"
+      echo "pr: ======== unless this pull request mends it, mend main first ========"; } >&2
+    return 0
+  done <<<"$runs"
+  echo "pr: whether main's newest finished run passed isn't known: GitHub named none" >&2
+}
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 number=$(gh pr list --head "$branch" --state open --json number -q '.[0].number')
 
@@ -47,6 +69,7 @@ if [ "${1:-}" = ready ]; then
   sha=$(git rev-parse --verify "$2^{commit}")
   [ "$sha" = "$head" ] || { echo "pr: $sha isn't the pull request's head ($head); review that, or push and review" >&2; exit 2; }
   merges "$sha" || exit 1
+  main_is_red
   gh api --silent -X POST "repos/$repo/statuses/$sha" -f state=success -f context=reviewed \
     -f description="the review and the acceptance test accepted this commit"
   gh pr ready "$number"
