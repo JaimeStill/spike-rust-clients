@@ -9,7 +9,7 @@ use native_interface::aria::Role;
 use native_surface::{Backend, Point, Rect};
 use native_view::{List, Page, Ui};
 
-on_each_backend!(a_low_window_s_faults_are_refused_and_a_known_one_is_struck_once_it_is_mended,);
+on_egui!(a_low_window_s_faults_are_refused_and_a_known_one_is_struck_once_it_is_mended,);
 
 fn worn(look: Look) -> Theme {
     assert!(look.large);

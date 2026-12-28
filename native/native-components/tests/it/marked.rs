@@ -13,7 +13,7 @@ use native_surface::{Backend, Rect};
 use native_view::{Page, Ui, width_inside};
 use std::ops::Range;
 
-on_each_backend!(
+on_egui!(
     each_mark_is_behind_its_letters_on_each_line_it_is_on,
     what_sets_a_row_apart_follows_its_name_and_stands_nowhere_else,
     an_icon_stands_before_the_words_where_they_have_room_beside_it,

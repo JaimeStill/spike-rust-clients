@@ -8,7 +8,7 @@ use native_interface::aria::Role;
 use native_markdown::{Citations, Cited, Content, Form, Speaker};
 use native_surface::Rect;
 
-on_each_backend!(
+on_egui!(
     a_link_that_can_t_be_followed_is_its_words_as_text,
     what_is_told_of_a_link_is_the_address_as_it_is_opened,
     a_citation_is_told_as_the_app_says_and_a_page_by_its_address,

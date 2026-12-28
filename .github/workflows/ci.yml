@@ -5,20 +5,24 @@
 # mikoshi-screens and mikoshi-preview, which only draw, and by the same code on each. The private details and the scripts
 # step, which holds the plan's own table, run on every pull request.
 # A job with nothing to check passes at once, so that every required check reports; a job whose plan failed or is
-# empty fails. A push to main checks everything.
+# empty fails.
+# Each night main's newest commit is checked whole on every system, the stress tests as well, unless a run of it already passed.
+# Started by hand it does the same, as before a build that a person gets: gh workflow run ci. Nothing runs at a merge.
 # See docs/decisions/0001-scope-and-licensing.md
 name: ci
 on:
-  push:
-    branches: [main]
   pull_request:
+  schedule:
+    # Not on the hour, when GitHub starts what is asked for late, or not at all.
+    - cron: '17 7 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  # A pull request's newer push replaces its run; each push to main is checked whole, to its end.
+  # A pull request's newer push replaces its run; one of main goes on to its end.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -29,6 +33,9 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # For how the earlier runs of this commit ended.
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
       rust: ${{ steps.plan.outputs.rust }}
@@ -39,6 +46,8 @@ jobs:
           fetch-depth: 2
       - id: plan
         run: scripts/check/plan.sh >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   policy:
     needs: plan
@@ -93,7 +102,7 @@ jobs:
       - if: env.WORK == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Every pull request starts from main's. GitHub keeps 10 GB in all, which pull requests' own took so much of that
+          # Every pull request starts from main's, of the last night. GitHub keeps 10 GB in all, which pull requests' own took so much of that
           # a run of main found none (2026-12-25); and saving one took up to three minutes.
           save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
@@ -115,11 +124,12 @@ jobs:
       - if: env.WORK == 'true'
         run: scripts/check/layered.sh docs "$RUNNER_TEMP/plan"
 
-  # The stress tests, of load, scale and endurance (STANDARDS C10), once each push to main, in release. Not required:
+  # The stress tests, of load, scale and endurance (STANDARDS C10), once a night, in release. Not required:
   # it doesn't run on a pull request. A job for each workspace, since both in one took over its hour (2026-12-26): each
   # builds everything in release, and what a failed run built isn't kept.
   stress:
-    if: github.event_name == 'push'
+    needs: plan
+    if: github.event_name != 'pull_request' && needs.plan.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:

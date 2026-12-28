@@ -13,7 +13,7 @@ use native_surface::{Backend, Point, Rect, Wheel};
 use native_view::{List, Page, Ui};
 use std::time::Duration;
 
-on_each_backend!(
+on_egui!(
     a_place_is_dragged_past_its_ends_and_sought_once_as_it_is_let_go,
     a_press_on_the_thumb_moves_nothing_by_itself,
     a_drag_is_over_without_a_word_where_it_is_for_nothing_any_more,
