@@ -1,15 +1,17 @@
 //! Every order in which answers and what a person does next can meet, with the service's gate in the test's hand.
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Condvar, Mutex};
 
 use mikoshi_domain::time::Zone;
-use mikoshi_fixture::answers::{SHARE, TOUR};
-use mikoshi_fixture::server::{Received, SOON, Service, runtime};
+use mikoshi_fixture::answers::{SHARE, TOUR, problem};
+use mikoshi_fixture::pages::USUAL;
+use mikoshi_fixture::server::{Received, SOON, Service, respond, runtime};
 use mikoshi_fixture::store::Store;
 use mikoshi_state::app::App;
-use mikoshi_state::command::Command;
+use mikoshi_state::command::{Change, Command};
 use mikoshi_state::disk::Disk;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Request, Wait};
@@ -195,33 +197,78 @@ const MEETINGS: [[Meets; 3]; 6] = {
     ]
 };
 
-fn next_acts() -> [Command; 3] {
+fn next_acts() -> [Command; 4] {
     [
         Command::Reload,
         Command::Open(Location::Context(id(TOUR))),
+        Command::Change(create("one")),
         Command::Change(create("another")),
     ]
+}
+
+/// What becomes of the create.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Fate {
+    Made,
+    /// The service has no time for it.
+    Refused,
+    /// The connection breaks before anything was made.
+    Lost,
+    /// It breaks once the context is made, and nobody hears of that.
+    MadeUnheard,
+}
+
+const FATES: [Fate; 4] = [Fate::Made, Fate::Refused, Fate::Lost, Fate::MadeUnheard];
+
+/// The usual service behind `gate`, where this becomes of the first create.
+fn behind(gate: &Arc<Gate>, fate: Fate) -> Service {
+    let gate = Arc::clone(gate);
+    let store = Store::usual();
+    let contexts = store.contexts.clone();
+    let creates = AtomicUsize::new(0);
+    store.serve(move |request, stream| {
+        gate.pass(request);
+        if request.line.starts_with("GET") || creates.fetch_add(1, Ordering::SeqCst) > 0 {
+            return false;
+        }
+        match fate {
+            Fate::Made => return false,
+            Fate::Refused => {
+                let (status, body) = problem(503, "busy", "");
+                respond(stream, status, &body);
+            }
+            Fate::Lost => {}
+            Fate::MadeUnheard => assert_eq!(contexts.answer(request, USUAL).unwrap().0, 201),
+        }
+        true
+    })
+}
+
+/// Every way that they can meet, with a frame and without one after each of the first two.
+fn meetings() -> Vec<(Fate, [Meets; 3], Command, [bool; 2])> {
+    let mut all = Vec::new();
+    for fate in FATES {
+        for order in MEETINGS {
+            for next in next_acts() {
+                let frames = [[false, false], [false, true], [true, false], [true, true]];
+                all.extend(frames.map(|frames| (fate, order, next.clone(), frames)));
+            }
+        }
+    }
+    all
 }
 
 /// Several answers can come between two frames. Taking in the first once started the others again, whose work had ended but
 /// whose answers weren't taken in yet, and a create went out twice.
 ///
-/// Every order is gone through, with a frame and without one after each step, and each step is over before the next one. Not
-/// gone through are the order among the reads, and that of the answers to the next act itself.
+/// Whatever becomes of a create, only the person sends it again. Every order is gone through, and each step is over before
+/// the next one. Not gone through are the order among the reads, and that of the answers to the next act itself.
 #[test]
 fn no_work_is_done_twice_in_any_order_of_its_answer_a_read_s_and_the_next_act() {
-    let frames = [[false, false], [false, true], [true, false], [true, true]];
-    for (order, next, frames) in MEETINGS.into_iter().flat_map(|order| {
-        next_acts()
-            .into_iter()
-            .flat_map(move |next| frames.map(|it| (order, next.clone(), it)))
-    }) {
+    for (fate, order, next, frames) in meetings() {
+        let what = format!("{fate:?}: {order:?} with {next:?} and {frames:?}");
         let gate = Arc::new(Gate::default());
-        let at_service = Arc::clone(&gate);
-        let service = Store::usual().serve(move |request, _| {
-            at_service.pass(request);
-            false
-        });
+        let service = behind(&gate, fate);
         let mut app = Counted::new(&service);
         app.at_rest();
         gate.shut();
@@ -245,15 +292,13 @@ fn no_work_is_done_twice_in_any_order_of_its_answer_a_read_s_and_the_next_act() 
             } else {
                 let ran = app.act(|app| app.run(next.clone()));
                 // One change is sent at a time.
-                let is_refused = matches!(next, Command::Change(_)) && !is_taken;
-                assert_eq!(
-                    ran.is_err(),
-                    is_refused,
-                    "{ran:?}: {order:?} with {frames:?}"
-                );
-                if matches!(next, Command::Change(_)) && !is_refused {
-                    names.push("another");
-                }
+                let name = match &next {
+                    Command::Change(Change::CreateContext(new)) => Some(new.name.as_str()),
+                    _ => None,
+                };
+                let is_refused = name.is_some() && !is_taken;
+                assert_eq!(ran.is_err(), is_refused, "{ran:?}: {what}");
+                names.extend(name.filter(|_| !is_refused));
             }
             let kinds = [WRITES, READS].into_iter().filter(|it| held[*it]);
             let still = kinds.map(|it| app.waiting(it)).sum();
@@ -264,7 +309,6 @@ fn no_work_is_done_twice_in_any_order_of_its_answer_a_read_s_and_the_next_act() 
             }
         }
         app.at_rest();
-        let what = format!("{order:?} with {next:?} and {frames:?}");
         assert_eq!(asked_to_make(&service), names, "{what}");
         assert_eq!(gate.slipped(), [0, 0], "{what}");
         let (done, asked) = app.done();
