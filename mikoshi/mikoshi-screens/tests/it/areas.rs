@@ -364,8 +364,31 @@ fn what_there_is_to_say_of_the_chats_is_said_in_their_place() {
             let window = placed("/chats", service, width);
             let said = declared(&window, Region::NoChats).unwrap();
             assert!(said.starts_with(says), "{said}");
-            assert!(support::says(&window, says), "{width}: {said}");
+            // In one place, and beside it is what to do.
+            let told = support::texts(&window).filter(|it| it.text.contains(says));
+            assert_eq!(told.count(), 1, "{width}: {said}");
+            let beside = declared(&window, Region::ChooseChat);
+            assert_eq!(beside.is_some(), width == WIDE);
+            if let Some(beside) = beside {
+                assert!(support::says(&window, &beside), "{beside}");
+                assert_eq!(beside.contains("from the list"), says != "No chats yet");
+            }
         }
+    }
+}
+
+/// A chat that was deleted elsewhere says so, and leads to where the others are in this layout, which has no tab for them.
+#[test]
+fn a_chat_that_is_gone_leads_to_the_others() {
+    for width in BOTH {
+        let window = placed(&chat().to_string(), support::deleted, width);
+        let why = declared(&window, Region::Failure).unwrap();
+        assert_eq!(
+            why,
+            "This session is gone. The other chats are under Chats."
+        );
+        support::shows(&window, &Id::Region(Region::Failure));
+        support::shows(&window, &Id::Area(Area::Chats));
     }
 }
 
