@@ -30,29 +30,36 @@ screens.
 
 ## Drawing before building
 
-**Whatever a person will see or use is drawn first, as a page that Jaime can try, and built once they have chosen** (Jaime, 2026-12-28:
-"That is a strategy we should use from now on when designing anything"). On that day seven parts of the design were settled so, and in most
-of them what Jaime changed in the drawing was what mattered most: actions that show wherever they fit, details as a panel and not a page.
-Each would have been a slice built and then built again.
+**A question of design is drawn before it is built,** as a drawing that Jaime can try: a small working web page of its own, made as a Claude
+artifact (Jaime, 2026-12-28: "a strategy we should use from now on when designing anything"). Seven parts of the design were settled so on
+that day, and in several what Jaime changed was more than a detail. An item's details, drawn as a second page beside the content, became a
+panel that opens and closes. A phone's bar of actions along the bottom went, and buttons stay buttons wherever there is room for them. Built
+first, each would likely have been built twice.
 
-A page that worked had:
+**The work doesn't wait for the answer.** Each question has the lead's answer, which is the default from the moment the drawing is shown. What
+Jaime chooses otherwise is changed. Only a direction for the whole app waits, and what [CLAUDE.md](../CLAUDE.md) says to stop for.
 
-- **One question,** and about four answers to it, drawn with the app's own colors, names and sizes and switched by a button.
-- **The cases where they differ:** a desktop, half a screen and a phone, light and dark, and the awkward moments, such as a long name,
+**What needs none:** what a settled principle decides, and a small choice such as a label's words, which is a line in
+[questions](questions.md) with a default. What can only be judged by living in it is built to be tried, as the three layouts are
+([0018](../docs/decisions/0018-one-design.md)); a drawing comes before that, to leave fewer to build. Nor does a drawing stand for a
+brief's probe: it shows how a thing looks and answers, and not whether it is fast enough or fits the layers.
+
+A drawing that worked had:
+
+- **One question,** and about four answers to it, drawn with the app's own colors and sizes and switched by a button. The contexts, files and
+  chats in it are made up, as in any capture.
+- **The cases where they differ:** a desktop, half of its screen and a phone, light and dark, and the awkward moments, such as a long name,
   nothing there yet, something that failed, or something that waits.
 - **What moves, moving.** A key is pressed, a slider is dragged and a sound is heard. A still picture settles only how a thing looks.
 - **A recommendation, with what each answer costs,** the rules that would follow from it, and where the reasons come from. What nobody
   has studied is said to be our own judgment.
-- **At most three questions at its end,** each with the lead's answer. When Jaime has chosen, the page shows what was chosen, and the
-  questions go.
+- **At most three questions at its end.** When Jaime has chosen, the drawing shows what was chosen, and the questions go.
 
-**Before it is shown,** a script tries every state at every width for what overflows, and the lead looks at a picture of each kind.
-**Before it is drawn,** the code is read for what the thing does today, so that a drawing leaves nothing out and promises nothing that
-can't be built. **After it is settled,** the choice becomes principles in [the design principles](../docs/design-principles.md), with what is
-Jaime's and what is the lead's told apart, since the drawings aren't in the repository.
-
-A small change that a settled principle already decides needs no drawing. The tools for such pages are in `.agent/reports/kit/`, on the
-lead's machine alone.
+1. Read the code for what the thing does today, so that the drawing leaves nothing out.
+2. Draw it. Try every state at every width for what overflows, by a script, and look at a picture of each kind.
+3. Have whoever will build it say whether it promises something that can't be built, while Jaime looks at it.
+4. Once it is settled, write the choice into [the design principles](../docs/design-principles.md), with Jaime's part and the lead's told
+   apart, and the drawing into [reports](reports.md).
 
 ## Cutting the work
 
@@ -143,3 +150,5 @@ lead's machine alone.
   as its other side, `remote-side.sh`, says. Without it all goes by `bounded.sh`.
 - `.agent/private-patterns.txt`, one regular expression per private name, and `.agent/private-allowed.txt`, the lines
   that match by chance.
+- `.agent/reports/kit/`, with which the drawings were made, and its README. Without it, start from a drawing in [reports](reports.md), whose page
+  holds all that it needs.

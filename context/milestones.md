@@ -496,8 +496,9 @@ proposed to the web standard and the capstone. Two principles go up to the archi
 ([proposal](../docs/proposals/two-principles.md), C21 and C22). Then the report, for a general reader. It has three parts: the client,
 the standard, and the factory that built them ([factory](factory.md)), with what another effort would need to work this
 way.
-Drawing a thing as a page to try before it is built ([leading](leading.md)) is a candidate for the guidelines for interfaces.
 Adopting either is Jaime's decision.
+
+Drawing a thing to try it before it is built ([leading](leading.md)) is a candidate for the guidelines for interfaces.
 
 ## After the spike: the web client follows
 

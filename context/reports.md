@@ -15,6 +15,23 @@ Each milestone ends with a progress report for general readers, a Claude artifac
 
 "Who can open it" is as of 2026-12-20. Only Jaime changes that, so ask the artifact tools and don't trust this table.
 
+## Drawings
+
+What Jaime chose from, before it was built ([leading](leading.md)). All were made on 2026-12-28, and Jaime can open them. Each shows what was
+settled, and the principles say it as rules.
+
+| Drawing | Link | What it became |
+|---|---|---|
+| How a list looks, in four styles | [2vHC9q3fc6oeje1mSaNFaN](https://claude.ai/artifact/2vHC9q3fc6oeje1mSaNFaN) | D4, D16 to D18 |
+| Three layouts | [JtqK466AdTEJiKQ1y5eFgH](https://claude.ai/artifact/JtqK466AdTEJiKQ1y5eFgH) | D15; the choice is after use |
+| Actions at every width | [BYogWYB37M435wdkxgCywW](https://claude.ai/artifact/BYogWYB37M435wdkxgCywW) | To be written with the bar of actions |
+| Moving by keyboard | [9pWjZpxxMrMXYik21KqrRe](https://claude.ai/artifact/9pWjZpxxMrMXYik21KqrRe) | To be written with the keys |
+| Every keyboard shortcut | [Bef16BFFQGrqqfU6cwC7cD](https://claude.ai/artifact/Bef16BFFQGrqqfU6cwC7cD) | To be written with the keys |
+| A file and its controls | [H3Mjm5r9ZYLcDWsVtw2CPH](https://claude.ai/artifact/H3Mjm5r9ZYLcDWsVtw2CPH) | D19, D20 |
+| A chat, turn by turn | [5dSZeWkzjzqa1W45qrKt3S](https://claude.ai/artifact/5dSZeWkzjzqa1W45qrKt3S) | D21 to D23 |
+| Progress, problems and empty places | [JNRrGEPXiLyw57DASQa46a](https://claude.ai/artifact/JNRrGEPXiLyw57DASQa46a) | D24 to D27 |
+| Seeing a sound play | [BvDW1ncMuSRQHjnQ8JCyw1](https://claude.ai/artifact/BvDW1ncMuSRQHjnQ8JCyw1) | D28 |
+
 ## Rules Jaime set
 
 - One artifact for each milestone. Never combine two, and never replace an earlier one. A correction to a report goes
