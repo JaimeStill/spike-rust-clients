@@ -51,10 +51,11 @@ impl Rooms {
         self.lent.push((list, rect));
     }
 
-    /// The list that has the wheel here though it isn't here.
-    pub fn lent_to(&self, at: Point) -> Option<&'static str> {
-        let mut lent = self.lent.iter();
-        lent.find(|(_, rect)| rect.contains(at)).map(|it| it.0)
+    /// The lists that have the wheel here though they aren't here, in the order in which they come to it.
+    pub fn lent_to(&self, at: Point) -> impl Iterator<Item = &'static str> {
+        let lent = self.lent.iter();
+        lent.filter(move |(_, rect)| rect.contains(at))
+            .map(|it| it.0)
     }
 
     /// Takes in how much of what a list shows is out of view at its left and at its right.
@@ -89,7 +90,8 @@ impl Rooms {
     /// Whether a place is in this list, or lent to it, as far as is known: one that wasn't shown may be anywhere.
     pub fn may_hold(&self, list: &str, at: Option<Point>) -> bool {
         let room = self.rooms.iter().find(|it| it.list == list);
-        let is_there = |it: &Room, at| it.rect.contains(at) || self.lent_to(at) == Some(list);
+        let is_there =
+            |it: &Room, at| it.rect.contains(at) || self.lent_to(at).any(|it| it == list);
         room.is_none_or(|it| at.is_some_and(|at| is_there(it, at)))
     }
 

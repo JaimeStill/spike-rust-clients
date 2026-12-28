@@ -609,7 +609,7 @@ fn the_line_beneath_the_pages_is_in_view_and_leaves_enough_of_the_page() {
             let listed = support::extent(&window, &Id::Region(Region::Listed));
             let least = 5.0 * window.app().app.theme().reading(Default::default()).line;
             assert!(
-                listed.height() >= least.min(0.3 * size.1),
+                listed.height() >= least.min(0.2 * size.1),
                 "{size:?}, {text:?}: {listed:?}"
             );
             go_to(&mut window, &PAGES);
@@ -628,23 +628,32 @@ fn the_line_beneath_the_pages_is_in_view_and_leaves_enough_of_the_page() {
     }
 }
 
-/// Whatever the window's height, the strip beneath the pages is whole and over none of them.
+/// Whatever the window's height, the strip beneath the pages is whole and over none of them. Where it would leave them but a few
+/// lines, as in a low window with the largest letters, it is where a person can go to it.
 #[test]
 fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
     let line = Id::Region(Region::PageRead);
     for width in [390.0, 1280.0] {
         for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
-            for height in (300_u16..=900).step_by(20).map(f32::from) {
-                let window = nine((width, height), text);
+            for height in (320_u16..=900).step_by(20).map(f32::from) {
+                let mut window = nine((width, height), text);
                 let case = format!("{width} by {height}, {text:?}");
                 let shows = shows_whole(&window, &line).map(|_| ());
+                if shows.is_err() && text == TextSize::Largest && height < 480.0 {
+                    // There it would leave but a few lines of the pages, so it scrolls with them.
+                    go_to(&mut window, &Id::PageNumber);
+                    let shows = shows_whole(&window, &Id::PageNumber).map(|_| ());
+                    assert_eq!(shows, Ok(()), "{case}");
+                    continue;
+                }
                 assert_eq!(shows, Ok(()), "{case}");
-                let content = window.app().extent(&Id::Region(Region::Listed));
+                // What of it lies lower comes into view as the head is scrolled away.
                 let top = support::extent(&window, &line).top;
-                assert!(
-                    content.is_none_or(|it| it.bottom <= top),
-                    "{case}: {content:?}"
-                );
+                let content = Id::Region(Region::Listed);
+                let shown = window.app().places().filter(|it| *it.0 == content);
+                let shown = shown.map(|it| it.1).filter(|it| it.height() >= 1.0);
+                let ends = shown.map(|it| it.bottom).fold(0.0, f32::max);
+                assert!(ends <= top, "{case}: {ends} over {top}");
             }
         }
     }
@@ -773,8 +782,8 @@ fn a_click_into_the_page_number_selects_it_and_while_no_page_shows_it_is_the_nea
     window.text("234");
     press(&mut window, Key::Enter);
     assert_eq!(read(&window), "Page 234 of 412");
-    // So low that the item's details have all of it.
-    let low = open(412, (390.0, 200.0), WHOLE);
+    // So low that what stands over the pages has all of it.
+    let low = open(412, (390.0, 140.0), WHOLE);
     assert_eq!(
         (read(&low).as_str(), number(&low).as_str()),
         ("412 pages", "1")

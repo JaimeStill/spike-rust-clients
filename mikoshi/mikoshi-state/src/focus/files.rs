@@ -28,6 +28,14 @@ const ROWS: [InDialog; 7] = [
     InDialog::TextSize,
 ];
 
+/// What the button says that ends the reading of all of a text, which stands where [`show_all`] stood.
+pub const STOP_READING: &str = "Stop reading";
+
+/// What the button says that shows all of a text whose beginning shows, of a file this large.
+pub fn show_all(size: u64) -> String {
+    format!("Show all of it ({})", size_in_words(size))
+}
+
 impl InDialog {
     /// Whether it is a row of the settings, one value of a few.
     pub fn is_setting(&self) -> bool {
@@ -375,10 +383,9 @@ impl State {
             }
             InView::Fetch | InView::FetchBelow if let Some(rest) = view.content()?.rest() => {
                 match rest {
-                    Remainder::Reading => self.button("Stop reading", Command::StopFetching),
+                    Remainder::Reading => self.button(STOP_READING, Command::StopFetching),
                     Remainder::Unasked | Remainder::Failed(_) | Remainder::LetGo => {
-                        let all = size_in_words(item.size);
-                        self.button(format!("Show all of it ({all})"), Command::Fetch)
+                        self.button(show_all(item.size), Command::Fetch)
                     }
                 }
             }

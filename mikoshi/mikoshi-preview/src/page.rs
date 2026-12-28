@@ -159,6 +159,7 @@ fn overlays() -> Vec<Asked> {
     let mut overlays = vec![
         Asked::ToggleNotices,
         Asked::ToggleContexts,
+        Asked::ToggleDetails,
         Asked::ShowHelp,
         Asked::ShowSettings,
     ];
@@ -176,9 +177,9 @@ fn hold_all(options: &[Options]) {
         for overlay in overlays() {
             client.ask(overlay.clone());
             found.extend(hold(&client, &format!("{told}, then {overlay:?}")));
-            // The contexts beside the view are no layer, and only the same again brings them back.
+            // What stands beside the view is no layer, and only the same again brings it back.
             client.ask(match overlay {
-                Asked::ToggleContexts => overlay,
+                Asked::ToggleContexts | Asked::ToggleDetails => overlay,
                 _ => Asked::Close,
             });
         }

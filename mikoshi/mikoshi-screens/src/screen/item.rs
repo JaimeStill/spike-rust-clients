@@ -21,6 +21,8 @@ use native_surface::{Job, Level, Picture, Point, Rect};
 use native_view::{Page, Ui, width_inside};
 use std::rc::Rc;
 
+/// How many lines of the content show at the least over a strip that stays in view.
+const SEEN: f32 = 4.0;
 /// Over why, where what was read shows on.
 const UNREAD_AGAIN: &str = "Couldn't load this artifact again.";
 
@@ -486,20 +488,31 @@ impl<F: Feed> Screen<F> {
         let across = width - details.map_or(0.0, |it| it + theme.space.s);
         let strip = self.arrange_strip(ui, theme, across);
         // The strip stands at the end of the view, and the rest scrolls over it. The ring around the content has room before it.
-        let beneath = strip
+        let high = strip
             .as_ref()
             .map_or(0.0, |it| it.bottom + theme.focus_reach);
+        // What is said on it for a while doesn't count for how the rest is laid out, or the content would jump by it.
+        let said = strip
+            .as_ref()
+            .map_or(0.0, |it| self.strip_said(ui, theme, it, across));
+        // Where that would leave but a few lines of the content, as in a low window with the largest letters, it scrolls with
+        // the rest, beneath the content.
+        let few = SEEN * line;
+        let stays = inside.height() - (high - said) >= few;
+        let beneath = if stays { high } else { 0.0 };
         let over = Rect {
             bottom: inside.bottom - beneath,
             ..inside
         };
         // Where the item's head would leave the content too little, it gets all that the strip leaves of the view, and shows whole
-        // once a person has scrolled the head away. What is said on the strip for a while doesn't count, or the content would jump
-        // by it.
-        let said = strip.as_ref().map_or(0.0, Placed::tops);
+        // once a person has scrolled the head away.
         let is_low = strip.is_some() && over.height() + said - top < least;
-        let least = if is_low { over.height() } else { least };
-        let room = fit(theme.focus_reach, over, over.height() - top, least);
+        let room = if strip.is_some() && !stays {
+            fit(theme.focus_reach, inside, 0.0, few)
+        } else {
+            let least = if is_low { over.height() } else { least };
+            fit(theme.focus_reach, over, over.height() - top, least)
+        };
         let place = Rect::new(0.0, top, across, top + room);
         let (own, under) = self.arrange_own(ui, theme, (across, room), &tools);
         if self.has_text() || self.pdf().is_some() {
@@ -511,14 +524,32 @@ impl<F: Feed> Screen<F> {
         placed.details = details.map(|wide| Rect {
             left: width - wide,
             right: width,
-            bottom: place.bottom + beneath,
+            bottom: place.bottom + high,
             ..place
         });
-        placed.strip = strip.map(|mut strip| {
-            strip.line = Some((0.0, across));
-            Rc::new(strip)
-        });
+        match strip {
+            Some(mut strip) if stays => {
+                strip.line = Some((0.0, across));
+                placed.strip = Some(Rc::new(strip));
+            }
+            Some(strip) => {
+                let from = place.bottom + theme.focus_reach;
+                placed.bottom = from + strip.bottom;
+                placed.line = Some((from, across));
+                placed.append(strip, from);
+            }
+            None => {}
+        }
         placed
+    }
+
+    /// How much of the strip is what is said on it for a while, over what is always there.
+    fn strip_said(&self, ui: &mut Ui<'_, Id>, theme: &Theme, strip: &Placed, width: f32) -> f32 {
+        if self.pdf().is_some() {
+            return strip.tops();
+        }
+        let always = self.bar_height(ui, width) + theme.space.xs2;
+        (strip.bottom - always).max(0.0)
     }
 
     /// The strip beneath the content: the viewer's own controls, for each kind of file that has any.

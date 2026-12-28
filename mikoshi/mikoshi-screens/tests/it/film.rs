@@ -199,14 +199,17 @@ fn a_picture_leaves_room_for_its_bar_in_every_window() {
                 window.ask(Action::Focus, node_id(&OWN));
                 settle(&mut window);
                 // As a person scrolls until the picture's top shows.
-                let view = support::shows(&window, &Id::Region(Region::Listed));
-                let top = support::extent(&window, &PICTURE).top;
-                window.point(view.center());
-                window.wheel(Wheel {
-                    points: view.top - top,
-                    ..Wheel::default()
-                });
-                settle(&mut window);
+                // One turn moves what is around the picture, and the next the view that it is in.
+                for _ in 0..4 {
+                    let view = support::shows(&window, &Id::Region(Region::View));
+                    let top = support::extent(&window, &PICTURE).top;
+                    window.point(view.center());
+                    window.wheel(Wheel {
+                        points: view.top - top,
+                        ..Wheel::default()
+                    });
+                    settle(&mut window);
+                }
                 for id in [&BAR, &PICTURE] {
                     let whole = native_contract::shows_whole(&window, id);
                     assert_eq!(whole, Ok(()), "{case}: {id:?}");
@@ -279,7 +282,7 @@ fn the_picture_stays_and_words_stand_over_it_where_there_are_any() {
     }
 }
 
-/// Without its sound it says so beneath its bar, and the picture and the bar stand as they do with it.
+/// Without its sound it says so over its bar, and the picture and the bar stand as they do with it.
 #[test]
 fn a_video_without_its_sound_plays_and_says_why() {
     for size in SIZES {
@@ -303,7 +306,7 @@ fn a_video_without_its_sound_plays_and_says_why() {
             support::whole(&window, &BAR),
         );
         assert!(
-            note.top >= bar.bottom && painted(&window).is_some(),
+            note.bottom <= bar.top && painted(&window).is_some(),
             "{size:?}"
         );
         support::apart(&window, "a note");
@@ -337,8 +340,8 @@ fn a_video_without_its_picture_says_why_where_that_would_be() {
     }
 }
 
-/// Its bar and what is beneath it are where they are with a picture. Only where the words don't fit in the picture's place, as on
-/// a narrow phone or with the largest letters, are they lower, by what the words take.
+/// Its bar is where it is with a picture. Only where the words don't fit in the picture's place, as on a narrow phone or with the
+/// largest letters, does the card end lower, by what the words take.
 #[test]
 fn a_video_without_its_picture_has_its_bar_where_one_with_it_does() {
     for size in SIZES.map(|it| (it.0, 2_400.0)) {
@@ -358,9 +361,9 @@ fn a_video_without_its_picture_has_its_bar_where_one_with_it_does() {
                 assert_eq!(bare, whole, "{size:?}, {text:?}");
                 continue;
             }
-            let lower = bare[0].top - whole[0].top;
+            assert_eq!(bare[0], whole[0], "{size:?}, {text:?}");
+            let lower = bare[1].bottom - whole[1].bottom;
             assert!((0.0..200.0).contains(&lower), "{size:?}: {lower}");
-            assert!((bare[1].bottom - whole[1].bottom - lower).abs() < 0.01);
         }
     }
 }

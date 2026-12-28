@@ -37,6 +37,7 @@ pub use chat::NOTE;
 pub(crate) use chat::cited;
 pub use chats::Listed;
 use chats::OfChats;
+pub use files::{STOP_READING, show_all};
 
 /// What the button says that reads again what couldn't be read, where why stands beside it.
 pub const AGAIN: &str = "Try again";

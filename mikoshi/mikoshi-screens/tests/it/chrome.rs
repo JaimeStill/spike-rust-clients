@@ -172,7 +172,8 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         unreachable!("it was compared");
     };
     let letters = own.iter().flat_map(|it| it[0].split(" or "));
-    let letters = letters.filter(|it| ![BACK, FORWARD, HOME, UNDO].contains(it));
+    // What a file alone has is heard where one is open.
+    let letters = letters.filter(|it| !["I", BACK, FORWARD, HOME, UNDO].contains(it));
     assert!(keys.eq(letters));
     // Turned off, they are listed still, each with the word that says so, drawn too.
     press(&mut window, Key::Escape);
@@ -196,11 +197,12 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
             "F, off",
             "?, off",
             "S, off",
+            "I, off",
             UNDO,
             "H, off or J, off or K, off or L, off",
         ]
     );
-    assert_eq!(drawn(&window, "off"), 15);
+    assert_eq!(drawn(&window, "off"), 16);
     support::whole(&window, &Id::Region(Region::Note));
 }
 

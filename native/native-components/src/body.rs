@@ -100,6 +100,11 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
         self.list.outstay();
     }
 
+    /// Has the wheel turn it here too, over what stands beneath it and scrolls nothing itself.
+    pub fn turn_over(&self, ui: &mut Ui<'_, I>, place: Rect) {
+        self.list.turn_over(ui, place);
+    }
+
     /// Shows it in its view, scrolled to what is to be seen of it. `paint` is given where its top is. While the body itself has
     /// the keyboard, as `id`, a ring stands around it, this far inside at its sides, and at its top and bottom.
     ///

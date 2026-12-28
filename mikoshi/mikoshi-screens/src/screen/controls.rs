@@ -10,7 +10,8 @@ use crate::Feed;
 use mikoshi_domain::chat::Session;
 use mikoshi_state::command::Field;
 use mikoshi_state::focus::{
-    AGAIN, Bound, Focus, InDetails, InDialog, InHeader, InView, SESSION_AGAIN, TRYING,
+    AGAIN, Bound, Focus, InDetails, InDialog, InHeader, InView, SESSION_AGAIN, STOP_READING,
+    TRYING, show_all,
 };
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::state::State;
@@ -25,6 +26,7 @@ use native_components::{
 use native_interface::Kind as Does;
 use native_surface::{Job, Point, Rect, Segment, Style};
 use native_view::Ui;
+use std::borrow::Cow;
 
 /// Shows how many there are of what a button is about over its corner, as the web client does, where there are any.
 pub(super) fn count(ui: &mut Ui<'_, Id>, theme: &Theme, count: usize, button: Rect) {
@@ -117,7 +119,7 @@ impl<F: Feed> Screen<F> {
         };
         if let Some(names) = self.names_of_again(id) {
             // As large as whatever it may say, so that nothing moves as it tries.
-            let [one, two] = names.map(|it| label_size_within(ui, theme, it, width));
+            let [one, two] = names.map(|it| label_size_within(ui, theme, &*it, width));
             return (one.0.max(two.0), one.1.max(two.1));
         }
         match control.kind {
@@ -207,13 +209,20 @@ impl<F: Feed> Screen<F> {
         self.theme.heading(self.theme.size.l, self.theme.ink)
     }
 
-    /// All that the button may say that reads again what couldn't be read, where `id` is that button.
-    fn names_of_again(&self, id: &Id) -> Option<[&'static str; 2]> {
+    /// All that the button may say that reads again what couldn't be read, or the rest of a text, where `id` is that button.
+    fn names_of_again(&self, id: &Id) -> Option<[Cow<'static, str>; 2]> {
         match id {
             Id::View(InView::Reload) if self.feed.state().shown_chat().is_some() => {
-                Some([SESSION_AGAIN, TRYING])
+                Some([SESSION_AGAIN, TRYING].map(Cow::from))
             }
-            Id::View(InView::Reload) | Id::Dialog(InDialog::Reload) => Some([AGAIN, TRYING]),
+            Id::View(InView::Reload) | Id::Dialog(InDialog::Reload) => {
+                Some([AGAIN, TRYING].map(Cow::from))
+            }
+            Id::View(InView::Fetch | InView::FetchBelow) => {
+                self.item()?.content()?.rest()?;
+                let all = show_all(self.detail()?.item.size);
+                Some([all.into(), STOP_READING.into()])
+            }
             _ => None,
         }
     }

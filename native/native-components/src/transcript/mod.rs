@@ -548,6 +548,11 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         self.list.outstay();
     }
 
+    /// Has the wheel turn it here too, over what stands beneath it and scrolls nothing itself.
+    pub fn turn_over(&self, ui: &mut Ui<'_, I>, place: Rect) {
+        self.list.turn_over(ui, place);
+    }
+
     /// Whether any of what [waits](Sheet::waits) for the person showed as it was last shown.
     pub fn shows_waiting(&self) -> bool {
         self.list.shows_waiting()

@@ -167,6 +167,22 @@ fn the_tabs_are_gone_through_by_the_arrows_and_heard_as_tabs() {
     }
 }
 
+/// In a low window it has the head scroll away, where the content has nothing more to show.
+#[test]
+fn the_wheel_over_the_strip_turns_what_is_over_it() {
+    let mut window = sound::unasked((390.0, 360.0), TextSize::default());
+    let play = support::whole(&window, &Id::View(InView::Play));
+    let before = support::extent(&window, &LISTED).top;
+    window.point(play.center().moved(100.0, 0.0));
+    window.wheel(Wheel {
+        points: -20.0,
+        ..Wheel::default()
+    });
+    rest(&mut window);
+    assert_eq!(support::extent(&window, &LISTED).top, before - 20.0);
+    assert_eq!(support::whole(&window, &Id::View(InView::Play)), play);
+}
+
 /// For each kind of file its own controls stand at the content's lower edge, cover none of it, stay in view in a low window, and
 /// have none of the file's own actions among them.
 #[test]

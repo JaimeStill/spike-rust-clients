@@ -351,7 +351,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         let lists = self.pointer.lists().map(<[_]>::to_vec);
         let (at, rooms) = (self.pointer.at(), &self.last.rooms);
         self.scroll.aim(lists, at, rooms);
-        if let Some(list) = at.and_then(|at| rooms.lent_to(at)) {
+        for list in at.into_iter().flat_map(|at| rooms.lent_to(at)) {
             self.scroll.lend(list);
         }
         if self.select.is_open(&self.focus) {

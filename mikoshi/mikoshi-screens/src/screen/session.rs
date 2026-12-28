@@ -369,6 +369,8 @@ impl Placed {
         let regions = other.regions.into_iter();
         self.regions
             .extend(regions.map(|(id, place)| (id, place.moved(0.0, down))));
+        let player = other.player.map(|it| it.moved(0.0, down));
+        self.player = player.or(self.player);
     }
 
     /// Takes in what a part of it has, found from that part's own corner, which goes here.
@@ -574,7 +576,7 @@ impl<F: Feed> Screen<F> {
             ..Scrolled::still(height, focus, &pieces)
         };
         let place = (&main, shown, reach);
-        let mut details = None;
+        let (mut details, mut beneath) = (None, None);
         self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
             if over > 0.0 {
@@ -582,6 +584,11 @@ impl<F: Feed> Screen<F> {
             }
             let top = top + over;
             details = placed.details.map(|it| it.moved(inside.left, top));
+            // A strip that scrolls with the rest.
+            beneath = placed.line.map(|(line, _)| {
+                let place = Rect::new(inside.left, top + line, inside.right, top + placed.bottom);
+                place.cut(&shown)
+            });
             it.show_session(ui, &theme, &placed, (inside, top));
             it.show_listed(ui, &theme, &placed, (inside.left, top));
             if placed.around.is_none() {
@@ -591,12 +598,7 @@ impl<F: Feed> Screen<F> {
                 let view = place.moved(inside.left, top);
                 if it.pdf().is_some() {
                     let room = place.height().max(inside.height() - place.top);
-                    let foot = strip.as_ref().map(|(top, strip)| Rect {
-                        top: *top,
-                        bottom: top + strip.bottom,
-                        ..view
-                    });
-                    it.show_pages(ui, &theme, (view, room, foot), parts);
+                    it.show_pages(ui, &theme, (view, room), parts);
                 } else {
                     it.show_text(ui, &theme, view, parts);
                 }
@@ -614,6 +616,22 @@ impl<F: Feed> Screen<F> {
         });
         if let Some((top, strip)) = &strip {
             self.show_session(ui, &theme, strip, (inside, *top));
+            beneath = Some(Rect {
+                top: *top,
+                ..inside
+            });
+        }
+        // The wheel over the strip turns the content, and then what that is in.
+        if let Some(place) = beneath {
+            let here = &self.here;
+            if self.pdf().is_some() {
+                here.leaves.turn_over(ui, place);
+            } else if self.has_text() {
+                here.transcript.turn_over(ui, place);
+            } else {
+                here.listed.turn_over(ui, place);
+            }
+            here.scrolled.turn_over(ui, place);
         }
         if let Some(place) = details {
             // A region of its own, which stays in view as the item's name scrolls away in a low window.
