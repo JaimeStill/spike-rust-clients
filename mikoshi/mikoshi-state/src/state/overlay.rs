@@ -5,6 +5,7 @@ use mikoshi_domain::error::{Error, sentence};
 
 use super::State;
 use super::changes::Origin;
+use crate::area::Area;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, RuleEdit, Task};
 use crate::details::{Fit, Tab};
 use crate::dialog::Dialog;
@@ -114,7 +115,7 @@ impl State {
             Command::Save(..)
                 | Command::SetWide(_)
                 | Command::FitDetails(_)
-                | Command::ShowConversations(_)
+                | Command::SetAreas(_)
                 | Command::SeePages(..)
                 | Command::Settings(settings::Command::Offer(_) | settings::Command::TellOfLook(_))
         ) {
@@ -374,6 +375,12 @@ impl State {
     }
 
     pub(super) fn toggle_contexts(&mut self) {
+        if self.pane_has_chats() {
+            // The pane that would go is the chats', and what is asked for are the contexts.
+            self.apply_settings(settings::Command::Set(Setting::Contexts(true)));
+            self.open(self.way_to(Area::Files));
+            return;
+        }
         match self.pane {
             Pane::Docked => {
                 let shows = !self.settings().shows_contexts;

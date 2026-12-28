@@ -104,6 +104,8 @@ pub(crate) enum Open {
     Answers(Keeping),
     /// The chats of a context.
     Chats,
+    /// Those of every context.
+    AllChats,
     /// A first message that is being written in a context, which another client has deleted since.
     CutOff,
     /// What was there as the service went away.
@@ -320,6 +322,7 @@ impl Client {
                     Open::Agent(Shown::Winter) => session::side(Some(session::WINTER)),
                     Open::Agent(Shown::Nobody) => session::side(Some(session::NOBODY)),
                     Open::Signals(_) | Open::Events(_) => Some(Location::Signals),
+                    Open::AllChats => Some(Location::Chats),
                     _ => None,
                 })
                 .or_else(|| {
@@ -364,7 +367,7 @@ impl Client {
         let opening: &[Asked] = match options.open {
             Open::Nothing | Open::Item(_) | Open::OldItem(_) | Open::TryingItem(_) => &[],
             Open::Found(_) | Open::Search(_) => &[],
-            Open::CutOff | Open::Chats | Open::Away | Open::Unsent => &[],
+            Open::CutOff | Open::Chats | Open::AllChats | Open::Away | Open::Unsent => &[],
             Open::Gone | Open::Barred => &[],
             Open::Chosen
             | Open::Checking

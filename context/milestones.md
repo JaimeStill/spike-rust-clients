@@ -498,6 +498,8 @@ the standard, and the factory that built them ([factory](factory.md)), with what
 way.
 Adopting either is Jaime's decision.
 
+Drawing a thing to try it before it is built ([leading](leading.md)) is a candidate for the guidelines for interfaces.
+
 ## After the spike: the web client follows
 
 Once the Rust app is complete, the web client is brought into line with it (Jaime, 2026-12-28), from [the design principles](../docs/design-principles.md)

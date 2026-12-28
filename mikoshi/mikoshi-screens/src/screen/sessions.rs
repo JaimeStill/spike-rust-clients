@@ -29,7 +29,7 @@ impl<F: Feed> Screen<F> {
         leave: Leave<'_>,
     ) {
         let state = self.feed.state();
-        let is_again = |id: &Id| *id == Id::View(InView::Reload);
+        let is_again = |id: &Id| matches!(id, Id::View(InView::Reload | InView::Chats));
         let (tools, rest) = self.before(controls, |id| is_again(id) || is_row(id));
         let (heading, tools) = self.before(tools, is_below);
         let (heading, actions) = self.before(heading, is_action);
@@ -45,7 +45,8 @@ impl<F: Feed> Screen<F> {
             [
                 (Region::Sending, state.sent_to(address).is_some()),
                 (Region::Failure, self.failure().is_some()),
-                (Region::Sessions, true),
+                // Those of every context are listed in one elsewhere where the layout has areas.
+                (Region::Sessions, !state.has_areas()),
                 (Region::Standing, !self.standing().is_empty()),
                 (Region::Unlisted, self.unlisted().is_some()),
             ],
@@ -100,12 +101,32 @@ impl<F: Feed> Screen<F> {
             top += words.height;
             placed.says(ui, Region::Failure, at, words);
         }
+        if ui.control(&Id::Region(Region::Sessions)).is_none() {
+            placed.bottom = top;
+            return placed;
+        }
         top += space.m;
         let words = title(ui, &Id::Region(Region::Sessions));
         let (wide, height) = (words.width, words.height);
         placed.says(ui, Region::Sessions, Point::new(0.0, top), words);
         let title = Rect::sized(Point::new(0.0, top), wide, height);
-        top += height + space.xs;
+        // At the end of the heading's line, or under it where that has no room.
+        let all = Id::View(InView::Chats);
+        let (own, high) = self.size(ui, &all, width);
+        let is_beside = title.right + space.xs + own <= width;
+        let down = ((height - high) / 2.0).round();
+        let at = match is_beside {
+            true => Point::new(width - own, top + down),
+            false => Point::new(0.0, top + height + space.xs2),
+        };
+        let all_at = Rect::sized(at, own, high);
+        placed.controls.push((all.clone(), all_at));
+        top = title.bottom.max(all_at.bottom) + space.xs;
+        let end = if is_beside {
+            all_at.left - space.xs
+        } else {
+            width
+        };
         let quiet = theme.reading(theme.muted);
         let line = quiet.line;
         // Why they can't be listed shows instead of how that stands.
@@ -120,7 +141,7 @@ impl<F: Feed> Screen<F> {
                 let from = title.right + space.xs;
                 let high = theme.small(theme.muted).line;
                 let down = title.top + ((title.height() - high) / 2.0).round();
-                let place = Rect::new(from, down, width.max(from + 1.0), down + high);
+                let place = Rect::new(from, down, end.max(from + 1.0), down + high);
                 placed.lines.push((Id::Region(Region::Standing), place));
             } else {
                 let mut job = Job::new(&said, quiet);
@@ -132,7 +153,10 @@ impl<F: Feed> Screen<F> {
             }
         }
         let (rows, tools): (Vec<_>, Vec<_>) = tools.into_iter().partition(is_row);
-        for id in tools.into_iter().filter(|id| *id != Id::View(InView::Top)) {
+        for id in tools
+            .into_iter()
+            .filter(|id| *id != Id::View(InView::Top) && *id != all)
+        {
             top = self.put_under(ui, theme, id, (top, width), &mut placed);
         }
         if !rows.is_empty() {

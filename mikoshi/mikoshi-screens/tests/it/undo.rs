@@ -169,20 +169,10 @@ fn an_undo_that_another_client_overtook_says_so_where_it_stood() {
 /// Over a low window, with a long name in the largest text, the button can be come to, and is whole.
 #[test]
 fn the_button_can_be_reached_in_a_low_window_with_a_long_name_and_large_text() {
-    for signals in [false, true] {
-        in_a_low_window(signals);
-    }
-}
-
-fn in_a_low_window(signals: bool) {
     let path = format!("/contexts/{}", numbered(TOUR));
     let mut window = opened(&path, (1280.0, 720.0), TextSize::Largest);
     let long = "The agreements with every warehouse between the harbor and the border";
     rename(&mut window, long);
-    if signals {
-        go_to(&mut window, &Id::Header(InHeader::Signals));
-        press(&mut window, Key::Enter);
-    }
     window.resize((390.0, 400.0));
     rest(&mut window);
     go_to(&mut window, &UNDO);
@@ -199,33 +189,27 @@ fn in_a_low_window(signals: bool) {
 #[test]
 fn the_key_leads_to_a_line_out_of_view_before_it_takes_back() {
     let long = "The agreements with every warehouse between the harbor and the border";
-    for signals in [false, true] {
-        let path = format!("/contexts/{}", numbered(TOUR));
-        let mut window = opened(&path, (1280.0, 720.0), TextSize::Largest);
-        rename(&mut window, long);
-        if signals {
-            go_to(&mut window, &Id::Header(InHeader::Signals));
-            press(&mut window, Key::Enter);
-        }
-        window.resize((390.0, 400.0));
-        rest(&mut window);
-        let view = whole(&window, &Id::Region(Region::View));
-        window.point(view.center());
-        for _ in 0..40 {
-            window.wheel(Wheel {
-                points: -60.0,
-                lines: 0.0,
-            });
-            window.frame();
-        }
-        rest(&mut window);
-        assert!(is_away(&window, &LINE), "{signals}: it is still in view");
-        undo(&mut window);
-        assert_eq!(name(&mut window, TOUR), long, "{signals}");
-        assert!(!is_away(&window, &LINE), "{signals}: it didn't come");
-        undo(&mut window);
-        assert_eq!(name(&mut window, TOUR), "tour", "{signals}");
+    let path = format!("/contexts/{}", numbered(TOUR));
+    let mut window = opened(&path, (1280.0, 720.0), TextSize::Largest);
+    rename(&mut window, long);
+    window.resize((390.0, 400.0));
+    rest(&mut window);
+    let view = whole(&window, &Id::Region(Region::View));
+    window.point(view.center());
+    for _ in 0..40 {
+        window.wheel(Wheel {
+            points: -60.0,
+            lines: 0.0,
+        });
+        window.frame();
     }
+    rest(&mut window);
+    assert!(is_away(&window, &LINE), "it is still in view");
+    undo(&mut window);
+    assert_eq!(name(&mut window, TOUR), long);
+    assert!(!is_away(&window, &LINE), "it didn't come");
+    undo(&mut window);
+    assert_eq!(name(&mut window, TOUR), "tour");
 }
 
 /// A line that came since the last frame wasn't seen, whatever stood there before, and also where it says the same as one that

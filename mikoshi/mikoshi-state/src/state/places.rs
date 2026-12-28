@@ -11,6 +11,7 @@ use mikoshi_domain::search::{Match, Query};
 use native_core::page::{At, PageRequest};
 
 use super::{Live, State};
+use crate::area::Area;
 use crate::command::Refusal;
 use crate::dialog::Dialog;
 use crate::doubt::Keep;
@@ -249,6 +250,9 @@ impl State {
                 typed.as_ref().map(Query::as_str) == asked
             });
         }
+        if is_same && location == Location::Chats {
+            self.conversations.read_again();
+        }
         self.lead(location);
         if !is_same {
             self.unasked = None;
@@ -292,6 +296,9 @@ impl State {
     fn go(&mut self, context: Option<ContextId>, view: View) {
         self.leave_doubt();
         let from = self.location();
+        if Area::of(&view.location(self.selected)) != Area::of(&from) {
+            self.left.note(from.clone());
+        }
         let left = self.here().map(|(address, _)| address);
         if let Some(context) = context
             && context != self.selected

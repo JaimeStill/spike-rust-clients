@@ -412,7 +412,12 @@ fn the_rest_that_is_asked_for_at_the_end_leaves_the_reader_where_they_are() {
         ] {
             // The last line, and how far above the words under the text it is, for where none of it is in view.
             let mut last = None;
-            for height in [844.0, 560.0, 420.0, 330.0] {
+            // In one that is higher all of it would show at once, and there is nothing to scroll.
+            let heights = match letters {
+                TextSize::Largest => [844.0, 720.0, 600.0, 480.0],
+                _ => [600.0, 480.0, 420.0, 330.0],
+            };
+            for height in heights {
                 let size = (width, height);
                 let beginning = text(kind, &each(line_of, 77), Part::Beginning, None);
                 let mut window = at_letters(answer::<0>, size, letters);
@@ -1200,7 +1205,13 @@ fn a_download_that_ends_leaves_a_person_where_they_have_scrolled() {
                 .unwrap()
                 .contains("wasn't saved")
         );
-        assert_eq!(lines(&window), before, "{size:?}");
+        // What is told takes its room from the end of them that is nearest.
+        let after = lines(&window);
+        let is_there = |it: &Rect| before.contains(it);
+        assert!(
+            after.len() > 5 && after.iter().all(is_there),
+            "{size:?}: {after:?} of {before:?}"
+        );
         // What has the focus stands over what scrolls, so it is in view all along.
         assert_eq!(window.app().focus(), Some(&save));
         support::whole(&window, &save);
@@ -1311,9 +1322,9 @@ fn a_person_who_comes_back_from_what_opens_over_a_text_finds_their_place() {
                 [Key::Char('?'), Key::Escape],
                 // The pane at the side closes and opens; the drawer opens, and closes as a dialog does.
                 [
-                    Key::Char('t'),
+                    Key::Char('c'),
                     if size.0 > 700.0 {
-                        Key::Char('t')
+                        Key::Char('c')
                     } else {
                         Key::Escape
                     },

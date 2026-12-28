@@ -1,5 +1,6 @@
 //! Asking about a delete, and keeping what is asked up to date.
 
+use mikoshi_domain::chat::Session;
 use mikoshi_domain::contexts::Context;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId};
@@ -12,7 +13,7 @@ use crate::doubt::Aim;
 use crate::drafts::SEEN;
 use crate::focus::{Focus, InDialog};
 use crate::kit::load::Load;
-use crate::removal::{ChatMarks, Removal, Target};
+use crate::removal::{Removal, Target};
 use crate::request::{Names, Pace, Request, Trouble, Wait};
 use crate::view::View;
 
@@ -144,13 +145,17 @@ impl State {
         let Some(now) = self.known_session(context, session).cloned() else {
             return;
         };
-        let marks = self.marks_of(&now);
-        if self
-            .removal_mut()
-            .is_some_and(|removal| removal.see_chat(&now, marks))
-        {
+        let waits = self.waits_in(&now, false);
+        if self.dialog_sees_chat(&now, waits) {
             self.ask_again(true);
         }
+    }
+
+    /// Has the dialog that is open say the chat as it is now, and says whether that is news.
+    pub(super) fn dialog_sees_chat(&mut self, now: &Session, waits: Option<bool>) -> bool {
+        let marks = self.marks_of(now);
+        let removal = self.removal_mut();
+        removal.is_some_and(|removal| removal.see_chat(now, marks, waits))
     }
 
     /// Has the open dialog say whether a message that wasn't sent goes too, as others move contexts and as they are read.
@@ -246,20 +251,9 @@ impl State {
             }),
             _ => None,
         };
-        let marks = match trouble {
-            Trouble::ChatChanged { now, waits } => {
-                let marks = self.marks_of(now);
-                let waits = marks.waits || *waits;
-                Some((now, ChatMarks { waits, ..marks }))
-            }
-            _ => None,
-        };
         let Some(removal) = self.removal_mut() else {
             return false;
         };
-        if let Some((now, marks)) = marks {
-            _ = removal.see_chat(now, marks);
-        }
         match (trouble, below, target) {
             (Trouble::Changed { .. }, Some((now, parent)), _) => {
                 _ = removal.see_context(&now, parent);

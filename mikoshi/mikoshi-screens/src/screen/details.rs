@@ -18,7 +18,7 @@ use mikoshi_state::details::{Fit, Tab};
 use mikoshi_state::focus::{Focus, InDetails};
 use native_components::layout::{Align, Part};
 use native_components::{Contents, Scrolled, Theme, said};
-use native_surface::{Event, Input, Job, Point, Rect};
+use native_surface::{Backend, Event, Input, Job, Point, Rect};
 use native_view::{Page, Ui, width_inside};
 
 /// How wide they are beside the content, and what they leave the content at least, in em. Beside it they have to be high enough
@@ -50,9 +50,9 @@ fn status(ingest: &IngestState) -> &str {
 
 impl<F: Feed> Screen<F> {
     /// Tells the state how much room there is for the details, where that has changed.
-    pub(super) fn fit_details(&mut self) {
+    pub(super) fn fit_details(&mut self, backend: &mut dyn Backend) {
         let em = |wide: f32| wide / self.theme.em(1.0);
-        let room = self.wide - self.docked(self.wide) - 2.0 * self.margin();
+        let room = self.room(backend);
         let fit = if em(room) >= PANEL + CONTENT && em(self.high) >= HIGH {
             Fit::Beside
         } else if em(self.wide) < PHONE {

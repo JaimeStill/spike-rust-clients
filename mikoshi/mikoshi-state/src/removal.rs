@@ -454,8 +454,14 @@ impl Removal {
         is_news
     }
 
-    /// Takes the session as it is now. What was read before that says nothing.
-    pub(crate) fn see_chat(&mut self, now: &Session, mut seen: ChatMarks) -> bool {
+    /// Takes the session as it is now, and whether a call in it `waits`, where anything says. What was read before that says
+    /// nothing.
+    pub(crate) fn see_chat(
+        &mut self,
+        now: &Session,
+        mut seen: ChatMarks,
+        waits: Option<bool>,
+    ) -> bool {
         let What::Chat {
             id,
             name,
@@ -470,8 +476,8 @@ impl Removal {
             return false;
         }
         let is_active = now.active != *active;
-        // What was read as early may be from before the call began to wait. Once that is decided, the answer goes on.
-        seen.waits |= marks.waits && !is_active;
+        // Where nothing says, it is as it was, unless something has happened: a call that waited is decided by then.
+        seen.waits = waits.unwrap_or(marks.waits && !is_active);
         seen.place = seen.place.or_else(|| marks.place.clone());
         let news = match (&*name, &marks.place) {
             (before, _) if now.name != *before => match before {
@@ -482,6 +488,7 @@ impl Removal {
             (_, Some(before)) if seen.place.as_ref() != Some(before) => {
                 format!("It was in {before} until just now.")
             }
+            _ if marks.waits && !seen.waits && !is_active => "No call in it waits now.".to_owned(),
             _ if is_active => "Something has just happened in it.".to_owned(),
             _ if seen != *marks => "More is known of it now.".to_owned(),
             _ => return false,

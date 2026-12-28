@@ -57,12 +57,13 @@ fn checked_focus(window: &Shown) -> (String, String, usize, usize) {
 }
 
 /// The settings' rows, by the names a person reads.
-const ROWS: [&str; 6] = [
+const ROWS: [&str; 7] = [
     "Color",
     "Scheme",
     "Space",
     "Type",
     "Code lines",
+    "Layout",
     "Text size",
 ];
 
@@ -89,7 +90,7 @@ fn a_row_is_heard_by_its_checked_option_its_arrows_wrap_and_up_and_down_go_from_
             assert_eq!(checked_focus(&window).1, row);
             press(&mut window, on);
         }
-        assert_eq!(checked_focus(&window).1, ROWS[5]);
+        assert_eq!(checked_focus(&window).1, ROWS[6]);
         for _ in ROWS {
             press(&mut window, back);
         }

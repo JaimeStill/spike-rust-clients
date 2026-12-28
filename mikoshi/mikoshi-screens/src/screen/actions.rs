@@ -71,11 +71,17 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// How wide what shows has it, beside the ways to the areas and the side pane.
+    pub(super) fn room(&self, backend: &mut dyn Backend) -> f32 {
+        let beside = self.beside_areas(backend) + self.docked(self.wide);
+        self.wide - beside - 2.0 * self.margin()
+    }
+
     /// Decides what there is room for beside an item's content, and which actions show and how, in a window as wide as this
     /// frame's, by the settings there are now.
     pub(super) fn fit_actions(&mut self, backend: &mut dyn Backend) {
         self.restyle(self.wide);
-        self.fit_details();
+        self.fit_details(backend);
         let own = self.feed.state().order_in(Of::View).into_iter();
         let all: Vec<_> = own.filter_map(|at| self.action(&at)).collect();
         // The one that is what most people come for stays in sight.
@@ -85,7 +91,7 @@ impl<F: Feed> Screen<F> {
             View::Item(_) => 2,
             _ => 0,
         };
-        let room = self.wide - self.docked(self.wide) - 2.0 * self.margin();
+        let room = self.room(backend);
         self.actions = Actions::fit(backend, &self.theme, (all, always), room);
     }
 

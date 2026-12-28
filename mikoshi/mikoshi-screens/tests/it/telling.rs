@@ -408,7 +408,6 @@ fn a_service_that_answers_and_refuses_the_stream_is_said_to_have_stopped_telling
 fn a_client_that_only_reads_says_so_at_launch_and_its_writes_say_why() {
     let start = Start {
         is_read_only: true,
-        location: Location::HOME,
         ..quiet()
     };
     for width in [1280.0, 390.0] {
@@ -429,7 +428,9 @@ fn a_client_that_only_reads_says_so_at_launch_and_its_writes_say_why() {
         let banner = window.app().whole(&Id::Region(Region::ReadOnly));
         assert!(banner.is_some(), "it is cut at {width}");
     }
-    let window = open(start, silent, 1280.0);
+    // At a context, whose actions there are.
+    let location = Location::HOME;
+    let window = open(Start { location, ..start }, silent, 1280.0);
     let create = window.told(|heard| {
         let buttons = heard.nodes.values().filter(|it| it.role == Role::Button);
         let mut found = buttons.filter(|it| it.label.as_deref() == Some("New context"));

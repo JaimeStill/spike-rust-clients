@@ -20,7 +20,7 @@ use crate::stages::Ingest;
 use crate::tape::{Tape, WIDE as WIDE_PICTURE};
 use crate::upload::Adding;
 use mikoshi_state::location::Location;
-use mikoshi_state::settings::{Setting, Settings, TextSize};
+use mikoshi_state::settings::{Layout, Setting, Settings, TextSize};
 use native_components::tokens::Scheme;
 use native_contract::{
     Driver, Look, Told, Used, WIDTH, keep_drawn, keep_low, keep_page, keep_rest,
@@ -40,6 +40,7 @@ struct State {
     talk: Talk,
     is_home: bool,
     width: f32,
+    layout: Layout,
 }
 
 /// The tree on a stock, at home, where it shows the root's children.
@@ -50,6 +51,7 @@ const fn tree(stock: Stock) -> State {
         talk: Talk::Some,
         is_home: true,
         width: WIDTH,
+        layout: Layout::One,
     }
 }
 
@@ -61,6 +63,15 @@ const fn screen(width: f32, open: Open) -> State {
         talk: Talk::Some,
         is_home: false,
         width,
+        layout: Layout::One,
+    }
+}
+
+/// The same in the layout that has a way to each area.
+const fn placed(width: f32, open: Open) -> State {
+    State {
+        layout: Layout::Places,
+        ..screen(width, open)
     }
 }
 
@@ -73,6 +84,11 @@ const fn talking(width: f32, open: Open, talk: Talk) -> State {
 }
 
 impl State {
+    /// The same, where the service has this.
+    const fn with(self, stock: Stock) -> Self {
+        Self { stock, ..self }
+    }
+
     fn client(self, look: Look) -> Client {
         let size = if look.large {
             TextSize::Largest
@@ -88,7 +104,9 @@ impl State {
             } else {
                 Scheme::Light
             },
-            settings: Settings::default().with(Setting::TextSize(size)),
+            settings: Settings::default()
+                .with(Setting::TextSize(size))
+                .with(Setting::Layout(self.layout)),
             is_wide: self.is_home || self.width >= WIDE,
             ..client::Options::default()
         };
@@ -273,6 +291,16 @@ each_state! {
     files_that_came_to_nothing: screen(PHONE, Open::Upload(Adding::Stuck)), |it| it.alike > 2, |it| it.controls > 8;
     files_on_their_way_on_a_phone: screen(PHONE, Open::Upload(Adding::Going)), |it| it.alike > 2, |it| it.controls > 8;
     the_chats_of_a_context: screen(PHONE, Open::Chats), |it| it.alike > 5, |it| it.controls > 5;
+    the_chats_of_every_context: screen(PHONE, Open::AllChats), |it| it.alike > 5, |it| it.controls > 5;
+    the_chats_beside_nothing: placed(WIDE, Open::AllChats), |it| it.alike > 10, |it| it.controls > 20;
+    no_chats: placed(WIDE, Open::AllChats).with(Stock::Empty), |it| it.alike > 5, |it| it.controls > 5;
+    no_chats_on_a_phone: placed(PHONE, Open::AllChats).with(Stock::Empty), |it| it.alike > 3, |it| it.controls > 5;
+    the_chats_in_a_place_on_a_phone: placed(PHONE, Open::AllChats), |it| it.alike > 5, |it| it.controls > 5;
+    a_chat_beside_the_others: placed(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
+    a_chat_in_a_place_on_a_phone: placed(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
+    a_new_chat_beside_the_others: placed(WIDE, Open::Chats), |it| it.alike > 10, |it| it.controls > 20;
+    an_item_in_a_place: placed(WIDE, Open::Item(Held::Markdown)), |it| it.alike > 20, |it| it.controls > 20;
+    an_item_in_a_place_on_a_phone: placed(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
     a_message_whose_context_is_gone: screen(PHONE, Open::CutOff), |it| it.alike > 5, |it| it.controls > 5;
     what_isnt_updated: screen(WIDE, Open::Away), |it| it.alike > 20, |it| it.controls > 20;
     what_isnt_updated_on_a_phone: screen(PHONE, Open::Away), |it| it.alike > 5, |it| it.controls > 5;

@@ -20,7 +20,7 @@
 mod choices;
 
 pub(crate) use choices::kept_in;
-pub use choices::{CodeLines, Offered, Scheme, SetName, Setting, Settings, TextSize};
+pub use choices::{CodeLines, Layout, Offered, Scheme, SetName, Setting, Settings, TextSize};
 
 use mikoshi_domain::error::Error;
 

@@ -11,6 +11,7 @@ use mikoshi_state::tree::TreeId;
 pub(super) fn name(focus: &Focus) -> Option<Id> {
     Some(match focus {
         Focus::Header(control) => Id::Header(*control),
+        Focus::Area(area) => Id::Area(*area),
         Focus::Pane(control) => Id::Pane(*control),
         Focus::View(control) => Id::View(control.clone()),
         Focus::Details(control) => Id::Details(*control),

@@ -113,7 +113,9 @@ fn a_context_is_made_by_keys_and_by_clicks<D: Driver<Client>>() {
             click(&mut window, &Id::Dialog(InDialog::Confirm));
         }
         assert!(window.app().app.state().dialog().is_none(), "it's done");
-        assert_eq!(window.app().focus(), Some(&CREATE), "where it was opened");
+        // The new context shows, and reading begins at its heading.
+        let heading = Id::View(InView::Top);
+        assert_eq!(window.app().focus(), Some(&heading), "where it goes on");
         assert!(says(&window, "Harbors"), "it's in the tree");
         window
     });

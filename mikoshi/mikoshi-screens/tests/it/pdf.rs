@@ -337,8 +337,8 @@ fn a_window_that_is_dragged_low_and_high_again_leaves_the_place_in_the_page_that
         for by in [500.0, 3000.0] {
             let mut window = open(41, (390.0, heights[0]), WHOLE);
             // In the low window the pane is scrolled first, then the item's head, and the pages come into view.
-            let head = support::shows(&window, &Id::Region(Region::Listed));
-            window.point(Point::new(234.0, head.top + 5.0));
+            let head = support::shows(&window, &Id::Region(Region::View));
+            window.point(Point::new(234.0, head.top + 30.0));
             for points in std::iter::once(-5000.0).chain([-60.0; 30]) {
                 if !support::is_away(&window, &PAGES) {
                     break;
