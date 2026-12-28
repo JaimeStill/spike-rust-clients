@@ -15,7 +15,7 @@ use mikoshi_state::command::Field;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{BINDINGS, CitedPlace, Focus, InDialog};
 use native_components::{
-    Body, Scrolled, Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button,
+    Body, Row, RowLaid, Scrolled, Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button,
     glyph_button_size, link, link_size, preview, preview_height, progress, ring,
 };
 use native_surface::{Job, Laid, Point, Rect, Style};
@@ -39,6 +39,8 @@ const ESCAPE: &str = "Esc";
 pub(super) enum Part {
     /// Words, which an accessibility tool is told as this region.
     Words(Region, Rc<Laid>),
+    /// A row of a list, which stands for this.
+    Row(Id, RowLaid),
     /// Words that a control says already.
     Said(Rc<Laid>),
     /// The ring before an entry of a list within another.
@@ -102,6 +104,7 @@ impl Inside {
         for (place, part) in &self.parts {
             match part {
                 Part::Words(region, _) => say(&Id::Region(*region), place),
+                Part::Row(id, _) => say(id, place),
                 Part::Keys(..) => say(&Id::Region(Region::Keys), place),
                 Part::Picker => say(&Id::Region(Region::Targets), place),
                 _ => {}
@@ -112,7 +115,11 @@ impl Inside {
     /// Where the words of a region are.
     pub(super) fn words(&self, region: Region) -> Option<Rect> {
         let mut parts = self.parts.iter();
-        let found = parts.find(|(_, it)| matches!(it, Part::Words(own, _) if *own == region));
+        let found = parts.find(|(_, it)| match it {
+            Part::Words(own, _) => *own == region,
+            Part::Row(id, _) => *id == Id::Region(region),
+            _ => false,
+        });
         found.map(|(place, _)| *place)
     }
 
@@ -130,6 +137,30 @@ impl Inside {
     pub(super) fn add(&mut self, place: Rect, part: Part) {
         self.grow(place.bottom);
         self.parts.push((place, part));
+    }
+
+    /// Adds a row under what is there, its words at the body's left edge, and `buttons` at its end, on the line of its name.
+    pub(super) fn put_row(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        (id, row): (Id, &Row),
+        width: f32,
+        buttons: Vec<(Id, (f32, f32))>,
+    ) {
+        let across = beside(theme, width, &buttons);
+        let laid = row.lay(ui.backend, theme, across, (0.0, 0.0));
+        let top = self.next(0.0);
+        let line = theme.reading(theme.ink).line + 2.0 * theme.space.xs3;
+        let place = Rect::sized(Point::new(0.0, top), across, laid.height);
+        let mut left = across;
+        for (id, (wide, high)) in buttons {
+            let down = ((line - high) / 2.0).max(0.0).round();
+            left += theme.space.xs2;
+            self.put(id, Rect::sized(Point::new(left, top + down), wide, high));
+            left += wide;
+        }
+        self.add(place, Part::Row(id, laid));
     }
 
     /// Adds a control.
@@ -153,6 +184,12 @@ impl Inside {
         };
         self.add(place, part);
     }
+}
+
+/// How wide a row is in a body this wide, with these buttons at its end.
+pub(super) fn beside(theme: &Theme, width: f32, buttons: &[(Id, (f32, f32))]) -> f32 {
+    let taken = buttons.iter().map(|(_, size)| size.0 + theme.space.xs2);
+    (width - taken.sum::<f32>()).max(1.0)
 }
 
 impl<F: Feed> Screen<F> {
@@ -397,6 +434,10 @@ impl<F: Feed> Screen<F> {
                     Part::Words(region, words) => {
                         ui.place(&Id::Region(*region), place);
                         ui.backend.text(place.corner(), words, None);
+                    }
+                    Part::Row(id, row) => {
+                        ui.place(id, place);
+                        row.show(ui, theme, (id, place, place.right), false);
                     }
                     Part::Edge => {
                         let (round, thin) = (theme.radius.s, theme.width.thin);

@@ -23,7 +23,7 @@ use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
-    Contents, InPlayer, Over, Scrolled, Sheet, StepMark, Theme, area_height, busy, field_height,
+    Contents, InPlayer, Over, RowLaid, Scrolled, Sheet, StepMark, Theme, area_height, busy, field_height,
     glyph_button, glyph_button_size, hint_all, link, mark_button, ring, said, step,
 };
 use native_interface::{Control, Kind as Does};
@@ -73,7 +73,7 @@ fn is_composer(id: &Id) -> bool {
 }
 
 /// Whether a control is one of the tabs between a context's items and its sessions.
-fn is_tab(id: &Id) -> bool {
+pub(super) fn is_tab(id: &Id) -> bool {
     matches!(id, Id::View(InView::Context | InView::Chat))
 }
 
@@ -153,6 +153,8 @@ pub(super) struct Placed {
     pub lines: Vec<(Id, Rect)>,
     /// Links in running text.
     pub links: Vec<(Id, Rect)>,
+    /// Rows of a list that stand in what scrolls with other things.
+    pub rows: Vec<(Id, Rect, RowLaid)>,
     /// Wide buttons with a glyph alone.
     pub marks: Vec<(Id, &'static [Segment], Rect)>,
     pub said: Vec<Said>,
@@ -268,7 +270,9 @@ impl Placed {
             .chain(&self.links)
             .chain(&self.regions);
         let mut all = all.map(|(id, place)| (id, place));
-        let mut marks = self.marks.iter().map(|(id, _, place)| (id, place));
+        let marks = self.marks.iter().map(|(id, _, place)| (id, place));
+        let rows = self.rows.iter().map(|(id, place, _)| (id, place));
+        let mut marks = marks.chain(rows);
         if matches!(id, Id::Player(_)) {
             // What a person does in it is of all of it.
             return self.player;
@@ -306,6 +310,7 @@ impl Placed {
         let all = all.into_iter().chain([&self.links, &self.regions]);
         all.flatten().for_each(|(id, place)| say(id, place));
         self.marks.iter().for_each(|(id, _, place)| say(id, place));
+        self.rows.iter().for_each(|(id, place, _)| say(id, place));
         let mut region = |region, place: Option<&Rect>| {
             if let Some(place) = place {
                 say(&Id::Region(region), place);
@@ -589,13 +594,22 @@ impl<F: Feed> Screen<F> {
         // Until the path is read, the heading's own words stand there, or none where the heading has its own place.
         let is_blank = (self.has_items() || self.has_search() || self.item().is_some())
             && self.feed.state().path_said().is_none();
-        let path = path.map(|path| {
+        // Beside the docked tree, which has the context marked and named, it isn't said again.
+        let is_told = self.feed.state().is_wide();
+        let path = path.filter(|_| !is_told).map(|path| {
             let said = if is_blank { " " } else { &path };
-            let words = Part::words(Job::new(said, theme.reading(theme.muted)));
+            let style = theme.reading(theme.ink).weighing(theme.strong);
+            let words = Part::words(Job::new(said, style));
             words.key(Id::View(InView::Top)).align_self(Align::Start)
         });
         let tabs = tabs.into_iter().map(Part::named);
-        let tabs = Part::row().gap(theme.space.xs).with(tabs);
+        // The row stands for the heading then, for whoever hears it or comes to it by keyboard.
+        let row = if path.is_none() {
+            Part::row().key(Id::View(InView::Top))
+        } else {
+            Part::row()
+        };
+        let tabs = row.gap(theme.space.xs).with(tabs);
         // At the row's end, so that it comes and goes and moves nothing.
         let next = Part::named(NEXT_CALL).shrink(0.0);
         let next = Part::row().flex_share(1.0).justify_end().with([next]);
@@ -937,6 +951,10 @@ impl<F: Feed> Screen<F> {
         }
         for (id, place) in &placed.lines {
             self.show_line(ui, theme, id, at(place));
+        }
+        for (id, place, row) in &placed.rows {
+            ui.place(id, at(place));
+            row.show(ui, theme, (id, at(place), at(place).right), false);
         }
         for (id, place) in &placed.links {
             link(ui, theme, id, at(place));

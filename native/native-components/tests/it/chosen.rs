@@ -1,14 +1,16 @@
-//! The chosen row of a tree, whose name is bold and so wider than that of the others.
+//! The chosen row of a tree: it is filled from edge to edge, and nothing of it or of another moves.
+
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading::usual;
-use native_components::{Rows, Theme, Tone, Tree, Words};
-use native_contract::{Driver, Mark, Painted, Watched};
+use native_components::{Asks, Row, Rows, Theme, Tree};
+use native_contract::{Driver, Mark, Watched};
 use native_frame::App;
 use native_interface::{Branch, Control, Kind, Many};
-use native_surface::Backend;
+use native_surface::{Backend, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(choosing_a_row_moves_nothing_and_no_row_has_an_empty_line);
+on_each_backend!(choosing_a_row_moves_nothing_and_fills_it_from_edge_to_edge);
 
 const NAMES: [&str; 3] = [
     "operations-planning",
@@ -16,8 +18,6 @@ const NAMES: [&str; 3] = [
     "\u{6771}\u{4eac}\u{5009}\u{5eab}\u{3068}\u{306e}\u{5951}\u{7d04}",
 ];
 const HEIGHT: f32 = 600.0;
-/// By how much the windows' widths differ.
-const STEP: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Id {
@@ -61,11 +61,10 @@ impl Many<Id, usize> for Things {
 }
 
 impl Rows<Id, usize> for Things {
-    fn words(&self, index: usize) -> Words<'_> {
-        Words {
-            name: NAMES[index].into(),
-            note: "explicit",
-            tone: Tone::Thing,
+    fn row(&self, index: usize) -> Row {
+        Row {
+            mark: Some(("query".to_owned(), Asks::Nothing)),
+            ..Row::new(NAMES[index])
         }
     }
     fn branch(&self, index: usize) -> Branch {
@@ -108,77 +107,50 @@ impl App for Room {
     }
 }
 
-/// What each row says as it is painted, by its name as it is.
-fn painted<D: Driver<Room>>(window: &D) -> Vec<&Painted> {
-    let mut marks = window.app().marks().iter();
-    let mut find = |name: &str| {
-        let whole = |it: &Painted| it.text.starts_with(name);
-        marks.find_map(|mark| match mark {
-            Mark::Text(text) if whole(text) => Some(text),
-            _ => None,
-        })
-    };
-    NAMES
-        .map(|name| find(name).unwrap_or_else(|| panic!("no {name}")))
-        .into()
+/// Where each text stands, and what each row that is filled in the chosen one's color takes.
+fn painted<D: Driver<Room>>(window: &D, theme: &Theme) -> (Vec<(String, Rect)>, Vec<Rect>) {
+    let (mut texts, mut fills) = (Vec::new(), Vec::new());
+    for mark in window.app().marks() {
+        match mark {
+            Mark::Text(it) => texts.push((it.text.clone(), it.rect)),
+            Mark::Fill(rect, color) if *color == theme.accent.tint => fills.push(*rect),
+            _ => {}
+        }
+    }
+    (texts, fills)
 }
 
-fn choosing_a_row_moves_nothing_and_no_row_has_an_empty_line<D: Driver<Room>>() {
+/// In a pane with room for a name and what is beside it, in one with room for a part of the names, and in one with none.
+fn choosing_a_row_moves_nothing_and_fills_it_from_edge_to_edge<D: Driver<Room>>() {
     for text in [Theme::TEXT, Theme::LARGEST] {
-        nothing_moves::<D>(text);
-    }
-}
-
-/// Over all these widths each name that has a bold form fits on a line at some, and not once it is bold.
-fn nothing_moves<D: Driver<Room>>(text: f32) {
-    let theme = usual(false).with_text(text);
-    // As wide for its letters at each size.
-    let wide_for = |width: f32| (width * text / Theme::TEXT) as usize;
-    let around = 2.0 * theme.space.xs3;
-    // How wide each is on one line, as it is and once it is chosen.
-    let mut wide = [(0.0_f32, 0.0_f32); NAMES.len()];
-    for width in (wide_for(100.0)..wide_for(400.0)).step_by(STEP) {
-        let room = Room {
-            theme: theme.clone(),
-            tree: Tree::new("things"),
-            chosen: None,
-        };
-        let mut window = D::open((width as f32, HEIGHT), Watched::new(room));
-        window.rest();
-        let places = |window: &D| {
-            let place = |index| window.app().extent(&Id::Row(index));
-            [0, 1, 2].map(|index| place(index).unwrap_or_else(|| panic!("no row {index}")))
-        };
-        let before = places(&window);
-        let mut counts = [0; NAMES.len()];
-        let texts = painted(&window);
-        for (index, text) in texts.into_iter().enumerate() {
-            let high = before[index].height();
-            let gap = high - around - text.rect.height();
-            assert!((0.0..1.0).contains(&gap), "{gap} under {index} at {width}");
-            let lines = text.lines.iter();
-            let empty = lines.filter(|it| it.stops.len() < 2);
-            assert_eq!(empty.count(), 0, "an empty line in {index} at {width}");
-            counts[index] = text.lines.len();
-            if text.lines.len() == 1 {
-                wide[index].0 = text.rect.width();
-            }
-        }
-        for index in 0..NAMES.len() {
-            window.app_mut().app.chosen = Some(index);
-            window.frame();
+        let theme = usual(false).with_text(text);
+        for width in [100.0, 180.0, 400.0] {
+            let width = (width * text / Theme::TEXT).round();
+            let room = Room {
+                theme: theme.clone(),
+                tree: Tree::new("things"),
+                chosen: None,
+            };
+            let mut window = D::open((width, HEIGHT), Watched::new(room));
             window.rest();
-            assert_eq!(places(&window), before, "{index} is chosen at {width}");
-            let bold = painted(&window)[index];
-            let lines = bold.lines.len();
-            assert_eq!(lines, counts[index], "{index} at {width}");
-            if bold.lines.len() == 1 {
-                wide[index].1 = bold.rect.width();
+            let (before, filled) = painted(&window, &theme);
+            assert_eq!(before.len(), 2 * NAMES.len());
+            assert_eq!(filled, []);
+            for index in 0..NAMES.len() {
+                window.app_mut().app.chosen = Some(index);
+                window.frame();
+                window.rest();
+                let place = window.app().extent(&Id::Row(index)).unwrap();
+                // The scroll bar's strip is the list's too.
+                let whole = Rect {
+                    left: 0.0,
+                    right: width,
+                    ..place
+                };
+                let (texts, filled) = painted(&window, &theme);
+                assert_eq!(texts, before, "{index} is chosen at {width}");
+                assert_eq!(filled, [whole], "{index} is chosen at {width}");
             }
         }
-    }
-    // So one of the widths had room for the one and not for the other.
-    for (plain, bold) in &wide[..2] {
-        assert!(*plain > 0.0 && bold - plain > STEP as f32, "{wide:?}");
     }
 }

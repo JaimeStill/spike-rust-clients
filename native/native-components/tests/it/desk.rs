@@ -3,7 +3,7 @@
 //! that a client's own screens needn't look for that again in each of their states.
 
 use native_components::{
-    Cell, Kind as Look, Label, Rows, Table, Theme, Tone, Tree, Words, button, check, check_size,
+    Cell, Kind as Look, Label, Row, Rows, Table, Theme, Tree, button, check, check_size,
     choice, choice_height, field, field_height, glyph, glyph_button, glyph_button_size, preview,
     preview_height, select, select_height, select_width, stepper, stepper_height,
 };
@@ -112,12 +112,8 @@ impl Many<Id, Act> for Things {
 }
 
 impl Rows<Id, Act> for Things {
-    fn words(&self, index: usize) -> Words<'_> {
-        Words {
-            name: format!("Row {index}").into(),
-            note: "",
-            tone: Tone::Thing,
-        }
+    fn row(&self, index: usize) -> Row {
+        Row::new(format!("Row {index}"))
     }
     fn branch(&self, index: usize) -> Branch {
         Branch {

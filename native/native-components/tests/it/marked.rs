@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading::usual;
-use native_components::{Entries, Entry, EntryList, Marked};
+use native_components::{Asks, Entries, EntryList, Marked, Row};
 use native_contract::{Driver, Mark, Watched};
 use native_frame::App;
 use native_interface::aria::Role;
@@ -14,22 +14,22 @@ use std::ops::Range;
 
 on_each_backend!(
     each_mark_is_behind_its_letters_on_each_line_it_is_on,
-    a_roomy_list_has_more_space_in_and_between_its_entries,
+    a_list_fills_the_row_that_a_person_is_at_from_edge_to_edge_and_moves_nothing,
 );
 
 const SAYS: &str = "one ghost by the harbor and another ghost by the sea";
 /// The first ghost, and from within the last words of a line to the end, on the line after it.
 const MARKS: [Range<usize>; 2] = [4..9, 30..SAYS.len()];
 
+/// How far the words keep off the list's edges.
+const INSET: f32 = 14.0;
+
 /// Two entries that say the same, the second with no marks.
 struct Found {
     list: EntryList<usize>,
-    is_roomy: bool,
 }
 
-struct Two {
-    is_roomy: bool,
-}
+struct Two;
 
 impl Many<usize, ()> for Two {
     fn count(&self) -> usize {
@@ -58,21 +58,17 @@ impl Many<usize, ()> for Two {
 }
 
 impl Entries<usize, ()> for Two {
-    fn entry(&self, index: usize) -> Result<Entry, String> {
+    fn entry(&self, index: usize) -> Result<Row, String> {
         let marks = if index == 0 {
             MARKS.to_vec()
         } else {
             Vec::new()
         };
-        Ok(Entry {
-            name: Marked::from(format!("ghost {index}")),
-            status: ("in content".to_owned(), usual(false).muted),
-            parts: vec![Marked::new(SAYS, marks)],
+        Ok(Row {
+            mark: Some(("in details".to_owned(), Asks::Nothing)),
+            more: Some(Marked::new(SAYS, marks)),
+            ..Row::new(format!("ghost {index}"))
         })
-    }
-
-    fn is_roomy(&self) -> bool {
-        self.is_roomy
     }
 }
 
@@ -83,8 +79,7 @@ impl App for Found {
     fn page(&self) -> Page<'_, usize, ()> {
         let mut page = Page::default();
         page.open(9, Control::inert("Found", Role::Group), Vec::new());
-        let is_roomy = self.is_roomy;
-        self.list.declare(&mut page, Two { is_roomy });
+        self.list.declare(&mut page, Two);
         page.close();
         page
     }
@@ -94,20 +89,20 @@ impl App for Found {
     fn show(&mut self, ui: &mut Ui<'_, usize>) {
         let place = Rect::new(0.0, 0.0, 200.0, 400.0);
         ui.place(&9, place);
-        let is_roomy = self.is_roomy;
-        self.list.show(ui, &usual(false), place, &Two { is_roomy });
+        self.list
+            .show(ui, &usual(false), (place, INSET), &Two);
     }
 }
 
-fn open<D: Driver<Found>>(is_roomy: bool) -> D {
+fn open<D: Driver<Found>>() -> D {
     let list = EntryList::new("found");
-    let mut window = D::open((200.0, 400.0), Watched::new(Found { list, is_roomy }));
+    let mut window = D::open((200.0, 400.0), Watched::new(Found { list }));
     window.frame();
     window
 }
 
 fn each_mark_is_behind_its_letters_on_each_line_it_is_on<D: Driver<Found>>() {
-    let window: D = open(false);
+    let window: D = open();
     let behind = usual(false).mark;
     let marks = window.app().marks();
     let boxes = marks.iter().filter_map(|it| match it {
@@ -153,20 +148,41 @@ fn each_mark_is_behind_its_letters_on_each_line_it_is_on<D: Driver<Found>>() {
     );
 }
 
-fn a_roomy_list_has_more_space_in_and_between_its_entries<D: Driver<Found>>() {
-    let theme = usual(false);
-    let [close, roomy] = [false, true].map(|is_roomy| {
-        let window: D = open(is_roomy);
-        let place = |id| {
-            let mut places = window.app().places();
-            places.find(|(own, ..)| **own == id).unwrap().1
-        };
-        let (first, second): (Rect, Rect) = (place(0), place(1));
-        (first.height(), second.top - first.bottom)
-    });
-    let more = theme.space.xs2 - theme.space.xs3;
-    assert!((roomy.0 - close.0 - 2.0 * more).abs() <= 1.0);
-    assert!((roomy.1 - close.1 - more).abs() <= 1.0);
+fn a_list_fills_the_row_that_a_person_is_at_from_edge_to_edge_and_moves_nothing<D: Driver<Found>>() {
+    let mut window: D = open();
+    let texts = |window: &D| {
+        let marks = window.app().marks().iter();
+        let texts = marks.filter_map(|it| match it {
+            Mark::Text(it) => Some((it.text.clone(), it.rect)),
+            _ => None,
+        });
+        texts.collect::<Vec<_>>()
+    };
+    let filled = |window: &D| {
+        let marks = window.app().marks().iter();
+        let hover = usual(false).bg.hover;
+        let fills = marks.filter_map(|it| match it {
+            Mark::Fill(rect, color) if *color == hover => Some(*rect),
+            _ => None,
+        });
+        fills.collect::<Vec<_>>()
+    };
+    let before = texts(&window);
+    assert!(before.iter().all(|(_, it)| it.left >= INSET), "{before:?}");
+    assert_eq!(filled(&window), []);
+    let row = window.app().extent(&1).unwrap();
+    window.point(row.center());
+    // A frame finds the pointer over it, and the next draws that.
+    window.frame();
+    window.frame();
+    // The scroll bar's strip is the list's too.
+    let whole = Rect {
+        left: 0.0,
+        right: 200.0,
+        ..row
+    };
+    assert_eq!(filled(&window), [whole]);
+    assert_eq!(texts(&window), before);
 }
 
 /// A letter as a person sees it may be of several characters, of which a search can find the first alone.

@@ -7,9 +7,8 @@ use mikoshi_domain::contexts::Contents;
 use mikoshi_state::focus::Offer;
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{Rest, RowKey, Shows, Tree, TreeId};
-use native_components::{Rows, Tone, Words};
+use native_components::{Asks, Row, Rows, Tone};
 use native_interface::{Branch, Control, Key, Kind, Many, Place, node_id, route};
-use std::borrow::Cow;
 
 /// One of the state's trees as controls.
 #[derive(Clone, Copy)]
@@ -124,37 +123,26 @@ impl<I, C: Clone> Contexts<'_, I, C> {
 }
 
 impl<I, C> Rows<I, C> for Contexts<'_, I, C> {
-    fn words(&self, index: usize) -> Words<'_> {
-        let quiet = |name: &'static str, tone| Words {
-            name: name.into(),
-            note: "",
-            tone,
-        };
+    fn row(&self, index: usize) -> Row {
         let Some(row) = self.tree.row(index) else {
-            return quiet("", Tone::Note);
+            return Row::of(Tone::Note, "");
         };
         match row.shows {
-            Shows::Context { name, contents, .. } => Words {
-                name: name.into(),
-                note: match contents {
-                    Contents::Explicit => "explicit",
-                    Contents::Query(_) => "query",
-                    Contents::Unknown(word) => word.as_str(),
+            Shows::Context { name, contents, .. } => Row {
+                // That a context holds what is placed in it is so of nearly all of them.
+                mark: match contents {
+                    Contents::Explicit => None,
+                    Contents::Query(_) => Some(("query".to_owned(), Asks::Nothing)),
+                    Contents::Unknown(word) => Some((word.as_str().to_owned(), Asks::Nothing)),
                 },
-                tone: Tone::Thing,
+                ..Row::new(name)
             },
-            Shows::More(Rest::Reading(_)) => quiet("Reading more", Tone::Note),
-            Shows::More(Rest::Failed(_, error)) => Words {
-                name: Cow::Owned(format!("Try again. {error}")),
-                note: "",
-                tone: Tone::Trouble,
-            },
-            Shows::More(_) => quiet("More", Tone::More),
-            Shows::Unreadable(unreadable) => Words {
-                name: Cow::Owned(unreadable.to_string()),
-                note: "",
-                tone: Tone::Note,
-            },
+            Shows::More(Rest::Reading(_)) => Row::of(Tone::Note, "Reading more"),
+            Shows::More(Rest::Failed(_, error)) => {
+                Row::of(Tone::Trouble, format!("Try again. {error}"))
+            }
+            Shows::More(_) => Row::of(Tone::More, "More"),
+            Shows::Unreadable(unreadable) => Row::of(Tone::Note, unreadable.to_string()),
         }
     }
 

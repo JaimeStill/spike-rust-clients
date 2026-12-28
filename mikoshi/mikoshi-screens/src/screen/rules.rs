@@ -4,7 +4,7 @@
 //! What is said and what is used stand in one list of [lines](Line), which the page is declared from and the body laid out
 //! from, so that a tool hears them in the order an eye finds them.
 
-use super::dialog::{Beside, Inside, Part};
+use super::dialog::{Beside, Inside, Part, beside};
 use super::page::Leave;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
@@ -13,7 +13,7 @@ use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::rules::{RuleRow, RuleWords, Ruled, by_default};
-use native_components::glyph_button_size;
+use native_components::{Asks, Row, Tone, glyph_button_size};
 use native_interface::Control;
 use native_interface::aria::Role;
 use native_surface::{Job, Point, Rect};
@@ -363,54 +363,25 @@ impl<F: Feed> Screen<F> {
         let size = ui
             .control(&button)
             .map(|_| glyph_button_size(ui, theme, None));
-        let inset = theme.space.xs;
-        let taken = size.map_or(0.0, |(wide, _)| wide + theme.space.xs);
-        let across = (width - inset - taken).max(1.0);
-        let mut lay = |is_gone| ui.backend.lay(self.rule_drawn(&words, is_gone, across));
-        let laid = lay(is_gone);
-        let most = if size.is_some() {
-            laid.height.max(lay(!is_gone).height)
-        } else {
-            laid.height
+        let row = |is_gone| Row {
+            tone: if is_gone { Tone::Note } else { Tone::Thing },
+            mark: is_gone.then(|| (REMOVED.to_owned(), Asks::Nothing)),
+            more: words
+                .only
+                .as_ref()
+                .map(|(argument, values)| format!("when {argument} is {values}").into()),
+            ..Row::new(format!("{} {}", words.effect, words.tool))
         };
-        let line = theme.reading(theme.ink).line;
-        let high = size.map_or(0.0, |(_, high)| high);
-        let down = ((high.max(line) - line) / 2.0).round();
-        let top = inside.next(theme.space.xs3);
-        let place = Rect::sized(
-            Point::new(inset, top + down),
-            laid.width.ceil(),
-            laid.height,
-        );
-        inside.add(place, Part::Words(Region::Rule(id), laid));
-        inside.grow(top + (down + most).max(high));
-        if let Some((wide, high)) = size {
-            let at = Point::new(width - wide, top);
-            inside.put(button, Rect::sized(at, wide, high));
+        let buttons: Vec<_> = size.map(|size| (button, size)).into_iter().collect();
+        let top = inside.next(0.0);
+        let across = beside(theme, width, &buttons);
+        let other = row(!is_gone).lay(ui.backend, theme, across, (0.0, 0.0));
+        let is_own = !buttons.is_empty();
+        let id = Id::Region(Region::Rule(id));
+        inside.put_row(ui, theme, (id, &row(is_gone)), width, buttons);
+        if is_own {
+            inside.grow(top + other.height);
         }
-    }
-
-    fn rule_drawn(&self, words: &RuleWords, is_gone: bool, width: f32) -> Job {
-        let theme = &self.theme;
-        let (ink, muted) = if is_gone {
-            (theme.muted, theme.muted)
-        } else {
-            (theme.ink, theme.muted)
-        };
-        let style = theme.reading(ink);
-        let mut job = Job::new("", style.clone());
-        job.push(&words.effect, style.clone().weighing(theme.strong));
-        job.push(" ", style.clone());
-        job.push(&words.tool, theme.code(ink));
-        if let Some((argument, values)) = &words.only {
-            job.push(&format!(" when {argument} is "), theme.reading(muted));
-            job.push(values, style);
-        }
-        if is_gone {
-            job.push(&format!(" \u{b7} {REMOVED}"), theme.reading(muted));
-        }
-        job.width = width;
-        job
     }
 
     /// What stands by the button that adds: what became of the last change, and under it what the button does or why it

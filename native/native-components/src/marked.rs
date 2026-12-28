@@ -105,3 +105,9 @@ impl From<String> for Marked {
         Self::new(text, Vec::new())
     }
 }
+
+impl From<&str> for Marked {
+    fn from(text: &str) -> Self {
+        Self::from(text.to_owned())
+    }
+}
