@@ -33,7 +33,11 @@ fn click(world: &World, state: &mut State, at: Focus) {
         kind => kind.click(),
     };
     let offer = offer.unwrap_or_else(|| panic!("{at:?}: {control:?}"));
-    world.run(state, offer.clone().unwrap());
+    let command = offer.clone();
+    world.run(
+        state,
+        command.unwrap_or_else(|why| panic!("{at:?}: {why:?}")),
+    );
 }
 
 fn reads_chats(state: &State) -> bool {
