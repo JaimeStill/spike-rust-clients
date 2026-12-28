@@ -568,3 +568,49 @@ fn a_retry_that_was_refused_or_got_no_answer_says_so_and_can_be_tried_again() {
         }
     }
 }
+
+/// After a week the service has what the job told and nothing of its own. That is said of each stage it is so of, once it is
+/// known that no more comes, and no stage is said to wait for what is over.
+#[test]
+fn what_is_no_longer_kept_of_an_ingest_that_is_over_is_said_so() {
+    const LOST: &str = "Details are no longer kept";
+    let job = || {
+        [
+            Heard::Stage(Told::Connected { missed: true }),
+            step(1, Step::Queued),
+            step(2, started(1)),
+            step(31, Step::Completed),
+        ]
+    };
+    for (outcome, stands) in [
+        (IngestState::Completed, "Complete"),
+        (IngestState::Failed, "Not known"),
+    ] {
+        for size in SIZES {
+            let mut window = at(outcome.clone(), size);
+            tell(&mut window, job());
+            if !is_open(&window) {
+                tab_to(&mut window, &TOGGLE);
+                press(&mut window, Key::Enter);
+            }
+            let kept = [
+                "Queued | Complete | Dec 19, 2026, 4:00:01 PM",
+                "Processing | Complete | Dec 19, 2026, 4:00:31 PM, took 29s | replica-1",
+            ];
+            let plain = |lost: &str| {
+                [
+                    format!("Uploaded | Complete{lost}"),
+                    kept[0].to_owned(),
+                    kept[1].to_owned(),
+                    format!("Batches committed | {stands}{lost}"),
+                    format!("Ingested | {stands}{lost}"),
+                ]
+            };
+            assert_eq!(stages(&window), plain(""), "more may come still");
+            pause(&mut window);
+            assert_eq!(stages(&window), plain(&format!(" | {LOST}")));
+            assert!(says(&window, LOST), "{size:?}");
+            support::apart(&window, "its stages");
+        }
+    }
+}

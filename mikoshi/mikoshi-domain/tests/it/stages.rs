@@ -9,7 +9,7 @@ use crate::support::{PDF, Service, pdf};
 use mikoshi_domain::events::{Events, Heard};
 use mikoshi_domain::items::IngestState;
 use mikoshi_domain::signals::{Flow, Signal};
-use mikoshi_domain::stages::{Progress, Stages, Standing, Step};
+use mikoshi_domain::stages::{Progress, Stage, Stages, Standing, Step};
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::ingest::{J1, J2, Told, told};
 use mikoshi_fixture::server::{end, open_events, resumable};
@@ -49,15 +49,58 @@ fn after_sent(events: Vec<String>) -> Stages {
     stages
 }
 
-/// How each stage stands, in a letter: pending, active, complete, or failed.
+/// The stages after `events`, without a service to send them, for a test of very many.
+fn taken(events: &[Told]) -> Stages {
+    let mut stages = Stages::default();
+    for told in events {
+        let reason = |it: &str| Some(it.to_owned());
+        let (job, step) = match *told {
+            Told::Created => (None, Step::Uploaded),
+            Told::Queued(job) => (Some(job), Step::Queued),
+            Told::Started(job, attempt) => {
+                let (attempt, replica) = (Some(attempt), reason("replica"));
+                (Some(job), Step::Started { attempt, replica })
+            }
+            Told::AttemptFailed(job, _, why) => (Some(job), Step::AttemptFailed(reason(why))),
+            Told::Completed(job) => (Some(job), Step::Completed),
+            Told::Failed(job, why) => (Some(job), Step::Failed(reason(why))),
+            Told::Batch(job, number) => (Some(job), Step::Committed(number.into())),
+            Told::Ingested(job) => (Some(job), Step::Ingested),
+            Told::Ended(job, outcome, why) => {
+                let outcome = IngestState::from(outcome.to_owned());
+                let reason = why.and_then(reason);
+                (job, Step::Ended { outcome, reason })
+            }
+            Told::Retried => (None, Step::Retried),
+        };
+        stages.take(Progress {
+            time: Some("2026-12-19T16:03:00Z".parse().unwrap()),
+            job: job.map(str::to_owned),
+            step,
+        });
+    }
+    stages
+}
+
+/// How each stage stands, in a letter: pending, active, complete, failed, or unknown.
 fn letters(stages: &Stages) -> String {
+    letters_of(&going(stages))
+}
+
+fn letters_of(stages: &[Stage; 5]) -> String {
     let letter = |standing| match standing {
         Standing::Pending => 'p',
         Standing::Active => 'a',
         Standing::Complete => 'c',
         Standing::Failed => 'f',
+        Standing::Unknown => 'u',
     };
-    stages.each().iter().map(|it| letter(it.standing)).collect()
+    stages.iter().map(|it| letter(it.standing)).collect()
+}
+
+/// The stages of an ingest that was read as one that goes on.
+fn going(stages: &Stages) -> [Stage; 5] {
+    stages.each(&IngestState::Running)
 }
 
 #[test]
@@ -268,35 +311,36 @@ fn a_step_of_no_job_is_not_taken_for_the_run_that_goes_on() {
 
 #[test]
 fn they_tell_the_attempt_its_machine_the_batches_and_why_it_failed() {
-    use Told::{AttemptFailed, Batch, Ended, Failed, Queued, Started};
+    use Told::{AttemptFailed, Batch, Created, Ended, Failed, Queued, Started};
     let mut events = vec![
+        Created,
         Queued(J1),
         Started(J1, 1),
         AttemptFailed(J1, 1, "lost"),
         Started(J1, 2),
     ];
-    let [.., processing, _, _] = after(&events).each();
+    let [.., processing, _, _] = going(&after(&events));
     assert_eq!(processing.attempt, Some(2));
     assert_eq!(processing.note.as_deref(), Some("replica-2"));
     assert_eq!(processing.reason.as_deref(), Some("lost"));
     assert!(processing.began.is_some() && processing.ended.is_none());
 
     events.extend([Batch(J1, 0), Batch(J1, 1), Batch(J1, 1)]);
-    let [.., batches, _] = after(&events).each();
+    let [.., batches, _] = going(&after(&events));
     assert_eq!(batches.note.as_deref(), Some("2 batches committed"));
 
     events.extend([
         Failed(J1, "out of tries"),
         Ended(Some(J1), "incomplete", None),
     ]);
-    let [.., processing, batches, ingested] = after(&events).each();
+    let [.., processing, batches, ingested] = going(&after(&events));
     assert_eq!(processing.reason.as_deref(), Some("out of tries"));
     assert_eq!(batches.standing, Standing::Complete);
     assert_eq!(
         ingested.reason.as_deref(),
         Some("The ingest ended incomplete.")
     );
-    let [.., nothing, _, _] = after(&[]).each();
+    let [.., nothing, _, _] = going(&after(&[]));
     assert_eq!(nothing.note.as_deref(), Some("No replica yet"));
 }
 
@@ -402,10 +446,133 @@ fn an_attempt_and_a_batch_with_an_odd_number_are_taken_as_the_signal_flow_takes_
         let retried: Vec<u32> = pressure.latest.iter().map(|it| it.attempt).collect();
         assert_eq!(retried, Vec::from_iter(attempt), "{odd}");
 
-        let stages = after_sent(sent).each();
+        let stages = going(&after_sent(sent));
         assert_eq!(stages[2].standing, Standing::Active, "{odd}");
         assert_eq!(stages[2].attempt, attempt);
         assert_eq!(stages[2].note.as_deref(), Some("replica-7"));
-        assert_eq!(stages[3].note.as_deref(), Some("1 batch committed"));
+        assert_eq!(
+            stages[3].note.as_deref(),
+            Some("At least 1 batch committed")
+        );
+    }
+}
+
+/// The kinds of event of one run, in their order, and all that can be left of them.
+fn subsets(run: &[Told]) -> impl Iterator<Item = Vec<Told>> + '_ {
+    (0..1_u32 << run.len()).map(|left| {
+        let kept = run.iter().enumerate();
+        let kept = kept.filter(|(at, _)| left & (1 << at) != 0);
+        kept.map(|(_, told)| *told).collect()
+    })
+}
+
+/// The service keeps its own events for a week, and Bunrei's for longer. The read says how it ended, and none of the events
+/// that are left says otherwise. What is missing is said to be, and not counted.
+#[test]
+fn whichever_events_are_left_of_an_ingest_that_is_over_no_stage_waits_or_goes_on() {
+    use Told::{
+        AttemptFailed, Batch, Completed, Created, Ended, Failed, Ingested, Queued, Started,
+    };
+    let begun = [
+        Created,
+        Queued(J1),
+        Started(J1, 1),
+        AttemptFailed(J1, 1, "lost"),
+    ];
+    let begun = [&begun[..], &[Started(J1, 2), Batch(J1, 1), Batch(J1, 2)]].concat();
+    let complete = [&begun[..], &[Completed(J1), Ingested(J1)]].concat();
+    let fails = |outcome| {
+        let ends = [
+            Failed(J1, "no model"),
+            Ended(Some(J1), outcome, Some("no model")),
+        ];
+        [&begun[..], &ends].concat()
+    };
+    let cases = [
+        (IngestState::Completed, complete.clone()),
+        (IngestState::Failed, fails("failed")),
+        (IngestState::Incomplete, fails("incomplete")),
+        (IngestState::Cancelled, fails("cancelled")),
+        // What is left is of a run before, which ended in another way.
+        (IngestState::Completed, fails("failed")),
+        (IngestState::Failed, complete),
+    ];
+    for (read, run) in &cases {
+        for left in subsets(run) {
+            let stages = taken(&left);
+            let each = stages.each(read);
+            let letters = letters_of(&each);
+            let what = format!("{read:?} after {left:?}: {letters}");
+            assert!(!letters.contains(['p', 'a']), "{what}");
+            if *read == IngestState::Completed {
+                assert_eq!(letters, "ccccc", "{what}");
+            }
+            let is_left = |it: fn(&Told) -> bool| left.iter().any(it);
+            let fails = is_left(|it| matches!(it, Failed(..) | Ended(..)));
+            assert!(
+                fails || !letters.contains('f'),
+                "nothing says which failed: {what}"
+            );
+            // Nothing is left out without a word.
+            let is_whole = is_left(|it| matches!(it, Created));
+            for stage in &each {
+                let is_silent = stage.ended.is_none() && stage.note.is_none();
+                let is_told = stage.began.is_some() || stage.attempt.is_some();
+                assert!(
+                    !is_silent || is_told || is_whole || stage.is_unkept,
+                    "{what}: {stage:?}"
+                );
+            }
+            let count = each[3].note.as_deref().unwrap_or_default();
+            assert!(
+                is_whole || !count.starts_with(['N', '1', '2']),
+                "{what}: {count}"
+            );
+            assert_ne!(each[2].note.as_deref(), Some("No replica yet"), "{what}");
+        }
+    }
+}
+
+/// Of one that goes on, the events are the ones that tell.
+#[test]
+fn whichever_events_are_left_of_an_ingest_that_runs_it_is_not_said_to_be_over() {
+    use Told::{Batch, Created, Queued, Retried, Started};
+    let first = [
+        Created,
+        Queued(J1),
+        Started(J1, 1),
+        Batch(J1, 1),
+        Batch(J1, 2),
+    ];
+    let again = [
+        Retried,
+        Queued(J2),
+        Started(J2, 1),
+        Batch(J2, 1),
+        Batch(J2, 2),
+    ];
+    for run in [first, again] {
+        for left in subsets(&run) {
+            let each = going(&taken(&left));
+            let letters = letters_of(&each);
+            let what = format!("{left:?}: {letters}");
+            assert!(
+                letters.ends_with('p') && !letters.contains(['f', 'u']),
+                "{what}"
+            );
+            let is_whole = matches!(left.first(), Some(Created | Retried));
+            let count = left.iter().filter(|it| matches!(it, Batch(..))).count();
+            let is_going = left.iter().any(|it| matches!(it, Started(..)));
+            let expected = match (count, is_whole) {
+                (0, false) if is_going => None,
+                (0, _) => Some("No batches committed"),
+                (1, true) => Some("1 batch committed"),
+                (_, true) => Some("2 batches committed"),
+                (1, false) => Some("At least 1 batch committed"),
+                (_, false) => Some("At least 2 batches committed"),
+            };
+            assert_eq!(each[3].note.as_deref(), expected, "{what}");
+            assert_eq!(each[3].is_unkept, expected.is_none(), "{what}");
+        }
     }
 }

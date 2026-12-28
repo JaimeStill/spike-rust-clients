@@ -20,6 +20,11 @@
 //! end that the [feed](crate::events::Events::feed) tells of, which starts at the end, and where it doesn't
 //! [agree](Stages::agree) with these events. What is left: where an ingest was
 //! retried and waits, the events of its first run say for a moment that it runs.
+//!
+//! The service keeps its own events for a week, and Bunrei's of the job for longer. So of an ingest that is over there may
+//! be nothing but its job's, or the last of its batches. How it ended is therefore the item's to say, and [`Stages::each`]
+//! takes that: no stage goes on or waits then, whatever is missing. Its own events come in order, so the first of a run
+//! are the first to go: while the item's making, or the retry, comes before the rest, all of the run is kept.
 
 use std::collections::BTreeSet;
 
@@ -147,6 +152,8 @@ fn step(sent: &Sent<'_>) -> serde_json::Result<Progress> {
 pub struct Stages {
     uploaded: Option<Moment>,
     job: Option<String>,
+    /// Whether the first of the service's own events of the run is kept, and so all of them.
+    is_whole: bool,
     run: Run,
     /// What Bunrei said of the job since a retry, while nobody knows whether that job goes on.
     held: Option<Run>,
@@ -192,6 +199,8 @@ pub struct Stage {
     pub attempt: Option<u32>,
     /// Why it failed, or why the attempt before did.
     pub reason: Option<String>,
+    /// Whether what the service told of it is no longer kept.
+    pub is_unkept: bool,
 }
 
 /// How a [`Stage`] stands.
@@ -205,6 +214,8 @@ pub enum Standing {
     Complete,
     /// It ended in a failure.
     Failed,
+    /// The ingest is over without being complete, and nothing that is kept says how far this came.
+    Unknown,
 }
 
 impl Stages {
@@ -212,7 +223,10 @@ impl Stages {
     pub fn take(&mut self, progress: Progress) {
         let Progress { time, job, step } = progress;
         match step {
-            Step::Uploaded => self.uploaded = Some(time),
+            Step::Uploaded => {
+                self.uploaded = Some(time);
+                self.is_whole |= self.run.committed.is_empty() && self.run.ended.is_none();
+            }
             Step::Retried => self.begin_again(),
             Step::Unknown => {}
             // It may end without a job: when it was refused, or its content went.
@@ -227,6 +241,7 @@ impl Stages {
     }
 
     fn begin_again(&mut self) {
+        self.is_whole = true;
         self.run = Run::default();
         self.held = Some(Run::default());
     }
@@ -299,15 +314,30 @@ impl Stages {
         }
     }
 
-    /// The five stages in their order.
-    pub fn each(&self) -> [Stage; 5] {
-        let run = &self.run;
+    /// The five stages in their order, of an ingest that was read as `read`. Where that says that it is over, no stage waits
+    /// or goes on, and one of which nothing is told is complete only where all of it is.
+    pub fn each(&self, read: &IngestState) -> [Stage; 5] {
+        let outcome = Some(read).filter(|it| it.is_ended());
+        let another = Run::default();
+        // A run that ended in another way was before the one that was read.
+        let is_its = outcome.is_none_or(|it| self.run.may_end(it));
+        let (run, is_whole) = if is_its {
+            (&self.run, self.is_whole)
+        } else {
+            (&another, false)
+        };
+        let untold = match outcome {
+            None => Standing::Pending,
+            Some(IngestState::Completed) => Standing::Complete,
+            Some(_) => Standing::Unknown,
+        };
         let has_begun = run.attempt.is_some() || run.worked.is_some() || run.ended.is_some();
-        let passed = |at: Option<Moment>, is_passed: bool| {
-            if at.is_some() || is_passed {
+        let is_queued = run.queued.is_some() || has_begun;
+        let passed = |is_passed: bool| {
+            if is_passed {
                 Standing::Complete
             } else {
-                Standing::Pending
+                untold
             }
         };
         let plain = |name, standing, ended: Option<Moment>| Stage {
@@ -318,8 +348,14 @@ impl Stages {
             note: None,
             attempt: None,
             reason: None,
+            is_unkept: !is_whole && ended.is_none() && standing != Standing::Pending,
         };
-        let is_queued = run.queued.is_some() || has_begun;
+        let is_there = self.uploaded.is_some() || is_queued || outcome.is_some();
+        let uploaded = if is_there {
+            Standing::Complete
+        } else {
+            Standing::Pending
+        };
         let over = run.ended.as_ref();
         let (end, reason) = match over {
             Some((at, IngestState::Completed, _)) => (Some((*at, Standing::Complete)), None),
@@ -330,30 +366,39 @@ impl Stages {
             }
             None => (None, None),
         };
-        let batches = match run.committed.len() {
-            0 => "No batches committed".to_owned(),
-            1 => "1 batch committed".to_owned(),
-            count => format!("{count} batches committed"),
-        };
         let committing = match (over, run.first_start) {
             (Some(_), _) => Standing::Complete,
-            (None, Some(_)) => Standing::Active,
-            (None, None) => Standing::Pending,
+            (None, Some(_)) if outcome.is_none() => Standing::Active,
+            _ => untold,
+        };
+        let count = run.committed.len();
+        let is_uncounted = count == 0 && !is_whole && committing != Standing::Pending;
+        let batches = match count {
+            0 => "No batches committed".to_owned(),
+            1 if is_whole => "1 batch committed".to_owned(),
+            1 => "At least 1 batch committed".to_owned(),
+            _ if is_whole => format!("{count} batches committed"),
+            _ => format!("At least {count} batches committed"),
         };
         [
-            plain("Uploaded", passed(self.uploaded, is_queued), self.uploaded),
-            plain("Queued", passed(run.queued, has_begun), run.queued),
-            run.processing(end, reason.as_ref()),
             Stage {
-                note: Some(batches),
+                // It comes before a retry too.
+                is_unkept: is_there && self.uploaded.is_none(),
+                ..plain("Uploaded", uploaded, self.uploaded)
+            },
+            plain("Queued", passed(is_queued), run.queued),
+            run.processing(end, reason.as_ref(), (untold, is_whole)),
+            Stage {
+                note: Some(batches).filter(|_| !is_uncounted),
                 began: run.first_start.flatten(),
+                is_unkept: is_uncounted,
                 ..plain("Batches committed", committing, over.map(|(at, ..)| *at))
             },
             Stage {
                 reason,
                 ..plain(
                     "Ingested",
-                    end.map_or(Standing::Pending, |(_, standing)| standing),
+                    end.map_or(untold, |(_, standing)| standing),
                     end.map(|(at, _)| at),
                 )
             },
@@ -398,28 +443,46 @@ impl Run {
         self.ended.get_or_insert((time, outcome, reason));
     }
 
-    /// The job's work, whose own end comes before the ingest's, unless that isn't kept any more.
-    fn processing(&self, end: Option<(Moment, Standing)>, reason: Option<&String>) -> Stage {
+    /// Whether this may be a run that ended so, as far as it is told.
+    fn may_end(&self, outcome: &IngestState) -> bool {
+        let has_failed = matches!(self.worked, Some((_, Err(_))));
+        match &self.ended {
+            Some((_, own, _)) => own == outcome,
+            None => !has_failed || *outcome != IngestState::Completed,
+        }
+    }
+
+    /// The job's work, whose own end comes before the ingest's, unless that isn't kept any more. It stands as `untold` where
+    /// nothing tells of its end.
+    fn processing(
+        &self,
+        end: Option<(Moment, Standing)>,
+        reason: Option<&String>,
+        (untold, is_whole): (Standing, bool),
+    ) -> Stage {
+        let is_told = self.attempt.is_some() || self.worked.is_some();
         let (standing, ended, reason) = match (&self.worked, end) {
             (Some((at, Ok(()))), _) => (Standing::Complete, *at, None),
             (Some((at, Err(reason))), _) => (Standing::Failed, *at, Some(reason.clone())),
             (None, Some((_, Standing::Complete))) => (Standing::Complete, None, None),
             (None, Some((at, standing))) => (standing, at, reason.cloned()),
-            (None, None) if self.attempt.is_some() => {
+            (None, None) if untold == Standing::Pending && self.attempt.is_some() => {
                 (Standing::Active, None, self.failed_before.clone())
             }
-            (None, None) => (Standing::Pending, None, None),
+            (None, None) => (untold, None, None),
         };
         let attempt = self.attempt.as_ref();
         let replica = attempt.and_then(|attempt| attempt.replica.clone());
+        let is_awaited = matches!(standing, Standing::Pending | Standing::Active);
         Stage {
             name: "Processing",
             standing,
             began: attempt.and_then(|attempt| attempt.started),
             ended,
-            note: Some(replica.unwrap_or_else(|| "No replica yet".to_owned())),
+            note: replica.or_else(|| is_awaited.then(|| "No replica yet".to_owned())),
             attempt: attempt.and_then(|attempt| attempt.number),
             reason,
+            is_unkept: !is_told && !is_whole && standing != Standing::Pending,
         }
     }
 }

@@ -222,9 +222,9 @@ pub struct StagesView {
     pub(crate) live: Live,
     /// Whether an end or a retry was told since the item was last held against them.
     pub(crate) is_told: bool,
-    /// Whether they told that it runs since it was last read as one that waits. What becomes of that the next read says, so
-    /// it doesn't seem to wait again meanwhile.
-    pub(crate) runs: bool,
+    /// How they told that it goes on since it was last read: that it runs, of one that waited, or was retried, of one that was
+    /// over. What becomes of that the next read says, so it doesn't seem to wait, or to be over, again meanwhile.
+    pub(crate) news: Option<IngestState>,
     pub(crate) history: History,
 }
 
@@ -253,15 +253,18 @@ impl StagesView {
 
     /// How the ingest goes that was read as `read`.
     pub(crate) fn ingest(&self, read: &IngestState) -> IngestState {
-        match read {
-            IngestState::Pending if self.runs => IngestState::Running,
-            _ => self.stages.lifted(read),
-        }
+        self.stages.lifted(self.news.as_ref().unwrap_or(read))
     }
 
-    /// Holds on to it where they tell that it runs.
-    pub(crate) fn note_run(&mut self, read: &IngestState) {
-        self.runs |= *read == IngestState::Pending && self.ingest(read) == IngestState::Running;
+    /// Holds on to it where they tell that it goes on. That it `is_retried` is news only once what happened before is told.
+    pub(crate) fn note_news(&mut self, read: &IngestState, is_retried: bool) {
+        if is_retried && read.is_ended() && self.knows_history() {
+            self.news = Some(IngestState::Pending);
+        }
+        let is_waiting = *self.news.as_ref().unwrap_or(read) == IngestState::Pending;
+        if is_waiting && self.ingest(read) == IngestState::Running {
+            self.news = Some(IngestState::Running);
+        }
     }
 
     /// The stages, as far as they were told.
@@ -431,8 +434,9 @@ impl ItemView {
     /// keeps its events for a week only, and five stages that wait would be a lie.
     pub fn steps(&self) -> Option<[Stage; 5]> {
         let told = &self.stages.as_ref()?.stages;
-        let is_untold = *told == Stages::default() && self.ingest()?.is_ended();
-        (!is_untold).then(|| told.each())
+        let ingest = self.ingest()?;
+        let is_untold = *told == Stages::default() && ingest.is_ended();
+        (!is_untold).then(|| told.each(&ingest))
     }
 
     /// The state of its ingest, as the events or the item tell it.

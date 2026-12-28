@@ -29,7 +29,7 @@ impl State {
                 view.names.again();
             }
             if let (Ok(_), Some(stages)) = (&detail, &mut view.stages) {
-                stages.runs = false;
+                stages.news = None;
             }
             view.detail.settle_again(detail);
             let item = view.detail.shown().map(|detail| &detail.item);

@@ -21,6 +21,8 @@ pub(super) const STAGES: &str = "Stages";
 /// What is said of an ingest that is over and of which no event came.
 const UNKEPT: &str =
     "Nothing is known of its stages: the service keeps what happened for a week only.";
+/// What is said of a stage of which that is so, while others are told of.
+const PART_UNKEPT: &str = "Details are no longer kept";
 const READING: &str = "Reading the stages\u{2026}";
 /// What is said while the stream of them is opened again.
 const REAWAITED: &str = "Reconnecting\u{2026}";
@@ -34,6 +36,7 @@ fn standing(stage: &Stage) -> &'static str {
         Standing::Active => "In progress",
         Standing::Complete => "Complete",
         Standing::Failed => "Failed",
+        Standing::Unknown => "Not known",
     }
 }
 
@@ -45,7 +48,8 @@ fn again(stage: &Stage) -> Option<u32> {
 /// The mark of the stage in this place.
 fn mark(at: usize, stage: &Stage) -> StepMark {
     match stage.standing {
-        Standing::Pending => StepMark::Waiting(at + 1),
+        // The marks have none for what isn't known: its number claims no more than the words beside it.
+        Standing::Pending | Standing::Unknown => StepMark::Waiting(at + 1),
         Standing::Active => StepMark::Active,
         Standing::Complete => StepMark::Done,
         Standing::Failed => StepMark::Failed,
@@ -76,6 +80,12 @@ impl<F: Feed> Screen<F> {
         Some(at(ended) + &took.unwrap_or_default())
     }
 
+    /// Whether what is missing of the stages is no longer kept, rather than still to come.
+    fn has_all_that_is_kept(&self) -> bool {
+        let stages = self.item().and_then(|it| it.stages());
+        stages.is_some_and(|it| it.knows_history() && *it.live() == Live::Connected)
+    }
+
     /// What is said of a stage, in order.
     fn parts_of(&self, stage: &Stage) -> Vec<(StagePart, String)> {
         // One that goes on failed before.
@@ -83,6 +93,8 @@ impl<F: Feed> Screen<F> {
             Standing::Active => format!("The attempt before failed: {why}"),
             _ => why.clone(),
         });
+        let is_unkept = stage.is_unkept && self.has_all_that_is_kept();
+        let note = stage.note.clone();
         let parts = [
             (StagePart::Name, Some(stage.name.to_owned())),
             (StagePart::Standing, Some(standing(stage).to_owned())),
@@ -91,7 +103,10 @@ impl<F: Feed> Screen<F> {
                 StagePart::Attempt,
                 again(stage).map(|attempt| format!("Attempt {attempt}")),
             ),
-            (StagePart::Note, stage.note.clone()),
+            (
+                StagePart::Note,
+                note.or_else(|| is_unkept.then(|| PART_UNKEPT.to_owned())),
+            ),
             (StagePart::Reason, reason),
         ];
         let parts = parts.into_iter();

@@ -485,6 +485,8 @@ fn a_retry_that_is_answered_late_keeps_what_its_run_did_meanwhile() {
     let mut state = world.open(&of_item(FAILED));
     let listen = stages(&state).unwrap();
     hear(&mut state, &listen, ingest());
+    let quiet = pauses(&state).remove(0);
+    state.answer(&quiet, Answer::Paused);
     let retry = Command::Change(Change::RetryIngest(item(FAILED)));
     run(&mut state, [retry]);
     let job = |step| {
@@ -916,4 +918,75 @@ fn a_page_that_failed_is_tried_again_by_itself_once_and_then_where_a_person_asks
         None,
         "it is damaged however often it is tried"
     );
+}
+
+/// An event of the job that ingests it.
+fn of_job(step: Step) -> Heard {
+    Heard::Stage(Told::Event(Ok(Progress {
+        time: None,
+        job: Some("job-1".to_owned()),
+        step,
+    })))
+}
+
+/// The service keeps what Bunrei tells of a job for longer than its own events, so after a week that is all there is.
+#[test]
+fn an_ingest_that_is_over_has_no_stage_that_goes_on_where_only_its_job_is_told_of() {
+    let world = World::new();
+    let mut state = world.open(&of_item(PLAIN));
+    assert_eq!(shown(&state).ingest(), Some(IngestState::Completed));
+    let listen = stages(&state).unwrap();
+    let started = Step::Started {
+        attempt: Some(1),
+        replica: None,
+    };
+    let job = [Step::Queued, started, Step::Completed].map(of_job);
+    hear(
+        &mut state,
+        &listen,
+        [Heard::Stage(Told::Connected { missed: true })],
+    );
+    hear(&mut state, &listen, job);
+    let stands = shown(&state).steps().unwrap().map(|it| it.standing);
+    assert_eq!(stands, [Standing::Complete; 5]);
+}
+
+/// Another person has it start again after it was read. That read is older, so nothing says that it is over still. A read of
+/// its end that comes before the events do counts, though they tell of the retry last.
+#[test]
+fn an_ingest_that_another_person_retried_goes_on_whatever_an_older_read_said() {
+    for (heard, now) in [
+        (vec![], IngestState::Pending),
+        (vec![Step::Queued], IngestState::Pending),
+        (
+            vec![
+                Step::Queued,
+                Step::Started {
+                    attempt: Some(1),
+                    replica: None,
+                },
+            ],
+            IngestState::Running,
+        ),
+    ] {
+        let world = World::new();
+        let mut state = world.open(&of_item(FAILED));
+        let listen = stages(&state).unwrap();
+        hear(&mut state, &listen, ingest());
+        let quiet = pauses(&state).remove(0);
+        state.answer(&quiet, Answer::Paused);
+        hear(&mut state, &listen, [step(Step::Retried)]);
+        hear(&mut state, &listen, heard.into_iter().map(of_job));
+        assert_eq!(shown(&state).ingest(), Some(now.clone()));
+        let retry = Command::Change(Change::RetryIngest(item(FAILED)));
+        assert_eq!(state.check(&retry), Err(Refusal::NotRetryable));
+        let last = shown(&state).steps().unwrap()[4].standing;
+        assert_eq!(last, Standing::Pending, "{now:?}");
+
+        state.settle_with(|it| world.answer(it));
+        assert_eq!(shown(&state).ingest(), Some(IngestState::Failed));
+        let each = shown(&state).steps().unwrap().map(|it| it.standing);
+        let goes_on = |it| matches!(it, Standing::Pending | Standing::Active);
+        assert!(!each.into_iter().any(goes_on), "{each:?}");
+    }
 }

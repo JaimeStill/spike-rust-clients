@@ -19,7 +19,8 @@
 //! `agent-unread`, `agent-lost` and `agent-nobody`), or the answers to save (`answers`, `saving-answer`, `saved-answers`, `six-saved`,
 //! `refused-answer` and `lost-answer`), or an analysis by where it came from (`analysis`, `extraction`, `bound`, `gone-origin` and
 //! `unread-origin`), or the stages of a file's ingest (`untold`, `queued`, `processing`, `committing`, `attempt-2`, `worked`,
-//! `failed-ingest`, `cancelled`, `completed`, `retried-same`, `retried-other`, `retried-new`, `lost-stages` and `unkept`), or the signal
+//! `failed-ingest`, `cancelled`, `completed`, `retried-same`, `retried-other`, `retried-new`, `lost-stages`, `unkept`,
+//! `half-kept` and `half-kept-failed`), or the signal
 //! flow (`signals`, `signals-over`, `signals-retried`, `signals-cancelled`, `signals-connecting`, `signals-quiet`, `signals-lost`, `signals-ended`,
 //! `signals-many`) and its events (`events` and `no-events`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
 //! and `most-files`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
@@ -265,6 +266,8 @@ fn options() -> Result<Options, String> {
         "retried-new" => options.open = Open::Item(Held::Ingest(Ingest::RetriedNew)),
         "lost-stages" => options.open = Open::Item(Held::Ingest(Ingest::Lost)),
         "unkept" => options.open = Open::Item(Held::Ingest(Ingest::Unkept)),
+        "half-kept" => options.open = Open::Item(Held::Ingest(Ingest::HalfKept)),
+        "half-kept-failed" => options.open = Open::Item(Held::Ingest(Ingest::HalfKeptFailed)),
         "signals" => options.open = Open::Signals(Relay::Busy),
         "signals-over" => options.open = Open::Signals(Relay::Over),
         "signals-retried" => options.open = Open::Signals(Relay::Retried),
