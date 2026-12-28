@@ -10,6 +10,7 @@
 //! condition with a delete of a chat, and refuses it only while an answer is under way there.
 
 use mikoshi_domain::chat::answer::Ending;
+use mikoshi_domain::contexts::Context;
 use mikoshi_domain::events::{Happening, Put};
 use mikoshi_domain::id::{ContextId, SessionId};
 use mikoshi_fixture::chat::{answered, asked, numbered, pending, turn};
@@ -20,6 +21,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::removal::Removal;
 use mikoshi_state::request::{Answer, Expected, Heard, Listen, Request, Trouble, Wait};
 use mikoshi_state::state::State;
+use mikoshi_state::tree::TreeId;
 
 use crate::support::chat::{
     chat_path, ended, happened, hear, here, message, plain, posts, quiet, say, the_events, waiting,
@@ -1129,6 +1131,70 @@ fn the_dialog_says_where_the_chat_is_as_its_context_is_moved() {
     assert_eq!(news, Some("It was in share/psyops until just now."));
 }
 
+/// The list can be older than the tree: it is still being read again. Once the tree lets go of the row, as where it
+/// isn't on the pages that are read again, what the dialog has already said is newer than what the list says.
+#[test]
+fn the_dialog_never_goes_back_to_an_older_name_of_the_chat_s_context() {
+    let world = world();
+    let mut state = world.open(&at(PSYOPS));
+    for command in [
+        Command::Open(Location::read(&at(TOUR))),
+        SHOW,
+        Command::Begin(Task::DeleteChat(on(), quiet())),
+    ] {
+        world.run(&mut state, command);
+    }
+    let events = the_events(&state);
+    let renamed = Happening::ContextPut {
+        context: on(),
+        parent: Some(context(SHARE)),
+        how: Put::Renamed,
+    };
+    let contexts = &world.store.contexts;
+    contexts.rename(&on().to_string(), "tapes").unwrap();
+    for lets_go in [false, true] {
+        hear(&mut state, &events, [happened(renamed.clone())]);
+        state.settle_with(|request| match request {
+            Request::Conversations(_) | Request::Pause(_) => None,
+            Request::Children(..) => {
+                let mut answer = world.answer(request);
+                if let (true, Some(Answer::Children(Ok(page)))) = (lets_go, &mut answer) {
+                    let is_it = |it: &Context| it.id() == on();
+                    page.items.retain(|it| !it.as_ref().is_ok_and(is_it));
+                }
+                answer
+            }
+            request => world.answer(request),
+        });
+        let is_known = state.tree(TreeId::Side).unwrap().names(on()).is_some();
+        assert_eq!(is_known, !lets_go);
+        let said = state.removal().unwrap().to_string();
+        assert!(said.contains("It is in share/tapes,"), "{lets_go}: {said}");
+    }
+}
+
+/// What hides or turns the text after it is marked in the dialog, as it is in the lists.
+#[test]
+fn the_dialog_marks_what_hides_in_the_name_of_the_chat_s_context() {
+    let world = world();
+    let contexts = &world.store.contexts;
+    contexts.rename(&on().to_string(), "a\u{202e}b").unwrap();
+    // By the list alone, and by the tree.
+    for path in [at(TOUR), at(PSYOPS)] {
+        let mut state = world.open(&path);
+        world.run(&mut state, SHOW);
+        let listed = state.chat_listed(quiet()).unwrap().place;
+        let begin = Command::Begin(Task::DeleteChat(on(), quiet()));
+        world.run(&mut state, begin);
+        let said = state.removal().unwrap().to_string();
+        assert!(!said.contains('\u{202e}'), "{path}: {said:?}");
+        assert!(
+            said.contains(&format!("It is in {listed},")),
+            "{path}: {said:?}"
+        );
+    }
+}
+
 /// What is written in it is kept, which is said before and not only after.
 #[test]
 fn the_dialog_says_that_what_was_written_there_is_kept() {
@@ -1136,7 +1202,8 @@ fn the_dialog_says_that_what_was_written_there_is_kept() {
     let kept = "What you wrote in it and haven't sent is kept.";
     let mut state = world.open(&chat_path(quiet()));
     let begin = Command::Begin(Task::DeleteChat(on(), quiet()));
-    for (text, is_said) in [("", false), (WROTE, true), ("", false)] {
+    // Blanks alone can't be sent, so they aren't kept.
+    for (text, is_said) in [("", false), (WROTE, true), (" \n ", false)] {
         let write = Command::Write(Field::Message, text.to_owned());
         for command in [write, begin.clone()] {
             world.run(&mut state, command);
