@@ -53,7 +53,11 @@ impl State {
     /// Whether the context that shows is known to be gone while the view stays for its words, so that they can go nowhere
     /// from here.
     pub fn is_cut_off(&self) -> bool {
-        self.here().is_some() && self.path.error().is_some_and(Error::is_gone)
+        // The path is of the context that is selected, and a chat beside the view can be of another.
+        let is_there = self
+            .here()
+            .is_some_and(|(address, _)| address.context() == self.selected);
+        is_there && self.path.error().is_some_and(Error::is_gone)
     }
 
     /// Where what a person writes in the view goes, where they can: the one place that says which views those are.

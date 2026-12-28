@@ -343,7 +343,9 @@ impl Command {
             Self::TryPage(page) => node_id(&(kind, page)),
             Self::Recording(playing) => node_id(&(kind, std::mem::discriminant(playing))),
             // The stages open by themselves too.
-            Self::SetWide(way) | Self::SetBeside(way) | Self::ShowStages(way) => node_id(&(kind, way)),
+            Self::SetWide(way) | Self::SetBeside(way) | Self::ShowStages(way) => {
+                node_id(&(kind, way))
+            }
             Self::Expand(tree, context)
             | Self::Collapse(tree, context)
             | Self::ReadMore(tree, context) => node_id(&(kind, tree, context)),

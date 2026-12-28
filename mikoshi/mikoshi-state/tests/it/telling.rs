@@ -214,6 +214,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::GoToMissing
             | Command::Settings(_)
             | Command::SetWide(_)
+            | Command::SetBeside(_)
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Expand(..)

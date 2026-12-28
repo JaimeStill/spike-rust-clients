@@ -3,6 +3,7 @@
 mod agents;
 mod answers;
 mod app;
+mod beside;
 mod chat;
 mod content;
 mod copying;
