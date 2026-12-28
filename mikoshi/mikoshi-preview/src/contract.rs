@@ -119,7 +119,8 @@ impl State {
 
 /// Makes four tests of each state: its page's rules, once in the suite and on egui among the stress tests, and what is
 /// drawn on each backend. `$used` and `$told` say what has to have been found, so that a state that shows nothing
-/// doesn't pass. In each some act has to have been followed until the window rested.
+/// doesn't pass. In each some act has to have been followed until the window rested, and some letter compared
+/// with the arrow that it stands for.
 macro_rules! each_state {
     ($($name:ident: $state:expr, $used:expr, $told:expr;)*) => {
         mod page {
@@ -128,7 +129,7 @@ macro_rules! each_state {
             fn $name() {
                 let is_enough: fn(Used) -> bool = $used;
                 let used = $state.page::<Headless>();
-                assert!(is_enough(used) && used.rested > 0, "{used:?}");
+                assert!(is_enough(used) && used.rested > 0 && used.steered > 0, "{used:?}");
             })*
             mod stress {
                 use super::*;
@@ -136,7 +137,7 @@ macro_rules! each_state {
                 fn $name() {
                     let is_enough: fn(Used) -> bool = $used;
                     let used = $state.page::<native_egui::testing::Contract<Client>>();
-                    assert!(is_enough(used) && used.rested > 0, "{used:?}");
+                    assert!(is_enough(used) && used.rested > 0 && used.steered > 0, "{used:?}");
                 })*
             }
         }

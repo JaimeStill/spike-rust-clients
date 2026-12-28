@@ -17,7 +17,7 @@ use mikoshi_state::settings::TextSize;
 use native_contract::{Driver, Mark};
 use native_core::error::Error as ServiceError;
 use native_interface::aria::Action;
-use native_interface::{Key, node_id};
+use native_interface::{Key, Modifiers, node_id};
 use native_surface::{Point, Rect, Wheel};
 use std::time::Duration;
 
@@ -540,6 +540,27 @@ fn a_press_on_an_event_is_that_event_s_while_others_come() {
     window.button(at, false, false);
     rest(&mut window);
     assert!(!about(&window, 40).ends_with(", data hidden"));
+}
+
+/// Who holds J down goes on by one event at a time from where they are, whatever comes meanwhile.
+#[test]
+fn a_letter_held_down_goes_on_from_the_same_event_while_others_come() {
+    let mut window = read(SIZES[0], &numbered(40, 0));
+    open_events(&mut window);
+    support::tab_until(&mut window, |id| matches!(id, Id::Event(_)));
+    press(&mut window, Key::Home);
+    for (letter, numbers) in [
+        ('j', (2..=30).collect::<Vec<u64>>()),
+        ('k', (1..30).rev().collect()),
+    ] {
+        for number in numbers {
+            window.key(Key::Char(letter), Modifiers::NONE, true);
+            tell(&mut window, &numbered(3, 100));
+            assert_eq!(window.app().focus(), Some(&Id::Event(number)), "{letter}");
+        }
+        window.key(Key::Char(letter), Modifiers::NONE, false);
+        rest(&mut window);
+    }
 }
 
 /// The dialog holds the data of what is open, laid out once.

@@ -13,7 +13,7 @@ use super::{Command, DIALOG, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::Field;
 use mikoshi_state::dialog::Dialog;
-use mikoshi_state::focus::{BINDINGS, CitedPlace, Focus, InDialog};
+use mikoshi_state::focus::{CitedPlace, Focus, InDialog};
 use native_components::{
     Body, Scrolled, Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button,
     glyph_button_size, link, link_size, preview, preview_height, progress, ring,
@@ -581,7 +581,7 @@ impl<F: Feed> Screen<F> {
 
     /// The keys of the page as a table, laid out as narrow as they are.
     fn keys(&self, ui: &mut Ui<'_, Id>) -> (Table, TableLaid) {
-        let table = table(&BINDINGS, self.feed.state().settings().has_shortcuts);
+        let table = table(self.feed.state().settings().has_shortcuts);
         let laid = table.lay(ui, &self.theme, 0.0, f32::INFINITY);
         (table, laid)
     }

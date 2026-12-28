@@ -2,10 +2,10 @@
 
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_state::focus::{BINDINGS, Binding, KeyName};
+use mikoshi_state::focus::{BINDINGS, KeyName};
 use native_components::{Cap, Cell, Table};
-use native_interface::Control;
 use native_interface::aria::Role;
+use native_interface::{Control, STEERS};
 use native_view::Page;
 
 /// What a person who uses a screen reader does to press these keys, as the web client says it.
@@ -16,19 +16,33 @@ const HEAD: [&str; 2] = ["Keys", "Action"];
 /// What stands after a key that the settings turn off.
 const OFF: &str = "off";
 
-/// The table of these keys, each with the word that says so where the settings turn it off.
-pub(super) fn table(bindings: &[Binding], has_shortcuts: bool) -> Table {
-    let row = |binding: &Binding| {
-        let caps = binding.keys().map(|key| Cap {
+/// What the letters that stand for arrows do.
+const STEER: &str = "Left, down, up, right";
+
+/// The keys that the help lists, each act's in one row, and what they do: those of the page, and then the letters that stand for
+/// arrows.
+fn rows() -> impl Iterator<Item = (Vec<KeyName>, &'static str)> {
+    let own = BINDINGS.iter();
+    let own = own.map(|it| (it.keys().collect(), it.does.name()));
+    let letters = STEERS.map(|(letter, _)| KeyName {
+        name: letter.to_uppercase().to_string(),
+        is_character: true,
+    });
+    own.chain([(letters.into(), STEER)])
+}
+
+/// The table of the keys, each with the word that says so where the settings turn it off.
+pub(super) fn table(has_shortcuts: bool) -> Table {
+    let row = |(keys, does): (Vec<KeyName>, &str)| {
+        let caps = keys.into_iter().map(|key| Cap {
             off: is_off(&key, has_shortcuts).then(|| OFF.to_owned()),
             name: key.name,
         });
-        let does = Cell::Words(binding.does.name().to_owned());
-        vec![Cell::Keys(caps.collect()), does]
+        vec![Cell::Keys(caps.collect()), Cell::Words(does.to_owned())]
     };
     Table {
         head: HEAD.map(str::to_owned).into(),
-        rows: bindings.iter().map(row).collect(),
+        rows: rows().map(row).collect(),
         is_striped: false,
     }
 }
@@ -53,13 +67,15 @@ impl<F: Feed> Screen<F> {
             page.close();
         };
         row(page, 0, Role::ColumnHeader, HEAD);
-        for (index, binding) in BINDINGS.iter().enumerate() {
-            let keys = binding.keys().map(|key| match is_off(&key, has_shortcuts) {
-                true => format!("{}, {OFF}", key.name),
-                false => key.name,
-            });
+        for (index, (keys, does)) in rows().enumerate() {
+            let keys = keys
+                .into_iter()
+                .map(|key| match is_off(&key, has_shortcuts) {
+                    true => format!("{}, {OFF}", key.name),
+                    false => key.name,
+                });
             let keys: Vec<_> = keys.collect();
-            let said = [&*keys.join(" or "), binding.does.name()];
+            let said = [&*keys.join(" or "), does];
             row(page, index + 1, Role::Cell, said);
         }
         page.close();
