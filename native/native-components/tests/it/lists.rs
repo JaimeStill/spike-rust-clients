@@ -2,7 +2,7 @@
 //! ends, and that its rows stand as they were after a command.
 
 use crate::reading::usual;
-use native_components::{Entries, Entry, EntryList, Marked, Theme};
+use native_components::{Asks, Entries, EntryList, Row, Theme};
 use native_contract::{Driver, WIDTH, Watched, keep_page};
 use native_frame::App;
 use native_interface::aria::Role;
@@ -94,14 +94,14 @@ struct Counted {
 /// The name of the region, which no row has.
 const AROUND: usize = 9;
 
-/// The rows as they are now: how often one was pressed, in which color, their version, and which stops
+/// The rows as they are now: how often one was pressed, their version, and which stops
 /// something.
-struct Now(usize, native_surface::Color, u64, Option<usize>);
+struct Now(usize, u64, Option<usize>);
 
 impl Counted {
     fn now(&self) -> Now {
         let version = if self.is_counted { self.pressed } else { 0 };
-        Now(self.pressed, self.theme.ink, version as u64, self.stop)
+        Now(self.pressed, version as u64, self.stop)
     }
 }
 
@@ -117,12 +117,12 @@ impl Many<usize, ()> for Now {
     }
     fn control(&self, index: usize) -> Control<()> {
         Control {
-            is_stop: self.3 == Some(index),
+            is_stop: self.2 == Some(index),
             ..Control::button(format!("Row {index}"), ())
         }
     }
     fn version(&self) -> u64 {
-        self.2
+        self.1
     }
     fn stop(&self) -> Option<usize> {
         None
@@ -130,11 +130,10 @@ impl Many<usize, ()> for Now {
 }
 
 impl Entries<usize, ()> for Now {
-    fn entry(&self, index: usize) -> Result<Entry, String> {
-        Ok(Entry {
-            name: Marked::new(format!("Row {index}"), Vec::new()),
-            status: (format!("{} pressed", self.0), self.1),
-            parts: Vec::new(),
+    fn entry(&self, index: usize) -> Result<Row, String> {
+        Ok(Row {
+            mark: Some((format!("{} pressed", self.0), Asks::Nothing)),
+            ..Row::new(format!("Row {index}"))
         })
     }
 }
@@ -159,7 +158,7 @@ impl App for Counted {
         let window = ui.window();
         ui.place(&AROUND, window);
         let now = self.now();
-        self.list.show(ui, &self.theme, window, &now);
+        self.list.show(ui, &self.theme, (window, 0.0), &now);
     }
 }
 

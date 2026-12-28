@@ -700,6 +700,18 @@ fn each_upload_says_how_it_stands_and_what_can_be_done_with_it() {
     let why = gone().to_string();
     assert_eq!(said(failed), format!("failed.pdf: Not uploaded. {why}"));
     assert_eq!(said(there), "there.pdf: Already in this context");
+    // What went wrong is told by its name, and what goes as it should has no mark.
+    let own = |id| support::whole(&window, &Id::Region(Region::Upload(id)));
+    let marked = |words| support::painted(&window, words).map(|it| it.center());
+    assert!(own(failed).contains(marked("Failed").unwrap()));
+    assert_eq!(marked("Uploaded"), None);
+    for row in [
+        Id::Region(Region::Upload(half)),
+        Id::Region(Region::Upload(failed)),
+        Id::Dialog(InDialog::Uploaded(there)),
+    ] {
+        assert_eq!(support::icons_in(&window, &row), 0);
+    }
     let tally = support::words(&window, Region::Tally);
     assert_eq!(tally.as_deref(), Some("1 under way, 1 failed, 1 done"));
     for words in ["1\u{a0}MB of 4\u{a0}MB", &why, "Already in this context"] {

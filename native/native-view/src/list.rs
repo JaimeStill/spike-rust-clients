@@ -1318,6 +1318,11 @@ pub trait Painter<I> {
     fn inset(&self) -> f32 {
         0.0
     }
+    /// Whether a row goes to the edge of the list where no scroll bar shows, over the room that is kept for one. It is laid out
+    /// beside that all the same, so that nothing in it moves as the bar comes.
+    fn is_whole(&self) -> bool {
+        false
+    }
 }
 
 impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
@@ -1420,11 +1425,18 @@ impl<K: Clone + PartialEq + Hash, C, T> Rows<K> for Controls<'_, K, C, T> {
         ui.focus().cloned()
     }
 
+    /// What lies behind a row may go on under the scroll bar, to the edge of the list. Its place ends before that.
+    fn area(&self, _: Rect, whole: Rect, _: bool) -> Rect {
+        whole
+    }
+
     fn paint(&mut self, ui: &mut Ui<'_, K>, area: Rect) {
         let inset = self.painter.inset();
+        let is_whole = self.painter.is_whole() && !self.list.has_bar();
+        let width = if is_whole { area.width() } else { self.width };
         let place = |index: usize| {
             let at = Point::new(area.left + inset, self.list.top(index));
-            Rect::sized(at, self.width - 2.0 * inset, self.list.rows[index].height)
+            Rect::sized(at, width - 2.0 * inset, self.list.rows[index].height)
         };
         // The one with the keyboard is painted over the others, since its ring reaches out of its place.
         let mut marked = None;

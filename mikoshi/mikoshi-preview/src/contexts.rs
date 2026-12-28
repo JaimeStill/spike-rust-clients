@@ -5,12 +5,14 @@ use crate::keeping::Keeping;
 use crate::rules::{Kept, Ruling};
 use crate::search::Went;
 use crate::session::{self, Talk};
+use mikoshi_domain::chat::Session;
 use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, NewContext, Path};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::ContextId;
+use mikoshi_domain::id::{ContextId, SessionId};
 use mikoshi_domain::items::IngestState;
 use mikoshi_fixture::answers::item;
+use mikoshi_fixture::chat::{numbered, session as listed};
 use mikoshi_state::command::Change;
 use mikoshi_state::request::{Answer, Covered, Outcome, Request, Trouble};
 use native_core::error::Error as ServiceError;
@@ -78,7 +80,21 @@ const FAILS: u64 = 5;
 /// The number of the first one that is made here.
 const MADE: u64 = 900_000;
 
-/// A page of a list of twice as many items: more than a phone shows, and for a bench as many as a page has at the most.
+/// What the items are: the name of each, how it ends, and its media type.
+const KINDS: [(&str, &str, &str); 9] = [
+    ("Waybill", "pdf", "application/pdf"),
+    ("Lagervereinbarung", "pdf", "application/pdf"),
+    ("東京倉庫との契約", "pdf", "application/pdf"),
+    ("Weights and tolls of", "csv", "text/csv"),
+    ("Interview with the harbor master in", "wav", "audio/wav"),
+    ("The quay in", "jpg", "image/jpeg"),
+    ("What the terms agree on since", "md", "text/markdown"),
+    ("Loading at the second berth in", "mp4", "video/mp4"),
+    ("Keys of", "bin", "application/octet-stream"),
+];
+
+/// A page of a list of twice as many items: more than a phone shows, and for a bench as many as a page has at the most. All are
+/// complete but for one of each other way, and of several kinds.
 fn items(talk: Talk) -> Option<Covered> {
     let count = if matches!(talk, Talk::Many(_)) {
         100
@@ -87,8 +103,19 @@ fn items(talk: Talk) -> Option<Covered> {
     };
     let items = (0..count).map(|at| {
         let id = format!("00000000-0000-0000-0001-{at:012}");
-        let kinds = ["Waybill", "Lagervereinbarung", "東京倉庫との契約"];
-        let own = item(&id, &format!("{} {}.pdf", kinds[at % 3], 1900 + at));
+        let (called, end, media_type) = KINDS[at % KINDS.len()];
+        let own = item(&id, &format!("{called} {}.{end}", 1900 + at));
+        let own = own.replace("application/pdf", media_type);
+        let own = if end == "md" {
+            own.replace(r#""file""#, r#""analysis""#)
+        } else {
+            own
+        };
+        let own = match at {
+            1 => own.replace("completed", "running"),
+            4 => own.replace("completed", "failed"),
+            _ => own,
+        };
         Some(Ok(serde_json::from_str(&own).ok()?))
     });
     Some(Covered {
@@ -101,6 +128,28 @@ fn items(talk: Talk) -> Option<Covered> {
             total: Some(2 * count as u64),
         },
         below: vec![None; count],
+    })
+}
+
+/// A page of the chats of a context, of which one is saved.
+fn chats() -> Option<Page<Entry<Session, SessionId>>> {
+    let chats = (1..=8).map(|at| {
+        let day = |json: String| json.replace("-12-19T", &format!("-12-{:02}T", 20 - at));
+        let own = day(listed(&numbered(at)));
+        let own = if at == 2 {
+            own.replace(r#""saved":false"#, r#""saved":true"#)
+        } else {
+            own
+        };
+        Some(Ok(serde_json::from_str(&own).ok()?))
+    });
+    Some(Page {
+        items: chats.collect::<Option<_>>()?,
+        size: 20,
+        more: true,
+        next: Some("after".to_owned()),
+        page: None,
+        total: None,
     })
 }
 
@@ -135,6 +184,7 @@ pub struct Service {
     has_first_passed: Cell<bool>,
     /// Whether a read of the session is left without an answer.
     is_session_held: Cell<bool>,
+    has_chats: Cell<bool>,
     /// Whether the sub-agent that worked has ended.
     has_agent_ended: Cell<bool>,
     /// The contexts that were made since.
@@ -167,6 +217,7 @@ impl Service {
             is_side_lost: Cell::new(false),
             has_first_passed: Cell::new(false),
             is_session_held: Cell::default(),
+            has_chats: Cell::default(),
             has_agent_ended: Cell::new(false),
             made: RefCell::default(),
             renamed: RefCell::default(),
@@ -204,6 +255,11 @@ impl Service {
     pub fn bar_session(&self) {
         let barred = "this key may not read the session";
         self.no_session.set(Some((403, barred)));
+    }
+
+    /// Has chats in every context, from here on.
+    pub fn list_chats(&self) {
+        self.has_chats.set(true);
     }
 
     /// Answers no read of a session from here on, nor says that the time is over that a person's decisions wait for one.
@@ -275,6 +331,9 @@ impl Service {
             Request::Pause(_) => Some(Answer::Paused),
             Request::Note(..) => Some(Answer::Note(Ok(()))),
             Request::Covered(..) => Some(Answer::Covered(Ok(items(self.talk)?))),
+            Request::Sessions(_, page) if self.has_chats.get() && page.at == At::First => {
+                Some(Answer::Sessions(Ok(chats()?)))
+            }
             Request::Item(_) => Some(Answer::Item(Box::new(Ok(self.held?.detail()?)))),
             Request::Search(search) => self.went?.answer(search),
             Request::Session(..) if self.no_session.get().is_some() => {

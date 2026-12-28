@@ -71,14 +71,14 @@ impl State {
         }
     }
 
-    /// A session that the list shows, and when it was last used, in words.
+    /// A session that the list shows, and the date it was last used, in words.
     pub fn listed(&self, id: SessionId) -> Option<(&Session, String)> {
         let View::Sessions(view) = self.view() else {
             return None;
         };
         let mut entries = view.sessions().entries().iter().flatten();
         let session = entries.find(|session| session.id == id)?;
-        Some((session, session.active.local(self.zone()).in_words()))
+        Some((session, session.active.local(self.zone()).date_in_words()))
     }
 
     pub(super) fn sessions_controls(&self, view: &SessionsView) -> Vec<InView> {

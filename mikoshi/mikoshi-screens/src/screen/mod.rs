@@ -26,6 +26,7 @@ mod filter;
 mod focus;
 mod header;
 mod help;
+mod icons;
 mod item;
 mod items;
 mod look;

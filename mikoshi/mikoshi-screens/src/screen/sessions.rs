@@ -9,16 +9,14 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::Address;
 use mikoshi_state::focus::{Focus, InView};
-use native_components::{Theme, flow, link_size};
+use native_components::{Asks, Row, Theme, Tone, in_lines};
 use native_surface::{Job, Point, Rect};
-use native_view::{Page, Ui, width_inside};
+use native_view::{Page, Ui};
 use std::rc::Rc;
 
 /// How many sessions show at the least. Where the window is too low for them under what stands over them, all of it
 /// scrolls as one, as a session does.
 const LEAST: f32 = 3.0;
-/// By how much a browser's row is higher than its line, of the text's size, where smaller words stand on that line too.
-const MORE: f32 = 1.0 / 16.0;
 
 impl<F: Feed> Screen<F> {
     /// Declares the message that starts a session, why the last wasn't sent, and the sessions under their heading, whose
@@ -71,20 +69,11 @@ impl<F: Feed> Screen<F> {
         let (mut placed, tools) = self.masthead(ui, width, tools);
         let title = |ui: &mut Ui<'_, Id>, id: &Id| {
             let name = ui.control(id).map_or("", |it| it.name.as_str());
-            let mut job = Job::new(name, theme.title(theme.size.xl2));
+            let mut job = Job::new(name, theme.title(theme.size.l));
             job.width = width;
             ui.backend.lay(job)
         };
-        let mut top = placed.rule + space.s;
-        // The heading that a person comes to is this one, and not the path.
-        let head = Id::View(InView::Top);
-        placed.controls.retain(|(id, _)| *id != head);
-        let words = title(ui, &head);
-        let place = Rect::sized(Point::new(0.0, top), words.width.ceil(), words.height);
-        placed.controls.push((head, place));
-        placed.said.push((place.corner(), words));
-        top = place.bottom + space.xs;
-
+        let mut top = placed.rule + space.xs;
         let (composer, height) = self.composer(ui, (width, inside.height()));
         if let Some(beside) = self.arrange_beside(ui, theme, width) {
             let free = inside.height() - top - height - space.xs2;
@@ -110,47 +99,56 @@ impl<F: Feed> Screen<F> {
         }
         top += space.m;
         let words = title(ui, &Id::Region(Region::Sessions));
-        let height = words.height;
+        let (wide, height) = (words.width, words.height);
         placed.says(ui, Region::Sessions, Point::new(0.0, top), words);
+        let title = Rect::sized(Point::new(0.0, top), wide, height);
         top += height + space.xs;
-        // As high with nothing to say, so that the list stays where it is while it is read again.
         let quiet = theme.reading(theme.muted);
         let line = quiet.line;
         // Why they can't be listed shows instead of how that stands.
-        let (region, words) = match failed(ui, theme, Region::Unlisted, width) {
-            Some(why) => (Region::Unlisted, why),
-            None => {
-                let standing = ui.control(&Id::Region(Region::Standing));
-                let mut job = Job::new(standing.map_or("", |it| it.name.as_str()), quiet);
+        if let Some(why) = failed(ui, theme, Region::Unlisted, width) {
+            let at = Point::new(0.0, top);
+            top += why.height + space.xs2;
+            placed.says(ui, Region::Unlisted, at, why);
+        } else if let Some(standing) = ui.control(&Id::Region(Region::Standing)) {
+            let said = standing.name.clone();
+            if tools.iter().any(is_row) {
+                // Beside the heading, so that the list stays where it is while it is read again.
+                let from = title.right + space.xs;
+                let (words, _) = in_lines(ui, &said, (quiet, (width - from).max(1.0)), 1);
+                let down = title.top + ((title.height() - words.height) / 2.0).round();
+                placed.says(ui, Region::Standing, Point::new(from, down), words);
+            } else {
+                let mut job = Job::new(&said, quiet);
                 job.width = width;
-                (Region::Standing, ui.backend.lay(job))
+                let words = ui.backend.lay(job);
+                let at = Point::new(0.0, top);
+                top += words.height + space.xs2;
+                placed.says(ui, Region::Standing, at, words);
             }
-        };
-        let height = words.height.max(line);
-        let at = Point::new(0.0, top);
-        placed.says(ui, region, at, words);
-        top += height + space.xs2;
+        }
         let (rows, tools): (Vec<_>, Vec<_>) = tools.into_iter().partition(is_row);
         for id in tools.into_iter().filter(|id| *id != Id::View(InView::Top)) {
             top = self.put_under(ui, theme, id, (top, width), &mut placed);
         }
         if !rows.is_empty() {
-            let reach = theme.focus_reach;
-            // Beside the scroll bar.
-            let across = width_inside(width);
+            // From one edge of the view to the other, beside the scroll bar.
+            let margin = self.margin();
+            let whole = width + 2.0 * margin;
             let mut listed = Placed::default();
-            let mut end = reach;
+            let mut end = 0.0;
             for id in rows {
                 end = if matches!(id, Id::View(InView::Session(_))) {
-                    self.session_row(ui, theme, id, (end, across), &mut listed)
+                    self.session_row(ui, theme, id, (end, whole), &mut listed)
                 } else {
-                    self.put_under(ui, theme, id, (end, across), &mut listed)
+                    self.more_row(ui, theme, id, (end, whole), &mut listed)
                 };
             }
-            listed.bottom = end + reach;
-            let least = (LEAST * (line + 3.0 * space.xs3)).min(listed.bottom);
+            listed.bottom = end;
+            let row = line + theme.small(theme.muted).line + 2.0 * space.xs3;
+            let least = (LEAST * row).min(listed.bottom);
             let room = fit(theme.focus_reach, inside, inside.height() - top, least);
-            let place = Rect::new(0.0, top, width, top + room);
+            let place = Rect::sized(Point::new(-margin, top), whole, room);
             top = place.bottom;
             placed.listed = Some((place, Rc::new(listed)));
         }
@@ -167,15 +165,14 @@ impl<F: Feed> Screen<F> {
         (top, width): (f32, f32),
         placed: &mut Placed,
     ) -> f32 {
-        let around = theme.focus_reach;
         let top = top + theme.space.xs2;
-        let (wide, high) = self.size(ui, &id, width - 2.0 * around);
-        let place = Rect::sized(Point::new(around, top), wide, high);
+        let (wide, high) = self.size(ui, &id, width);
+        let place = Rect::sized(Point::new(0.0, top), wide, high);
         placed.controls.push((id, place));
         place.bottom
     }
 
-    /// Finds the place of a session's row, whose parts go on the next line where they don't fit, and returns its bottom.
+    /// Finds the place of a session's row, and returns its bottom.
     fn session_row(
         &self,
         ui: &mut Ui<'_, Id>,
@@ -190,27 +187,48 @@ impl<F: Feed> Screen<F> {
         let Some((used, kept)) = self.said_beside(*session) else {
             return top;
         };
-        let pad = theme.space.xs3;
-        let quiet = ui.words(&used, theme.small(theme.muted));
-        let kept = kept.map(|it| ui.words(&it, theme.small(theme.accent.ink)));
-        let small: Vec<_> = [Some(quiet), kept].into_iter().flatten().collect();
-        let around = theme.focus_reach;
-        let size = link_size(ui, theme, &id, width - 2.0 * around);
-        // Each part is as high as the link, and its letters stand on the same line.
-        let high = theme.reading(theme.ink).line;
-        let sizes = small.iter().map(|it| (it.width.ceil(), high));
-        let sizes: Vec<_> = [size].into_iter().chain(sizes).collect();
-        let row = Rect::new(around, top + pad, width - around, top + pad);
-        let (places, bottom) = flow(row, (theme.space.s, pad), sizes);
-        let mut places = places.into_iter();
-        if let Some(place) = places.next() {
-            placed.links.push((id, place));
-        }
-        for (place, words) in places.zip(small) {
-            let down = ((place.height() - words.height) / 2.0).round() + 1.0;
-            placed.said.push((place.corner().moved(0.0, down), words));
-        }
-        // As far from the next as an item of a list is from another.
-        bottom + 2.0 * pad + theme.text * MORE
+        let name = ui.control(&id).map_or("", |it| it.name.as_str());
+        let row = Row {
+            mark: kept.map(|it| (it, Asks::Notice)),
+            more: vec![used.into()],
+            ..Row::new(name)
+        };
+        self.put_row(ui, theme, (id, row), (top, width), placed)
+    }
+
+    /// Finds the place of the way to those that aren't read yet, a row as in a tree, and returns its bottom.
+    fn more_row(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        id: Id,
+        across: (f32, f32),
+        placed: &mut Placed,
+    ) -> f32 {
+        let Some(own) = ui.control(&id) else {
+            return across.0;
+        };
+        // While they are read it can't be used, and looks so.
+        let tone = if own.refused.is_some() {
+            Tone::Note
+        } else {
+            Tone::More
+        };
+        let row = Row::of(tone, own.name.as_str());
+        self.put_row(ui, theme, (id, row), across, placed)
+    }
+
+    fn put_row(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        (id, row): (Id, Row),
+        (top, whole): (f32, f32),
+        placed: &mut Placed,
+    ) -> f32 {
+        let row = row.lay_in(ui.backend, theme, (whole, self.margin()));
+        let place = row.own.moved(0.0, top);
+        placed.rows.push((id, place, row));
+        place.bottom
     }
 }

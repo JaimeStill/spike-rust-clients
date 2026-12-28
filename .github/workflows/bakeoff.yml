@@ -58,7 +58,7 @@ jobs:
       - run: cargo build --release --locked
       # Only the drawing test needs a driver, so this follows the build.
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+        run: ../../scripts/ci/apt.sh mesa-vulkan-drivers
       - run: cargo test --release --locked
       - if: runner.os == 'Linux'
         run: cargo deny --locked --all-features check
