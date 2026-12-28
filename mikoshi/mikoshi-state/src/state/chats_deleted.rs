@@ -10,6 +10,7 @@ use super::fresh::Topic;
 use crate::chat::Chat;
 use crate::command::{NoticeKey, Refusal};
 use crate::doubt::{Aim, Keep};
+use crate::handed::shown;
 use crate::kit::load::Load;
 use crate::location::Location;
 use crate::removal::{ChatMarks, Target};
@@ -41,15 +42,18 @@ impl State {
         known.reduce(|known, it| if it.active > known.active { it } else { known })
     }
 
-    /// What tells a session from the others, as it is `known`.
-    pub(super) fn marks_of(&self, known: &Session) -> ChatMarks {
-        let conversation = self.conversations.find(known.id);
+    /// What tells a session from the others, as it is `known`. As in [`waits_in`](Self::waits_in), a list that is being read
+    /// again `counts_old` where there is nothing better, as the question is first asked: later the question itself knows better.
+    pub(super) fn marks_of(&self, known: &Session, counts_old: bool) -> ChatMarks {
+        let list = &self.conversations;
+        let conversation = list.find(known.id);
+        let conversation = conversation.filter(|_| counts_old || list.is_up_to_date());
         let subject = self.subject(known.context);
         let is_named = !subject.names.is_empty() || known.context == ContextId::ROOT;
         let place = is_named.then(|| subject.to_string());
         let place = place.or_else(|| {
             let names = conversation?.path.iter().skip(1);
-            let names: Vec<_> = names.map(|it| it.name.as_str()).collect();
+            let names: Vec<_> = names.map(|it| shown(&it.name)).collect();
             (!names.is_empty()).then(|| names.join("/"))
         });
         let zone = if self.lacks_zone() { " UTC" } else { "" };

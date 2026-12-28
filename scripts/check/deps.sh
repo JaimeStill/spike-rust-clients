@@ -8,22 +8,21 @@
 #   the two; the view, the frame and the contract on anything but these and each other, upwards, and the frame on
 #   native-interface, whose keys and kinds it has no say in;
 #   native-design on anything but the surface, the tokens, and taffy, which works the layouts out;
-# - native-surface naming more of native-interface than a press and ARIA's words (surface_names.py);
-# - the rules of a window, native-interaction, naming a backend or what shows them (rules_names.py);
 # - a crate of either workspace, other than native-contract, turning on the feature `contract` of the interaction, the
 #   view or the frame, but for the view and the frame by that feature of their own; and an app shipped with it on;
 # - the app shipped with the feature `testing` of any crate of this repository, which is what is made up;
 # - a crate depending on an app, which cargo-deny can't ban, since it refuses a banned crate with no parent;
 # - a platform crate reaching a crate of this repository outside native/, by a path a manifest writes;
-# - a file in native/ naming mikoshi/ by a path, include!, #[path], or a link;
 # - a build in which what opens a link would open a file too;
 # - a JPEG's decoder built with other routines than decision 0011 says, for each system;
 # - a sound file's reader built with its reader of ID3 tags;
 # - an advisory on a crate that is patched here, which cargo-deny doesn't look for, since it comes from no registry.
+# What a source file may not name is names.sh's, which this runs first.
 # A wrapper that no crate uses yet is allowed: each list names every crate its layer admits, not only today's.
 set -euo pipefail
 # shellcheck source=scripts/check/workspaces.sh
 source "$(dirname "$0")/workspaces.sh"
+scripts/check/names.sh
 mkdir -p .state/deny
 each_workspace cargo deny --locked check -A unused-wrapper
 
@@ -141,12 +140,6 @@ if [ -n "$found" ]; then
   exit 1
 fi
 
-echo "== native: the surface knows no page" >&2
-python3 -I scripts/check/surface_names.py native/native-surface/src
-
-echo "== native: the rules of a window name no backend and nothing that shows them" >&2
-python3 -I scripts/check/rules_names.py native/native-interaction/src
-
 echo "== mikoshi: nothing depends on an app" >&2
 (cd mikoshi && cargo metadata --locked --format-version 1) | python3 -I -c '
 import json, sys
@@ -157,14 +150,6 @@ for package, app in found:
     print(f"deps: {package} depends on the app {app}, which only composes", file=sys.stderr)
 sys.exit(1 if found else 0)
 ' "${apps[@]}"
-
-echo "== native: no file names mikoshi/" >&2
-named=$(grep -rnIE '\.\./mikoshi|mikoshi/|include(_str|_bytes)?!\([^)]*mikoshi|#\[path[^]]*mikoshi' native || true)
-links=$(find native -type l -lname '*mikoshi*')
-if [ -n "$named$links" ]; then
-  printf 'deps: a platform file names the app'"'"'s folder:\n%s\n%s\n' "$named" "$links" >&2
-  exit 1
-fi
 
 # eframe opens a link with webbrowser, which takes what it can't read as an address for a file and opens that, unless
 # `hardened` is on. native-egui turns it on for the version it names; an update of eframe could bring another, without.
