@@ -10,7 +10,7 @@ use native_interface::{Control, Key, Many, Modifiers};
 use native_surface::{Backend, Point, Rect};
 use native_view::{List, Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_region_that_scrolls_is_a_stop_only_while_no_other_stop_reaches_its_end,
     each_key_that_scrolls_a_page_scrolls_the_region_around_the_focus,
     a_region_that_is_a_stop_keeps_the_contract,

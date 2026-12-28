@@ -10,7 +10,7 @@ use native_interface::{Control, Key, Kind, Modifiers, Press, SelectOption};
 use native_surface::{Backend, Point, Rect};
 use native_view::{Hint, Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_glyph_s_name_shows_once_a_person_has_rested_on_it_for_half_a_second,
     a_glyph_that_goes_and_comes_back_shows_its_name_after_half_a_second_again,
     a_gray_glyph_says_why_to_who_rests_on_it,

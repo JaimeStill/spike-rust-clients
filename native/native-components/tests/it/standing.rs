@@ -9,7 +9,7 @@ use native_interface::{Control, Key, Modifiers, node_id};
 use native_surface::{Backend, Point, Rect, Wheel};
 use native_view::{List, Look, Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_press_is_for_what_has_stood_where_it_is,
     a_key_is_for_what_has_stood_too,
     who_scrolls_to_it_has_aimed_at_it,

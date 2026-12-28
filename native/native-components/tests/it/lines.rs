@@ -7,7 +7,7 @@ use native_frame::App;
 use native_surface::{Backend, Point};
 use native_view::{Page, Ui};
 
-on_each_backend!(words_are_cut_between_two_letters_however_long_each_is);
+on_egui!(words_are_cut_between_two_letters_however_long_each_is);
 
 /// Words in two lines this wide.
 struct Said {

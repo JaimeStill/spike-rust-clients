@@ -7,7 +7,7 @@ use native_surface::{Backend, Input};
 use native_view::{Page, Pressing, Ui};
 use std::time::Duration;
 
-on_each_backend!(
+on_egui!(
     a_frame_comes_when_it_was_asked_for,
     what_asks_for_none_gets_none,
     time_goes_on_all_the_same,

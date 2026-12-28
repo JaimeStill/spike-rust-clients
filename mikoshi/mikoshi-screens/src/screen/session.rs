@@ -656,7 +656,8 @@ impl<F: Feed> Screen<F> {
         let state = self.feed.state();
         let is_named = self.has_own_name();
         let is_of_context = matches!(state.view(), View::Context(_) | View::Sessions(_));
-        // As high with the actions beside the tabs as without, so that the tabs are where they were as a person goes on.
+        // As high with the actions beside the tabs as without, so that the tabs are where they were as a person goes on. Where the
+        // actions have a line of their own beneath, the tabs keep their place, and what is under both comes lower.
         let (clear, high) = (theme.space.xs3, self.actions.high());
         // Until the path is read, the heading's own words stand there, or none where they say nothing of the context.
         let is_blank =

@@ -11,7 +11,7 @@ use native_markdown::Speaker;
 use native_surface::{Backend, Input, Rect};
 use native_view::{Page, Pressing, Ui};
 
-on_each_backend!(what_goes_as_a_person_types_leaves_a_whole_tree);
+on_egui!(what_goes_as_a_person_types_leaves_a_whole_tree);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Id {

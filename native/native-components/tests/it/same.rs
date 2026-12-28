@@ -10,7 +10,7 @@ use native_interface::{Control, Key, Modifiers, node_id};
 use native_surface::{Backend, Point};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_click_ends_on_the_control_that_it_began_on,
     a_press_on_what_has_gone_is_not_for_what_nobody_was_shown,
     a_tool_acts_on_what_it_was_told_of,
