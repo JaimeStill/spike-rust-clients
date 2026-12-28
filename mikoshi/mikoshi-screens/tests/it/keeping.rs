@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::organize::failed;
+use crate::organize::{self, failed};
 use crate::support::{self, go_to, in_view, open_at, press, rest, says, start, tab_to};
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
@@ -24,6 +24,7 @@ use native_contract::Driver;
 use native_core::error::Error as ServiceError;
 use native_frame::App;
 use native_interface::Key;
+use native_surface::Point;
 use serde_json::{Value, json};
 
 type Shown = support::Shown<Service>;
@@ -458,6 +459,99 @@ fn a_press_on_delete_only_asks_and_never_about_a_chat_that_came_under_it() {
         assert!(support::state(&window).dialog().is_none(), "{size:?}");
         assert_eq!(service(&mut window).deleted, []);
     }
+}
+
+/// Where a person presses to delete what shows: the bar's own button, or in the menu, which they open first.
+fn delete_at<S: support::Service>(window: &mut support::Shown<S>, delete: &Id) -> Point {
+    if support::actions(window).0.contains(delete) {
+        return support::whole(window, delete).center();
+    }
+    window.click(support::whole(window, &Id::More).center());
+    rest(window);
+    support::let_click_pass(window);
+    support::text_with(window, "Delete").unwrap().rect.center()
+}
+
+/// Clicks on Delete, and again as fast as a person can: where the pointer is, and where the question's own Delete has come.
+fn click_delete_twice<S: support::Service>(
+    open: impl Fn() -> support::Shown<S>,
+    delete: &Id,
+    deleted: impl Fn(&mut support::Shown<S>) -> usize,
+    case: &str,
+) {
+    let confirm = Id::Dialog(InDialog::Confirm);
+    for (later, moves) in [(0, false), (12, false), (0, true), (12, true)] {
+        let mut window = open();
+        let at = delete_at(&mut window, delete);
+        window.click(at);
+        for _ in 0..later {
+            window.frame();
+        }
+        let case = format!("{case}, {later} frames later, moves: {moves}");
+        assert!(support::state(&window).dialog().is_some(), "{case}");
+        let own = window.app().extent(&confirm).unwrap().center();
+        window.click(if moves { own } else { at });
+        rest(&mut window);
+        assert_eq!(deleted(&mut window), 0, "{case}");
+        // The same place takes a press once a person has seen it.
+        support::let_click_pass(&mut window);
+        support::in_view(&window, &confirm);
+        window.click(support::extent(&window, &confirm).center());
+        rest(&mut window);
+        assert_eq!(deleted(&mut window), 1, "{case}: a click of its own");
+    }
+}
+
+/// The question's own Delete may come to lie under the pointer, or under a hand that is as quick, and a double click deletes
+/// nothing: not a chat, a context or an item.
+#[test]
+fn a_double_click_on_delete_only_asks() {
+    for size in SIZES {
+        for text in [TextSize::default(), largest()] {
+            let case = |what| format!("{what} at {size:?}, {text:?}");
+            let delete = Id::View(InView::Delete);
+            let chat = || chatting(size, text);
+            let count = |window: &mut Shown| service(window).deleted.len();
+            click_delete_twice(chat, &delete, count, &case("a chat"));
+            let of = |number: usize| numbered(u32::try_from(number).unwrap());
+            let context = format!("/contexts/{}", of(organize::PSYOPS));
+            let item = format!("{context}/items/{}", of(organize::ITEM));
+            let own = Id::View(InView::Begin(Task::DeleteContext));
+            for (what, path, delete) in [("a context", context, own), ("an item", item, delete)] {
+                let open = || organize::opened(&path, size, text);
+                let count = |window: &mut organize::Shown| {
+                    let service = &window.app_mut().app.feed_mut().answer;
+                    service.deleted
+                };
+                click_delete_twice(open, &delete, count, &case(what));
+            }
+        }
+    }
+}
+
+/// The menu that was opened over one chat isn't there for the next, and a press where its Delete was asks nothing.
+#[test]
+fn the_menu_of_a_chat_closes_as_another_comes_under_it() {
+    let mut window = chatting(SIZES[1], largest());
+    let delete = Id::View(InView::Delete);
+    assert!(
+        !support::actions(&window).0.contains(&delete),
+        "in the menu"
+    );
+    let at = delete_at(&mut window, &delete);
+    let other = Location::Session {
+        context: SHARE.parse().unwrap(),
+        session: numbered(77).parse().unwrap(),
+        agent: None,
+    };
+    window.app_mut().app.ask(Command::Open(other.clone()));
+    rest(&mut window);
+    assert_eq!(support::state(&window).location(), other);
+    assert!(support::text_with(&window, "Delete").is_none(), "it closed");
+    window.click(at);
+    rest(&mut window);
+    assert!(support::state(&window).dialog().is_none());
+    assert_eq!(service(&mut window).deleted, []);
 }
 
 /// The origin of an analysis, with these over what all have.
