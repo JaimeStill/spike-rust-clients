@@ -139,7 +139,7 @@ fn a_chat_is_headed_by_its_name_and_says_its_context_once() {
         assert!(name.contains(says), "{case}: {name}");
         assert!(name.starts_with("Chat of Dec "), "{name}");
         let named = support::text_with(&window, says).unwrap();
-        assert_eq!(named.text, name.as_ref(), "{case}");
+        assert_eq!(named.text.as_str(), &*name, "{case}");
         let path = support::state(&window).path_said().unwrap();
         let paths = support::texts(&window).filter(|it| it.text == path);
         let paths: Vec<_> = paths.map(|it| it.rect).collect();
