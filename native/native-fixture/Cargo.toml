@@ -2,7 +2,7 @@
 [package]
 name = "native-fixture"
 version = "0.1.0"
-description = "A service on loopback that tests script, knowing no particular service, and the resumable uploads it serves"
+description = "A service on loopback that tests script, knowing no particular service, the resumable uploads it serves, and a random walk that fails cut to its few steps"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

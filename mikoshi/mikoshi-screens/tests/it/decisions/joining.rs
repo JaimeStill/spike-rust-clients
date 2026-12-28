@@ -4,6 +4,7 @@
 use super::whole::{opened, places, with};
 use super::*;
 use mikoshi_domain::id::SubagentId;
+use mikoshi_fixture::shrink;
 use native_components::tokens::Scheme;
 
 /// How long a choice has to have stood, in seconds.
@@ -1283,8 +1284,9 @@ impl Dice {
 /// Something that happens next.
 #[derive(Clone, Copy, Debug)]
 enum Step {
-    /// Another call comes, which the service names at this place and which takes this many lines.
-    Comes(usize, usize),
+    /// Another call comes, which the service names at this place, or last where there are fewer, and which takes this many lines.
+    /// It is the sub-agent's, or the main agent's.
+    Comes(usize, usize, bool),
     Goes(usize),
     /// Another by its name takes its place.
     Swaps(usize),
@@ -1330,6 +1332,12 @@ impl Watch {
     /// Shows a frame. What the person's own hand moved in it, and nothing else could have, hasn't been moved.
     fn frame(&mut self, window: &mut Shown, is_by_hand: bool) {
         window.frame();
+        let there = window.app().page().ids().into_iter().map(|it| it.1);
+        self.sees(places(window), there.collect(), is_by_hand);
+    }
+
+    /// Takes in what a frame drew, and all that is on the page.
+    fn sees(&mut self, mut drawn: Vec<(Id, Rect)>, mut there: Vec<Id>, is_by_hand: bool) {
         self.now += FRAME;
         let is_it = |id: &Id| {
             matches!(
@@ -1337,10 +1345,8 @@ impl Watch {
                 Id::View(InView::Verdict(_) | InView::Always(_) | InView::Decide)
             )
         };
-        let mut drawn: Vec<(Id, Rect)> = places(window);
         drawn.retain(|it| is_it(&it.0));
-        let there = window.app().page().ids().into_iter().map(|it| it.1);
-        let there: Vec<Id> = there.filter(is_it).collect();
+        there.retain(is_it);
         self.came.retain(|it| there.contains(&it.0));
         for id in &there {
             if !self.came.iter().any(|it| it.0 == *id) {
@@ -1418,6 +1424,72 @@ impl Watch {
     fn of(&self, id: &Id) -> Option<&Stood> {
         self.stands.iter().find(|it| it.0 == *id)
     }
+
+    /// Whether it had stood there for half a second as a person saw it. The frame in which they press counts, and half of one is
+    /// let go for how the sums come out: the client may take a press then, and this says only where it mustn't.
+    fn had_stood(&self, id: &Id) -> bool {
+        let stood = self.of(id).map(|it| self.now - it.2);
+        stood.is_some_and(|it| it + FRAME * 1.5 >= STOOD)
+    }
+}
+
+/// How many frames in which it stands still it takes from here until the watch says that it had stood, or `None` if a second is too few.
+fn frames_until_stood(watch: &mut Watch, id: &Id, place: Rect) -> Option<usize> {
+    (0..63).find(|_| {
+        let had_stood = watch.had_stood(id);
+        if !had_stood {
+            watch.sees(vec![(id.clone(), place)], vec![id.clone()], false);
+        }
+        had_stood
+    })
+}
+
+/// The walk rests on this: a watch that says too soon that something had stood lets the client off, and nothing fails.
+#[test]
+fn the_walk_s_own_half_second_begins_again_with_all_but_the_person_s_own_hand() {
+    let place = Rect::sized(Point::new(10.0, 10.0), 80.0, 30.0);
+    let below = place.moved(0.0, 50.0);
+    let stood = || {
+        let mut watch = Watch::default();
+        assert_eq!(frames_until_stood(&mut watch, &SEND, place), Some(31));
+        watch
+    };
+    let at = |it: Rect| Some(it);
+    // Where the next frames have it, each with whether the person moved it there, and how many more it takes after them.
+    let cases = [
+        ("it stays", vec![(at(place), false)], 0),
+        ("it is moved", vec![(at(below), false)], 30),
+        ("the person moves it", vec![(at(below), true)], 0),
+        (
+            "it goes and comes",
+            vec![(None, false), (at(place), false)],
+            30,
+        ),
+        (
+            "the person moves it away and back",
+            vec![(None, true), (at(place), true)],
+            0,
+        ),
+        (
+            "they move it away, and it comes back",
+            vec![(None, true), (at(place), false)],
+            30,
+        ),
+    ];
+    for (what, shown, frames) in cases {
+        let mut watch = stood();
+        let last = shown.last().and_then(|it| it.0).unwrap();
+        for (drawn, is_by_hand) in shown {
+            let drawn = drawn.map(|it| (SEND, it));
+            watch.sees(drawn.into_iter().collect(), vec![SEND], is_by_hand);
+        }
+        let more = frames_until_stood(&mut watch, &SEND, last);
+        assert_eq!(more, Some(frames), "{what}");
+    }
+    let mut watch = stood();
+    watch.uncover();
+    let more = frames_until_stood(&mut watch, &SEND, place);
+    assert_eq!(more, Some(30), "it was covered");
 }
 
 /// No choice of a call stands where another call's did before, unless the person moved it there.
@@ -1507,53 +1579,18 @@ struct Count {
 /// A walk that is there for what it meets: its seed, that in words, and how often it met it.
 type Named = (u64, &'static str, fn(&Count) -> usize);
 
-/// The steps of a walk so far, which it says with its seed where any of it fails.
-struct Trail {
-    seed: u64,
-    steps: Vec<Step>,
-}
-
-impl Drop for Trail {
-    fn drop(&mut self) {
-        if std::thread::panicking() {
-            let Self { seed, steps } = self;
-            eprintln!("seed {seed}, step {}: {steps:?}", steps.len());
-        }
-    }
-}
-
-fn walk(seed: u64, steps: usize, count: &mut Count) {
+/// The size that a walk begins in, and its steps, by dice of this seed.
+fn thrown(seed: u64, steps: usize) -> (usize, Vec<Step>) {
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    let mut trail = Trail {
-        seed,
-        steps: Vec::new(),
-    };
-    let all = sizes();
-    let mut calls: Vec<(u32, u32, usize)> = Vec::new();
-    let mut next = 31;
-    let told = |calls: &[(u32, u32, usize)]| -> Vec<String> {
-        let each = calls.iter();
-        let named = |name: u32| match name % 3 {
-            0 => format!("c0/c{name}"),
-            _ => format!("c{name}"),
-        };
-        each.map(|(number, name, lines)| lasting(*number, &named(*name), *lines))
-            .collect()
-    };
-    with_side(&[]);
-    let mut size = all[dice.roll(3)];
-    let mut window = opened(size);
-    let mut watch = Watch::default();
-    watch.frame(&mut window, false);
-    let mut at = Point::new(1.0, 1.0);
-    let (mut meanwhile, mut is_beside) = (None, false);
-    // The places that the person has seen, the last one last.
-    let mut sides = vec![window.app().app.state().location()];
-    for _ in 0..steps {
+    let size = dice.roll(3);
+    let (mut waiting, mut next) = (0, 31);
+    let mut step = || {
         let step = match dice.roll(24) {
-            0..=2 if calls.len() < 5 => Step::Comes(dice.roll(calls.len() + 1), 1 + dice.roll(12)),
-            3 if !calls.is_empty() => Step::Goes(dice.roll(calls.len())),
-            4..=5 if !calls.is_empty() => Step::Swaps(dice.roll(calls.len())),
+            0..=2 if waiting < 5 => {
+                Step::Comes(dice.roll(waiting + 1), 1 + dice.roll(12), next % 3 == 0)
+            }
+            3 if waiting > 0 => Step::Goes(dice.roll(waiting)),
+            4..=5 if waiting > 0 => Step::Swaps(dice.roll(waiting)),
             6..=9 => Step::Passes([0.05, 0.3, 0.45, 1.0][dice.roll(4)]),
             10..=13 => Step::Aims(dice.roll(6), dice.roll(2)),
             14 => Step::Tabs,
@@ -1566,8 +1603,54 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
             22 => Step::Leads,
             _ => Step::Presses(ALL[dice.roll(ALL.len())]),
         };
-        trail.steps.push(step);
-        let case = || format!("step {}", trail.steps.len());
+        match step {
+            Step::Comes(..) => (waiting, next) = (waiting + 1, next + 1),
+            Step::Goes(_) => waiting -= 1,
+            Step::Swaps(_) => next += 1,
+            _ => {}
+        }
+        step
+    };
+    let steps = (0..steps).map(|_| step()).collect();
+    (size, steps)
+}
+
+/// How often a walk that fails is gone again to find the few steps of it that do: 200 of its 60 steps take a minute and a half here.
+const RUNS: usize = 200;
+
+/// Goes the walk of this seed. One that fails says the few steps that do, for [`go`] in a test of their own.
+fn walk(seed: u64, steps: usize, count: &mut Count) {
+    let (size, steps) = thrown(seed, steps);
+    let name = format!("seed {seed}, in size {size}");
+    shrink::walk(name, &steps, RUNS, |steps| go(size, steps, count));
+}
+
+/// Goes these steps, whatever they are: each means something wherever it comes, or nothing.
+fn go(size: usize, steps: &[Step], count: &mut Count) {
+    let all = sizes();
+    let mut calls: Vec<(u32, u32, usize, bool)> = Vec::new();
+    let mut next = 31;
+    let told = |calls: &[(u32, u32, usize, bool)]| -> Vec<String> {
+        let named = |name: u32, is_its: bool| match is_its {
+            true => format!("c0/c{name}"),
+            false => format!("c{name}"),
+        };
+        let each = calls.iter();
+        each.map(|(number, name, lines, is_its)| lasting(*number, &named(*name, *is_its), *lines))
+            .collect()
+    };
+    with_side(&[]);
+    let mut size = all[size];
+    let mut window = opened(size);
+    let mut watch = Watch::default();
+    watch.frame(&mut window, false);
+    let mut at = Point::new(1.0, 1.0);
+    let (mut meanwhile, mut is_beside) = (None, false);
+    // The places that the person has seen, the last one last.
+    let mut sides = vec![window.app().app.state().location()];
+    for (index, step) in steps.iter().enumerate() {
+        let step = *step;
+        let case = || format!("step {}", index + 1);
         if window.app().app.state().shown_chat().is_none() {
             return;
         }
@@ -1597,14 +1680,15 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
         before.retain(|it| support::shows(&window, &it.0).height() >= 48.0);
         let mut is_other = true;
         match step {
-            Step::Comes(place, lines) => {
-                calls.insert(place, (next, next, lines));
+            Step::Comes(place, lines, is_its) if calls.len() < 5 => {
+                calls.insert(place.min(calls.len()), (next, next, lines, is_its));
                 next += 1;
             }
-            Step::Goes(place) => {
-                calls.remove(place);
+            Step::Goes(place) if !calls.is_empty() => {
+                calls.remove(place % calls.len());
             }
-            Step::Swaps(place) => {
+            Step::Swaps(place) if !calls.is_empty() => {
+                let place = place % calls.len();
                 calls[place].0 = next;
                 next += 1;
             }
@@ -1770,20 +1854,15 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     let known = calls.iter().filter(|it| is_known(&window, it.0));
                     let had: Vec<_> = known.map(|it| (it.0, all_chosen(&window, it.0))).collect();
                     let focus = window.app().focus().cloned();
-                    let stood = |id: &Id| watch.of(id).map(|it| watch.now - it.2);
-                    let on: Vec<_> = watch
-                        .stands
-                        .iter()
-                        .map(|it| (it.0.clone(), it.1, stood(&it.0).unwrap()))
+                    let on = watch.stands.iter();
+                    let on: Vec<_> = on
+                        .map(|it| (it.0.clone(), it.1, watch.had_stood(&it.0)))
                         .collect();
                     let is_down = |id: &Id| match by {
                         By::Key(_) => focus.as_ref() == Some(id),
                         _ => on.iter().any(|it| it.0 == *id && it.1.contains(at)),
                     };
-                    let seen = |id: &Id| {
-                        on.iter()
-                            .any(|it| it.0 == *id && it.2 + FRAME * 1.5 >= STOOD)
-                    };
+                    let seen = |id: &Id| on.iter().any(|it| it.0 == *id && it.2);
                     let is_for_nothing = on.iter().any(|it| is_down(&it.0) && !seen(&it.0));
                     let does = |id: &Id, key| {
                         let page = window.app().page();
@@ -1861,7 +1940,8 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     count.for_nothing += usize::from(is_for_nothing && !chose);
                 }
             }
-            _ => unreachable!("{step:?}"),
+            // There is no call to do it to, or no room for another.
+            Step::Comes(..) | Step::Goes(_) | Step::Swaps(_) => {}
         }
     }
 }

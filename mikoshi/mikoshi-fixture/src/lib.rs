@@ -1,6 +1,6 @@
 //! A service on loopback that tests script, and Mikoshi's answers as it writes them.
 //!
-//! [`server`], [`tls`] and [`uploads`] are `native-fixture`'s, which knows no particular service, re-exported here; and
+//! [`server`], [`shrink`], [`tls`] and [`uploads`] are `native-fixture`'s, which knows no particular service, re-exported here; and
 //! [`answers`], [`chat`], [`contexts`], [`ingest`], [`pages`], [`relay`], [`sessions`], and [`store`] hold what is
 //! Mikoshi's. None names a type of the domain's, so the domain's own tests can use both.
 //!
@@ -28,4 +28,4 @@ pub mod sessions;
 pub mod speaker;
 pub mod store;
 
-pub use native_fixture::{server, tls, uploads};
+pub use native_fixture::{server, shrink, tls, uploads};
