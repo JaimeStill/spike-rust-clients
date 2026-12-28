@@ -158,12 +158,19 @@ impl Many<Id, Command> for Rows<'_> {
 impl Entries<Id, Command> for Rows<'_> {
     fn entry(&self, index: usize) -> Result<Row, String> {
         let item = self.item(index)?;
+        let parts = &self.listing.parts[index];
+        let more = parts.iter().enumerate().map(|(at, part)| {
+            // When it was made goes to the next line whole.
+            let is_last = at + 1 == parts.len();
+            if is_last {
+                part.replace(' ', "\u{a0}").into()
+            } else {
+                part.as_str().into()
+            }
+        });
         Ok(Row {
             mark: mark(&item.ingest),
-            more: self.listing.parts[index]
-                .iter()
-                .map(|it| it.as_str().into())
-                .collect(),
+            more: more.collect(),
             icon: Some(icon_of(Some(&item.item_type), &item.media_type)),
             ..Row::new(item.name.clone())
         })

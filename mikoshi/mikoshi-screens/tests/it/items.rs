@@ -125,7 +125,7 @@ fn each_item_says_its_size_its_type_and_its_date_and_how_it_stands_where_it_is_n
         about.starts_with(&format!("cancelled, 745.8\u{a0}kB, {below}, Dec 19")),
         "{about}"
     );
-    let one = "745.8\u{a0}kB \u{b7} PDF document \u{b7} Dec 19, 2026, ";
+    let one = "745.8\u{a0}kB \u{b7} PDF document \u{b7} Dec\u{a0}19,\u{a0}2026,\u{a0}";
     for words in [
         "completed.pdf",
         one,
