@@ -15,9 +15,10 @@ use crate::stages::Ingest;
 use crate::tape::{Tape, WIDE as WIDE_PICTURE};
 use crate::upload::Adding;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::MessageId;
+use mikoshi_domain::id::{MessageId, SessionId};
 use mikoshi_domain::signals::LaneKind;
 use mikoshi_fixture::chat::{numbered, session as listed};
+use mikoshi_state::area::Area;
 use mikoshi_state::command::{Command as Asked, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::drafts::UnsentId;
@@ -25,7 +26,7 @@ use mikoshi_state::focus::{Act, Focus, InDialog, InPane, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::{Answer, Covered, Request};
-use mikoshi_state::settings::{Layout, Setting};
+use mikoshi_state::settings::{Layout, Setting, Settings};
 use mikoshi_state::state::State;
 use mikoshi_state::view::{Lead, View};
 use native_core::error::Error as ServiceError;
@@ -373,6 +374,19 @@ fn open_talking(open: Open, talk: Talk) -> Client {
     })
 }
 
+/// In the layout that has a way to each area.
+fn placed(open: Open, is_wide: bool) -> Client {
+    let mut client = opened(Options {
+        open,
+        is_wide,
+        settings: Settings::default().with(Setting::Layout(Layout::Places)),
+        ..Options::default()
+    });
+    // The chats are asked for once the screen has told what the layout has, and answered by the next that is asked.
+    client.ask(Asked::Close);
+    client
+}
+
 fn at(location: Option<Location>) -> Client {
     opened(Options {
         location: location.unwrap_or(Location::HOME),
@@ -663,7 +677,49 @@ fn cases() -> Vec<Case> {
         [Queue, Docproc, Docinfer, ModelCalls, BatchCommit, Relay]
     };
 
+    let own = numbered(1).parse::<SessionId>();
+    let own = own.unwrap_or_else(|error| panic!("{error}"));
+
     vec![
+        (
+            "the ways to the areas",
+            placed(Open::Nothing, true),
+            Part::Areas,
+            vec![
+                said(Said::Areas),
+                Id::Area(Area::Files),
+                Id::Area(Area::Chats),
+            ],
+        ),
+        (
+            "the chats beside one of them",
+            placed(Open::Nothing, true),
+            Part::Pane,
+            vec![
+                said(Said::Pane),
+                pane(InPane::NewChat),
+                said(Said::Chats),
+                pane(InPane::Chat(own)),
+            ],
+        ),
+        (
+            "the chats, where none shows beside them",
+            placed(Open::AllChats, true),
+            Part::View,
+            vec![said(Said::View), view(Top), said(Said::ChooseChat)],
+        ),
+        (
+            "the chats in a narrow window",
+            placed(Open::AllChats, false),
+            Part::View,
+            vec![
+                said(Said::View),
+                view(Top),
+                view(InView::NewChat),
+                said(Said::Chats),
+                view(InView::Session(own)),
+            ],
+        ),
         (
             "answers to save",
             answers(Keeping::Nothing),

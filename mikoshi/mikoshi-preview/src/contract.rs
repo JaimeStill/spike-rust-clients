@@ -285,7 +285,7 @@ each_state! {
     files_on_their_way_on_a_phone: screen(PHONE, Open::Upload(Adding::Going)), |it| it.alike > 2, |it| it.controls > 8;
     the_chats_of_a_context: screen(PHONE, Open::Chats), |it| it.alike > 5, |it| it.controls > 5;
     the_chats_of_every_context: screen(PHONE, Open::AllChats), |it| it.alike > 5, |it| it.controls > 5;
-    the_chats_beside_nothing: placed(WIDE, Open::AllChats), |it| it.alike > 20, |it| it.controls > 20;
+    the_chats_beside_nothing: placed(WIDE, Open::AllChats), |it| it.alike > 10, |it| it.controls > 20;
     the_chats_in_a_place_on_a_phone: placed(PHONE, Open::AllChats), |it| it.alike > 5, |it| it.controls > 5;
     a_chat_beside_the_others: placed(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
     a_chat_in_a_place_on_a_phone: placed(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;

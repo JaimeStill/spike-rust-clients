@@ -1,7 +1,7 @@
 //! The header, its keys, and the help that lists them.
 
 use crate::places::ITEM;
-use crate::support::{self, Shown, focus_on, open, open_at, press, rest, silent};
+use crate::support::{self, Answers, Shown, focus_on, open, open_at, press, rest, silent};
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::SHARE;
 use mikoshi_screens::screen::{Id, Region};
@@ -153,7 +153,11 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         ["H or J or K or L", "Left, down, up, right"],
     ];
     // As high as all of it needs.
-    let mut window = open_at(Start::in_zone(Zone::UTC), silent, (1280.0, 760.0));
+    let mut window = open_at(
+        Start::in_zone(Zone::UTC),
+        silent as Answers,
+        (1280.0, 760.0),
+    );
     let heard = window.app().app.state().shortcuts();
     press(&mut window, Key::Char('?'));
     assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Top)));
