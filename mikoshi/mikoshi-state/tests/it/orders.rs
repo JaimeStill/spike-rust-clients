@@ -16,13 +16,23 @@ use mikoshi_state::request::{Request, Wait};
 use mikoshi_state::service::Options;
 use mikoshi_state::state::Start;
 
-use crate::support::service::{create, id, lines};
+use crate::support::service::{create, id};
 
 /// What a test holds back at the service until it lets go: writes, or reads.
 #[derive(Default)]
 struct Gate {
-    shut: Mutex<[bool; 2]>,
-    opens: Condvar,
+    held: Mutex<Held>,
+    changes: Condvar,
+}
+
+/// Each by [`WRITES`] and [`READS`].
+#[derive(Default)]
+struct Held {
+    is_shut: [bool; 2],
+    /// How many stand before it.
+    stand: [usize; 2],
+    /// How many went through while it was shut, for none stands there for ever.
+    slipped: [usize; 2],
 }
 
 const WRITES: usize = 0;
@@ -30,25 +40,52 @@ const READS: usize = 1;
 
 impl Gate {
     fn shut(&self) {
-        *self.shut.lock().unwrap() = [true; 2];
+        self.held.lock().unwrap().is_shut = [true; 2];
     }
 
-    fn open(&self, which: usize) {
-        self.shut.lock().unwrap()[which] = false;
-        self.opens.notify_all();
+    /// Lets go of those of one kind, once so many of them stand there and none of any kind has slipped through.
+    fn open(&self, which: usize, stand: usize) {
+        let held = self.held.lock().unwrap();
+        let is_missing = |held: &mut Held| held.stand[which] < stand;
+        let waited = self.changes.wait_timeout_while(held, SOON, is_missing);
+        let (mut held, waited) = waited.unwrap();
+        assert!(
+            !waited.timed_out(),
+            "{} of {stand} are held",
+            held.stand[which]
+        );
+        assert_eq!(held.slipped, [0, 0]);
+        held.is_shut[which] = false;
+        self.changes.notify_all();
     }
 
     fn pass(&self, request: &Received) {
-        let which = if request.line.starts_with("GET") {
-            READS
-        } else {
-            WRITES
-        };
-        let shut = self.shut.lock().unwrap();
-        let is_shut = |shut: &mut [bool; 2]| shut[which];
-        let waited = self.opens.wait_timeout_while(shut, SOON, is_shut);
-        drop(waited.unwrap());
+        let which = usize::from(request.line.starts_with("GET"));
+        let mut held = self.held.lock().unwrap();
+        held.stand[which] += 1;
+        self.changes.notify_all();
+        let is_shut = |held: &mut Held| held.is_shut[which];
+        let waited = self.changes.wait_timeout_while(held, SOON, is_shut);
+        let (mut held, waited) = waited.unwrap();
+        held.stand[which] -= 1;
+        held.slipped[which] += usize::from(waited.timed_out());
     }
+
+    fn slipped(&self) -> [usize; 2] {
+        self.held.lock().unwrap().slipped
+    }
+}
+
+/// The names of the contexts that the service was asked to make, in order.
+fn asked_to_make(service: &Service) -> Vec<String> {
+    let requests = service.arrived().into_iter();
+    let writes = requests.filter(|it| !it.line.starts_with("GET"));
+    let name = |request: Received| {
+        assert_eq!(request.line, "POST /api/contexts");
+        let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
+        body["name"].as_str().unwrap().to_owned()
+    };
+    writes.map(name).collect()
 }
 
 /// An app whose work is counted. Each piece wakes it once when it ends, however that is, and no stream is open that could.
@@ -93,6 +130,18 @@ impl Counted {
         self.asked += waits.iter().filter(|it| !self.waits.contains(it)).count();
         self.waits = waits;
         done
+    }
+
+    /// How many of a kind the state waits for from the service.
+    fn waiting(&self, which: usize) -> usize {
+        let kind = |wait: &Wait| match wait.request {
+            Request::Change(..) => Some(WRITES),
+            // Where the person is goes to the disk.
+            Request::Place(_) => None,
+            _ => Some(READS),
+        };
+        let is_of = |wait: &&Wait| kind(wait) == Some(which);
+        self.waits.iter().filter(is_of).count()
     }
 
     /// Waits until all has ended but what is held back.
@@ -155,9 +204,10 @@ fn next_acts() -> [Command; 3] {
 }
 
 /// Several answers can come between two frames. Taking in the first once started the others again, whose work had ended but
-/// whose answers weren't taken in yet: a create went out twice, and an upload's note was written again after it was removed.
+/// whose answers weren't taken in yet, and a create went out twice.
 ///
-/// Every order is gone through, with a frame and without one after each step, and each step is over before the next one.
+/// Every order is gone through, with a frame and without one after each step, and each step is over before the next one. Not
+/// gone through are the order among the reads, and that of the answers to the next act itself.
 #[test]
 fn no_work_is_done_twice_in_any_order_of_its_answer_a_read_s_and_the_next_act() {
     let frames = [[false, false], [false, true], [true, false], [true, true]];
@@ -176,7 +226,7 @@ fn no_work_is_done_twice_in_any_order_of_its_answer_a_read_s_and_the_next_act() 
         app.at_rest();
         gate.shut();
         service.arrived();
-        let mut creates = 1;
+        let mut names = vec!["one"];
         let mut held = [true; 2];
         let mut is_taken = false;
         app.act(|app| app.run(Command::Change(create("one"))))
@@ -184,24 +234,29 @@ fn no_work_is_done_twice_in_any_order_of_its_answer_a_read_s_and_the_next_act() 
         app.act(|app| app.run(Command::Reload)).unwrap();
         assert!(app.waits.len() > 2, "{:?}", app.waits);
         for (step, frame) in order.iter().zip(frames.into_iter().chain([true])) {
-            match step {
-                Meets::Written => held[WRITES] = false,
-                Meets::Read => held[READS] = false,
-                Meets::Next => {
-                    let ran = app.act(|app| app.run(next.clone()));
-                    if matches!(next, Command::Change(_)) {
-                        // One change is sent at a time.
-                        assert_eq!(ran.is_ok(), is_taken, "{order:?} with {frames:?}");
-                        creates += usize::from(is_taken);
-                    }
+            let opens = match step {
+                Meets::Written => Some(WRITES),
+                Meets::Read => Some(READS),
+                Meets::Next => None,
+            };
+            if let Some(which) = opens {
+                gate.open(which, app.waiting(which));
+                held[which] = false;
+            } else {
+                let ran = app.act(|app| app.run(next.clone()));
+                // One change is sent at a time.
+                let is_refused = matches!(next, Command::Change(_)) && !is_taken;
+                assert_eq!(
+                    ran.is_err(),
+                    is_refused,
+                    "{ran:?}: {order:?} with {frames:?}"
+                );
+                if matches!(next, Command::Change(_)) && !is_refused {
+                    names.push("another");
                 }
             }
-            for which in [WRITES, READS].into_iter().filter(|it| !held[*it]) {
-                gate.open(which);
-            }
-            let is_held =
-                |wait: &&Wait| held[usize::from(!matches!(wait.request, Request::Change(..)))];
-            let still = app.waits.iter().filter(is_held).count();
+            let kinds = [WRITES, READS].into_iter().filter(|it| held[*it]);
+            let still = kinds.map(|it| app.waiting(it)).sum();
             app.all_ended_but(still);
             if frame {
                 app.act(App::settle);
@@ -210,11 +265,8 @@ fn no_work_is_done_twice_in_any_order_of_its_answer_a_read_s_and_the_next_act() 
         }
         app.at_rest();
         let what = format!("{order:?} with {next:?} and {frames:?}");
-        assert_eq!(
-            lines(&service),
-            vec!["POST /api/contexts"; creates],
-            "{what}"
-        );
+        assert_eq!(asked_to_make(&service), names, "{what}");
+        assert_eq!(gate.slipped(), [0, 0], "{what}");
         let (done, asked) = app.done();
         assert_eq!(done, asked, "{what}");
     }
