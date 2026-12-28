@@ -400,32 +400,35 @@ impl Service {
     }
 
     fn conversations(&self) -> Option<Page<Entry<Conversation, SessionId>>> {
-        let talks = TALKS
-            .iter()
-            .enumerate()
-            .map(|(at, (name, context, waits))| {
-                let path = self.path(*context)?;
-                let path = path.contexts();
-                let ids: Vec<_> = path.iter().map(|it| it.id().to_string()).collect();
-                let names = path.iter().map(|it| it.name().as_str());
-                let path: Vec<_> = ids.iter().map(String::as_str).zip(names).collect();
-                let id = if at == 0 {
-                    SESSION.to_owned()
-                } else {
-                    numbered(at as u32)
-                };
-                let own = listed(&id).replace("-12-19T", &format!("-12-{:02}T", 28 - at));
-                let mut own: serde_json::Value = serde_json::from_str(&own).ok()?;
-                own["name"] = serde_json::to_value(name).ok()?;
-                own["context_id"] = path.last()?.0.into();
-                let own = conversation(&own.to_string(), &path, *waits);
-                Some(Ok(serde_json::from_str(&own).ok()?))
-            });
+        let has_any = self.stock != Stock::Empty;
+        let talks =
+            TALKS
+                .iter()
+                .filter(|_| has_any)
+                .enumerate()
+                .map(|(at, (name, context, waits))| {
+                    let path = self.path(*context)?;
+                    let path = path.contexts();
+                    let ids: Vec<_> = path.iter().map(|it| it.id().to_string()).collect();
+                    let names = path.iter().map(|it| it.name().as_str());
+                    let path: Vec<_> = ids.iter().map(String::as_str).zip(names).collect();
+                    let id = if at == 0 {
+                        SESSION.to_owned()
+                    } else {
+                        numbered(at as u32)
+                    };
+                    let own = listed(&id).replace("-12-19T", &format!("-12-{:02}T", 28 - at));
+                    let mut own: serde_json::Value = serde_json::from_str(&own).ok()?;
+                    own["name"] = serde_json::to_value(name).ok()?;
+                    own["context_id"] = path.last()?.0.into();
+                    let own = conversation(&own.to_string(), &path, *waits);
+                    Some(Ok(serde_json::from_str(&own).ok()?))
+                });
         Some(Page {
             items: talks.collect::<Option<_>>()?,
             size: 20,
-            more: true,
-            next: Some("after".to_owned()),
+            more: has_any,
+            next: has_any.then(|| "after".to_owned()),
             page: None,
             total: None,
         })

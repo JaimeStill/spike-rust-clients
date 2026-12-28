@@ -23,7 +23,7 @@
 //! `half-kept` and `half-kept-failed`), or the signal
 //! flow (`signals`, `signals-over`, `signals-retried`, `signals-cancelled`, `signals-connecting`, `signals-quiet`, `signals-lost`, `signals-ended`,
 //! `signals-many`) and its events (`events` and `no-events`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
-//! and `most-files`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
+//! and `most-files`), or the chats of every context (`all-chats` and `no-chats`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
 //! size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many contexts there are, and
 //! `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a context three pages
 //! down its parent's children. `BENCH_COPIES` puts that many answers, which differ from each other, before the
@@ -291,6 +291,7 @@ fn options() -> Result<Options, String> {
         "cut-off" => options.open = Open::CutOff,
         "chats" => options.open = Open::Chats,
         "all-chats" => options.open = Open::AllChats,
+        "no-chats" => (options.open, options.stock) = (Open::AllChats, Stock::Empty),
         "not-updating" => options.open = Open::Away,
         "unsent" => options.open = Open::Unsent,
         "gone" => options.open = Open::Gone,

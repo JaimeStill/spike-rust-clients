@@ -84,6 +84,11 @@ const fn talking(width: f32, open: Open, talk: Talk) -> State {
 }
 
 impl State {
+    /// The same, where the service has this.
+    const fn with(self, stock: Stock) -> Self {
+        Self { stock, ..self }
+    }
+
     fn client(self, look: Look) -> Client {
         let size = if look.large {
             TextSize::Largest
@@ -286,6 +291,8 @@ each_state! {
     the_chats_of_a_context: screen(PHONE, Open::Chats), |it| it.alike > 5, |it| it.controls > 5;
     the_chats_of_every_context: screen(PHONE, Open::AllChats), |it| it.alike > 5, |it| it.controls > 5;
     the_chats_beside_nothing: placed(WIDE, Open::AllChats), |it| it.alike > 10, |it| it.controls > 20;
+    no_chats: placed(WIDE, Open::AllChats).with(Stock::Empty), |it| it.alike > 5, |it| it.controls > 5;
+    no_chats_on_a_phone: placed(PHONE, Open::AllChats).with(Stock::Empty), |it| it.alike > 3, |it| it.controls > 5;
     the_chats_in_a_place_on_a_phone: placed(PHONE, Open::AllChats), |it| it.alike > 5, |it| it.controls > 5;
     a_chat_beside_the_others: placed(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
     a_chat_in_a_place_on_a_phone: placed(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
