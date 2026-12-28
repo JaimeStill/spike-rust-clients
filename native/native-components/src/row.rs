@@ -206,7 +206,8 @@ impl RowLaid {
 }
 
 /// What lies behind a row, from one edge of the list to the other: nothing, but for the one that a person chose, or that they
-/// are at by the pointer or the keyboard.
+/// are at by the pointer or the keyboard. The chosen one has a [bar](chosen_bar) too: in some palettes its tint is nearly the
+/// color of a row that is pointed at, and a color alone tells some people nothing.
 pub fn row_back<I>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
@@ -219,6 +220,23 @@ pub fn row_back<I>(
         (false, false) => return,
     };
     ui.backend.fill(place, 0.0, color);
+    if is_chosen {
+        ui.backend
+            .fill(chosen_bar(theme, place), 0.0, theme.accent.ink);
+    }
+}
+
+/// Where the bar stands that says that the row in this place is the chosen one: at its left, within the [ring](row_ring) that it
+/// may have too, and before its words, which it moves nowhere.
+fn chosen_bar(theme: &Theme, place: Rect) -> Rect {
+    let (thin, thick) = (theme.width.thin, theme.width.thick);
+    // The ring's inner edge, and above and below the bar a line of the row's color between them.
+    let ring = thin + thick;
+    let within = place.inset(ring, ring + thin);
+    Rect {
+        right: within.left + thin + thick,
+        ..within
+    }
 }
 
 /// The edge of the row that has the keyboard, within it, so that it lies over no other. A fill alone is too faint to be found
