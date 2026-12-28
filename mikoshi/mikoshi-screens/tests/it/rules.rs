@@ -269,6 +269,43 @@ fn the_rules_are_read_by_the_context_they_are_on_the_nearest_first() {
     assert!(tops.is_sorted(), "{tops:?}");
 }
 
+/// Each rule has the tool as its name, and at its end what it has a call do, in one column whoever can remove it. A denial is
+/// found at a glance: its word alone has the color of what went wrong.
+#[test]
+fn a_denial_is_told_from_the_other_rules_by_its_word_and_its_color() {
+    for size in [(1280.0, 720.0), (390.0, 844.0)] {
+        let mut window = opened(some(), size, TextSize::default(), false);
+        window.app_mut().app.ask(Command::Begin(Task::EditRules));
+        rest(&mut window);
+        let theme = window.app().app.theme().clone();
+        let rules = [
+            (1, "search", "allow"),
+            (2, "extract", "ask"),
+            (3, "start_subagent", "deny"),
+            (4, "extract", "deny"),
+            (5, "search", "ask"),
+        ];
+        let mut ends = Vec::new();
+        for (rule, tool, effect) in rules {
+            let row = Id::Region(Region::Rule(rule_id(rule)));
+            support::bring(&mut window, &row);
+            let row = support::whole(&window, &row);
+            let in_row = |words: &str| {
+                let mut texts = support::texts(&window);
+                let is_it = |it: &&Painted| it.text == words && row.contains(it.rect.center());
+                texts.find(is_it).cloned()
+            };
+            let (tool, effect) = (in_row(tool).unwrap(), in_row(effect).unwrap());
+            assert_eq!(tool.rect.left, row.left, "{size:?}, {rule}");
+            assert!(effect.rect.left > tool.rect.right, "{size:?}, {rule}");
+            let is_denied = effect.color == theme.danger.ink;
+            assert_eq!(is_denied, effect.text == "deny", "{size:?}, {rule}");
+            ends.push(effect.rect.right.round());
+        }
+        assert!(ends.iter().all(|it| *it == ends[0]), "{size:?}: {ends:?}");
+    }
+}
+
 /// A person writes a rule by the keyboard. Nothing is chosen for them, and beside the button stands what it adds, on which
 /// context, before they press it.
 #[test]
