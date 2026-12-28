@@ -1842,7 +1842,23 @@ fn a_target_is_within_only_where_its_way_leads_through_the_context_of_the_sessio
     }
 }
 
-/// The target's way is all that says it: while that is read, once it can't be read again, and after it was moved.
+/// Nobody approves in a session that only reads, so no way is read for that. It isn't said to be on its way then.
+#[test]
+fn where_a_target_lies_is_not_known_where_nothing_may_be_changed() {
+    let world = World::new();
+    let mut state = State::new(Start {
+        location: Location::read(&chat_path(waiting())),
+        is_read_only: true,
+        ..Start::in_zone(Zone::UTC)
+    });
+    world.settle(&mut state);
+    let nameless = "a context whose name isn't known";
+    let expected = ("unknown", nameless.to_owned(), nameless.to_owned());
+    assert_eq!(lies(state.reach(&now(&state, calls()[0]))), expected);
+}
+
+/// The target's way is all that says it: while that is read, once it can't be read again, and as it is moved in and out. An
+/// approval can't be taken back, so it isn't said to be within by a way that is being read again.
 #[test]
 fn where_a_target_lies_is_known_only_while_its_way_is() {
     let world = World::new();
@@ -1865,18 +1881,25 @@ fn where_a_target_lies_is_known_only_while_its_way_is() {
     assert_eq!(place(&state), "outside");
 
     let contexts = &world.store.contexts;
-    let (id, to) = (context(TOUR).to_string(), context(PSYOPS).to_string());
-    contexts.relocate(&id, &to, None).unwrap();
-    let moved = Happening::ContextPut {
-        context: context(TOUR),
-        parent: Some(context(PSYOPS)),
-        how: Put::Moved,
-    };
+    let id = context(TOUR).to_string();
     let events = the_events(&state);
-    hear(&mut state, &events, [happened(moved)]);
-    assert!(state.waits_for().iter().any(is_its), "it is read again");
-    world.settle(&mut state);
-    assert_eq!(place(&state), "within");
+    for (to, now) in [
+        (context(PSYOPS), "within"),
+        (ROOT, "outside"),
+        (context(PSYOPS), "within"),
+    ] {
+        contexts.relocate(&id, &to.to_string(), None).unwrap();
+        let moved = Happening::ContextPut {
+            context: context(TOUR),
+            parent: Some(to),
+            how: Put::Moved,
+        };
+        hear(&mut state, &events, [happened(moved)]);
+        assert!(state.waits_for().iter().any(is_its), "it is read again");
+        assert_eq!(place(&state), "unknown", "it is on its way to {now}");
+        world.settle(&mut state);
+        assert_eq!(place(&state), now);
+    }
 
     contexts.remove(&id);
     let gone = Heard::Events(events::Heard::Connected { missed: true });

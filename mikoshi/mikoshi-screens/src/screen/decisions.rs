@@ -63,7 +63,7 @@ pub(super) const SEEN: f32 = 3.0;
 fn target_said(reach: &Reach) -> String {
     let named = |session: &Called| match session {
         Called::Path(path) => path.clone(),
-        Called::Reading | Called::Unread => "this session's context".to_owned(),
+        Called::Reading | Called::Unread | Called::Unasked => "this session's context".to_owned(),
     };
     match reach {
         Reach::Within(target) => format!("target: {target}"),

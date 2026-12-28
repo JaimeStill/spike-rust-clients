@@ -98,6 +98,8 @@ pub enum Called {
     Reading,
     /// It is gone, or its path can't be read.
     Unread,
+    /// Nothing asks what it is called: in a session that may change nothing, where no call can be approved.
+    Unasked,
 }
 
 impl fmt::Display for Called {
@@ -105,6 +107,7 @@ impl fmt::Display for Called {
         f.write_str(match self {
             Self::Path(path) => path,
             Self::Reading => "a context whose name is being read",
+            Self::Unasked => "a context whose name isn't known",
             Self::Unread => "a context that is gone, or whose name can't be read",
         })
     }
@@ -230,14 +233,16 @@ impl Always {
         match way.map(|way| (way.shown(), way.error())) {
             Some((Some(way), _)) => Called::Path(shown(&path_label(way))),
             Some((None, Some(_))) => Called::Unread,
-            _ => Called::Reading,
+            Some((None, None)) => Called::Reading,
+            None => Called::Unasked,
         }
     }
 
     /// Where a target lies, seen from the context `session`. Only its way from the root says that, read as it is now: names
-    /// can begin alike, and one that couldn't be read again may have moved.
+    /// can begin alike, and one that is being read again, or couldn't be, may have moved.
     pub(crate) fn reach(&self, target: Option<ContextId>, session: ContextId) -> Reach {
-        let way = target.and_then(|it| self.ways.get(&it)?.current());
+        let way = target.and_then(|it| self.ways.get(&it));
+        let way = way.filter(|it| !it.is_reading()).and_then(Load::current);
         let is_within = match (target, way) {
             (Some(target), _) if target == session => Some(true),
             (_, way) => way.map(|way| way.passes(session)),
@@ -261,7 +266,7 @@ impl Always {
         match self.named(context) {
             Called::Path(path) => Some(path),
             Called::Unread => Some(format!("{context} (gone, or can't be read)")),
-            Called::Reading => None,
+            Called::Reading | Called::Unasked => None,
         }
     }
 
