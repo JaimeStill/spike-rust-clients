@@ -1,7 +1,7 @@
 //! The rule of what can't be taken back, frame by frame. The other rules let that time pass in as few frames as a person's window
 //! shows, and so see neither the frames within it nor the very one it ends in.
 
-use super::{Driver, FRAME_TIME, HEIGHT, Look, Mark, Open, STOOD, Seen, Watched};
+use super::{Driver, FRAME_TIME, Look, Mark, Open, STOOD, Seen, Watched};
 use native_frame::App;
 use native_interaction::Part;
 use native_surface::Rect;
@@ -10,30 +10,36 @@ use std::fmt::Debug;
 /// How long what can't be taken back stands before a press is for it, in seconds, counted here on its own.
 const WAITS: f64 = 0.5;
 
+/// How many frames a page has until it shows what it opens with.
+const COMES: usize = 8;
+
 /// A press is for what [can't be taken back](native_interface::Control::is_final) from the first frame on in which it has stood in
-/// view for half a second, and in none before, by what the window tells whoever paints it. In that time nothing on the page
-/// moves, and no text comes or goes. Returns how many it followed: what is covered, or shows by less than half, is none of them.
+/// view for half a second, and in none before, by what the window tells whoever paints it. Meanwhile, once the window has come
+/// to ask for no frame at once, nothing on the page moves, and no text comes or goes. Returns those that it followed: what is
+/// covered, or shows by less than half, is none of them.
 ///
 /// It is followed from the frame that the window opens with, since nothing else has moved it by then.
 pub fn what_cant_be_taken_back_waits<D: Driver<A>, A: App<Id: Debug>>(
     open: &Open<'_, A>,
-) -> usize {
+    height: f32,
+) -> Vec<A::Id> {
     let app = Watched::new((open.app)(Look::default()));
-    let mut window: D = D::open((open.width, HEIGHT), app);
-    // Each with where it is, and since when.
+    let mut window: D = D::open((open.width, height), app);
+    // Those of the last frame, each with where it is, and since when.
     let mut stand: Vec<(A::Id, Rect, f64)> = Vec::new();
-    let mut before = placed(&window);
-    for _ in 0..STOOD * 4 {
-        let (now, opened) = (window.app().now, window.app().opened);
-        let since = if stand.is_empty() { opened } else { None };
-        let finals = finals(&window);
-        if finals.is_empty() {
-            return 0;
-        }
+    let mut still: Option<Vec<(String, Rect)>> = None;
+    for frame in 0..STOOD as usize * 4 {
+        let now = window.app().now;
+        let came = if frame == 0 {
+            window.app().opened.unwrap_or(now)
+        } else {
+            now
+        };
         let was = std::mem::take(&mut stand);
-        for it in &finals {
-            let own = was.iter().find(|(id, place, _)| *id == it.id && is_near(place, &it.rect));
-            let since = own.map_or(since.unwrap_or(now), |own| own.2);
+        for it in finals(&window) {
+            let own =
+                |(id, place, _): &&(A::Id, Rect, f64)| *id == it.id && is_near(place, &it.rect);
+            let since = was.iter().find(own).map_or(came, |own| own.2);
             let has_stood = now - since >= WAITS;
             assert!(
                 it.is_held != has_stood,
@@ -42,25 +48,32 @@ pub fn what_cant_be_taken_back_waits<D: Driver<A>, A: App<Id: Debug>>(
                 !it.is_held,
                 now - since
             );
-            stand.push((it.id.clone(), it.rect, since));
+            stand.push((it.id, it.rect, since));
         }
-        let last = stand.iter().map(|it| it.2).fold(0.0, f64::max);
-        if now - last >= WAITS + 2.0 * FRAME_TIME.as_secs_f64() {
-            return stand.len();
+        let last = stand.iter().map(|it| it.2).reduce(f64::max);
+        let Some(last) = last else {
+            if frame < COMES {
+                window.frame();
+                continue;
+            }
+            return Vec::new();
+        };
+        if now - last > WAITS + FRAME_TIME.as_secs_f64() {
+            return stand.into_iter().map(|it| it.0).collect();
+        }
+        let placed = placed(&window);
+        if let Some(still) = &still {
+            let mut both = still.iter().zip(&placed);
+            assert!(
+                *still == placed,
+                "stands: {:.3} s after what can't be taken back came, something moved: {:?}",
+                now - last,
+                both.find(|(before, now)| before != now)
+            );
+        } else if window.wakes().is_none_or(|time| time > FRAME_TIME) {
+            still = Some(placed);
         }
         window.frame();
-        let after = placed(&window);
-        if now > last {
-            let mut both = before.iter().zip(&after);
-            let moved = both.find(|(before, after)| before != after);
-            assert!(
-                before == after,
-                "stands: {:.3} s after {:?} came, something moved: {moved:?}",
-                now - last,
-                finals.first().map(|it| &it.id)
-            );
-        }
-        before = after;
     }
     panic!("stands: what can't be taken back never stands still");
 }

@@ -206,6 +206,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
 
     fn frame(&mut self) {
         self.window.step();
+        self.window.input_mut().time = None;
         match bridge::with(&self.window.ctx, |bridge| bridge.door.picking.due()) {
             Some(Ask::Open(dialog, ask)) => {
                 self.asks.push(ask);
@@ -227,7 +228,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
     }
 
     fn idle(&mut self, time: Duration) {
-        // egui takes this for one frame, and counts on from there by itself.
+        // Until the next frame, which forgets it: egui counts on from there by itself.
         let input = self.window.input();
         let next = input.time.unwrap_or_else(|| {
             self.window.ctx.input(|now| now.time) + native_contract::FRAME_TIME.as_secs_f64()

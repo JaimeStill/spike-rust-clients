@@ -175,10 +175,11 @@ pub trait Driver<A: App>: Sized {
         }
         panic!("rest: it still asks for frames after {PATIENCE}");
     }
-    /// Has so much time pass as it does for a person who waits: the window shows each frame that it asked for, when it asked for
-    /// it, and none besides. So what has to come by itself, such as a button that takes a press after a while, comes only if the
-    /// window asks for the frame that it comes in.
+    /// Shows what was done since the last frame, and has so much time pass as it does for a person who waits: the window shows each
+    /// frame that it asked for, when it asked for it, and none besides. So what has to come by itself, such as a button that takes
+    /// a press after a while, comes only if the window asks for the frame that it comes in.
     fn pass(&mut self, time: Duration) {
+        self.frame();
         let mut left = time;
         while let Some(next) = self.wakes().map(|it| it.max(FRAME_TIME)) {
             if next > left {
@@ -413,7 +414,7 @@ where
     let mut used = Used::default();
     the_first_key_shows_where_the_focus_is::<D, A>(&open);
     tab_goes_round::<D, A>(&open);
-    used.stood = stands::what_cant_be_taken_back_waits::<D, A>(&open);
+    used.stood = stands::what_cant_be_taken_back_waits::<D, A>(&open, HEIGHT).len();
     used.sent += keys_send_once::<D, A>(&open);
     fields_take_text::<D, A>(&open);
     used.sent += click_sends_once::<D, A>(&open);
@@ -442,6 +443,21 @@ where
     A: App<Id: Debug>,
 {
     rest::all_of_it_comes::<D, A>(&Open { app: &open, width }, is_tried)
+}
+
+/// Keeps the one rule that a press is for what [can't be taken back](native_interface::Control::is_final) once that has stood for
+/// half a second, frame by frame, in a window of this size. Returns those that it followed, so that a test can say which there
+/// have to be.
+///
+/// # Panics
+///
+/// Where one takes a press a frame too early or too late, or something else moves meanwhile.
+pub fn keep_stands<D, A>((width, height): (f32, f32), open: impl Fn(Look) -> A) -> Vec<A::Id>
+where
+    D: Driver<A>,
+    A: App<Id: Debug>,
+{
+    stands::what_cant_be_taken_back_waits::<D, A>(&Open { app: &open, width }, height)
 }
 
 /// Keeps the rules of what a backend draws and tells of a page, in a window that starts this wide, or panics.
