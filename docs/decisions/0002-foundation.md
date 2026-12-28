@@ -43,7 +43,7 @@ out, a median frame takes 1.1 ms on performance cores and 1.8 on efficiency core
 a dialog, and the native client will too, so no person sees this screen. The counts over 4 ms on a fair screen are
 measured again after M3's first slice.
 
-**Each miss has a date:** M3's first slice replaces the test screen, whose page is built several times a frame, and is
+**Each miss has a date:** M3's first slice replaces the test screen, whose page was then built four times a frame, and is
 measured again against these limits. What still misses at the end of M3 goes to Jaime with the measurements, split into
 the page, the drawing, telling the tool, and egui. The limits aren't loosened again.
 
