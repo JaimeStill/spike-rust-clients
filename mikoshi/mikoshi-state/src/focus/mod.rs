@@ -916,6 +916,7 @@ fn pane_label(task: Task) -> Option<&'static str> {
         Task::MoveContext => "Move",
         Task::DeleteContext => "Delete",
         Task::DeleteItem
+        | Task::DeleteChat(..)
         | Task::FilterSearch
         | Task::Upload
         | Task::Citations

@@ -1,10 +1,13 @@
-//! The sessions of the contexts, the newest first, as Mikoshi's `domain/chat` at `ce3a365` lists, reads, and makes
-//! them. What an agent says in one is a stream, which each test scripts.
+//! The sessions of the contexts, as Mikoshi's `domain/chat` at `0f778cb` lists, reads, makes, names and deletes them, or as
+//! an [older one](Sessions::is_older) does. What an agent says in one is a stream, which each test scripts.
 
-use crate::answers::{SHARE, problem};
-use crate::chat::{Held, numbered, session, transcript};
-use crate::contexts::{Contexts, Refusal};
+use serde_json::{Value, json};
+
+use crate::answers::problem;
+use crate::chat::{Held, TIME, conversation, numbered, session, transcript};
+use crate::contexts::{Context, Contexts, Refusal};
 use crate::pages::{List, Part};
+use crate::server::Received;
 
 /// A session that [`Sessions`] holds.
 #[derive(Debug, Clone)]
@@ -13,8 +16,14 @@ pub struct Kept {
     pub id: String,
     /// The context it is in.
     pub context: String,
+    /// What it is called, or `None` where nothing named it yet.
+    pub name: Option<String>,
     /// Whether a person saved it.
     pub is_saved: bool,
+    /// When something last happened in it, as the service writes it.
+    pub active: String,
+    /// Whether an answer holds it, so that it can't be deleted.
+    pub is_answering: bool,
     /// What is in it.
     pub held: Held,
 }
@@ -25,27 +34,47 @@ impl Kept {
         Self {
             id: id.to_owned(),
             context: context.to_owned(),
+            name: None,
             is_saved: false,
+            active: TIME.to_owned(),
+            is_answering: false,
             held,
         }
     }
 
-    fn placed(&self, json: &str) -> String {
-        let (context, is_saved) = (&self.context, self.is_saved);
-        let usual = format!(r#""context_id":"{SHARE}","saved":false"#);
-        assert!(json.contains(&usual), "{json}");
-        let own = format!(r#""context_id":"{context}","saved":{is_saved}"#);
-        json.replacen(&usual, &own, 1)
+    /// `json`, which is of a session, with what this one is.
+    fn own(&self, json: &str) -> String {
+        let mut json: Value = serde_json::from_str(json).unwrap();
+        json["context_id"] = json!(self.context);
+        json["name"] = json!(self.name);
+        json["saved"] = json!(self.is_saved);
+        json["active_at"] = json!(self.active);
+        json.to_string()
+    }
+
+    /// Whether a call of its own or of a sub-agent's waits for a person.
+    fn needs_decision(&self) -> bool {
+        let is_paused = |it: &String| {
+            let child: Value = serde_json::from_str(it).unwrap();
+            child["status"] == "paused"
+        };
+        !self.held.pending.is_empty() || self.held.children.iter().any(is_paused)
+    }
+
+    /// The session as the list of every context's has it, on this path.
+    fn listed(&self, path: &[Context]) -> String {
+        let path: Vec<_> = path.iter().map(|it| (&*it.id, &*it.name)).collect();
+        conversation(&self.row(), &path, self.needs_decision())
     }
 
     /// The session as a list has it.
     pub fn row(&self) -> String {
-        self.placed(&session(&self.id))
+        self.own(&session(&self.id))
     }
 
     /// The session with what is in it, as a read of it gives.
     pub fn json(&self) -> String {
-        self.placed(&transcript(&self.id, &self.held))
+        self.own(&transcript(&self.id, &self.held))
     }
 }
 
@@ -60,9 +89,25 @@ pub struct Sessions {
     pub all: Vec<Kept>,
     /// The number of the last one made, whose id is [`numbered`] by it.
     pub made: u32,
+    /// Whether the service is older than `0f778cb`: it names no session, says nothing of how long it keeps one, and can't list
+    /// those of every context, rename one or delete one.
+    pub is_older: bool,
+}
+
+/// As a service answers that has no such route, or none by this method.
+fn no_route(status: u16) -> Refusal {
+    problem(status, "", "")
 }
 
 impl Sessions {
+    /// Those of a service that is [older](Self::is_older), and holds none yet.
+    pub fn old() -> Self {
+        Self {
+            is_older: true,
+            ..Self::default()
+        }
+    }
+
     /// Those in `context`, in any order.
     fn of(&self, context: &str) -> Vec<&Kept> {
         self.all.iter().filter(|it| it.context == context).collect()
@@ -81,6 +126,57 @@ impl Sessions {
         &mut found.unwrap().held
     }
 
+    /// `json`, a session's, as this service writes it.
+    fn written(&self, json: String) -> String {
+        if !self.is_older {
+            return json;
+        }
+        let mut json: Value = serde_json::from_str(&json).unwrap();
+        let members = json.as_object_mut().unwrap();
+        members.remove("name");
+        members.remove("expires_at");
+        json.to_string()
+    }
+
+    /// Gives a session another name, as the service keeps one.
+    fn rename(&mut self, context: &str, id: &str, name: &str) -> Result<&Kept, Refusal> {
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        if name.is_empty() {
+            return Err(problem(400, "name must not be blank", ""));
+        }
+        if name.chars().count() > 200 {
+            return Err(problem(400, "name must be at most 200 characters", ""));
+        }
+        let mut all = self.all.iter_mut();
+        let found = all.find(|it| it.context == context && it.id == id);
+        let found = found.ok_or_else(missing)?;
+        found.name = Some(name);
+        Ok(found)
+    }
+
+    /// Deletes a session that no answer holds.
+    fn delete(&mut self, context: &str, id: &str) -> Result<(), Refusal> {
+        if self.find(context, id)?.is_answering {
+            return Err(problem(409, "another answer holds the session", ""));
+        }
+        self.all.retain(|it| it.id != id);
+        Ok(())
+    }
+
+    /// One page of those of every context that is there, the latest active first.
+    fn every(&self, contexts: &Contexts, query: &str, usual: usize) -> Result<String, Refusal> {
+        let part = Part::of(query, usual)?;
+        let there = self.all.iter();
+        let there = there.filter_map(|it| Some((it, contexts.path(&it.context).ok()?)));
+        let sessions = List {
+            base: "every-session",
+            all: there.collect(),
+            key: |it: &(&Kept, Vec<Context>)| vec![it.0.active.clone(), it.0.id.clone()],
+            is_descending: true,
+        };
+        part.answer(sessions, |(kept, path)| kept.listed(path))
+    }
+
     /// Makes a session in `context`.
     pub fn create(&mut self, context: &str) -> &Kept {
         self.made += 1;
@@ -95,12 +191,32 @@ impl Sessions {
         &mut self,
         contexts: &Contexts,
         (method, parts, query): (&str, &[&str], &str),
+        sent: &Received,
         usual: usize,
     ) -> Option<Result<(u16, String), Refusal>> {
         Some(match (method, parts) {
-            ("POST", ["contexts", context, "sessions"]) => contexts
-                .check(context)
-                .map(|()| (201, self.create(context).row())),
+            ("GET", ["sessions"]) if self.is_older => Err(no_route(404)),
+            ("PUT" | "DELETE", ["contexts", _, "sessions", _]) if self.is_older => {
+                Err(no_route(405))
+            }
+            ("GET", ["sessions"]) => self.every(contexts, query, usual).map(|it| (200, it)),
+            ("PUT", ["contexts", context, "sessions", id]) => {
+                let sent: Value = serde_json::from_str(&sent.body).unwrap();
+                let there = contexts.find(context).map_err(|_| missing());
+                let renamed = there.and_then(|_| {
+                    self.rename(context, id, sent["name"].as_str().unwrap_or_default())
+                });
+                renamed.map(|kept| (200, kept.row()))
+            }
+            ("DELETE", ["contexts", context, "sessions", id]) => {
+                let there = contexts.find(context).map_err(|_| missing());
+                let deleted = there.and_then(|_| self.delete(context, id));
+                deleted.map(|()| (204, String::new()))
+            }
+            ("POST", ["contexts", context, "sessions"]) => contexts.check(context).map(|()| {
+                let made = self.create(context).row();
+                (201, self.written(made))
+            }),
             ("GET", ["contexts", context, "sessions"]) => Part::of(query, usual).and_then(|part| {
                 contexts.check(context)?;
                 let sessions = List {
@@ -109,13 +225,18 @@ impl Sessions {
                     key: |it| vec![it.id.clone()],
                     is_descending: true,
                 };
-                Ok((200, part.answer(sessions, |it| it.row())?))
+                let json = if self.is_older {
+                    |it: &&Kept| Sessions::old().written(it.row())
+                } else {
+                    |it: &&Kept| it.row()
+                };
+                Ok((200, part.answer(sessions, json)?))
             }),
             ("GET", ["contexts", context, "sessions", id]) => {
                 // A session goes with its context.
                 let there = contexts.find(context).map_err(|_| missing());
                 let found = there.and_then(|_| self.find(context, id));
-                found.map(|kept| (200, kept.json()))
+                found.map(|kept| (200, self.written(kept.json())))
             }
             _ => return None,
         })

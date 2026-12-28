@@ -5,15 +5,17 @@
 //! change: [`crate::settings`], [`crate::uploads`] and `crate::drafts`. `settings_held`, `uploads_held` and `drafts_held`
 //! turn their events into notices and the outbox. Each other feature is still a file of `State`, sharing its privacy, with whether its commands can be run,
 //! what they do, and what its answers change: `places`, `contexts`, `items`, `content`, `search`, `rules`, `signals`,
-//! and for chat `chat`, `posts`, `decisions`, `answers`, and `keep`. The rest is what they share: `overlay` is
+//! and for chat `chat`, `conversations`, `posts`, `decisions`, `answers`, and `keep`. The rest is what they share: `overlay` is
 //! what is open on top and what that covers, `changes` sends a change and takes it back, `fresh` reads again
 //! what an event made old, and `focus` keeps the focus on something a person can use.
 
 mod answers;
 mod changes;
 mod chat;
+mod chats_deleted;
 mod content;
 mod contexts;
+mod conversations;
 mod copying;
 mod decisions;
 mod doubts;
@@ -46,6 +48,7 @@ use std::path::PathBuf;
 use crate::always::Always;
 use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, Task};
+use crate::conversations::Conversations;
 use crate::dialog::Dialog;
 use crate::disk::Left;
 use crate::doubt::{Doubts, Keep};
@@ -240,6 +243,7 @@ pub struct State {
     /// Whether the person has been at the name in the open dialog, and gone on.
     name_was_left: bool,
     chats: Vec<Chat>,
+    conversations: Conversations,
     always: Always,
     kept_answers: KeptAnswers,
     posts: Vec<Post>,
@@ -301,6 +305,7 @@ impl State {
             dialogs: 0,
             name_was_left: false,
             chats: Vec::new(),
+            conversations: Conversations::default(),
             always: Always::default(),
             kept_answers: KeptAnswers::default(),
             posts: Vec::new(),
@@ -466,7 +471,9 @@ impl State {
         let kept: Vec<Request> = kept.filter(|it| !chats.contains(it)).collect();
         let chats = chats.into_iter().chain(kept).chain(self.cited_read());
         let names = self.names_of_contents();
-        reads.chain(chats).chain(names).collect()
+        let all = self.conversations.awaited().cloned();
+        let all = all.map(Request::Conversations);
+        reads.chain(chats).chain(names).chain(all).collect()
     }
 
     /// Everything the state listens to. Whoever runs it starts these, and cancels what isn't among them any
@@ -532,6 +539,7 @@ impl State {
             | Command::ShowHelp
             | Command::ShowSettings
             | Command::SetWide(_)
+            | Command::ShowConversations(_)
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
@@ -555,6 +563,9 @@ impl State {
             }
             Command::Begin(Task::EditRules) => self.check_begin_rules(),
             Command::Begin(Task::DeleteItem) => self.check_begin_delete_item(),
+            Command::Begin(Task::DeleteChat(context, session)) => {
+                self.check_begin_delete_chat(*context, *session)
+            }
             Command::Begin(Task::FilterSearch) => self.check_begin_filters(),
             Command::Begin(Task::Upload) => Ok(()),
             Command::Begin(Task::Citations) => self.check_begin_citations(),
@@ -570,6 +581,7 @@ impl State {
             Command::Write(Field::Message, _) => self.check_message(),
             Command::Write(Field::Note(call), _) => self.check_note(*call),
             Command::ReadOlder => self.check_read_older(),
+            Command::ReadMoreConversations => self.check_more_conversations(),
             Command::Say(address, message) => self.check_say(*address, message),
             Command::SendAgain(id) => self.check_send_again(*id),
             Command::EditUnsent(id) => self.check_edit_unsent(*id),
@@ -660,6 +672,9 @@ impl State {
             Command::Begin(Task::DeleteContext) => self.begin_delete_context(),
             Command::Begin(Task::EditRules) => self.begin_rules(),
             Command::Begin(Task::DeleteItem) => self.begin_delete_item()?,
+            Command::Begin(Task::DeleteChat(context, session)) => {
+                self.begin_delete_chat(context, session)?;
+            }
             Command::Begin(Task::FilterSearch) => self.begin_filters()?,
             Command::Begin(Task::Upload) => self.begin_upload(),
             Command::Begin(Task::Citations) => self.begin_citations(),
@@ -679,6 +694,8 @@ impl State {
             Command::Write(Field::Message, text) => self.write_message(text),
             Command::Write(Field::Note(call), note) => self.write_note(call, note),
             Command::ReadOlder => self.read_older(),
+            Command::ShowConversations(shows) => self.show_conversations(shows),
+            Command::ReadMoreConversations => self.conversations.read_on(),
             Command::Say(address, message) => self.say(address, message),
             Command::SendAgain(id) => self.send_again(id)?,
             Command::EditUnsent(id) => self.edit_unsent(id),
@@ -761,9 +778,10 @@ impl State {
             (Source::Events, Heard::Events(heard)) if self.is_live => {
                 // What failed in a break too short to be a loss, or to be told of, is read again, as after one.
                 let was_open = matches!(self.live, Live::Connected | Live::Reconnecting);
+                let has_unread = self.has_unread() || self.conversations.is_unread();
                 let heard = match heard {
                     Told::Connected { missed } => Told::Connected {
-                        missed: missed || (was_open && self.has_unread()),
+                        missed: missed || (was_open && has_unread),
                     },
                     heard => heard,
                 };
@@ -791,6 +809,7 @@ impl State {
     fn settled(&mut self) {
         self.number_calls();
         self.follow_subject();
+        self.follow_chat();
         self.follow_unsent();
         self.follow_made();
         self.follow_always();
@@ -825,6 +844,9 @@ impl State {
             (Request::Search(_), Answer::Search(found)) => self.take_found(found),
             (Request::Sessions(_, page), Answer::Sessions(sessions)) => {
                 self.take_sessions(page, sessions);
+            }
+            (Request::Conversations(page), Answer::Conversations(read)) => {
+                self.conversations.settle(page, read);
             }
             (Request::Session(context, session), Answer::Session(read)) => {
                 // It may have been read for a change in doubt alone, while an answer streams into it.

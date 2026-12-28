@@ -1,4 +1,5 @@
-//! Mikoshi's sessions, rules, and events, as the service at `ce3a365` writes them.
+//! Mikoshi's sessions, rules, and events, as the service at `ce3a365` writes them, with what a session has had since
+//! `0f778cb`: its name, and that it doesn't expire.
 
 use crate::answers::{SHARE, occurrence};
 
@@ -13,17 +14,27 @@ pub fn numbered(number: u32) -> String {
     format!("01a28f20-0000-7000-8000-1{number:011}")
 }
 
-const TIME: &str = "2026-12-19T16:03:28.196709Z";
+/// When whatever is made here was made.
+pub const TIME: &str = "2026-12-19T16:03:28.196709Z";
 
 fn text(text: &str) -> String {
     serde_json::to_string(text).unwrap()
 }
 
-/// A session as a list has it.
+/// A session as a list has it, which has no name yet.
 pub fn session(id: &str) -> String {
     format!(
-        r#"{{"id":"{id}","context_id":"{SHARE}","saved":false,"created_at":"{TIME}","active_at":"{TIME}"}}"#
+        r#"{{"id":"{id}","context_id":"{SHARE}","name":null,"saved":false,"created_at":"{TIME}","active_at":"{TIME}","expires_at":null}}"#
     )
+}
+
+/// One as the list of every context's has it: `session` as a list has it, the ids and names from the root to its context,
+/// and whether it waits for a decision.
+pub fn conversation(session: &str, path: &[(&str, &str)], needs_decision: bool) -> String {
+    let step = |(id, name): &(&str, &str)| format!(r#"{{"id":"{id}","name":{}}}"#, text(name));
+    let path: Vec<String> = path.iter().map(step).collect();
+    let (session, path) = (session.strip_suffix('}').unwrap(), path.join(","));
+    format!(r#"{session},"path":[{path}],"needs_decision":{needs_decision}}}"#)
 }
 
 /// What a session holds.

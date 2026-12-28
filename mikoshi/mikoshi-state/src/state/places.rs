@@ -378,6 +378,7 @@ impl State {
         if let View::Session(view) = self.view {
             self.read_chat_again(view.session);
         }
+        self.conversations.read_again();
         if let Some(Dialog::Rules { read, .. }) = self.dialog_mut() {
             read.again();
         }

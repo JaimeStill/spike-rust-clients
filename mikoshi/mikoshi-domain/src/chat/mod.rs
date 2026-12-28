@@ -5,8 +5,10 @@
 //! a test all show the same.
 
 pub mod answer;
+mod conversation;
 mod given;
 mod kept;
+mod session;
 pub mod thread;
 pub mod turn;
 
@@ -18,7 +20,7 @@ use native_http::client::{Client, Reply as Answered};
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::entry::{Entry, Listed, entries, rows};
-use crate::error::Error;
+use crate::error::{Error, Lack};
 use crate::id::{ContextId, InteractionId, ItemId, MessageId, SessionId, SubagentId};
 use crate::items::Item;
 use crate::rules::{Effect, NewRule, TARGET, Tool};
@@ -28,41 +30,8 @@ use answer::AnswerStream;
 use given::Given;
 use turn::{CallId, SubagentStatus, Turn};
 
-/// A session, as a list has it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Session {
-    /// Its id.
-    pub id: SessionId,
-    /// The context it is in.
-    #[serde(rename = "context_id")]
-    pub context: ContextId,
-    /// Whether it is kept. One that isn't is deleted after a while without use.
-    #[serde(rename = "saved")]
-    pub is_saved: bool,
-    /// When it was made.
-    #[serde(rename = "created_at")]
-    pub created: Timestamp,
-    /// When a message, a turn of the answer, or an unsave last came.
-    #[serde(rename = "active_at")]
-    pub active: Timestamp,
-}
-
-impl Session {
-    /// How many days the service keeps a session that isn't [saved](Self::is_saved) after it was last [active](Self::active):
-    /// after a message, a turn of the answer, or that it was unsaved. To read it isn't that, nor to save an answer. It is what
-    /// the service comes with. Whoever runs one can set another time, and it says nowhere which.
-    pub const IDLE_DAYS: u32 = 30;
-
-    /// What the service calls the analysis of the answer of this turn where it is saved under no name. It is the service's own
-    /// rule, written here again: a change of it there would be told as a wrong name here until an answer is saved.
-    pub fn usual_name(seq: u32) -> String {
-        format!("answer-{seq}.md")
-    }
-}
-
-impl Listed for Session {
-    type Id = SessionId;
-}
+pub use conversation::{Conversation, Place};
+pub use session::{Lasts, Session, SessionName};
 
 /// A session with everything in it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -385,6 +354,19 @@ impl Sessions {
         Ok(entries(self.client.page(&path, &[], page).await?))
     }
 
+    /// Reads one page of every context's sessions, the latest active first.
+    ///
+    /// One that becomes active while the pages after are read goes ahead of them: no page repeats it, and one that wasn't read
+    /// yet is missing until the list is read from its start.
+    pub async fn all(
+        &self,
+        page: &PageRequest,
+    ) -> Result<Page<Entry<Conversation, SessionId>>, Error> {
+        let read = self.client.page(&["sessions"], &[], page).await;
+        let read = read.map_err(|error| Error::from(error).or_lacks(Lack::Conversations));
+        Ok(entries(read?))
+    }
+
     /// Reads a session with everything in it.
     pub async fn find(&self, context: ContextId, session: SessionId) -> Result<Transcript, Error> {
         let [context, session] = [context.to_string(), session.to_string()];
@@ -466,7 +448,44 @@ impl Sessions {
         }
     }
 
-    /// Keeps a session, or lets it go once it has not been used for a while. It is safe to send twice.
+    /// Gives a session another name, and returns it as it is then. It is safe to send twice, but for a name that somebody
+    /// else gave it in between.
+    pub async fn rename(
+        &self,
+        context: ContextId,
+        session: SessionId,
+        name: &SessionName,
+        write: &Write,
+    ) -> Result<Session, Error> {
+        #[derive(Serialize)]
+        struct Named<'a> {
+            name: &'a SessionName,
+        }
+        let [context, session] = [context.to_string(), session.to_string()];
+        let path = ["contexts", &context, "sessions", &session];
+        let renamed = self.client.put(&path, &Named { name }, write).await;
+        renamed.map_err(|error| Error::from(error).or_lacks(Lack::RenameSession))
+    }
+
+    /// Deletes a session with everything in it, saved or not. The analyses that were saved from it stay. While an answer
+    /// is under way in it the service refuses that with a 409.
+    ///
+    /// One that is gone is refused, which after a delete whose answer was lost says that it was done:
+    /// [`Operation::was_done`](crate::operation::Operation::was_done) reads from that.
+    pub async fn delete(
+        &self,
+        context: ContextId,
+        session: SessionId,
+        write: &Write,
+    ) -> Result<(), Error> {
+        let [context, session] = [context.to_string(), session.to_string()];
+        let path = ["contexts", &context, "sessions", &session];
+        let deleted = self.client.delete(&path, &[], write).await;
+        deleted.map_err(|error| Error::from(error).or_lacks(Lack::DeleteSession))
+    }
+
+    /// Marks a session as saved, or takes the mark away, by which an older service [lets it go](Lasts::Unsaid) after a while.
+    /// It is safe to send twice.
     pub async fn set_saved(
         &self,
         context: ContextId,
