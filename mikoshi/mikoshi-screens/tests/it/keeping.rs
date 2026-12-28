@@ -380,11 +380,11 @@ fn a_chat_is_deleted_after_what_goes_with_it_is_said() {
         window.app_mut().app.ask(begin);
         rest(&mut window);
         let subject = support::words(&window, Region::Subject).unwrap();
-        assert_eq!(subject, "Delete Chat of Dec 19, 2026, 4:03 PM?");
+        assert_eq!(subject, "Delete Chat of Dec 19, 2026, 4:03\u{a0}PM?");
         let costs = support::words(&window, Region::Costs).unwrap();
         let goes = "Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
         // This service gives no way to its context, so nothing is said of where it is.
-        let last = "Something last happened in it on Dec 19, 2026, 4:03 PM.";
+        let last = "Something last happened in it on Dec 19, 2026, 4:03\u{a0}PM.";
         assert_eq!(costs, format!("{last} {goes}"));
         in_view(&window, &confirm);
         go_to(&mut window, &confirm);
@@ -421,7 +421,10 @@ fn a_chat_s_actions_stand_beside_its_name_and_say_why_one_cant_be_done() {
             assert!(support::extent(&window, &head).right > 0.0, "{case}");
             support::act(&mut window, &own[2], "Delete");
             let subject = support::words(&window, Region::Subject).unwrap();
-            assert_eq!(subject, "Delete Chat of Dec 19, 2026, 4:03 PM?", "{case}");
+            assert_eq!(
+                subject, "Delete Chat of Dec 19, 2026, 4:03\u{a0}PM?",
+                "{case}"
+            );
         }
     }
 }
@@ -655,7 +658,7 @@ fn each_kind_of_analysis_says_where_it_came_from() {
     });
     let window = open(bound.clone());
     let approved = format!(
-        "Approval: Approved Dec 19, 2026, 4:01 PM, decision {}, request r-1",
+        "Approval: Approved Dec 19, 2026, 4:01\u{a0}PM, decision {}, request r-1",
         numbered(8)
     );
     let expected = [
