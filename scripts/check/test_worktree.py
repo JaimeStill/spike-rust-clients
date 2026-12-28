@@ -85,28 +85,29 @@ class Worktree(unittest.TestCase):
                          [f"trust --quiet {folder}/{name}" for name in ("mise.toml", "mise.agent.toml")])
         self.refuses("a branch one already", "new", "one")
 
-    def test_a_third_is_refused_whether_the_two_have_commits_or_not(self):
-        self.made("one")
-        self.made("two")
-        self.refuses("at most two", "new", "three")
-        self.commit("one")
-        self.commit("two")
-        self.refuses("at most two", "new", "three")
-        self.assertFalse(self.folder("three").exists())
-        self.assertEqual(self.git(self.main, "branch", "--list", "three"), "")
+    def test_a_fifth_is_refused_whether_the_four_have_commits_or_not(self):
+        four = ("one", "two", "three", "four")
+        for branch in four:
+            self.made(branch)
+        self.refuses("at most 4", "new", "five")
+        for branch in four:
+            self.commit(branch)
+        self.refuses("at most 4", "new", "five")
+        self.assertFalse(self.folder("five").exists())
+        self.assertEqual(self.git(self.main, "branch", "--list", "five"), "")
 
     def test_one_that_was_merged_or_is_kept_isn_t_counted(self):
-        for branch in ("one", "two"):
+        for branch in ("one", "two", "three", "four"):
             self.made(branch)
             self.commit(branch)
         self.merge("one")
-        self.made("three")
-        self.refuses("at most two", "new", "four")
+        self.made("five")
+        self.refuses("at most 4", "new", "six")
         self.assertEqual(self.ask("keep", "two", "a trial")[0], 0)
-        self.made("four")
+        self.made("six")
         self.refuses("is kept: a trial", "done", "two")
         self.assertEqual(self.ask("keep", "two", "")[0], 0)
-        self.refuses("at most two", "new", "five")
+        self.refuses("at most 4", "new", "seven")
 
     def test_done_removes_a_merged_folder_and_not_its_branch(self):
         folder = self.made("one")
