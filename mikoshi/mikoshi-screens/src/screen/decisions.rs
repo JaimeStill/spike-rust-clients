@@ -921,15 +921,22 @@ impl<F: Feed> Screen<F> {
     }
 
     /// How many of the calls are chosen on, and while they are on their way what was chosen, each call counted once; or why that
-    /// can't be said. Of one that waits alone its own card says all of it.
+    /// can't be said. Of one that waits alone its own card says all of it, where that is on this side. Once it is said it stays while
+    /// any waits, so that the end of the list doesn't come up, and all that shows with it, as the others go.
     fn chosen_count(&self) -> Option<String> {
-        let chat = self.feed.state().shown_chat()?;
+        let state = self.feed.state();
+        let View::Session(view) = state.view() else {
+            return None;
+        };
+        let chat = state.shown_chat()?;
         let thread = chat.thread().shown()?;
         if thread.asks().next().is_none() && thread.unreadable_asks().next().is_none() {
             return None;
         }
         let is_alone = chat.count_waiting() == 1 && thread.unreadable_asks().next().is_none();
-        if is_alone && chat.takes_all_choices() {
+        let is_here = chat.asks(view.agent).len() == 1;
+        let is_said = self.here.turned.asks.count.is_some();
+        if is_alone && is_here && !is_said && chat.takes_all_choices() {
             return None;
         }
         Some(match chat.decisions() {
@@ -1242,14 +1249,18 @@ impl<F: Feed> Screen<F> {
             return card;
         }
         let words = is_gone.then(|| said(ui, &gone, theme.reading(theme.ink)));
-        let choice = self.choice(ui, own, has).hidden(is_gone);
-        let choice = Part::stack().with([choice].into_iter().chain(words));
+        let choice = self.choice(ui, own, (has, words));
         card.with([choice.margin_top(space.xs3 + gap)])
     }
 
     /// What a call is decided by, of what it `has`: what belongs to a decision over the buttons, and right over these what they
     /// do. That has the room of the longest that may stand there.
-    fn choice(&self, ui: &Ui<'_, Id>, own: &Shown, has: &[Id]) -> Part<Id> {
+    fn choice(
+        &self,
+        ui: &Ui<'_, Id>,
+        own: &Shown,
+        (has, gone): (&[Id], Option<Part<Id>>),
+    ) -> Part<Id> {
         let theme = &self.theme;
         let gap = theme.space.xs2;
         let quiet = theme.small(theme.muted);
@@ -1281,10 +1292,14 @@ impl<F: Feed> Screen<F> {
             .wrap()
             .gap(gap)
             .with(buttons.into_iter().flatten());
-        Part::column()
+        let over = Part::column()
             .with([adds, options])
             .with(part(InView::Note).map(|it| it.margin_top(gap)))
-            .with([line.margin_top(gap), buttons.margin_top(theme.space.xs3)])
+            .with([line.margin_top(gap)]);
+        // Where the person looks who was about to press.
+        let is_gone = gone.is_some();
+        let buttons = Part::stack().with([buttons.hidden(is_gone)].into_iter().chain(gone));
+        Part::column().with([over.hidden(is_gone), buttons.margin_top(theme.space.xs3)])
     }
 
     /// Finds the place of what stands under them all: how many are chosen on, and what leads to the agent whose calls are still

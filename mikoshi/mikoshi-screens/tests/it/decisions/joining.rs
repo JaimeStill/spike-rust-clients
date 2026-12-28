@@ -215,12 +215,13 @@ fn a_call_that_is_gone_says_so_where_its_buttons_were_until_a_person_goes_on() {
             let first = call(&window, 31);
             let own = [approve(&window, 31), deny(&window, 31)];
             let ask = Id::Region(Region::Ask(first));
-            let given = Id::Region(Region::AskedPart(first, AskedPart::Given));
             let stood = support::extent(&window, &ask);
-            // From beneath what it was given down.
+            // Where the buttons were, which the person was about to press.
+            let [approve, deny] = own.each_ref().map(|id| support::extent(&window, id));
             let place = Rect {
-                top: support::extent(&window, &given).bottom,
-                ..stood
+                left: stood.left,
+                right: stood.right,
+                ..approve.join(deny)
             };
             become_now(&mut window, &[]);
             window.stand();
@@ -827,8 +828,8 @@ fn a_press_on_a_call_that_just_moved_approves_nothing() {
             let given = format!(r#"{{"query":"{words}"}}"#);
             let calls = [pending(&numbered(31), "c31", "search", &given)];
             let (mut window, old) = aimed(size, &calls, 31);
-            // Its lines break otherwise in a wider window, which moves what stands under them.
-            window.resize((size.0 * 1.3, size.1));
+            // Its lines break otherwise in a wider window, and what shows of a lower one ends higher.
+            window.resize((size.0 * 1.3, size.1 - 40.0));
             window.frame();
             let new = on_approve(&window, 31);
             assert!((new.y - old.y).abs() > 1.0, "{case}: it moved");
@@ -856,6 +857,8 @@ fn a_call_that_somebody_else_decides_as_the_person_s_choices_go_out_says_so() {
         assert_eq!(label(&window, &sends), "Approve and send all");
         let (own, other) = (call(&window, 31), call(&window, 32));
         let send = on_approve(&window, 31);
+        // One that is out of view goes, as none could press on its place.
+        let showed = shows(&window, other);
         window.button(send, false, true);
         window.frame();
         become_now(&mut window, &calls[..1]);
@@ -866,7 +869,7 @@ fn a_call_that_somebody_else_decides_as_the_person_s_choices_go_out_says_so() {
         let says = |window: &Shown, it| {
             is_there(window, &Id::Region(Region::AskedPart(it, AskedPart::Gone)))
         };
-        assert!(says(&window, other), "{size:?}: somebody else's");
+        assert_eq!(says(&window, other), showed, "{size:?}: somebody else's");
         assert_eq!(label(&window, &sends), "Approve", "{size:?}");
         window.click(on_approve(&window, 31));
         window.frame();
@@ -960,7 +963,9 @@ fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
             }
             let high = support::extent(&window, &own).height();
             let mut steps = 0;
-            while support::is_away(&window, &own) || support::shows(&window, &own).height() < high {
+            while support::is_away(&window, &own)
+                || support::shows(&window, &own).height() < high - 0.5
+            {
                 match way {
                     "wheel" => window.wheel(Wheel {
                         points: -40.0,
@@ -2168,9 +2173,22 @@ fn a_call_that_is_gone_gives_its_room_back_out_of_view_and_moves_nothing() {
                         Way::Key(key) => window.press(key, Modifiers::NONE),
                     }
                     window.frame();
-                    let by = window.app().app.transcript().scrolled();
-                    let by = by.unwrap_or_default() as f32;
                     let now = tops(&window, &choices);
+                    let by = window.app().app.transcript().scrolled();
+                    let by = match way {
+                        Way::Wheel(_) => by.unwrap_or_default() as f32,
+                        // All of it goes as the first does, the way the key says.
+                        Way::Key(key) => {
+                            let first = before.iter().find_map(|(number, was)| {
+                                let is = now.iter().find(|it| it.0 == *number)?;
+                                Some(was - is.1)
+                            });
+                            let by = first.unwrap_or_default();
+                            let is_up = matches!(key, Key::Up | Key::PageUp);
+                            assert!(if is_up { by <= 1.0 } else { by >= -1.0 }, "{case}: {by}");
+                            by
+                        }
+                    };
                     for (number, was) in &before {
                         let is = now.iter().find(|it| it.0 == *number);
                         let is_near = is.is_none_or(|it| (it.1 - (was - by)).abs() <= 1.0);
@@ -2308,7 +2326,12 @@ fn zz_346() {
         for up in [500.0, 700.0, 9000.0] {
             let (mut window, choices, mut calls) = scrolled((&short, &[2, 2, 2]), size, up);
             let say = |window: &Shown, what: &str| {
-                let e = |r| window.app().extent(&Id::Region(r)).map(|it| (it.top, it.bottom));
+                let e = |r| {
+                    window
+                        .app()
+                        .extent(&Id::Region(r))
+                        .map(|it| (it.top, it.bottom))
+                };
                 println!(
                     "{size:?} {up} {what}: talk {:?} next {:?} conv {:?} span {:?} tops {:?}",
                     e(Region::View),

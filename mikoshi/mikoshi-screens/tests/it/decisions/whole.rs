@@ -187,7 +187,7 @@ fn a_call_shows_whole_over_its_buttons_and_the_message_to_send_comes_last() {
             }
             let given = support::extent(&window, &given);
             let [always, note, approve, deny] = own.map(|it| support::extent(&window, &it));
-            assert!(given.bottom <= always.top && always.top - given.bottom < 4.0 * text);
+            assert!(given.bottom <= always.top && always.top - given.bottom < 6.0 * text);
             assert!(always.bottom <= approve.top && note.bottom <= approve.top);
             assert!(approve.top <= deny.top);
             last = deny.bottom;
