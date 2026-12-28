@@ -5,7 +5,8 @@
 //! The session turns so as calls come and back as the last is decided, or as the window is made lower or higher. What a
 //! person reads stays where it is through that, and nothing of it happens under a press: calls that come while a button or
 //! a finger is down, or as long after as a second press of a double click can come, show once that is over. A
-//! call in view that waits no more keeps its room after it too, and says so, until the person goes on.
+//! call in view that waits no more keeps its room after it too, and says so, until the person scrolls it away or, where no other
+//! waits, goes on.
 
 use super::decisions::{Asks, Cards};
 use super::{Id, Screen};
