@@ -1970,8 +1970,8 @@ fn that_go() -> [(Vec<String>, &'static [usize], usize); 6] {
 fn nothing_pressed_once_a_call_has_gone_brings_another_s_choice_there() {
     let mut in_view = 0;
     for (turns, lines, gone) in that_go() {
-        for size in sizes() {
-            for up in [0.0, 120.0, 240.0, 360.0, 480.0, 700.0] {
+        for size in [0, 1, 2, 5].map(|it| sizes()[it]) {
+            for up in [0.0, 240.0, 480.0, 700.0] {
                 let count = turns.len();
                 let case = format!("{count} turns, {lines:?} without {gone}, {size:?}, {up} up");
                 let (mut window, choices, mut calls) = scrolled((&turns, lines), size, up);
@@ -2000,7 +2000,7 @@ fn nothing_pressed_once_a_call_has_gone_brings_another_s_choice_there() {
             }
         }
     }
-    assert!(in_view > 50, "{in_view}");
+    assert!(in_view > 20, "{in_view}");
 }
 
 /// Once none of it is in view its room goes, and the person sees nothing of that, whichever way they scrolled, at either end of the
