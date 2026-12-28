@@ -42,7 +42,8 @@ impl<F: Feed> Screen<F> {
             [
                 (Region::Sending, state.sent_to(address).is_some()),
                 (Region::Failure, self.failure().is_some()),
-                (Region::Sessions, true),
+                // Those of every context are listed in one elsewhere where the layout has areas.
+                (Region::Sessions, !state.has_areas()),
                 (Region::Standing, !self.standing().is_empty()),
                 (Region::Unlisted, self.unlisted().is_some()),
             ],
@@ -96,6 +97,10 @@ impl<F: Feed> Screen<F> {
             let at = Point::new(0.0, top);
             top += words.height;
             placed.says(ui, Region::Failure, at, words);
+        }
+        if ui.control(&Id::Region(Region::Sessions)).is_none() {
+            placed.bottom = top;
+            return placed;
         }
         top += space.m;
         let words = title(ui, &Id::Region(Region::Sessions));

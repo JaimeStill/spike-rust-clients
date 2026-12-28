@@ -37,6 +37,7 @@ fn region(part: Part) -> Region {
     match part {
         Part::Header => Region::Header,
         Part::Notices => Region::Notices,
+        Part::Areas => Region::Areas,
         Part::Pane => Region::Pane,
         Part::View => Region::View,
         Part::Dialog => Region::Dialog,
@@ -48,6 +49,7 @@ fn named(at: &Focus) -> Option<Id> {
     Some(match at {
         Focus::Elsewhere => return None,
         Focus::Header(at) => Id::Header(*at),
+        Focus::Area(at) => Id::Area(*at),
         Focus::Pane(at) => Id::Pane(*at),
         Focus::View(at) => Id::View(at.clone()),
         Focus::Dialog(at) => Id::Dialog(at.clone()),
@@ -95,7 +97,8 @@ type Kind = (Part, &'static str);
 /// Which one of its kinds a part is now. A new view or dialog is named here before this builds.
 fn kind(state: &State, part: Part) -> Kind {
     let name = match part {
-        Part::Header | Part::Notices | Part::Pane => "",
+        Part::Pane if state.pane_has_chats() => "the chats",
+        Part::Header | Part::Notices | Part::Areas | Part::Pane => "",
         Part::View => match state.view() {
             View::Context(_) => "a context's items",
             View::Item(_) => "an item",
@@ -103,6 +106,7 @@ fn kind(state: &State, part: Part) -> Kind {
             View::Sessions(_) => "the sessions",
             View::Session(_) => "a session",
             View::Signals(_) => "the signals",
+            View::Chats => "the chats of every context",
             View::Unknown(_) => "where nothing lives",
         },
         Part::Dialog => match state.dialog() {
@@ -250,6 +254,7 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Open::Delete,
         Open::CutOff,
         Open::Chats,
+        Open::AllChats,
         Open::Unsent,
         Open::Gone,
         Open::Barred,

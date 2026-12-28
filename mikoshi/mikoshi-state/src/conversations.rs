@@ -20,11 +20,23 @@ pub(crate) struct Conversations {
     is_shown: bool,
     /// `None` until it was shown first. What was read of it stays while it doesn't show.
     list: Option<List>,
+    /// How often what it says may have changed.
+    edition: u64,
 }
 
 impl Conversations {
     pub(crate) fn list(&self) -> Option<&List> {
         self.list.as_ref()
+    }
+
+    pub(crate) fn edition(&self) -> u64 {
+        self.edition
+    }
+
+    /// The list, to change it.
+    fn changed(&mut self) -> Option<&mut List> {
+        self.edition += 1;
+        self.list.as_mut()
     }
 
     /// The list, while it shows.
@@ -68,7 +80,7 @@ impl Conversations {
 
     /// Takes a session as it is now.
     pub(crate) fn see(&mut self, now: &Session) {
-        let entries = self.list.iter_mut().flat_map(|list| list.entries_mut());
+        let entries = self.changed().into_iter().flat_map(List::entries_mut);
         for conversation in entries.flatten().filter(|it| it.session.id == now.id) {
             conversation.session = now.clone();
         }
@@ -76,7 +88,7 @@ impl Conversations {
 
     /// Takes out a session that is gone.
     pub(crate) fn take_out(&mut self, gone: SessionId) {
-        if let Some(list) = &mut self.list {
+        if let Some(list) = self.changed() {
             list.take_out(|entry| match entry {
                 Ok(conversation) => conversation.session.id == gone,
                 Err(unreadable) => unreadable.id == Some(gone),
@@ -99,13 +111,19 @@ impl Conversations {
         }
         match self.list {
             Some(_) => self.read_again(),
-            None => self.list = Some(Growing::reading()),
+            None => {
+                self.edition += 1;
+                self.list = Some(Growing::reading());
+            }
         }
     }
 
     /// Reads it again from the start while it shows, as far as it was read.
     pub(crate) fn read_again(&mut self) {
-        if let Some(list) = self.list.as_mut().filter(|_| self.is_shown) {
+        if !self.is_shown {
+            return;
+        }
+        if let Some(list) = self.changed() {
             let (usual, most) = PAGE_SIZES;
             list.restart(again(list.entries().len(), usual, most));
         }
@@ -116,7 +134,7 @@ impl Conversations {
     }
 
     pub(crate) fn read_on(&mut self) {
-        if let Some(list) = &mut self.list {
+        if let Some(list) = self.changed() {
             list.read_on();
         }
     }
@@ -126,7 +144,7 @@ impl Conversations {
         page: &PageRequest,
         answer: Result<Page<Entry<Conversation, SessionId>>, Error>,
     ) {
-        if let Some(list) = &mut self.list {
+        if let Some(list) = self.changed() {
             list.settle(page, answer);
             list.keep_first(|entry| match entry {
                 Ok(conversation) => Some(conversation.session.id),

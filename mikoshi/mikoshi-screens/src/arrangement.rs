@@ -56,6 +56,12 @@ impl Arrangement {
         self.at(part).is_some()
     }
 
+    /// Whether one of them stands to the left or the right of the other.
+    pub fn are_beside(&self, one: Part, other: Part) -> bool {
+        let row = |part| self.at(part).map(|it| it.0);
+        row(one).is_some() && row(one) == row(other)
+    }
+
     /// The part that lies next to `from` this way, of those that are `open`: in its own row to the left and the right, and over
     /// or under that in the nearest row with one. There it is the main view, where the row has that. `None` at the edge.
     pub fn next(&self, from: Part, way: Way, open: impl Fn(Part) -> bool) -> Option<Part> {
@@ -70,8 +76,8 @@ impl Arrangement {
         match way {
             Way::Left => own[..column].iter().rev().find(is_open).copied(),
             Way::Right => own[column + 1..].iter().find(is_open).copied(),
-            Way::Up => self.rows[..row].iter().rev().find_map(|it| of_row(it)),
-            Way::Down => self.rows[row + 1..].iter().find_map(|it| of_row(it)),
+            Way::Up => self.rows[..row].iter().rev().find_map(&of_row),
+            Way::Down => self.rows[row + 1..].iter().find_map(&of_row),
         }
     }
 

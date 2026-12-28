@@ -2,6 +2,7 @@
 //! covers it. What is in a part is declared by the module that draws it: `pane`, `view` and what that shows, `dialog`.
 
 use super::answers::SAVED_AS;
+use super::chats::CHOOSE;
 use super::dialog::{KEYBOARD, THEME};
 use super::events::NONE;
 use super::names::{asked, field_of, name, offered};
@@ -253,6 +254,7 @@ impl<F: Feed> Screen<F> {
         let region = match part {
             Part::Header => Region::Header,
             Part::Notices => Region::Notices,
+            Part::Areas => Region::Areas,
             Part::Pane => Region::Pane,
             Part::View => Region::View,
             Part::Dialog => Region::Dialog,
@@ -272,7 +274,7 @@ impl<F: Feed> Screen<F> {
                 self.declare_said(page, [(Region::NotUpdating, state.unreachable().is_some())]);
                 self.declare_controls(page, rest, leave);
             }
-            Part::Notices => self.declare_controls(page, &controls, leave),
+            Part::Areas | Part::Notices => self.declare_controls(page, &controls, leave),
             Part::Pane => self.declare_pane(page, &controls, leave),
             Part::View => self.declare_view(page, &controls, leave),
             Part::Dialog => self.declare_dialog(page, &controls, leave),
@@ -466,13 +468,21 @@ impl<F: Feed> Screen<F> {
             role: is_heading.then_some(Role::Heading),
             about,
             is_invalid,
-            is_current: name(at) == self.current_tab() && self.current_tab().is_some(),
+            is_current: self.is_current(at),
             starts,
             is_stop,
             is_final,
             meaning,
             ..Control::new(label, own.kind.map(offered))
         })
+    }
+
+    /// Whether it leads to what shows.
+    fn is_current(&self, at: &Focus) -> bool {
+        match at {
+            Focus::Area(area) => self.feed.state().area() == Some(*area),
+            _ => self.current_tab().is_some_and(|tab| name(at) == Some(tab)),
+        }
     }
 
     pub(super) fn region(&self, region: Region) -> Control<Command> {
@@ -485,8 +495,14 @@ impl<F: Feed> Screen<F> {
                 } else {
                     Role::Navigation
                 };
-                ("Contexts".to_owned(), access)
+                let has_chats = self.feed.state().pane_has_chats();
+                let name = if has_chats { "Chats" } else { "Contexts" };
+                (name.to_owned(), access)
             }
+            Region::Areas => ("Files and chats".to_owned(), Role::Navigation),
+            Region::Chats => ("Chats".to_owned(), Role::Group),
+            Region::NoChats => (self.chats_said().to_owned(), Role::Status),
+            Region::ChooseChat => (CHOOSE.to_owned(), Role::Text),
             Region::Contexts => ("Context tree".to_owned(), Role::Tree),
             Region::View => (self.main_name().to_owned(), Role::Main),
             Region::Conversation => ("Conversation".to_owned(), Role::Log),
@@ -736,6 +752,8 @@ impl<F: Feed> Screen<F> {
                 Some(thread) if thread.error().is_some() => String::new(),
                 Some(_) | None => READING.to_owned(),
             },
+            // Those of every context are listed instead.
+            View::Sessions(_) if self.feed.state().has_areas() => String::new(),
             View::Sessions(view) => match view.sessions().rest() {
                 // Why is told as what failed.
                 Rest::Failed(..) => String::new(),
@@ -811,6 +829,7 @@ impl<F: Feed> Screen<F> {
                 Some(format!("{UNREAD} {error}"))
             }
             View::Search(view) => Self::unfound(view),
+            View::Sessions(_) if self.feed.state().has_areas() => None,
             View::Sessions(view) => match view.sessions().rest() {
                 Rest::Failed(_, error) => Some(error.to_string()),
                 _ => None,
@@ -825,6 +844,8 @@ impl<F: Feed> Screen<F> {
             View::Context(_) => "Context",
             View::Item(_) => "Item",
             View::Search(_) => "Search",
+            View::Chats => "Chats",
+            View::Sessions(_) if self.feed.state().has_areas() => "New chat",
             View::Sessions(_) => "Sessions",
             View::Session(_) => "Session",
             View::Signals(_) => "Signals",
@@ -896,7 +917,12 @@ impl<F: Feed> Screen<F> {
 
     /// Whether what shows is a list, under a head that stays: a context's items or sessions, or what a search found.
     pub(super) fn has_list(&self) -> bool {
-        self.has_items() || self.has_sessions() || self.has_search()
+        self.has_items() || self.has_sessions() || self.has_search() || self.has_chats()
+    }
+
+    /// Whether the chats of every context show, in a view of their own.
+    pub(super) fn has_chats(&self) -> bool {
+        matches!(self.feed.state().view(), View::Chats)
     }
 
     /// Whether the sessions of a context show.

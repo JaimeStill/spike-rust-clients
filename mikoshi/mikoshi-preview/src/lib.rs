@@ -93,7 +93,7 @@ use item::{Held, Shows};
 use keeping::{Keeping, Made};
 use mikoshi_screens::scheme_named;
 use mikoshi_state::location::Location;
-use mikoshi_state::settings::{SetName, Setting, TextSize};
+use mikoshi_state::settings::{Layout, SetName, Setting, TextSize};
 use native_catalog::Themes;
 use paper::Paper;
 use rules::Ruling;
@@ -143,6 +143,13 @@ fn options() -> Result<Options, String> {
             .find(|it| it.label().eq_ignore_ascii_case(&size));
         let size = size.ok_or_else(|| format!("no text size '{size:?}'"))?;
         options.settings = options.settings.with(Setting::TextSize(*size));
+    }
+    if let Ok(name) = env::var("PREVIEW_LAYOUT") {
+        let layout = Layout::ALL.iter();
+        let named = |it: &Layout| it.label().eq_ignore_ascii_case(&name);
+        let layout = layout.copied().find(named);
+        let layout = layout.ok_or_else(|| format!("no layout '{name}'"))?;
+        options.settings = options.settings.with(Setting::Layout(layout));
     }
     if let Some(rows) = number("PREVIEW_ROWS")? {
         options.stock = Stock::Many(rows as u64);
@@ -283,6 +290,7 @@ fn options() -> Result<Options, String> {
         "no-events" => options.open = Open::Events(Relay::Quiet),
         "cut-off" => options.open = Open::CutOff,
         "chats" => options.open = Open::Chats,
+        "all-chats" => options.open = Open::AllChats,
         "not-updating" => options.open = Open::Away,
         "unsent" => options.open = Open::Unsent,
         "gone" => options.open = Open::Gone,

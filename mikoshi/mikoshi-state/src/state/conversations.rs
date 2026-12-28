@@ -16,6 +16,11 @@ impl State {
         self.conversations.list()
     }
 
+    /// A number that is another once what they say may have changed.
+    pub fn conversations_edition(&self) -> u64 {
+        self.conversations.edition()
+    }
+
     /// Whether they show.
     pub fn shows_conversations(&self) -> bool {
         self.conversations.is_shown()
