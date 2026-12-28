@@ -1,16 +1,18 @@
 //! What a search found as it shows: by which filters it was asked, how many matches there are and for what, and each with
 //! its words marked, in the web client's order. The head stays while the matches scroll.
 
-use super::items::LEAST;
+use super::icons::icon_of;
 use super::names::offered;
 use super::page::refusal;
 use super::places::Shows;
-use super::session::{Placed, fit};
+use super::session::Placed;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
+use mikoshi_domain::content::kind::media_type_of;
 use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::filter::{Arity, Condition, Value};
 use mikoshi_domain::id::ItemId;
+use mikoshi_domain::occurrence::SourceKind;
 use mikoshi_domain::phrase::Phrase;
 use mikoshi_domain::search::{Conditions, Semantic};
 use mikoshi_domain::time::Zone;
@@ -19,7 +21,7 @@ use mikoshi_state::kit::load::Load;
 use mikoshi_state::request::Found;
 use mikoshi_state::state::State;
 use mikoshi_state::view::{SearchView, View};
-use native_components::{Entries, Entry, Marked, Theme, hint_all, in_lines, line};
+use native_components::{Asks, Entries, Marked, Row, Theme, hint_all, in_lines, line};
 use native_interface::aria::Role;
 use native_interface::{Control, Many};
 use native_surface::{Job, Point, Rect};
@@ -110,17 +112,15 @@ pub(super) struct Rows<'a> {
     state: &'a State,
     found: &'a Found,
     results: Rc<Results>,
-    theme: &'a Theme,
 }
 
 impl<'a> Rows<'a> {
-    fn new(state: &'a State, results: Rc<Results>, theme: &'a Theme) -> Option<Self> {
+    fn new(state: &'a State, results: Rc<Results>) -> Option<Self> {
         let found = searched(state)?.found()?;
         let rows = Self {
             state,
             found,
             results,
-            theme,
         };
         (Many::count(&rows) > 0).then_some(rows)
     }
@@ -190,21 +190,25 @@ impl Many<Id, Command> for Rows<'_> {
 }
 
 impl Entries<Id, Command> for Rows<'_> {
-    fn entry(&self, index: usize) -> Result<Entry, String> {
+    fn entry(&self, index: usize) -> Result<Row, String> {
         let Some(own) = self.found.matches.found.get(index) else {
             return Err(self.unread(index).unwrap_or_default());
         };
         let name = own.name.as_deref().map(|it| self.results.marked(it));
-        Ok(Entry {
+        // A match in what the file says is what a person expects.
+        let is_usual = own.source == SourceKind::Output;
+        Ok(Row {
             // One whose name could not be read shows its id.
             name: name.unwrap_or_else(|| own.item.to_string().into()),
-            status: (own.source.place().to_owned(), self.theme.muted),
-            parts: vec![self.results.marked(&own.snippet)],
+            mark: (!is_usual).then(|| (own.source.place().to_owned(), Asks::Nothing)),
+            more: vec![self.results.marked(&own.snippet)],
+            // A match says nothing of the item's kind but by its name.
+            icon: Some(icon_of(
+                None,
+                media_type_of(own.name.as_deref().unwrap_or_default()),
+            )),
+            ..Row::default()
         })
-    }
-
-    fn is_roomy(&self) -> bool {
-        true
     }
 }
 
@@ -287,7 +291,7 @@ impl<F: Feed> Screen<F> {
     /// Declares the matches that show, in a region of their own.
     pub(super) fn declare_matches<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
         let results = self.results();
-        let rows = results.and_then(|it| Rows::new(self.feed.state(), it, &self.theme));
+        let rows = results.and_then(|it| Rows::new(self.feed.state(), it));
         if let Some(rows) = rows {
             let listed = Region::Listed;
             page.open(Id::Region(listed), self.region(listed), Vec::new());
@@ -299,9 +303,10 @@ impl<F: Feed> Screen<F> {
     /// Shows them in their place.
     pub(super) fn show_matches(&mut self, ui: &mut Ui<'_, Id>, theme: &Theme, place: Rect) {
         ui.place(&Id::Region(Region::Listed), place);
+        let margin = self.margin();
         let results = self.results();
-        if let Some(rows) = results.and_then(|it| Rows::new(self.feed.state(), it, theme)) {
-            self.here.items.show(ui, theme, place, &rows);
+        if let Some(rows) = results.and_then(|it| Rows::new(self.feed.state(), it)) {
+            self.here.items.show(ui, theme, (place, margin), &rows);
         }
     }
 
@@ -327,40 +332,33 @@ impl<F: Feed> Screen<F> {
         inside: Rect,
         tools: Vec<Id>,
     ) -> Placed {
-        let (width, space, reach) = (inside.width(), theme.space, theme.focus_reach);
+        let (width, space) = (inside.width(), theme.space);
         let (mut placed, tools) = self.masthead(ui, width, tools);
-        let top = placed.rule + space.s;
-        // The heading that a person comes to is this one, and not the path. The button stands at the end of its line.
-        let head = Id::View(InView::Top);
-        placed.controls.retain(|(id, _)| *id != head);
-        let name = ui.control(&head).map_or("", |it| it.name.as_str());
-        let words = ui.words(name, theme.title(theme.size.xl2));
+        // How it stands, and the button at the end of that line.
+        let top = placed.rule + space.xs;
         let filters = Id::View(InView::Filters);
         let (wide, high) = self.size(ui, &filters, width);
-        let row = words.height.max(high);
-        let middle = |high: f32| top + ((row - high) / 2.0).round();
-        let place = Point::new(0.0, middle(words.height));
-        let place = Rect::sized(place, words.width.ceil(), words.height);
-        placed.said.push((place.corner(), words));
-        placed.controls.push((head, place));
-        let corner = Point::new((width - wide).max(0.0), middle(high));
+        let across = (width - wide - space.xs).max(1.0);
+        let line = theme.small(theme.muted).line;
+        let down = ((high - line) / 2.0).max(0.0).round();
+        let bottom = self.arrange_found(ui, theme, (top + down, across), &mut placed);
+        let corner = Point::new((width - wide).max(0.0), top);
         placed
             .controls
             .push((filters, Rect::sized(corner, wide, high)));
+        let mut top = bottom.max(top + high) + space.xs3;
         // Each of these is a line high whatever it says, so that nothing moves as it comes.
-        let mut top = top + row + space.xs2;
         for region in [Region::Summary, Region::Lexical] {
-            let place = Rect::new(0.0, top, width, top + theme.small(theme.muted).line);
+            let place = Rect::new(0.0, top, width, top + line);
             top = place.bottom;
             placed.lines.push((Id::Region(region), place));
         }
         top += space.xs2;
-        top = self.arrange_found(ui, theme, (top, width), &mut placed) + space.xs2;
 
         let reload = Id::View(InView::Reload);
         if tools.contains(&reload) {
-            let (wide, high) = self.size(ui, &reload, width - 2.0 * reach);
-            let place = Rect::sized(Point::new(reach, top), wide, high);
+            let (wide, high) = self.size(ui, &reload, width);
+            let place = Rect::sized(Point::new(0.0, top), wide, high);
             placed.controls.push((reload, place));
             top = place.bottom + space.xs2;
         }
@@ -368,12 +366,11 @@ impl<F: Feed> Screen<F> {
         let shows = shows.map(|it| Shows::Answer(it.edition()));
         self.here.turn_to(shows);
         let results = self.results();
-        if let Some(rows) = results.and_then(|it| Rows::new(self.feed.state(), it, theme)) {
-            let least = LEAST * theme.reading(theme.ink).line;
-            let room = inside.height() - top - space.s;
-            let room = fit(reach, inside, room, least);
-            let high = self.here.items.fit(ui, theme, (width, room), &rows);
-            let place = Rect::new(0.0, top, width, top + high);
+        if let Some(rows) = results.and_then(|it| Rows::new(self.feed.state(), it)) {
+            let free = inside.height() - top - space.s;
+            let room = self.room_of_rows(theme, inside, free);
+            let high = self.here.items.fit(ui, theme, room, &rows);
+            let place = Rect::sized(Point::new(-room.2, top), room.0, high);
             top = place.bottom;
             placed.items = Some(place);
         }
@@ -389,27 +386,26 @@ impl<F: Feed> Screen<F> {
         (top, width): (f32, f32),
         placed: &mut Placed,
     ) -> f32 {
-        let reach = theme.focus_reach;
-        let quiet = theme.notes();
+        let quiet = theme.small(theme.muted);
         let view = self.searched();
         let Some(error) = view.and_then(|it| it.asked()?.found.error()) else {
             // It breaks where it has no room, and stands a line high while it says nothing.
             let said = view.map(Self::found_said).unwrap_or_default();
             let line = quiet.line;
-            let words = in_lines(ui, &said, (quiet, width - 2.0 * reach), MOST);
+            let words = in_lines(ui, &said, (quiet, width), MOST);
             let bottom = top + words.0.height.max(line);
-            let place = Rect::new(reach, top, width - reach, bottom);
+            let place = Rect::new(0.0, top, width, bottom);
             placed.lines.push((Id::Region(Region::Standing), place));
             return bottom;
         };
-        let loud = theme.notes().weighing(theme.strong);
+        let loud = quiet.clone().weighing(theme.strong);
         let color = theme.danger.ink;
         let mut job = Job::new(UNFOUND, native_surface::Style { color, ..loud });
         job.push(&format!(" {error}"), quiet);
-        job.width = width - 2.0 * reach;
+        job.width = width;
         let words = ui.backend.lay(job);
         let bottom = top + words.height;
-        placed.says(ui, Region::Unlisted, Point::new(reach, top), words);
+        placed.says(ui, Region::Unlisted, Point::new(0.0, top), words);
         bottom
     }
 
@@ -418,7 +414,8 @@ impl<F: Feed> Screen<F> {
     pub(super) fn show_line(&self, ui: &mut Ui<'_, Id>, theme: &Theme, id: &Id, place: Rect) {
         if let (Id::Region(Region::Standing), Some(view)) = (id, self.searched()) {
             let said = Self::found_said(view);
-            let (words, is_whole) = in_lines(ui, &said, (theme.notes(), place.width()), MOST);
+            let (words, is_whole) =
+                in_lines(ui, &said, (theme.small(theme.muted), place.width()), MOST);
             ui.place(id, place);
             ui.backend.text(place.corner(), &words, None);
             if !is_whole {

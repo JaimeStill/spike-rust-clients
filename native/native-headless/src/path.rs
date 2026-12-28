@@ -67,17 +67,26 @@ fn paint(path: &Path, paint: Paint, clip: &Rect) -> Vec<Ink> {
     fill.into_iter().chain(stroke).collect()
 }
 
-/// Each band's spans that the rule says are inside, at the band's middle, as two triangles each.
+/// Each band's spans that the rule says are inside, at the band's middle, as two triangles each. A level edge ends a band,
+/// or a wide one, as of a line of words, would be off by much of what little shows of a path that is scrolled away.
 fn fill(outlines: &[Outline], rule: FillRule, clip: &Rect) -> Vec<[Point; 3]> {
     let ys = outlines.iter().flat_map(|it| &it.points).map(|it| it.y);
     let (top, bottom) = ys.fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)));
     let (top, bottom) = (top.max(clip.top - BAND), bottom.min(clip.bottom));
     // Counted, and not added up: far from the window a band is less than `f32` can add.
     let bands = ((bottom - top) / BAND).ceil() as usize;
+    let mut cuts: Vec<f32> = (0..=bands).map(|it| top + it as f32 * BAND).collect();
+    for outline in outlines {
+        let points = &outline.points;
+        let edges = points.iter().zip(points.iter().cycle().skip(1));
+        let level = edges.filter(|(a, b)| a.y == b.y && (a.x - b.x).abs() > 1.0);
+        cuts.extend(level.map(|it| it.0.y).filter(|y| (top..bottom).contains(y)));
+    }
+    cuts.sort_by(f32::total_cmp);
     let mut triangles = Vec::new();
-    for band in 0..bands {
-        let y = top + band as f32 * BAND;
-        let middle = y + BAND / 2.0;
+    for band in cuts.windows(2) {
+        let (y, low) = (band[0], band[1]);
+        let middle = y.midpoint(low);
         // Where each edge crosses the middle, and which way it winds.
         let mut crossings: Vec<(f32, i32)> = Vec::new();
         for outline in outlines {
@@ -98,7 +107,7 @@ fn fill(outlines: &[Outline], rule: FillRule, clip: &Rect) -> Vec<[Point; 3]> {
                 FillRule::EvenOdd => winding % 2 != 0,
             };
             if is_in {
-                let (left, right, low) = (pair[0].0, pair[1].0, y + BAND);
+                let (left, right) = (pair[0].0, pair[1].0);
                 let corners = [
                     Point::new(left, y),
                     Point::new(right, y),

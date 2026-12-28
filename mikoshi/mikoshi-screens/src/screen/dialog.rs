@@ -15,8 +15,8 @@ use mikoshi_state::command::Field;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{CitedPlace, Focus, InDialog};
 use native_components::{
-    Body, Scrolled, Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button,
-    glyph_button_size, link, link_size, preview, preview_height, progress, ring,
+    Body, Row, RowLaid, Scrolled, Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button,
+    glyph_button_size, link, link_size, preview, preview_height, progress, ring, row_line,
 };
 use native_surface::{Job, Laid, Point, Rect, Style};
 use native_view::{Page, Ui};
@@ -39,6 +39,10 @@ const ESCAPE: &str = "Esc";
 pub(super) enum Part {
     /// Words, which an accessibility tool is told as this region.
     Words(Region, Rc<Laid>),
+    /// A row of a list, which stands for this, and the region that a tool is told its quiet line as, where that is another.
+    Row(Id, RowLaid, Option<Region>),
+    /// The line that ends a row, and what stands beneath it of the same thing.
+    RowEnd,
     /// Words that a control says already.
     Said(Rc<Laid>),
     /// The ring before an entry of a list within another.
@@ -94,6 +98,22 @@ impl Beside {
     }
 }
 
+/// The parts of a row in this place: what stands for the row, and what stands for its quiet line where that `is_apart`.
+fn parted(place: &Rect, row: &RowLaid, is_apart: bool) -> (Rect, Rect) {
+    let at = if is_apart {
+        place.top + row.more
+    } else {
+        place.bottom
+    };
+    (
+        Rect {
+            bottom: at,
+            ..*place
+        },
+        Rect { top: at, ..*place },
+    )
+}
+
 impl Inside {
     /// Says each piece of it that has a name, with its edges `down` from its top.
     fn each(&self, down: f32, each: &mut dyn FnMut(&Id, (f32, f32))) {
@@ -102,6 +122,13 @@ impl Inside {
         for (place, part) in &self.parts {
             match part {
                 Part::Words(region, _) => say(&Id::Region(*region), place),
+                Part::Row(id, laid, told) => {
+                    let (name, more) = parted(place, laid, told.is_some());
+                    say(id, &name);
+                    if let Some(told) = told {
+                        say(&Id::Region(*told), &more);
+                    }
+                }
                 Part::Keys(..) => say(&Id::Region(Region::Keys), place),
                 Part::Picker => say(&Id::Region(Region::Targets), place),
                 _ => {}
@@ -112,7 +139,11 @@ impl Inside {
     /// Where the words of a region are.
     pub(super) fn words(&self, region: Region) -> Option<Rect> {
         let mut parts = self.parts.iter();
-        let found = parts.find(|(_, it)| matches!(it, Part::Words(own, _) if *own == region));
+        let found = parts.find(|(_, it)| match it {
+            Part::Words(own, _) => *own == region,
+            Part::Row(id, _, told) => *id == Id::Region(region) || *told == Some(region),
+            _ => false,
+        });
         found.map(|(place, _)| *place)
     }
 
@@ -130,6 +161,36 @@ impl Inside {
     pub(super) fn add(&mut self, place: Rect, part: Part) {
         self.grow(place.bottom);
         self.parts.push((place, part));
+    }
+
+    /// Adds a row under what is there, its words at the body's left edge, and `buttons` at its end, on the line of its name. A
+    /// tool is `told` its quiet line as a region of its own, where the row is a control that doesn't say it.
+    pub(super) fn put_row(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        (id, row, told): (Id, &Row, Option<Region>),
+        width: f32,
+        buttons: Vec<(Id, (f32, f32))>,
+    ) {
+        let sizes: Vec<_> = buttons.iter().map(|it| it.1).collect();
+        let laid = row.lay_with(ui.backend, theme, width, &sizes);
+        let top = self.next(0.0);
+        for ((id, _), place) in buttons.into_iter().zip(&laid.buttons) {
+            self.put(id, place.moved(0.0, top));
+        }
+        let place = laid.own.moved(0.0, top);
+        self.grow(top + laid.height);
+        self.add(place, Part::Row(id, laid, told));
+    }
+
+    /// Ends a row, and what stands beneath it of the same thing, this far below that.
+    pub(super) fn end_row(&mut self, theme: &Theme, width: f32, gap: f32) {
+        let top = self.next(gap);
+        self.add(
+            Rect::new(0.0, top, width, top + theme.width.thin),
+            Part::RowEnd,
+        );
     }
 
     /// Adds a control.
@@ -350,7 +411,12 @@ impl<F: Feed> Screen<F> {
         let (_, view, _) = place;
         let height = inside.height + 2.0 * reach;
         // What has the focus: a choice's chosen option, or the whole control.
-        let mut controls = inside.controls.iter();
+        let rows = inside.parts.iter().filter_map(|(place, part)| match part {
+            Part::Row(id, ..) => Some((id, place)),
+            _ => None,
+        });
+        let controls = inside.controls.iter().map(|(id, place)| (id, place));
+        let mut controls = controls.chain(rows);
         let focus = controls.find(|(id, _)| ui.focus() == Some(id));
         let focus = focus.map(|(id, place)| {
             let is_row = is_row(id);
@@ -398,6 +464,16 @@ impl<F: Feed> Screen<F> {
                         ui.place(&Id::Region(*region), place);
                         ui.backend.text(place.corner(), words, None);
                     }
+                    Part::Row(id, row, told) => {
+                        let (name, more) = parted(&place, row, told.is_some());
+                        ui.place(id, name);
+                        if let Some(told) = told {
+                            ui.place(&Id::Region(*told), more);
+                        }
+                        // What is pressed is what shows that it can be.
+                        row.show(ui, theme, (id, name, name.right), false);
+                    }
+                    Part::RowEnd => row_line(ui, theme, place),
                     Part::Edge => {
                         let (round, thin) = (theme.radius.s, theme.width.thin);
                         ui.backend.edge(place, round, thin, theme.outline);

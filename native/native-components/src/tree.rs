@@ -1,54 +1,26 @@
 //! A tree of named things, such as contexts.
 
-use crate::{Theme, look};
+use crate::{Row, RowLaid, Theme, look};
 use native_interface::aria::Role;
 use native_interface::{Branch, Control, Key, Many};
-use native_surface::{Backend, Job, Laid, Point, Rect, Style};
+use native_surface::{Backend, Point, Rect};
 use native_view::{List, Page, Painter, Ui, width_inside};
-use std::borrow::Cow;
 use std::hash::Hash;
 use std::rc::Rc;
 
 /// The space for the marker that opens a level, in em: layout, not a token.
 const MARKER: f32 = 1.2;
-/// How often a row's words are laid out narrower, at most, to take as many lines as in bold: once is enough for one line.
-const NARROWER: usize = 8;
-
-/// What a row is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tone {
-    /// Something in the tree.
-    Thing,
-    /// The way to what isn't read yet.
-    More,
-    /// A word about what isn't there, such as that it's being read.
-    Note,
-    /// What went wrong.
-    Trouble,
-}
-
-/// What a row says.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Words<'a> {
-    /// Its name.
-    pub name: Cow<'a, str>,
-    /// What is said beside it, more quietly.
-    pub note: &'a str,
-    /// What it is.
-    pub tone: Tone,
-}
-
 /// The rows of a tree.
 pub trait Rows<I, C>: Many<I, C> {
-    /// What a row says.
-    fn words(&self, index: usize) -> Words<'_>;
+    /// What a row says. All of it stands on the name's line, or goes on under that.
+    fn row(&self, index: usize) -> Row;
     /// Where it stands.
     fn branch(&self, index: usize) -> Branch;
 }
 
 /// Shows the rows of a tree that are in view, however many there are.
 pub struct Tree<I> {
-    list: List<I, Option<Rc<Laid>>>,
+    list: List<I, Option<Rc<RowLaid>>>,
 }
 
 impl<I: Clone + PartialEq + Hash> Tree<I> {
@@ -89,6 +61,7 @@ impl<I: Clone + PartialEq + Hash> Tree<I> {
             rows,
             theme,
             width: look.width,
+            whole: rect.width(),
             command: std::marker::PhantomData,
         };
         self.list.show(ui, rect, &look, rows, &drawer);
@@ -98,115 +71,62 @@ impl<I: Clone + PartialEq + Hash> Tree<I> {
 struct Drawer<'a, R, C> {
     rows: &'a R,
     theme: &'a Theme,
+    /// How wide a row is, beside the scroll bar, and with it.
     width: f32,
+    whole: f32,
     command: std::marker::PhantomData<C>,
 }
 
 impl<R, C> Drawer<'_, R, C> {
-    /// Where the row's box begins: each level's group is set in, as the web's `[role="group"]` is.
-    fn inset(&self, branch: &Branch) -> f32 {
+    /// Where the row's marker begins: each level is set in.
+    fn indent(&self, branch: &Branch) -> f32 {
         let levels = branch.level.saturating_sub(1) as f32;
         // Deep rows keep room for their names.
-        (self.theme.space.s * levels).min(self.width / 2.0)
-    }
-
-    /// Where the row's marker begins, inside its box.
-    fn indent(&self, branch: &Branch) -> f32 {
-        self.inset(branch) + self.theme.space.xs2
+        let inset = (self.theme.space.s * levels).min(self.width / 2.0);
+        inset + self.theme.space.xs2
     }
 }
 
 impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R, C> {
-    type Laid = Laid;
+    type Laid = RowLaid;
 
-    fn lay(&self, backend: &mut dyn Backend, index: usize) -> (Rc<Laid>, f32) {
-        let (theme, branch) = (self.theme, self.rows.branch(index));
-        let Words { name, note, tone } = self.rows.words(index);
-        let style = theme.reading(match tone {
-            Tone::Thing => theme.ink,
-            Tone::More => theme.primary.ink,
-            Tone::Note => theme.muted,
-            Tone::Trouble => theme.danger.ink,
-        });
-        let quiet = Style {
-            line: style.line,
-            family: style.family.clone(),
-            ..theme.notes()
-        };
-        let note = if note.is_empty() {
-            String::new()
-        } else {
-            format!("  {note}")
-        };
-        let left = self.indent(&branch) + theme.em(MARKER);
-        let width = (self.width - left - theme.space.xs2).max(1.0);
-        let strong = Style {
-            weight: theme.strong,
-            ..style.clone()
-        };
-        let mut lay = |style, width| {
-            let mut job = Job::new(&*name, style);
-            if !note.is_empty() {
-                job.push(&note, quiet.clone());
-            }
-            job.width = width;
-            backend.lay(job)
-        };
-        // A chosen row's name is bold, so wider, and may take a line more. Another row takes as many lines as it would if it
-        // were chosen, so that choosing one moves none of those under it, where the next click is to go. It has words on each
-        // of them: it is laid out narrower, as CSS's `text-wrap: balance` does it, each time by just what makes a line break
-        // earlier. The words stay as they are, for whoever looks for them.
-        let strong = lay(strong, width);
-        let mut plain = lay(style.clone(), width);
-        for _ in 0..NARROWER {
-            if plain.count >= strong.count {
-                break;
-            }
-            plain = lay(style.clone(), (plain.width.min(width) - 1.0).max(1.0));
-        }
-        let height = plain.height.max(strong.height) + 2.0 * theme.space.xs3;
-        let laid = if branch.is_chosen { strong } else { plain };
-        (laid, height.ceil())
+    fn lay(&self, backend: &mut dyn Backend, index: usize) -> (Rc<RowLaid>, f32) {
+        let theme = self.theme;
+        let left = self.indent(&self.rows.branch(index)) + theme.em(MARKER);
+        let row = self.rows.row(index);
+        let laid = row.lay(backend, theme, self.width, (left, theme.space.xs2));
+        let height = laid.height;
+        (Rc::new(laid), height)
     }
 
-    fn paint(&self, ui: &mut Ui<'_, I>, index: usize, rect: Rect, laid: &Laid) {
+    fn paint(&self, ui: &mut Ui<'_, I>, index: usize, rect: Rect, laid: &RowLaid) {
         let theme = self.theme;
         let branch = self.rows.branch(index);
         let id = self.rows.id(index);
-        // The row's box, from its group's inset to the pane's edge and square, as the web's `.row` is.
-        let back = Rect {
-            left: rect.left + self.inset(&branch),
-            ..rect
-        };
-        // The chosen row on the accent's tint, as the web client marks `aria-selected`.
-        if branch.is_chosen {
-            ui.backend.fill(back, 0.0, theme.accent.tint);
-        } else if ui.pointer_on(&id).is_some() {
-            ui.backend.fill(back, 0.0, theme.bg.raised);
-        }
-        let left = rect.left + self.indent(&branch);
-        let top = rect.top + theme.space.xs3;
+        // From one edge of the pane to the other, whatever its level is.
+        let right = rect.left + self.whole;
+        laid.show(ui, theme, (&id, rect, right), branch.is_chosen);
         if let Some(is_open) = branch.is_open {
             let (mark, key) = if is_open {
                 ("\u{2304}", Key::Left)
             } else {
                 ("\u{203a}", Key::Right)
             };
+            let left = rect.left + self.indent(&branch);
             let width = theme.em(MARKER);
             let words = ui.words(mark, theme.words(theme.muted));
-            let at = Point::new(left + (width - words.width) / 2.0 - 2.0, top);
+            let at = Point::new(
+                left + (width - words.width) / 2.0 - 2.0,
+                rect.top + laid.name_top(),
+            );
             ui.backend.text(at, &words, None);
             // Wider than it looks, for a finger.
             let near = Rect::new(rect.left, rect.top, left + width, rect.bottom);
             ui.place_key(&id, near, key);
         }
-        let at = Point::new(left + theme.em(MARKER), top);
-        ui.backend.text(at, laid, None);
-        if ui.is_marked(&id) {
-            // Around the row's place, which a click and a tool reach, from the pane's inset.
-            let ring = rect.inset(theme.space.xs3, theme.width.thin);
-            ui.backend
-                .edge(ring, 0.0, theme.width.thick, theme.primary.ink);
-        }
+    }
+
+    fn is_whole(&self) -> bool {
+        true
     }
 }

@@ -11,10 +11,9 @@ use crate::Feed;
 use mikoshi_state::command::Refusal;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog};
-use native_components::{field_height, label_size, link_size};
-use native_surface::{Job, Laid, Point, Rect};
+use native_components::{Row, field_height, label_size, link_size};
+use native_surface::{Job, Point, Rect};
 use native_view::{Page, Ui};
-use std::rc::Rc;
 
 /// What stands over the field for a name.
 pub(super) const ANALYSIS_NAME: &str = "Analysis name";
@@ -130,11 +129,19 @@ impl<F: Feed> Screen<F> {
     pub(super) fn answers(&self, ui: &mut Ui<'_, Id>, width: f32) -> Inside {
         let theme = &self.theme;
         let mut inside = Inside::default();
+        let mut has_row = false;
         for line in self.lines_of_answers() {
             match line {
                 Line::Answer(seq) => {
-                    let words = self.answer_drawn(ui, seq, width);
-                    inside.say(Region::Answer(seq), words, theme.space.s);
+                    if std::mem::replace(&mut has_row, true) {
+                        inside.end_row(theme, width, theme.space.xs);
+                    }
+                    let row = Row {
+                        more: vec![self.answer_cut(ui, seq, width).into()],
+                        ..Row::new(format!("Turn {seq}"))
+                    };
+                    let id = Id::Region(Region::Answer(seq));
+                    inside.put_row(ui, theme, (id, &row, None), width, Vec::new());
                 }
                 Line::Save(seq) => self.save_row(ui, &mut inside, seq, width),
                 Line::Trouble => {
@@ -150,29 +157,29 @@ impl<F: Feed> Screen<F> {
                 }
             }
         }
+        if has_row {
+            inside.end_row(theme, width, theme.space.xs);
+        }
         inside
     }
 
     /// How an answer begins, on as many lines as the web client gives it.
-    fn answer_drawn(&self, ui: &mut Ui<'_, Id>, seq: u32, width: f32) -> Rc<Laid> {
-        let theme = &self.theme;
+    fn answer_cut(&self, ui: &mut Ui<'_, Id>, seq: u32, width: f32) -> String {
+        let style = self.theme.small(self.theme.muted);
         let mut text = self.answer_begins(seq);
         loop {
-            let mut job = Job::new(format!("Turn {seq}"), theme.small(theme.muted));
-            let before = job.text.len() + 1;
-            job.push(" ", theme.reading(theme.ink));
-            job.push(&text, theme.reading(theme.ink));
+            let mut job = Job::new(&*text, style.clone());
             job.width = width;
             let laid = ui.backend.lay(job);
             let past = laid.lines().get(LINES).and_then(|line| line.stops.first());
             let Some((past, _)) = past else {
-                return laid;
+                return text;
             };
             // What is on the lines that show, less a letter each time until its ellipsis has room there.
-            let shown = text.get(..past.saturating_sub(before)).unwrap_or_default();
+            let shown = text.get(..*past).unwrap_or_default();
             let mut shown = shown.trim_end_matches('\u{2026}').trim_end().to_owned();
             if shown.pop().is_none() {
-                return laid;
+                return text;
             }
             text = format!("{}\u{2026}", shown.trim_end());
         }

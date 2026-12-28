@@ -11,7 +11,7 @@ use mikoshi_domain::time::Zone;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::signals::SignalsView;
 use native_components::glyph::octicons;
-use native_components::{Theme, glyph, look, ring};
+use native_components::{Theme, glyph, look, row_back, row_ring};
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Kind, Many};
 use native_surface::{Backend, Job, Laid, Point, Rect};
@@ -308,9 +308,9 @@ impl Painter<Id> for Rows<'_> {
     fn paint(&self, ui: &mut Ui<'_, Id>, index: usize, place: Rect, lines: &Lines) {
         let theme = self.theme;
         let id = self.id(index);
-        if lines.sign.is_some() && ui.pointer_on(&id).is_some() {
-            ui.backend.fill(place, theme.radius.s, theme.bg.hover);
-        }
+        let is_marked = ui.is_marked(&id);
+        let is_at = is_marked || lines.sign.is_some() && ui.pointer_on(&id).is_some();
+        row_back(ui, theme, place, (false, is_at));
         if index > 0 {
             let rule = Rect {
                 bottom: place.top + theme.width.thin,
@@ -336,8 +336,8 @@ impl Painter<Id> for Rows<'_> {
             let at = at.moved(place.left, place.top);
             ui.backend.text(at, words, None);
         }
-        if ui.is_marked(&id) {
-            ring(ui, theme, place);
+        if is_marked {
+            row_ring(ui, theme, place);
         }
     }
 

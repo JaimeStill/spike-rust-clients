@@ -5,7 +5,7 @@ use super::body::Which;
 use super::decisions::is_decision;
 use super::names::is_below;
 use super::page::Leave;
-use super::session::Placed;
+use super::session::{Placed, is_tab};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::focus::{Focus, InView};
@@ -139,9 +139,14 @@ impl<F: Feed> Screen<F> {
             (Region::Standing, !self.standing().is_empty()),
             (Region::Unlisted, self.unlisted().is_some()),
         ];
+        let (tabs, tools) = self.before(tools, |id| !is_tab(id));
+        self.declare_controls(page, tabs, leave);
+        // How it stands comes first, as it is drawn: before what narrows a search, and before what turns the pages too, where
+        // there is nothing that can be opened.
+        let (by, stands) = said.split_at(2);
+        self.declare_said(page, stands.iter().copied());
         self.declare_controls(page, tools, leave);
-        // Before what turns the pages too, where there is nothing that can be opened, as it is drawn.
-        self.declare_said(page, said);
+        self.declare_said(page, by.iter().copied());
         self.declare_controls(page, again, leave);
         if self.has_search() {
             self.declare_matches(page);
@@ -151,10 +156,19 @@ impl<F: Feed> Screen<F> {
         self.declare_controls(page, paging, leave);
     }
 
-    pub(super) fn view(&mut self, ui: &mut Ui<'_, Id>, view: Rect) {
-        let is_wide = self.feed.state().is_wide();
+    /// How far what is in the view keeps off its left and its right.
+    pub(super) fn margin(&self) -> f32 {
         let space = self.theme.space;
-        let mut inside = view.inset(if is_wide { space.s } else { space.xs }, space.xs);
+        if self.feed.state().is_wide() {
+            space.s
+        } else {
+            space.xs
+        }
+    }
+
+    pub(super) fn view(&mut self, ui: &mut Ui<'_, Id>, view: Rect) {
+        let space = self.theme.space;
+        let mut inside = view.inset(self.margin(), space.xs);
         if self.feed.state().signals().is_some() {
             let width = width_inside(view.width()) - 2.0 * space.s;
             let banners = self.lay_banners(ui, width);
