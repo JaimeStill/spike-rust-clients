@@ -359,7 +359,9 @@ impl<F: Feed> Screen<F> {
         );
         let words = (!is_named).then(|| self.prompt(which).unwrap_or_default());
         let key = Bound::Header(InHeader::Search).binding();
-        let key = key.filter(|_| which == Field::Search).map(|it| it.key());
+        let key = key
+            .filter(|_| which == Field::Search)
+            .and_then(|it| it.mark());
         let prompt = words.as_deref().map(|words| Prompt {
             words,
             // A tool is told of which answer.

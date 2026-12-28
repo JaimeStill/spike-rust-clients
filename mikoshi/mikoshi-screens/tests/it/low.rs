@@ -10,7 +10,7 @@ use mikoshi_fixture::answers::{SHARE, item, occurrence};
 use mikoshi_fixture::chat::{Held, answered, asked, numbered as chat, session, transcript, turn};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Change, Command};
-use mikoshi_state::focus::{BINDINGS, InDialog, InView};
+use mikoshi_state::focus::{BINDINGS, InDialog, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Heard as Listened, Names, Outcome, Request, Source};
 use mikoshi_state::settings::TextSize;
@@ -406,6 +406,8 @@ fn the_header_says_that_nothing_updates_and_leads_to_why() {
         BINDINGS
             .iter()
             .filter_map(|it| it.does.in_header())
+            // In its place stands the sign.
+            .filter(|it| *it != InHeader::Home)
             .map(Id::Header),
     );
     let header: Vec<Id> = header.collect();

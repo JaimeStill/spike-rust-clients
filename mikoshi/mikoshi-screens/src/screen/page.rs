@@ -21,6 +21,7 @@ use mikoshi_state::focus::{
     TRYING,
 };
 use mikoshi_state::kit::list::Rest;
+use mikoshi_state::location::Location;
 use mikoshi_state::request::Covered;
 use mikoshi_state::view::{ContextView, View};
 use native_interface::aria::Role;
@@ -144,6 +145,11 @@ fn counted(view: &ContextView) -> String {
     said.join(" \u{b7} ")
 }
 
+/// The system's own key for what a key of the page does.
+fn own_key(does: Bound) -> Option<Press> {
+    does.binding()?.own
+}
+
 impl<F: Feed> Screen<F> {
     /// What going back or forward does: nothing where there is nowhere to go, as in a browser, and where something lies
     /// over the page it says why not.
@@ -156,6 +162,12 @@ impl<F: Feed> Screen<F> {
         Some(Command::Mikoshi(Box::new(offer)))
     }
 
+    /// The keys that do this now, as a hint has them.
+    fn keys_of(&self, does: Bound) -> Option<String> {
+        let has_shortcuts = self.feed.state().settings().has_shortcuts;
+        does.binding()?.working(has_shortcuts)
+    }
+
     /// Declares the page: each part of it in the state's order, and what is heard and told wherever the focus is.
     pub(super) fn declare(&self) -> Page<'_, Id, Command> {
         let state = self.feed.state();
@@ -165,12 +177,11 @@ impl<F: Feed> Screen<F> {
         for part in Part::ALL {
             self.declare_part(&mut page, part, leave.as_ref());
         }
-        let control = Modifiers {
-            control: true,
-            ..Modifiers::NONE
-        };
         let quit = Press {
-            modifiers: control,
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::NONE
+            },
             ..Key::Char('q').into()
         };
         page.leave = leave;
@@ -184,11 +195,13 @@ impl<F: Feed> Screen<F> {
                 Ok(()) if self.altered_seen.get() != Some(edition) => Command::ShowAltered,
                 checked => offered(checked.map(|()| Asked::Undo)),
             };
-            let undo = Press {
-                modifiers: control,
-                ..Key::Char('z').into()
-            };
-            page.hear(undo, takes);
+            if let Some(undo) = own_key(Bound::Undo) {
+                page.hear(undo, takes);
+            }
+        }
+        if let Some(home) = own_key(Bound::Header(InHeader::Home)) {
+            let to = Asked::Open(Location::HOME);
+            page.hear(home, offered(state.check(&to).map(|()| to)));
         }
         page.back = self.travel(Asked::Back);
         page.forward = self.travel(Asked::Forward);
@@ -211,7 +224,9 @@ impl<F: Feed> Screen<F> {
         self.declare_said(&mut page, [(Region::Over, self.is_over)]);
         self.declare_focus(&mut page);
         if place.hears_shortcuts {
+            // A key that has nowhere to go says nothing, as in a browser.
             let shortcuts = state.shortcuts().into_iter();
+            let shortcuts = shortcuts.filter(|it| it.command != Err(Refusal::NowhereToGo));
             let shortcuts = shortcuts.map(|it| Shortcut {
                 character: it.character,
                 command: offered(it.command),
@@ -368,13 +383,13 @@ impl<F: Feed> Screen<F> {
             },
             // Each says which message it is about.
             Focus::View(InView::Unsent(id, _)) => Some(self.unsent_text(*id)?),
-            // Its key isn't drawn beside it: the hint has it.
-            Focus::Header(way @ (InHeader::Back | InHeader::Forward)) => {
-                Bound::Header(*way).binding().map(|it| it.key())
+            // Its keys aren't drawn beside it: the hint has them.
+            Focus::Header(way @ (InHeader::Back | InHeader::Forward | InHeader::Home)) => {
+                self.keys_of(Bound::Header(*way))
             }
             // The line says what it takes back, which whoever comes to the button alone has not heard.
             Focus::View(InView::Undo) => {
-                let key = Bound::Undo.binding().map(|it| it.key());
+                let key = self.keys_of(Bound::Undo);
                 let said = self.feed.state().altered().map(str::to_owned);
                 Some(
                     [said, key]

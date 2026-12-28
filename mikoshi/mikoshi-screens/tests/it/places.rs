@@ -15,7 +15,7 @@ use native_contract::{Driver, Mark};
 use native_interface::Key;
 use native_surface::{Point, Rect, Wheel};
 
-const ITEM: &str = "01a28f30-0000-7000-8000-000000000011";
+pub const ITEM: &str = "01a28f30-0000-7000-8000-000000000011";
 
 /// Two sessions of forty turns, each of which cites an item.
 fn service(request: &Request) -> Option<Answer> {

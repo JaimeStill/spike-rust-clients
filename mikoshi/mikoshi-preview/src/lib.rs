@@ -63,6 +63,8 @@ mod copying;
 mod item;
 mod keeping;
 #[cfg(test)]
+mod keys;
+#[cfg(test)]
 mod looks;
 #[cfg(test)]
 mod overlay;

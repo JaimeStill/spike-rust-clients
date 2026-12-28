@@ -21,7 +21,7 @@ use crate::command::{Command, Field, NoticeKey, Refusal, Task};
 use crate::dialog::Subject;
 use crate::drafts::UnsentId;
 use crate::handed::ListedId;
-use crate::kit::controls::{Kind, Place, Shortcut, node_id};
+use crate::kit::controls::{Key, Kind, Modifiers, Place, Press, Shortcut, node_id};
 use crate::kit::load::Load;
 use crate::location::{Location, Terms};
 use crate::numbers::CallNumber;
@@ -41,6 +41,9 @@ pub const SESSION_AGAIN: &str = "Read the session again";
 pub const TRYING: &str = "Trying again\u{2026}";
 /// What is told of it then.
 pub const BEING_READ: &str = "It is being read again.";
+
+/// What the app's name in the header is called.
+const HOME_NAME: &str = "Mikoshi, home";
 
 /// Whether all of those that failed are tried again, or `None` where none failed.
 fn all_try(each: [Option<bool>; 2]) -> Option<bool> {
@@ -103,6 +106,8 @@ pub enum InHeader {
     Back,
     /// The button forward to where it was before going back.
     Forward,
+    /// The app's name, which leads home: to the root context.
+    Home,
     /// The search field.
     Search,
     /// The button that shows the notices.
@@ -126,63 +131,131 @@ pub enum Bound {
     Undo,
 }
 
-/// A key of the page: what does from anywhere what one control does.
+/// The keys of the page that do from anywhere what one control does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Binding {
-    /// The character, as [`Shortcut::character`] writes it, or none where the key is the system's own for it, which
-    /// can't be turned off.
+    /// The character, as [`Shortcut::character`] writes it, or none where the system's own key alone does it.
     pub character: Option<char>,
-    /// What it does.
+    /// The system's own key for it, as its browsers and programs have it, where it has one. It can't be turned off, and is
+    /// heard in a field too.
+    pub own: Option<Press>,
+    /// What they do.
     pub does: Bound,
 }
 
 /// Every key of the page, those of the header first and in its order: the one list that the page hears, the header shows
-/// beside each control, and the help lists.
-pub const BINDINGS: [Binding; 10] = {
+/// beside each control, and the help lists. Which keys go home, back and forward is to be confirmed (A48), and is said here
+/// alone, but for the system's own back and forward, which a window hears by itself.
+pub const BINDINGS: [Binding; 11] = {
     const fn on(character: char, control: InHeader) -> Binding {
         Binding {
             character: Some(character),
+            own: None,
             does: Bound::Header(control),
         }
     }
-    const fn own(does: Bound) -> Binding {
+    const fn way(character: char, own: Press, control: InHeader) -> Binding {
         Binding {
-            character: None,
-            does,
+            own: Some(own),
+            ..on(character, control)
         }
     }
+    const MAC: bool = cfg!(target_os = "macos");
+    const fn with(control: bool, key: Key) -> Press {
+        Press {
+            key,
+            modifiers: Modifiers {
+                control,
+                alt: !control,
+                ..Modifiers::NONE
+            },
+            repeated: false,
+            composed: false,
+        }
+    }
+    let back = if MAC { Key::Char('[') } else { Key::Left };
+    let forward = if MAC { Key::Char(']') } else { Key::Right };
     [
         on('t', InHeader::Contexts),
-        own(Bound::Header(InHeader::Back)),
-        own(Bound::Header(InHeader::Forward)),
+        way('H', with(MAC, back), InHeader::Back),
+        way('L', with(MAC, forward), InHeader::Forward),
+        way('~', with(false, Key::Home), InHeader::Home),
         on('/', InHeader::Search),
         on('u', InHeader::Upload),
         on('n', InHeader::Notices),
         on('f', InHeader::Signals),
         on('?', InHeader::Help),
         on('s', InHeader::Settings),
-        own(Bound::Undo),
+        Binding {
+            character: None,
+            own: Some(with(true, Key::Char('z'))),
+            does: Bound::Undo,
+        },
     ]
 };
 
+/// One key of the page, as a keyboard names it, which is what a person looks for there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyName {
+    /// What it is called.
+    pub name: String,
+    /// Whether it is a character, which the settings can turn off.
+    pub is_character: bool,
+}
+
 impl Binding {
-    /// The key as a keyboard names it, which is what a person looks for there.
-    pub fn key(self) -> String {
-        let is_mac = cfg!(target_os = "macos");
-        match (self.character, self.does) {
-            (Some(character), _) => character.to_uppercase().to_string(),
-            (None, Bound::Undo) if is_mac => "\u{2318}+Z".to_owned(),
-            (None, Bound::Undo) => "Ctrl+Z".to_owned(),
-            (None, Bound::Header(InHeader::Forward)) if is_mac => "\u{2318}+]".to_owned(),
-            (None, Bound::Header(InHeader::Forward)) => "Alt+\u{2192}".to_owned(),
-            (None, _) if is_mac => "\u{2318}+[".to_owned(),
-            (None, _) => "Alt+\u{2190}".to_owned(),
-        }
+    /// Each of its keys, the character first.
+    pub fn keys(self) -> impl Iterator<Item = KeyName> {
+        let character = self.character.map(|it| {
+            // A sign is named as it is typed, whatever is held for it.
+            let shift = if it.is_uppercase() { "Shift+" } else { "" };
+            KeyName {
+                name: format!("{shift}{}", it.to_uppercase()),
+                is_character: true,
+            }
+        });
+        let own = self.own.map(|it| KeyName {
+            name: chord(&it),
+            is_character: false,
+        });
+        character.into_iter().chain(own)
+    }
+
+    /// Its keys that work now, as a hint has them, or nothing where none does.
+    pub fn working(self, has_shortcuts: bool) -> Option<String> {
+        let keys = self.keys().filter(|it| has_shortcuts || !it.is_character);
+        let names: Vec<_> = keys.map(|it| it.name).collect();
+        (!names.is_empty()).then(|| names.join(" or "))
+    }
+
+    /// The key that is drawn beside its control: its character, where that is all there is. More has room in the hint alone.
+    pub fn mark(self) -> Option<String> {
+        let mut keys = self.keys();
+        let only = keys.next().filter(|it| it.is_character)?;
+        keys.next().is_none().then_some(only.name)
     }
 }
 
+/// What a key that is held with others is called on this system.
+fn chord(press: &Press) -> String {
+    let is_mac = cfg!(target_os = "macos");
+    let held = match (press.modifiers.control, is_mac) {
+        (true, true) => "\u{2318}",
+        (true, false) => "Ctrl",
+        (false, true) => "\u{2325}",
+        (false, false) => "Alt",
+    };
+    let key = match press.key {
+        Key::Left => "\u{2190}".to_owned(),
+        Key::Right => "\u{2192}".to_owned(),
+        Key::Char(it) => it.to_uppercase().to_string(),
+        key => format!("{key:?}"),
+    };
+    format!("{held}+{key}")
+}
+
 impl Bound {
-    /// The key that does it, where it has one.
+    /// The keys that do it, where it has some.
     pub fn binding(self) -> Option<Binding> {
         BINDINGS.into_iter().find(|it| it.does == self)
     }
@@ -218,6 +291,7 @@ impl InHeader {
             Self::Contexts => "Contexts",
             Self::Back => "Back",
             Self::Forward => "Forward",
+            Self::Home => "Home",
             Self::Search => "Search",
             Self::Notices => "Notices",
             Self::Signals => "Signals",
@@ -233,6 +307,7 @@ impl InHeader {
             Self::Contexts => Command::ToggleContexts,
             Self::Back => Command::Back,
             Self::Forward => Command::Forward,
+            Self::Home => Command::Open(Location::HOME),
             Self::Search => Command::EditSearch,
             Self::Notices => Command::ToggleNotices,
             Self::Signals => Command::Open(Location::Signals),
@@ -526,6 +601,8 @@ impl State {
     pub fn control(&self, focus: &Focus) -> Option<Control> {
         match focus {
             Focus::Elsewhere => None,
+            // In its place stands that nothing updates.
+            Focus::Header(InHeader::Home) if self.unreachable().is_some() => None,
             Focus::Header(control) => Some(self.header_control(*control)),
             Focus::Pane(control) if self.shows_contexts() => self.pane_control(*control),
             Focus::Pane(_) => None,
@@ -742,6 +819,8 @@ impl State {
                 };
             }
             InHeader::Signals => return self.link(name, Location::Signals),
+            // Its name has what is drawn in it, which who speaks to the computer says.
+            InHeader::Home => return self.link(HOME_NAME, Location::HOME),
             InHeader::Notices => match self.notices().len() {
                 0 => None,
                 count => Some(count.to_string()),
