@@ -24,7 +24,7 @@ The app's own four builds of the page a frame are another change (`2026-12-28-m4
 in issue 197.
 
 **Measured** on the build machine, 8 threads, one after the other, the machine shared with others' runs. "Before" is main at 158a1a3a, and "Now" is
-c2da58bc, before the rule had its second window height, which gives the ten tests with a decision some 40 frames more each.
+c2da58bc, before the rule had its second window height and before main's newer rules.
 
 | | Before | Now |
 |---|---|---|
@@ -51,7 +51,14 @@ window rested, controls found and drawn. Those 758 lines are the same before and
 
 **A decision that is out of view at a real height** was held by the toolkit's tests alone (`standing::what_shows_as_more_of_the_view_does_has_just_come`
 and two beside it). With a fault that counts what comes into view as if it had stood there, the 71 tests of the screens' decisions passed, as did the
-138 of the contract's page. Nine of those fail now, by the rule above.
+138 of the contract's page. Nine of those fail now, by the rule above: `contract::decisions::each_kind_of_decision_takes_a_press_once_it_has_stood` on
+egui and on the headless backend, and of `contract::page` `calls_that_wait`, `calls_that_wait_on_a_phone`, `calls_that_are_chosen_on`,
+`eight_calls_that_wait`, `a_call_that_was_decided_elsewhere`, `a_call_that_nobody_knows` and `calls_whose_targets_lie_outside`.
+
+**What that rule costs,** both heights together, at a5c537bc by callgrind: 0.8 of the 174 G instructions of `page::eight_calls_that_wait` (0.5%), 0.4 of the
+69 G of `page::a_call_that_nobody_knows` (0.6%), and 0.1 of the 36 G of `page::an_undo_with_no_answer`, which has no decision (0.3%). So it takes back
+about a fiftieth of the 28% that `contract::page` was made cheaper by. The first and the last of these took 152 and 31 G in the table: the rest of the rise came with
+main, whose own rules had grown by then, and wasn't looked into.
 
 **Left:** building the tests with more optimization and splitting them over more machines were allowed and not needed yet. The count of the half
 second in `mikoshi-screens`' own walk is issue 327. Its walk meets a choice that a larger window brings into view (seed 368), and yet passed with that fault.
