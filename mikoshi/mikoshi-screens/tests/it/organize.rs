@@ -237,7 +237,7 @@ pub fn at(number: usize) -> Shown {
 }
 
 pub fn begin(window: &mut Shown, task: Task) {
-    go_to(window, &Id::Pane(InPane::Begin(task)));
+    go_to(window, &Id::View(InView::Begin(task)));
     press(window, Key::Enter);
     assert!(state(window).dialog().is_some(), "{task:?} opens");
 }
@@ -695,36 +695,34 @@ fn a_name_that_is_taken_keeps_the_dialog_and_a_free_one_is_taken_at_once() {
             .as_deref(),
         Some("shared, explicit")
     );
-    let opener = Id::Pane(InPane::Begin(Task::RenameContext));
+    let opener = Id::View(InView::Begin(Task::RenameContext));
     assert_eq!(window.app().focus(), Some(&opener));
 }
 
-/// The root offers New alone, and a query context everything but New; each that isn't there to use says why.
+/// The same actions are there for each context. The root can't be renamed, moved or deleted, and a query context holds no other:
+/// each that can't be used says why.
 #[test]
 fn what_cannot_be_done_on_a_context_says_why() {
     let tasks = [
         Task::CreateContext,
         Task::RenameContext,
         Task::MoveContext,
+        Task::EditRules,
         Task::DeleteContext,
     ];
-    // One that isn't offered isn't there.
     let usable = |path: &str| {
         let window = opened(path, (1280.0, 720.0), TextSize::default());
         tasks.map(|task| {
-            let at = node_id(&Id::Pane(InPane::Begin(task)));
-            let node = window.told(|heard| heard.nodes.get(&at).cloned())?;
+            let at = node_id(&Id::View(InView::Begin(task)));
+            let node = window.told(|heard| heard.nodes[&at].clone());
             let is_said = node.description.is_some();
             assert_eq!(node.disabled, is_said, "{task:?} says why");
-            Some(!node.disabled)
+            !node.disabled
         })
     };
-    assert_eq!(usable("/"), [Some(true), None, None, None]);
+    assert_eq!(usable("/"), [true, false, false, true, false]);
     let query = format!("/contexts/{}", numbered(RECORDS));
-    assert_eq!(
-        usable(&query),
-        [Some(false), Some(true), Some(true), Some(true)]
-    );
+    assert_eq!(usable(&query), [false, true, true, true, true]);
 }
 
 /// The answer to what a person asked in a dialog closes it whenever it comes, also as a letter they type on is taken over,

@@ -417,7 +417,8 @@ pub(crate) fn action_size(
 }
 
 /// Shows a control of the page as an action's button in a place of [`action_size`]: its icon, and its word where it has one
-/// there. What isn't seen of it is its hint: its name without the word, and why it can't be used.
+/// there. What isn't seen of it is its hint: its name without the word, and why it can't be used, or else what
+/// more there is to know of it.
 pub(crate) fn action_button<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
@@ -434,17 +435,20 @@ pub(crate) fn action_button<I: Clone + PartialEq + Hash>(
         key: None,
     };
     let row = Row::new(ui, theme, content, f32::INFINITY);
-    let left = rect.left + theme.width.thin + theme.space.xs2;
+    // In the middle, where there is room for something longer that it may come to say.
+    let free = rect.width() - action_size(ui.backend, theme, word).0;
+    let left = rect.left + theme.width.thin + theme.space.xs2 + (free / 2.0).max(0.0).floor();
     show(ui, theme, (kind, id), (rect, left), &row);
     if ui.pointer_on(id).is_none() && !ui.is_marked(id) {
         return;
     }
-    let said = match (word, &control.refused) {
-        (Some(_), None) => return,
-        (Some(_), Some(why)) => why.clone(),
-        (None, Some(why)) => format!("{}: {why}", control.name),
-        (None, None) => control.name.to_string(),
-    };
+    let name = word.is_none().then(|| control.name.to_string());
+    let more = control.refused.as_ref().or(control.about.as_ref());
+    let said: Vec<String> = name.into_iter().chain(more.cloned()).collect();
+    if said.is_empty() {
+        return;
+    }
+    let said = said.join(": ");
     hint(ui, theme, id, (&said, rect));
 }
 

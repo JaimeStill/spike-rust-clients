@@ -4,24 +4,27 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use mikoshi_domain::signals::Job;
 
-use super::{AGAIN, Control, InView, path_label};
+use super::{AGAIN, CONTEXT_TASKS, Control, InView, context_label, path_label};
 use crate::command::{Change, Command, Refusal, Task};
 use crate::kit::controls::{Key, Kind, OwnKey, SelectOption, Short, node_id};
 use crate::location::Location;
 use crate::request::Names;
 use crate::signals::{NO_JOB, SignalsView};
 use crate::state::State;
-use crate::view::{ContentView, ItemView, Lead, SearchView, View};
+use crate::view::{ItemView, Lead, SearchView, View};
 
 impl State {
     pub(super) fn view_controls(&self) -> Vec<InView> {
         let mut controls = vec![InView::Top, InView::Context, InView::Chat];
-        if matches!(self.view(), View::Item(_)) {
-            // Its name scrolls with the rest of it, beneath the tabs.
+        if matches!(self.view(), View::Item(_) | View::Session(_)) {
+            // Its name stands with what can be done with it, beneath the tabs.
             controls.rotate_left(1);
         }
         // The line that it is in stands over the view.
         controls.insert(0, InView::Undo);
+        if matches!(self.view(), View::Context(_) | View::Sessions(_)) {
+            controls.extend(CONTEXT_TASKS.map(InView::Begin));
+        }
         match self.view() {
             View::Sessions(view) => controls.extend(self.sessions_controls(view)),
             View::Session(view) => controls.extend(self.session_controls(view)),
@@ -34,27 +37,18 @@ impl State {
                 controls.extend([InView::PageNumber, InView::NextPage]);
             }
             View::Item(view) => {
-                // Beneath a PDF there is a line that stays, with what there is to do of it.
-                let is_pdf = self.pdf().is_some();
-                // What can't be shown is handed over first, and what is known of its ingest stands beneath that.
-                controls.push(InView::Delete);
-                if view.content().is_some_and(ContentView::has_card) {
-                    controls.extend([InView::Play, InView::Save, InView::OpenCopy]);
-                    controls.extend([InView::Stages, InView::Retry]);
-                } else {
-                    controls.extend([InView::Stages, InView::OpenCopy, InView::Retry]);
-                    controls.extend((!is_pdf).then_some(InView::Save));
-                }
-                controls.push(InView::Reload);
-                controls.extend([InView::Fetch, InView::FetchBelow, InView::SaveBelow]);
+                // The same ones in the same order, whatever kind of file it is.
+                controls.extend([InView::Save, InView::OpenCopy, InView::Delete]);
+                controls.extend([InView::Play, InView::Stages, InView::Retry]);
+                controls.extend([InView::Reload, InView::Fetch, InView::FetchBelow]);
                 let leads = view.leads().into_iter().map(|(lead, _)| lead);
                 let (about, from): (Vec<_>, Vec<_>) =
                     leads.partition(|it| !matches!(it, Lead::Continues | Lead::Cited(..)));
                 controls.extend(about.into_iter().map(InView::Origin));
                 controls.push(InView::Prompt);
                 controls.extend(from.into_iter().map(InView::Origin));
-                if is_pdf {
-                    controls.extend([InView::TryPage, InView::Save]);
+                if self.pdf().is_some() {
+                    controls.push(InView::TryPage);
                 }
             }
             View::Search(view) => {
@@ -85,12 +79,15 @@ impl State {
             Some(button)
         };
         match (self.view(), control) {
+            (View::Context(_) | View::Sessions(_), InView::Begin(task)) => {
+                Some(self.button(context_label(*task)?, Command::Begin(*task)))
+            }
             (_, InView::Undo) => self.altered().map(|_| self.button("Undo", Command::Undo)),
             (View::Signals(_) | View::Unknown(_), InView::Context | InView::Chat) => None,
             (_, InView::Context) => Some(self.link("Context", Location::Context(self.selected()))),
             (_, InView::Chat) => Some(self.link("Chat", Location::Sessions(self.selected()))),
             (View::Sessions(_), InView::Top) => Some(top("Chat")),
-            (View::Session(_), InView::Top) => Some(top("Chat session")),
+            (View::Session(_), InView::Top) => Some(top(&self.session_called())),
             (View::Sessions(view), control) => self.sessions_control(view, control),
             (View::Session(view), control) => self.session_control(view, control),
             (View::Context(_), InView::Top) => Some(top("Items")),
@@ -230,7 +227,6 @@ impl State {
         view.detail().shown()?;
         Some(match control {
             InView::Save
-            | InView::SaveBelow
             | InView::OpenCopy
             | InView::Stages
             | InView::Play

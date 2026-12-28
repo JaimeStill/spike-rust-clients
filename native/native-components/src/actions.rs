@@ -25,6 +25,9 @@ pub struct Action<I> {
     pub id: I,
     /// What it is called: the name of that control.
     pub name: String,
+    /// What else it may come to say in its place, as a download says that it can be stopped. There is room for the widest, so
+    /// that nothing beside it moves.
+    pub others: Vec<String>,
     /// Its icon.
     pub icon: &'static [Segment],
     /// Whether it destroys something. Such a one stands last, and by itself.
@@ -73,6 +76,21 @@ fn gaps(theme: &Theme) -> (f32, f32) {
     (theme.space.xs2, theme.space.s)
 }
 
+/// None at all.
+impl<I> Default for Actions<I> {
+    fn default() -> Self {
+        Self {
+            all: Vec::new(),
+            worded: Vec::new(),
+            plain: (0.0, 0.0),
+            form: Form {
+                shown: 0,
+                worded: 0,
+            },
+        }
+    }
+}
+
 impl<I: Clone + PartialEq + Hash> Actions<I> {
     /// These, in their order, beside the name of what they are on, in a bar this wide. So many of the first ones `always` show,
     /// and the very first of those is the main one, which keeps its word the longest.
@@ -83,8 +101,11 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
         width: f32,
     ) -> Self {
         let plain = action_size(backend, theme, None);
-        let worded = all.iter();
-        let worded = worded.map(|it| action_size(backend, theme, Some(&it.name)).0);
+        let worded = all.iter().map(|it| {
+            let says = std::iter::once(&it.name).chain(&it.others);
+            let wide = says.map(|it| action_size(backend, theme, Some(it)).0);
+            wide.fold(0.0, f32::max)
+        });
         let mut own = Self {
             worded: worded.collect(),
             plain,
@@ -102,6 +123,11 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
             }
         }
         own
+    }
+
+    /// How high each is.
+    pub fn high(&self) -> f32 {
+        self.plain.1
     }
 
     /// How wide all that shows is.

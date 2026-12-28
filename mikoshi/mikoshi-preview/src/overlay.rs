@@ -29,7 +29,7 @@ on_each_backend!(
     the_notices_are_named_by_what_they_say,
 );
 
-const CREATE: Id = Id::Pane(InPane::Begin(Task::CreateContext));
+const CREATE: Id = Id::View(InView::Begin(Task::CreateContext));
 const NAME: Id = Id::Dialog(InDialog::Name);
 
 fn open<D: Driver<Client>>(size: (f32, f32), open: Open) -> D {

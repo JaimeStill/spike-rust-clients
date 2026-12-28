@@ -858,11 +858,6 @@ fn a_text_too_long_or_too_heavy_says_why_and_offers_the_download() {
             let page = window.app().page();
             assert!(page.find(&Id::View(InView::Fetch)).is_none());
             assert!(page.find(&Id::View(InView::Save)).is_some());
-            // Where the beginning ends too, clear of the words there.
-            let below = Id::View(InView::SaveBelow);
-            assert!(page.find(&below).is_some());
-            let words = painted_below(&window, "Only the beginning shows.").unwrap();
-            assert!(support::whole(&window, &below).top >= words.bottom);
         }
     }
     let mut likely = text(Kind::Text, "a line", Part::Beginning, None);
@@ -873,7 +868,6 @@ fn a_text_too_long_or_too_heavy_says_why_and_offers_the_download() {
     assert!(standing(&window).contains("All of it may take more memory"));
     let page = window.app().page();
     assert!(page.find(&Id::View(InView::Fetch)).is_some());
-    assert!(page.find(&Id::View(InView::SaveBelow)).is_none());
     let grown = text(Kind::Text, "[1]", Part::Whole, Some(Unlaid::TooLong));
     let window = holding(answer::<4>, SIZES[0], grown);
     assert!(standing(&window).starts_with("JSON, shown as it was sent. "));

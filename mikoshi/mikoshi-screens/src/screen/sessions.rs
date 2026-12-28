@@ -1,6 +1,7 @@
 //! The sessions of a context as they show: the message that starts one, and those there are, newest first, in the web
 //! client's order.
 
+use super::actions::is_action;
 use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
@@ -9,7 +10,7 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::Address;
 use mikoshi_state::focus::{Focus, InView};
-use native_components::{Asks, Row, Theme, Tone, in_lines};
+use native_components::{Row, Theme, Tone, in_lines};
 use native_surface::{Job, Point, Rect};
 use native_view::{Page, Ui};
 use std::rc::Rc;
@@ -31,8 +32,10 @@ impl<F: Feed> Screen<F> {
         let is_again = |id: &Id| *id == Id::View(InView::Reload);
         let (tools, rest) = self.before(controls, |id| is_again(id) || is_row(id));
         let (heading, tools) = self.before(tools, is_below);
+        let (heading, actions) = self.before(heading, is_action);
         let (beside, tools) = self.before(tools, |id| !is_beside(id));
         self.declare_controls(page, heading, leave);
+        self.declare_actions(page, actions, leave);
         self.declare_beside(page, beside, leave);
         let (again, rows) = self.before(rest, is_row);
         self.declare_controls(page, tools, leave);
@@ -184,12 +187,11 @@ impl<F: Feed> Screen<F> {
         let Id::View(InView::Session(session)) = &id else {
             return top;
         };
-        let Some((used, kept)) = self.said_beside(*session) else {
+        let Some(used) = self.said_beside(*session) else {
             return top;
         };
         let name = ui.control(&id).map_or("", |it| it.name.as_str());
         let row = Row {
-            mark: kept.map(|it| (it, Asks::Notice)),
             more: vec![used.into()],
             ..Row::new(name)
         };

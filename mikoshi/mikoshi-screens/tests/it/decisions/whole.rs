@@ -10,7 +10,7 @@ pub(super) const SMALL: [(f32, f32, TextSize); 2] = [
     (390.0, 500.0, TextSize::Regular),
 ];
 
-const KEEP: Id = Id::View(InView::Keep);
+const DELETE: Id = Id::View(InView::Delete);
 pub(super) const MESSAGE: Id = Id::View(InView::Message);
 
 /// Twenty turns, each with words of its own.
@@ -206,11 +206,7 @@ pub(super) fn places(window: &Shown) -> Vec<(Id, Rect)> {
 /// what it lay on.
 #[test]
 fn nothing_moves_under_a_press_as_calls_come_or_go() {
-    // What it says of itself once it was pressed, since the service answers nothing here.
-    let told = |window: &Shown| {
-        let keep = window.app().page().find(&KEEP).unwrap();
-        (keep.name.to_string(), keep.refused)
-    };
+    let is_asked = |window: &Shown| support::state(window).dialog().is_some();
     for size in SMALL {
         for comes in [true, false] {
             let calls = two().pending;
@@ -220,10 +216,9 @@ fn nothing_moves_under_a_press_as_calls_come_or_go() {
             };
             with(before);
             let mut window = opened(size);
-            go_to(&mut window, &KEEP);
+            go_to(&mut window, &DELETE);
             window.rest();
-            let was = told(&window);
-            let at = support::shows(&window, &KEEP).center();
+            let at = support::shows(&window, &DELETE).center();
             let shown = places(&window);
             window.point(at);
             window.button(at, false, true);
@@ -238,14 +233,13 @@ fn nothing_moves_under_a_press_as_calls_come_or_go() {
             let is_at = |held: &(Id, Rect)| shown.iter().any(|it| it.0 == held.0);
             let held = places(&window);
             assert!(held.iter().all(is_at), "{size:?}, {comes}: {held:?}");
-            let keep = |places: &[(Id, Rect)]| places.iter().find(|it| it.0 == KEEP).cloned();
-            assert_eq!(keep(&held), keep(&shown), "{size:?}, {comes}");
+            let own = |places: &[(Id, Rect)]| places.iter().find(|it| it.0 == DELETE).cloned();
+            assert_eq!(own(&held), own(&shown), "{size:?}, {comes}");
             window.button(at, false, false);
             window.frame();
-            assert_ne!(told(&window), was, "{size:?}, {comes}: it is a click on it");
-            window.click(at);
-            let now = keep(&places(&window));
-            assert_eq!(now, keep(&shown), "{size:?}, {comes}: and so is the next");
+            assert!(is_asked(&window), "{size:?}, {comes}: it is a click on it");
+            press(&mut window, Key::Escape);
+            assert!(!is_asked(&window), "{size:?}, {comes}");
             assert_eq!([31, 32].map(|it| chosen(&window, it)), [None; 2]);
             window.rest();
             assert_eq!(is_whole(&window), comes, "{size:?}: and then it turns");

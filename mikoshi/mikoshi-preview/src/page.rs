@@ -21,7 +21,7 @@ use mikoshi_fixture::chat::{numbered, session as listed};
 use mikoshi_state::command::{Command as Asked, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::drafts::UnsentId;
-use mikoshi_state::focus::{Act, Focus, InDialog, InPane, InView, Part};
+use mikoshi_state::focus::{Act, Focus, InDialog, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::{Answer, Covered, Request};
@@ -435,7 +435,6 @@ fn cases() -> Vec<Case> {
     let said = Id::Region;
     let view = Id::View;
     let dialog = Id::Dialog;
-    let pane = Id::Pane;
     // Each view of a context begins so.
     let head = || {
         let tabs = [Context, Chat].map(view);
@@ -1137,13 +1136,7 @@ fn cases() -> Vec<Case> {
             "the side pane",
             open(Open::Nothing),
             Part::Pane,
-            vec![
-                said(Said::Pane),
-                said(Said::Selected),
-                pane(InPane::Begin(Task::CreateContext)),
-                pane(InPane::Begin(Task::RenameContext)),
-                said(Said::Contexts),
-            ],
+            vec![said(Said::Pane), said(Said::Contexts)],
         ),
         (
             "a context that was renamed",

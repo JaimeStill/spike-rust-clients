@@ -23,7 +23,7 @@ use mikoshi_state::view::Lead;
 use native_contract::Driver;
 use native_core::error::Error as ServiceError;
 use native_frame::App;
-use native_interface::{Key, Kind as Means};
+use native_interface::Key;
 use serde_json::{Value, json};
 
 type Shown = support::Shown<Service>;
@@ -362,49 +362,6 @@ fn an_answer_on_its_way_holds_the_others() {
     }
 }
 
-/// The control says what becomes of the session before it is pressed, and what became of it is told after.
-#[test]
-fn a_session_says_what_becomes_of_it_saved_or_not() {
-    let when = "30 days after its last message or its unsaving, unless the server is set otherwise";
-    let kept = "the server keeps it until it is deleted, saved or not".to_owned();
-    let services = [
-        (
-            false,
-            kept.clone(),
-            kept,
-            "The session is no longer saved.".to_owned(),
-        ),
-        (
-            true,
-            format!("until it is saved, the server deletes it {when}"),
-            format!("the server keeps it; once unsaved, it is deleted {when}"),
-            format!("The session is no longer saved. The server deletes it {when}."),
-        ),
-    ];
-    for (is_older, before, after, said) in services {
-        let keep = Id::View(InView::Keep);
-        let place = Location::read(&format!("/contexts/{SHARE}/chat/{SESSION}"));
-        let service_of = over((Value::Null, false), is_older);
-        let mut window = open_at(start(place, TextSize::default()), service_of, SIZES[0]);
-        let about = |window: &Shown| support::heard(window, &keep).unwrap().description.unwrap();
-        assert_eq!(about(&window), before);
-        go_to(&mut window, &keep);
-        press(&mut window, Key::Space);
-        assert!(service(&mut window).is_saved);
-        assert_eq!(about(&window), after);
-        press(&mut window, Key::Space);
-        assert!(!service(&mut window).is_saved);
-        let told = window.told(|heard| {
-            let said = heard
-                .nodes
-                .values()
-                .filter_map(|it| it.label.clone().or(it.value.clone()));
-            said.collect::<Vec<_>>()
-        });
-        assert!(told.iter().any(|it| *it == said.as_str()), "{told:?}");
-    }
-}
-
 /// The dialog of a chat's delete is drawn as every other one is, and leaves the person at the chats of its context.
 #[test]
 fn a_chat_is_deleted_after_what_goes_with_it_is_said() {
@@ -427,31 +384,6 @@ fn a_chat_is_deleted_after_what_goes_with_it_is_said() {
         let at = support::state(&window).location();
         assert_eq!(at, Location::Sessions(context), "{size:?}");
     }
-}
-
-/// While the box is being sent it is refused, as every change is, and says why to who asks: a click on it then turns nothing.
-/// Once the service has answered, the next does.
-#[test]
-fn a_click_on_the_box_while_it_is_sent_turns_nothing() {
-    let keep = Id::View(InView::Keep);
-    let mut window = chatting(SIZES[0], TextSize::default());
-    go_to(&mut window, &keep);
-    let at = support::whole(&window, &keep).center();
-    service(&mut window).is_silent = true;
-    window.click(at);
-    window.click(at);
-    let about = support::heard(&window, &keep).unwrap().description;
-    assert!(about.unwrap().contains(&Refusal::Busy.to_string()));
-    let is_checked = |window: &Shown| {
-        let kind = window.app().page().find(&keep).unwrap().kind;
-        matches!(kind, Means::Check { checked: true, .. })
-    };
-    assert!(!is_checked(&window));
-    service(&mut window).is_silent = false;
-    rest(&mut window);
-    assert!(is_checked(&window), "only the first was sent");
-    window.click(at);
-    assert!(!is_checked(&window));
 }
 
 /// The origin of an analysis, with these over what all have.
@@ -689,18 +621,4 @@ fn an_enter_for_the_link_to_an_analysis_that_goes_saves_the_answer_no_second_tim
     assert_eq!(service(&mut window).analyses.len(), 1);
     press(&mut window, Key::Enter);
     assert_eq!(service(&mut window).analyses.len(), 2);
-}
-
-/// Another client saves the session as a person goes to: that press isn't to unsave it.
-#[test]
-fn a_press_that_saves_a_session_never_unsaves_it() {
-    support::a_press_is_for_what_it_did(
-        || chatting(SIZES[0], TextSize::default()),
-        &Id::View(InView::Keep),
-        |window| {
-            service(window).is_saved = true;
-            window.app_mut().app.ask(Command::Reload);
-        },
-        |window| service(window).is_saved.to_string(),
-    );
 }

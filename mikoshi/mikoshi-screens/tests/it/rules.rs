@@ -13,7 +13,7 @@ use mikoshi_domain::rules::{Effect, Rule, RuleSet};
 use mikoshi_fixture::contexts::{Context as Kept, Contexts};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Change, Command, Refusal, RuleEdit, Task};
-use mikoshi_state::focus::{InDialog, InPane};
+use mikoshi_state::focus::{InDialog, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Outcome, Request, Trouble};
 use mikoshi_state::rules::Ruled;
@@ -220,12 +220,12 @@ fn remove(number: usize) -> Id {
     Id::Dialog(InDialog::RemoveRule(rule_id(number)))
 }
 
-/// A person opens the rules from the pane, and reads what holds here and why: the context's own, then those above it, the
+/// A person opens the rules from the context's bar, and reads what holds here and why: the context's own, then those above it, the
 /// nearest first, each in words that say what becomes of which calls.
 #[test]
 fn the_rules_are_read_by_the_context_they_are_on_the_nearest_first() {
     let mut window = opened(some(), (1280.0, 720.0), TextSize::default(), false);
-    go_to(&mut window, &Id::Pane(InPane::Begin(Task::EditRules)));
+    go_to(&mut window, &Id::View(InView::Begin(Task::EditRules)));
     press(&mut window, Key::Enter);
     let subject = support::words(&window, Region::Subject).unwrap();
     assert_eq!(

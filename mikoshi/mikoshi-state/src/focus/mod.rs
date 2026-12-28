@@ -321,8 +321,6 @@ impl InHeader {
 /// A control of the side pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InPane {
-    /// The button that starts a task on the selected context.
-    Begin(Task),
     /// A row of the tree.
     Row(RowKey),
     /// The button that closes the drawer.
@@ -336,6 +334,8 @@ pub enum InView {
     Top,
     /// The button that takes the last rename or move back, in the line that says what that was.
     Undo,
+    /// The button that starts a task on the context that shows.
+    Begin(Task),
     /// The link to the context's items.
     Context,
     /// The button that reads again what couldn't be read.
@@ -352,7 +352,7 @@ pub enum InView {
     PageSize,
     /// The button that retries the item's ingest.
     Retry,
-    /// The button that starts deleting the item.
+    /// The button that starts deleting the item, or the chat.
     Delete,
     /// A link of an analysis's origin.
     Origin(Lead),
@@ -374,8 +374,6 @@ pub enum InView {
     Agent,
     /// The link to the analysis that the sub-agent which shows saved last.
     Analysis,
-    /// Whether the session is kept.
-    Keep,
     /// Whether a call that waits may run.
     Verdict(CallNumber),
     /// Whether its approval is for always.
@@ -402,8 +400,6 @@ pub enum InView {
     Fetch,
     /// The same button for the rest of a text, where its beginning ends and a reader comes to it.
     FetchBelow,
-    /// The download again, there, where no more of the text can show.
-    SaveBelow,
     /// The button that writes the item's content to the disk, or stops that.
     Save,
     /// The button that opens a copy of the item's file in another program, or stops that.
@@ -669,8 +665,8 @@ impl State {
                 notices.map(Focus::Notices).collect()
             }
             Part::Pane => {
-                let pane = std::iter::once(InPane::Close).chain(PANE_TASKS.map(InPane::Begin));
-                pane.map(Focus::Pane).chain(rows(TreeId::Side)).collect()
+                let pane = std::iter::once(Focus::Pane(InPane::Close));
+                pane.chain(rows(TreeId::Side)).collect()
             }
             Part::View => self.view_controls().into_iter().map(Focus::View).collect(),
             Part::Dialog => self.dialog_controls(rows(TreeId::Target)),
@@ -857,13 +853,6 @@ impl State {
         Some(match control {
             InPane::Close if self.has_drawer() => self.button("Close", Command::Close),
             InPane::Close => return None,
-            InPane::Begin(task) => {
-                let is_every = matches!(task, Task::CreateContext | Task::EditRules);
-                if !is_every && self.selected() == ContextId::ROOT {
-                    return None;
-                }
-                self.button(pane_label(task)?, Command::Begin(task))
-            }
             InPane::Row(key) => self.keyed_row(TreeId::Side, key)?,
         })
     }
@@ -898,17 +887,17 @@ pub(crate) fn path_label(path: &Path) -> String {
     }
 }
 
-/// The side pane's actions, in order: all that a context can have. The root has fewer.
-pub const PANE_TASKS: [Task; 5] = [
+/// What can be done with a context, in order. The root has them too, and says why some can't be done with it.
+pub const CONTEXT_TASKS: [Task; 5] = [
     Task::CreateContext,
     Task::RenameContext,
     Task::MoveContext,
-    Task::DeleteContext,
     Task::EditRules,
+    Task::DeleteContext,
 ];
 
-/// What a side pane's action is called, where it is one.
-fn pane_label(task: Task) -> Option<&'static str> {
+/// What one of those is called.
+fn context_label(task: Task) -> Option<&'static str> {
     Some(match task {
         Task::CreateContext => "New context",
         Task::EditRules => "Tool rules",

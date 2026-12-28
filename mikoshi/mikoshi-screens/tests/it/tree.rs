@@ -9,7 +9,7 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Command, Task};
-use mikoshi_state::focus::{InHeader, InPane};
+use mikoshi_state::focus::{InHeader, InPane, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::state::Start;
@@ -19,7 +19,7 @@ use native_core::page::{At, Page};
 use native_frame::App;
 use native_interface::aria::{Action, Role};
 use native_interface::{Key, Modifiers, node_id};
-use native_surface::{Point, Rect, Wheel};
+use native_surface::{Point, Wheel};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
@@ -660,32 +660,6 @@ fn a_page_of_rows_that_comes_on_the_more_row_takes_the_focus_to_its_first_row() 
 }
 
 #[test]
-fn the_pane_s_head_has_the_selected_path_over_one_row_of_what_can_be_done() {
-    for (at, path, count) in [(PSYOPS, "share/psyops", 5), (0, "root", 2)] {
-        let start = Start {
-            location: Location::Context(id(at)),
-            ..Start::in_zone(Zone::UTC)
-        };
-        let window = open(start, answer, 1280.0);
-        let path_said = Id::Region(Region::Selected);
-        let told = window.app().page().find(&path_said).map(|it| it.name);
-        assert_eq!(told, Some(format!("Selected: {path}").into()));
-        let head = support::whole(&window, &path_said);
-        let actions = window.app().places();
-        let actions: Vec<Rect> = actions
-            .filter(|(id, ..)| matches!(id, Id::Pane(InPane::Begin(_))))
-            .map(|(_, rect, _)| rect)
-            .collect();
-        assert_eq!(actions.len(), count, "at {path}");
-        let tree = support::whole(&window, &row(0));
-        for own in &actions {
-            assert!((own.top - actions[0].top).abs() < 0.1, "{actions:?}");
-            assert!(own.top >= head.bottom && own.bottom <= tree.top);
-        }
-    }
-}
-
-#[test]
 fn the_tree_scrolls_to_the_context_that_a_location_opens_and_not_after_one_chosen_in_it() {
     let start = Start {
         location: Location::Context(id(VIEWS)),
@@ -874,38 +848,6 @@ fn whatever_is_chosen_the_rows_of_the_tree_keep_their_places() {
     }
 }
 
-/// The path over the tree gives up its beginning: its end is what is chosen. A tool is told all of it, and a person by
-/// resting on it.
-#[test]
-fn a_path_too_long_for_the_pane_keeps_the_chosen_context_s_own_name() {
-    let told = format!("Selected: Agreements with carriers/{HARBOR}/{SCANS}");
-    let at = |number| Start {
-        location: Location::Context(id(number)),
-        ..Start::in_zone(Zone::UTC)
-    };
-    let mut window = open(at(TAPES), answer_with_long_paths, 1280.0);
-    let head = Id::Region(Region::Selected);
-    let place = support::whole(&window, &head);
-    let shown = |window: &Shown| {
-        let mut texts = support::texts(window);
-        let text = texts.find(|it| it.rect.top == place.top && it.rect.left == place.left);
-        text.unwrap_or_else(|| panic!("no path")).text.clone()
-    };
-    assert_eq!(shown(&window), format!("\u{2026}/{HARBOR}/{SCANS}"));
-    let name = window.app().page().find(&head).map(|it| it.name);
-    assert_eq!(name, Some(told.as_str().into()));
-    window.point(place.center());
-    rest(&mut window);
-    assert!(support::says(&window, &told), "its hint has all of it");
-    // One name that is longer still gives up its end, and its row has all of it.
-    let window = open(at(VIEWS), answer_with_long_paths, 1280.0);
-    let shown = shown(&window);
-    assert!(
-        shown.starts_with("Lagervereinbarungen-und") && shown.ends_with('\u{2026}'),
-        "{shown}"
-    );
-}
-
 #[test]
 fn a_query_context_says_so_doesn_t_open_and_offers_no_context_under_it() {
     let start = Start {
@@ -914,7 +856,7 @@ fn a_query_context_says_so_doesn_t_open_and_offers_no_context_under_it() {
     };
     let mut window = open(start, answer_with_a_query, 1280.0);
     assert_eq!(standing(&window, TOUR), (2, (2, 3), None));
-    let create = Id::Pane(InPane::Begin(Task::CreateContext));
+    let create = Id::View(InView::Begin(Task::CreateContext));
     let why = window.app().page().find(&create).and_then(|it| it.refused);
     let why = why.unwrap_or_else(|| panic!("New context is offered"));
     assert_eq!(why, "A query context holds no other contexts.");
@@ -926,7 +868,7 @@ fn a_query_context_says_so_doesn_t_open_and_offers_no_context_under_it() {
     let place = support::whole(&window, &create);
     window.point(place.center());
     rest(&mut window);
-    assert!(support::says(&window, &why), "the pane doesn't say {why:?}");
+    assert!(support::says(&window, &why), "the bar doesn't say {why:?}");
     window.point(Point::new(1.0, 1.0));
     rest(&mut window);
     assert!(!support::says(&window, &why));

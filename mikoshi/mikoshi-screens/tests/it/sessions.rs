@@ -53,7 +53,7 @@ fn page(rows: &[String], has_more: bool) -> Answer {
     }))
 }
 
-/// The first page, of a saved session and another, and no other yet.
+/// The first page, of a session with a name and one without, and no other yet.
 fn two(request: &Request) -> Option<Answer> {
     let Request::Sessions(_, page_of) = request else {
         return None;
@@ -61,8 +61,8 @@ fn two(request: &Request) -> Option<Answer> {
     if page_of.at != At::First {
         return None;
     }
-    let saved = session(&numbered(1)).replace(r#""saved":false"#, r#""saved":true"#);
-    Some(page(&[saved, session(&numbered(2))], true))
+    let named = session(&numbered(1)).replacen('{', r#"{"name":"Carriers and their terms","#, 1);
+    Some(page(&[named, session(&numbered(2))], true))
 }
 
 fn row(number: u32) -> Id {
@@ -70,25 +70,24 @@ fn row(number: u32) -> Id {
 }
 
 #[test]
-fn each_session_says_when_it_was_made_and_used_and_whether_it_is_saved() {
+fn each_session_says_what_it_is_called_and_when_it_was_used() {
     let window = list(two);
     let page = window.app().page();
     let said = |number| {
         let row = page.find(&row(number)).unwrap();
         (row.name, row.about.unwrap_or_default())
     };
-    let (name, about) = said(1);
+    assert_eq!(&*said(1).0, "Carriers and their terms");
+    let (name, about) = said(2);
     assert!(name.starts_with("Session of Dec "), "{name}");
     assert!(name.ends_with(" AM") || name.ends_with(" PM"), "{name}");
     assert!(about.starts_with("active Dec "), "{about}");
-    assert!(about.ends_with(", Saved"), "{about}");
-    assert!(!said(2).1.contains("Saved"));
+    assert!(!about.ends_with('M'), "{about} has no time");
     let mut above = 0.0;
-    let used = about.strip_suffix(", Saved").unwrap();
-    let words = ["Chat", "Sessions", &name, "Saved", used];
-    for (index, words) in words.into_iter().enumerate() {
+    let words: [&str; 4] = ["Chat", "Sessions", "Carriers and their terms", &name];
+    for words in words {
         let place = painted(&window, words).unwrap();
-        assert!(index > 2 || place.top > above, "{words} is in its order");
+        assert!(place.top > above, "{words} is in its order");
         above = place.top;
     }
     assert_eq!(support::icons_in(&window, &row(1)), 0);

@@ -147,6 +147,7 @@ fn is_in_view(id: &Id) -> bool {
         | Id::Fold(_)
         | Id::Player(_)
         | Id::PageNumber
+        | Id::More
         | Id::Larger
         | Id::Smaller => true,
         Id::Region(region) => {

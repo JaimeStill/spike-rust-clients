@@ -115,6 +115,7 @@ impl App for Bar {
             id: Id::Do(at),
             name: (*name).to_owned(),
             icon,
+            others: Vec::new(),
             destroys: at == DELETE,
         });
         let all = (all.collect(), self.always);
