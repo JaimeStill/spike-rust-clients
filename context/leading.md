@@ -45,12 +45,13 @@ them so that they are not encountered again." An exchange is any of them: with J
 What can't be mended at once is an issue with an owner, and never only a line in the lead's notes. It bounds itself: a mend answers a friction that
 was met, and what follows on the factory, that it serves the client, holds for these too.
 
-Three of the first day, each met more than once:
+From the first day, each met more than once:
 
 | Friction | Where it came from | Mend |
 |---|---|---|
 | Five commands by hand to mark a pull request ready, which once failed without a word | `pr ready` found it by the local branch, which lay behind | It finds it by the commit, from anywhere, and sees that auto-merge is on |
 | A loop written anew for each wait on GitHub, and the main folder moved by hand after it | No command waited | `mise run pr -- watch` |
+| Four builders in folders named after other work, whose owners the lead kept in its notes | `worktree:new` allowed two, so nobody asked it for one | It allows four, and a new branch gets a folder of its own name |
 | Jaime was told that seven pull requests waited, where six did | The lead counted from memory | **A number told to Jaime is read from its source in the same turn** |
 
 ## Drawing before building
@@ -119,6 +120,8 @@ A drawing that worked had:
 
 - It is Jaime's, and in use (Jaime, 2026-12-22). Look at `free -g` before starting an agent that builds, and at what is
   left behind after it.
+- At each checkpoint's end the folders of merged branches go (`mise run worktree:done`), and `target/debug` in those that stay: on
+  2026-12-28 twenty-three old folders stood there, and one build folder had grown to 340 GB in eight days.
 - `/tmp` is held in memory. Downloads and logs go one or two at a time, to files, not all at once.
 
 ## Keeping the way of working good
