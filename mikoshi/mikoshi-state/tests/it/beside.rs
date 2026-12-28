@@ -245,3 +245,21 @@ fn an_item_and_the_chat_beside_it_are_each_read_by_themselves() {
         world.settle(&mut state);
     }
 }
+
+/// Where there is room for one of the two, what shows is where the person is: to go to the item that is open beneath the chat
+/// is a step, and Back leads to the chat again.
+#[test]
+fn with_room_for_one_back_goes_from_the_item_to_the_chat() {
+    let world = World::new();
+    let mut state = both(&world, quiet());
+    run(&mut state, [Command::SetBeside(false)]);
+    assert_eq!(state.location(), chat(quiet()));
+    world.run(&mut state, open(PLAIN));
+    assert_eq!(places(&state), (of_item(PLAIN), None));
+    world.run(&mut state, Command::Back);
+    assert_eq!(state.location(), chat(quiet()));
+    let shown = state
+        .shown_chat()
+        .map(|chat| chat.thread().shown().is_some());
+    assert_eq!(shown, Some(true));
+}

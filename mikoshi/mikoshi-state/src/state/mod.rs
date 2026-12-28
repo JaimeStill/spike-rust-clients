@@ -346,7 +346,9 @@ impl State {
 
     /// Where the client is.
     pub fn location(&self) -> Location {
-        self.view.location(self.selected)
+        // Where there is room for one of the two, it is the one that shows.
+        let alone = self.beside.filter(|_| !self.shows_view());
+        alone.map_or_else(|| self.view.location(self.selected), |it| it.location())
     }
 
     /// The selected context, which is the one the location is in, or was in last when it spans every context.

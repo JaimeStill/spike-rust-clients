@@ -85,11 +85,8 @@ impl State {
         near.map(|step| step.number).chain([self.step])
     }
 
-    /// Whether a place that is kept whole shows `session`, or it is open beside the view with no room to show.
+    /// Whether a place that is kept whole shows `session`.
     pub(super) fn may_come_back_to(&self, session: SessionId) -> bool {
-        if self.beside.is_some_and(|it| it.view.session == session) {
-            return true;
-        }
         let mut near = self.history.near(NEAR);
         near.any(|step| {
             let is_beside = step.beside.is_some_and(|it| it.view.session == session);
@@ -239,6 +236,11 @@ impl State {
         let is_in_one = view.location(context).context().is_some();
         self.go(is_in_one.then_some(context), view);
         self.step = number;
+        // Which of the two came last goes back with them.
+        self.beside = beside;
+        if !self.shows_view() {
+            self.open_chat();
+        }
         self.begin_stages();
         self.view.ask_again();
         self.unasked = unasked;
