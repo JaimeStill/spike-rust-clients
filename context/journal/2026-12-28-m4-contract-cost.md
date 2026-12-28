@@ -11,8 +11,10 @@ with less text: each icon, anew in each frame. Laying out text took 6%, opening 
 - **The time that a person waits goes by as it does in their window.** `Driver::pass` shows the frames that the window asks for, when it asked for
   them, and none besides: the way of a test clock that goes to the next timer, such as Tokio's. `stand` and the wait after a double click are made of
   it. A window that forgets to ask for the frame in which its button comes to take a press now fails, where 32 frames hid that.
-- **What the 32 frames could see is a rule of its own,** `stands.rs`, frame by frame, once for each state with a decision in view: it takes no press one
-  frame short of the half second, takes one at it, and no control and no text moves meanwhile. `contract::decisions` does it for each kind of
+- **What the 32 frames could see is a rule of its own,** `stands.rs`, frame by frame, once for each state with a decision: it takes no press one
+  frame short of the half second, takes one at it, and no control and no text moves meanwhile. It begins at a real height,
+  and then the window is made so high that every decision shows, however the page is laid out. What that brings into view has to stand for its own half
+  second. `contract::decisions` does it for each kind of
   decision, a verdict, "always" and the sending, on both backends, and fails where one of them isn't in view. Before, no test here saw that half second become 0.3 or
   0.53 s; only `native-components`' own did.
 - **A path that stays is cut once.** The headless backend keeps the last frame's triangles by path, paint and clip (`path::Kept`).
@@ -38,7 +40,7 @@ The instructions are callgrind's, which no other run disturbs. What is left is s
 app's page 29%.
 
 **Nothing is checked less.** 18 faults were planted before and after, the same list. The same tests see each of them by the same rules, 15 with
-the same count of tests, and three are seen by more: the half second that is too short or too long by none before and 7 now, and a window that asks for no frame as it
+the same count of tests, and three are seen by more: the half second that is too short or too long by none before and 10 now, and a window that asks for no frame as it
 ends by 7 and not 5, now in the rule of the keys, which comes before the one that saw it. One of the 18 no contract test sees, before or after: a press
 on what has just taken another's place. Ten of `native-components`' do. For the new tests seven more faults were planted. Two weren't seen at first, a kept path in another color and one
 that is never forgotten, and have a test each now (`path::tests`).
@@ -46,5 +48,9 @@ that is never forgotten, and have a test each now (`path::tests`).
 **The tests' own counts are the same.** Each prints what it went through: how many commands were sent, clicks compared, acts followed until the
 window rested, controls found and drawn. Those 758 lines are the same before and after, but for the new count of what was followed for the half second.
 
+**A decision that is out of view at a real height** was held by the toolkit's tests alone (`standing::what_shows_as_more_of_the_view_does_has_just_come`
+and two beside it). With a fault that counts what comes into view as if it had stood there, the 71 tests of the screens' decisions passed, as did the
+138 of the contract's page. Nine of those fail now, by the rule above.
+
 **Left:** building the tests with more optimization and splitting them over more machines were allowed and not needed yet. The count of the half
-second in `mikoshi-screens`' own walk is issue 327.
+second in `mikoshi-screens`' own walk is issue 327. Its walk meets a choice that a larger window brings into view (seed 368), and yet passed with that fault.
