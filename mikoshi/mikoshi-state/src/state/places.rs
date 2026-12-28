@@ -312,9 +312,12 @@ impl State {
     /// have its own.
     fn go(&mut self, context: Option<ContextId>, view: View) {
         // A chat beside the view stays, with all that is written there.
-        let stays = self.beside_shown().is_some();
+        let stays = self.has_beside && self.beside.is_some();
         if !stays {
             self.leave_doubt();
+        }
+        if let Some(beside) = &mut self.beside {
+            beside.is_last = false;
         }
         let from = self.location();
         let left = self.here().map(|(address, _)| address);

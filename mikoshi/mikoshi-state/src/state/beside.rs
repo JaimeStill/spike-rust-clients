@@ -13,6 +13,8 @@ use crate::view::{SessionView, View};
 pub(super) struct Beside {
     pub(super) context: ContextId,
     pub(super) view: SessionView,
+    /// Whether a person went to it last, and not to the view: it is what shows where there is room for one of the two.
+    pub(super) is_last: bool,
 }
 
 impl Beside {
@@ -33,7 +35,12 @@ impl State {
     }
 
     pub(super) fn beside_shown(&self) -> Option<Beside> {
-        self.beside.filter(|_| self.has_beside)
+        self.beside.filter(|it| self.has_beside || it.is_last)
+    }
+
+    /// Whether the view shows, or the chat has all the room there is.
+    pub(crate) fn shows_view(&self) -> bool {
+        self.has_beside || self.beside.is_none_or(|it| !it.is_last)
     }
 
     /// The one chat that shows, wherever it stands, and its context: whoever asks which chat a person sees asks here.
@@ -77,20 +84,22 @@ impl State {
         self.show_beside(Some(Beside {
             context,
             view: SessionView { session, agent },
+            is_last: true,
         }));
         self.request_focus(Focus::Beside(InView::Top));
     }
 
     /// Shows this chat beside the view. One that shows there already is left alone.
     pub(super) fn show_beside(&mut self, to: Option<Beside>) {
-        if self.has_beside && self.beside != to {
-            self.leave_doubt();
+        let place = |it: Option<Beside>| it.map(|it| it.location());
+        if place(self.beside) == place(to) {
             self.beside = to;
-            self.drafts.forget_discarded();
-            self.open_chat();
-        } else {
-            self.beside = to;
+            return;
         }
+        self.leave_doubt();
+        self.beside = to;
+        self.drafts.forget_discarded();
+        self.open_chat();
     }
 
     /// Has a chat stand beside the view from now on, or in its place. It says that nothing else is open: what shows of a
@@ -105,6 +114,7 @@ impl State {
                 self.beside = Some(Beside {
                     context: self.selected,
                     view,
+                    is_last: true,
                 });
                 self.view = View::at(Location::Context(self.selected));
                 self.visits += 1;
@@ -113,9 +123,10 @@ impl State {
                 self.open_chat();
             }
         } else {
-            self.leave_doubt();
+            if self.beside.is_some_and(|it| !it.is_last) {
+                self.leave_doubt();
+            }
             self.has_beside = false;
-            self.drop_chats();
         }
     }
 }

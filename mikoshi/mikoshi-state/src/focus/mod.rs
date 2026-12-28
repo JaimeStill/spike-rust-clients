@@ -601,6 +601,7 @@ impl State {
                 let pane = std::iter::once(InPane::Close).chain(PANE_TASKS.map(InPane::Begin));
                 pane.map(Focus::Pane).chain(rows(TreeId::Side)).collect()
             }
+            Part::View if !self.shows_view() => Vec::new(),
             Part::View => self.view_controls().into_iter().map(Focus::View).collect(),
             Part::Beside => self
                 .beside_controls()

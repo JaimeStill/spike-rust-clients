@@ -126,8 +126,14 @@ fn a_chat_keeps_its_words_and_its_choices_as_the_layout_changes() {
     world.run(&mut state, Command::SetBeside(true));
     assert_eq!(places(&state), (at(PSYOPS), Some(chat(waiting()))));
     assert_eq!(kept(&state), before);
+    // With no room for both the chat stays, as what the person went to last, and it has the window alone.
+    world.run(&mut state, Command::SetBeside(false));
+    assert_eq!(kept(&state), before);
+    assert_eq!(state.order_in(Part::View), []);
+    world.run(&mut state, Command::SetBeside(true));
+    assert_ne!(state.order_in(Part::View), []);
     world.run(&mut state, open(PLAIN));
-    // With no room for both the item stays, as the one that was opened last, and the chat is a step away.
+    // The item stays now, and the chat is kept as it is, out of sight.
     world.run(&mut state, Command::SetBeside(false));
     assert_eq!(places(&state), (of_item(PLAIN), None));
     world.run(&mut state, Command::SetBeside(true));
@@ -144,7 +150,7 @@ fn a_chat_that_has_no_room_leaves_a_notice_of_what_goes_wrong() {
         run(&mut state, [say(here(quiet()), "go")]);
         let post = posts(&state).remove(0);
         hear(&mut state, &post, [Heard::Started, took(61, "go")]);
-        run(&mut state, [Command::SetBeside(has_room)]);
+        run(&mut state, [open(ANALYSIS), Command::SetBeside(has_room)]);
         hear(&mut state, &post, [ended(Ending::Cut(None))]);
         let told = state.notices().get(&NoticeKey::Broke(quiet())).is_some();
         assert_eq!(told, !has_room);
@@ -192,9 +198,7 @@ fn every_state_keeps_what_is_open_in_every_layout() {
         let mut turned = state.clone();
         for has_room in [true, false, true] {
             run(&mut turned, [Command::SetBeside(has_room)]);
-            if has_room || state.shown_chat().is_none() {
-                assert_eq!(kept(&turned), kept(&state), "{name}, {has_room}");
-            }
+            assert_eq!(kept(&turned), kept(&state), "{name}, {has_room}");
             let order = turned.order();
             let mut once = order.clone();
             once.sort_by_key(|it| format!("{it:?}"));
