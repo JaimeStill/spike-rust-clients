@@ -143,8 +143,6 @@ struct Declared<I> {
     /// Without its commands.
     control: Control<()>,
     is_covered: bool,
-    /// Whether it is a field in a region of another generation than was last shown, and so another field, whatever its name.
-    is_other: bool,
     /// How many of those after it are in it, where it is a region.
     inside: usize,
 }
@@ -223,10 +221,7 @@ pub enum Wrote<'a, I> {
 const HEARD: usize = 4;
 
 /// What a page declares but for what is in lists, in its order.
-fn declared<I: Clone + PartialEq + Hash, C: Clone>(
-    page: &Used<'_, I, C>,
-    generations: &[(I, u64)],
-) -> Vec<Declared<I>> {
+fn declared<I: Clone + PartialEq + Hash, C: Clone>(page: &Used<'_, I, C>) -> Vec<Declared<I>> {
     let mut all: Vec<Declared<I>> = Vec::new();
     let mut open = Vec::new();
     for (entry, cover) in page.entries() {
@@ -239,8 +234,6 @@ fn declared<I: Clone + PartialEq + Hash, C: Clone>(
                     id: id.clone(),
                     control: control.plain(),
                     is_covered: cover.is_some(),
-                    is_other: control.kind.takes_text()
-                        && !page.is_as_on(id, generations, control.meaning),
                     inside: 0,
                 });
             }
@@ -326,8 +319,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         let was_seen = |id: &I| drawn.shows(id);
         self.alternates.follow(page, was_seen, self.input.time);
         self.standing.follow(page, self.input.time);
-        let now = declared(page, &self.generations);
-        let before = std::mem::replace(&mut self.controls, now);
+        let before = std::mem::replace(&mut self.controls, declared(page));
         self.alternates
             .turn(&before, &self.controls, self.input.time);
         if !self.select.is_open(&self.focus) {

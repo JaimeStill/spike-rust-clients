@@ -135,12 +135,8 @@ impl Bridge {
         Some(Shape::image(texture, place, all, Color32::WHITE))
     }
 
-    /// Notes that a field shows, whether it has the focus, and whether another of its name was there before, or none.
-    pub fn shows(&mut self, field: (NodeId, Id, Told), is_focused: bool, is_new: bool) {
-        if is_new {
-            self.composing = self.composing.filter(|it| *it != field.0);
-            self.cut_off = self.cut_off.filter(|it| *it != field.0);
-        }
+    /// Notes that a field shows, and whether it has the focus.
+    pub fn shows(&mut self, field: (NodeId, Id, Told), is_focused: bool) {
         if is_focused {
             self.typing = Some(field.0);
         }

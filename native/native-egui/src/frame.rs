@@ -258,11 +258,7 @@ impl Backend for Frame<'_> {
         });
         bridge::with(self.ui.ctx(), |bridge| {
             let told = doing.node.clone();
-            bridge.shows(
-                (accesskit_id(node), id, told),
-                typed.is_some(),
-                doing.is_new,
-            );
+            bridge.shows((accesskit_id(node), id, told), typed.is_some());
         });
         if doing.is_new {
             // egui keeps what it knew of a field by its name, which another may have had.
