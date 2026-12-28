@@ -202,6 +202,7 @@ pub enum Next<'a, I, C> {
 }
 
 /// What a person wrote in the frame that was shown.
+#[must_use = "nothing else asks for another frame"]
 pub enum Wrote<'a, I> {
     /// Each field that they changed, with what it says now.
     Fields(Vec<(I, String)>, Round<'a, I, Changed<Told>>),
@@ -210,6 +211,7 @@ pub enum Wrote<'a, I> {
 }
 
 /// What comes of the program's answer to what was written.
+#[must_use = "nothing else asks for another frame"]
 pub enum End<'a, I, C> {
     /// The focus landed on a control that declares this for it, which the program is told.
     Landed(C, Round<'a, I, Changed<Told>>),

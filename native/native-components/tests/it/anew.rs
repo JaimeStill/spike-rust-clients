@@ -2,9 +2,10 @@
 //! asked for that page once each time.
 
 use native_contract::{Driver, Watched, go_to};
+use native_egui::testing::Shown as _;
 use native_frame::{App, Effect};
-use native_interface::{Control, Key, Modifiers};
-use native_surface::{Backend, Point, Rect};
+use native_interface::{Control, Key, Kind, Modifiers};
+use native_surface::{Backend, Color, Family, Field, Generic, Point, Rect, Style, Weight};
 use native_view::{Page, Ui};
 use std::cell::Cell;
 
@@ -14,13 +15,26 @@ on_each_backend!(
     a_press_finds_what_the_landing_before_it_changed,
     a_click_acts_on_what_the_one_before_made_of_its_control,
     each_thing_that_is_done_has_the_program_asked_for_its_page_once_more,
+    what_is_written_sends_the_focus_on_and_what_that_sends_is_done_in_the_same_frame,
 );
 
 const COUNT: u8 = 1;
 const OTHER: u8 = 2;
 const LAST: u8 = 3;
+const FIELD: u8 = 4;
 
 const HIGH: f32 = 40.0;
+
+const INK: Style = Style {
+    size: 15.0,
+    line: 22.0,
+    color: Color::new(0, 0, 0),
+    family: Family::Generic(Generic::SansSerif),
+    weight: Weight::NORMAL,
+    italic: false,
+    underline: false,
+    strikethrough: false,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Command {
@@ -28,6 +42,8 @@ enum Command {
     From(usize),
     Other(usize),
     Landed,
+    /// Something was written, for which the focus goes to the button that sends something as it lands there.
+    Wrote,
 }
 
 /// Three buttons, each of which sends how far it is counted.
@@ -36,6 +52,8 @@ struct Counting {
     count: usize,
     /// How far it counts until the first button is gone.
     until: Option<usize>,
+    /// Whether there is a field too.
+    has_field: bool,
     ran: Vec<Command>,
     asked: Vec<Effect<u8>>,
     pages: Cell<usize>,
@@ -53,6 +71,10 @@ impl App for Counting {
         }
         page.add(OTHER, Control::button("Other", Command::Other(self.count)));
         page.add(LAST, Control::button("Last", Command::Other(self.count)));
+        if self.has_field {
+            page.add(FIELD, Control::new("Field", Kind::Lines));
+        }
+        page.write = Some(|_, _| Some(Command::Wrote));
         page.on_focus = Some(|id, _| (*id == OTHER).then_some(Command::Landed));
         page.fallback = Some(|_| vec![LAST]);
         page
@@ -60,6 +82,9 @@ impl App for Counting {
 
     fn run(&mut self, command: Command, _backend: &mut dyn Backend) {
         self.ran.push(command);
+        if command == Command::Wrote {
+            self.asked.push(Effect::Focus(OTHER));
+        }
         self.count += 1;
     }
 
@@ -70,6 +95,17 @@ impl App for Counting {
                 let rect = Rect::sized(Point::new(0.0, top(id)), 100.0, HIGH);
                 ui.place(&id, rect);
             }
+        }
+        if self.has_field {
+            let field = Field {
+                text: &mut String::new(),
+                rect: Rect::sized(Point::new(0.0, top(FIELD)), 100.0, HIGH),
+                style: INK,
+                marks: (INK.color, INK.color),
+                lines: true,
+                is_short: false,
+            };
+            ui.edit(&FIELD, field);
         }
     }
 
@@ -148,7 +184,35 @@ fn a_click_acts_on_what_the_one_before_made_of_its_control<D: Driver<Counting>>(
     assert_eq!(window.app().app.ran, [Command::From(0), Command::Other(1)]);
 }
 
-/// A page may cost much to say, and a frame with nothing done asks for it as seldom as one can.
+/// What is written is told once the page was shown, and its answer may move the focus as any command may.
+fn what_is_written_sends_the_focus_on_and_what_that_sends_is_done_in_the_same_frame<
+    D: Driver<Counting>,
+>() {
+    let app = Counting {
+        has_field: true,
+        ..Counting::default()
+    };
+    let mut window: D = on(FIELD, app);
+    window.text("x");
+    window.frame();
+    assert_eq!(window.app().app.ran, [Command::Wrote, Command::Landed]);
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&OTHER));
+}
+
+/// A page may cost much to say, so a frame with nothing done asks for it twice and no more: for what a person does, and for what
+/// is told of what was shown. In a window without the contract's own eyes, which look at the page too.
+#[test]
+fn a_frame_in_which_nothing_is_done_asks_for_the_page_twice() {
+    let mut window = native_egui::testing::open((300.0, 400.0), Counting::default());
+    window.run_steps(3);
+    for _ in 0..3 {
+        window.app().pages.set(0);
+        window.step();
+        assert_eq!(window.app().pages.get(), 2);
+    }
+}
+
 fn each_thing_that_is_done_has_the_program_asked_for_its_page_once_more<D: Driver<Counting>>() {
     let mut window: D = on(COUNT, Counting::default());
     let mut pages = |presses: usize| {

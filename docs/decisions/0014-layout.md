@@ -91,10 +91,10 @@ takes them.
   number of calls may wait, in view or not, and each took a layout in every frame before.
 - **The limit is about 70 calls that wait at once.** A frame takes 0.7 ms with 10, 1.8 with 40 and 7.0 with 100, at
   1280, so it passes the gate of 4 ms between the last two; about where is reckoned from the three. It isn't the layout
-  that grows so, but the page: for each control of a call the state looks through all that wait, several times a frame.
+  that grows so, but the page: for each control of a call the state looks through all that wait, for each page that is built, four a frame then.
   Before, it asked for each control whose every one of them was, and 40 calls took 14 ms. `BENCH_CALLS=40,main` times
   it. Beyond the limit nothing is capped and nothing is hidden: frames only take longer. All these are frames at rest.
-  Measured again on 2026-12-28, a frame took 2.9 ms with 40 and 15.4 with 100, and with a page that is built twice a frame 2.5 and
+  Measured again on 2026-12-28, a frame took 2.9 ms with 40 and 15.4 with 100, and with a page that is built twice a frame, as it is since, 2.5 and
   12.0, so the limit is nearer to 50 until issue 197 is done.
 - **A list's rows aren't each a layout of their own,** unless that is measured first: forty in view would take 1.6 ms.
 - **The session's own layout isn't kept.** To compare its declaration with the last one takes 1 µs. What is named has to
