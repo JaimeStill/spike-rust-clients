@@ -13,7 +13,7 @@
 //!
 //! Components and an app's state never name this crate: they show themselves, and hold what is so.
 
-use native_interaction::{Changed, Followed, Interaction, Next, Pressing, Round, Wrote};
+use native_interaction::{End, Interaction, Next, Pressing, Wrote};
 use native_surface::adapter::Update;
 use native_surface::{Backend, Color, Input};
 use native_view::{Budget, Page, Ui, View};
@@ -38,7 +38,8 @@ pub trait App {
 
     /// Called as each frame starts, before anything a person did is looked at, with how a press [stands](Pressing) by then.
     fn begin(&mut self, _input: &Input, _pressing: Pressing, _backend: &mut dyn Backend) {}
-    /// The controls there are now. It's asked for several times a frame, so it must be quick.
+    /// The controls there are now. It's asked for twice in a frame in which nothing is done, and again after each thing that is,
+    /// so it must be quick.
     fn page(&self) -> Page<'_, Self::Id, Self::Command>;
     /// Does what was asked for. Nothing else does anything.
     fn run(&mut self, command: Self::Command, backend: &mut dyn Backend);
@@ -108,9 +109,15 @@ impl<I: Clone + PartialEq + Hash> Memory<I> {
     pub fn frame<A: App<Id = I>>(&mut self, app: &mut A, input: Input, backend: &mut dyn Backend) {
         let mut changed = self.interaction.begin(input);
         app.begin(changed.input(), changed.pressing(), backend);
-        // Each thing that a person did finds the program as the one before left it.
+        // Each thing that a person did finds the program as the one before left it. The focus follows the program first, and
+        // tells it where it landed, which may send it on.
         let rested = loop {
-            match land(changed, app, backend).next(app.page()) {
+            let asked = app.events();
+            match changed.next(app.page(), asked) {
+                Next::Landed(command, round) => {
+                    app.landed(command, backend);
+                    changed = round;
+                }
                 Next::Command(command, round) => {
                     app.run(command, backend);
                     changed = round;
@@ -124,8 +131,8 @@ impl<I: Clone + PartialEq + Hash> Memory<I> {
         let wrote = seen.tell(app.page(), |nodes, focus| {
             backend.update(Update::new(nodes, focus));
         });
-        let told = match wrote {
-            Wrote::Fields(fields, changed) => {
+        let again = match wrote {
+            Wrote::Fields(fields, mut changed) => {
                 for (id, text) in fields {
                     let command = app.page().write.and_then(|write| write(&id, text));
                     if let Some(command) = command {
@@ -134,30 +141,21 @@ impl<I: Clone + PartialEq + Hash> Memory<I> {
                 }
                 // It may ask for the focus. That is seen in the next frame, which each field that was written in has: others may
                 // look otherwise for it, and so does the field where the text wasn't taken.
-                land(changed, app, backend)
+                loop {
+                    let asked = app.events();
+                    match changed.finish(app.page(), asked) {
+                        End::Landed(command, round) => {
+                            app.landed(command, backend);
+                            changed = round;
+                        }
+                        End::Rest(again) => break again,
+                    }
+                }
             }
-            Wrote::Nothing(told) => told,
+            Wrote::Nothing(again) => again,
         };
-        if let Some(time) = told.end(app.page()) {
+        if let Some(time) = again {
             backend.wake_after(time);
-        }
-    }
-}
-
-/// Has the focus follow the program, and tells the program each time where it landed, which may send it on.
-fn land<'a, A: App, Then>(
-    mut changed: Round<'a, A::Id, Changed<Then>>,
-    app: &mut A,
-    backend: &mut dyn Backend,
-) -> Round<'a, A::Id, Then> {
-    loop {
-        let asked = app.events();
-        match changed.follow(app.page(), asked) {
-            Followed::Landed(command, round) => {
-                app.landed(command, backend);
-                changed = round;
-            }
-            Followed::Stays(round) => return round,
         }
     }
 }
