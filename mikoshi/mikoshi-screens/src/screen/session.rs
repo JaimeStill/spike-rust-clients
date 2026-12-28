@@ -594,8 +594,10 @@ impl<F: Feed> Screen<F> {
         // Until the path is read, the heading's own words stand there, or none where the heading has its own place.
         let is_blank = (self.has_items() || self.has_search() || self.item().is_some())
             && self.feed.state().path_said().is_none();
-        // Beside the docked tree, which has the context marked and named, it isn't said again.
-        let is_told = self.feed.state().is_wide();
+        // Beside the docked tree, which has the context marked and named, it isn't said again. A tree that was put away says
+        // nothing.
+        let state = self.feed.state();
+        let is_told = state.is_wide() && state.shows_contexts();
         let path = path.filter(|_| !is_told).map(|path| {
             let said = if is_blank { " " } else { &path };
             let style = theme.reading(theme.ink).weighing(theme.strong);

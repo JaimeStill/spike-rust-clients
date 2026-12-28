@@ -711,12 +711,17 @@ fn an_address_where_nothing_lives_says_so_and_has_a_way_out() {
 /// plainly is. A tool, which sees neither, hears the heading and the path wherever they stand.
 #[test]
 fn a_context_is_named_once_over_what_it_holds() {
-    for (part, heading) in [("", "Items"), ("/chat", "Chat"), ("?q=ghost", "Search")] {
-        for (width, is_wide) in [(1280.0, true), (390.0, false)] {
-            let path = format!("/contexts/{SHARE}{part}");
-            let window = at(&path, |_| None, (width, 720.0));
-            let told = format!("{path} at {width}");
-            assert_eq!(window.app().app.state().is_wide(), is_wide, "{told}");
+    let psyops = "00000000-0000-0000-0000-000000000002";
+    for (part, heading) in [("", "Items"), ("/chat", "Chat"), ("/search?q=ghost", "Search")] {
+        // Put away in a wide window, the tree says nothing either.
+        for (width, has_tree) in [(1280.0, true), (1280.0, false), (390.0, false)] {
+            let path = format!("/contexts/{psyops}{part}");
+            let mut start = start(Location::read(&path), TextSize::default());
+            start.left.settings.shows_contexts = has_tree;
+            let window = open_at(start, crate::tree::answer as Answers, (width, 720.0));
+            let told = format!("{path} at {width}, the tree {has_tree}");
+            let is_beside = support::heard(&window, &Id::Region(Region::Pane)).is_some();
+            assert_eq!(is_beside, has_tree, "{told}");
             let view = support::whole(&window, &Id::Region(Region::View));
             let named = support::declared(&window, Region::Path).unwrap();
             let in_view = |words: &str| {
@@ -724,7 +729,8 @@ fn a_context_is_named_once_over_what_it_holds() {
                 let texts = texts.filter(|it| it.text == words && it.rect.left >= view.left);
                 texts.filter(|it| it.rect.top >= view.top).count()
             };
-            assert_eq!(in_view(&named), usize::from(!is_wide), "{told}: {named}");
+            assert_eq!(named, "share/psyops");
+            assert_eq!(in_view(&named), usize::from(!has_tree), "{told}: {named}");
             // The tab of the same name is a control, and says where it leads.
             assert_eq!(in_view(heading), usize::from(heading == "Chat"), "{told}");
             let top = support::heard(&window, &Id::View(InView::Top)).unwrap();
