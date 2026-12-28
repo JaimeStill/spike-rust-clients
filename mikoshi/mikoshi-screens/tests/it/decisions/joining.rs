@@ -1440,13 +1440,16 @@ fn no_other_took_a_place(before: &[Stood], now: &[(Id, Rect)]) {
 /// The first choice that had stood and is still there stands where it did, however little it moves with each frame. Also where
 /// it is laid out in another width since, as the drawer of contexts opens or closes by the person's press.
 fn the_first_stays(before: &[Stood], now: &[(Id, Rect)]) {
-    let is_verdict = |id: &Id| matches!(id, Id::View(InView::Verdict(_)));
     let mut choices = before.iter().filter(|it| is_verdict(&it.0));
     let first = choices.find_map(|(id, was, _)| Some((was, now.iter().find(|it| it.0 == *id)?)));
     if let Some((was, (id, is))) = first {
         let is_same = (is.top - was.top).abs() <= 1.0;
         assert!(is_same, "{id:?} went from {was:?} to {is:?}");
     }
+}
+
+fn is_verdict(id: &Id) -> bool {
+    matches!(id, Id::View(InView::Verdict(_)))
 }
 
 /// Whose side the walk's sub-agent is.
@@ -1491,6 +1494,16 @@ struct Count {
     for_nothing: usize,
     /// How often the notices lay over what leads to the next call.
     covered: usize,
+    /// How often the drawer of contexts did, or a dialog.
+    in_drawer: usize,
+    /// How often a press came on a choice as soon as that takes one, after the person was led to its call.
+    soon: usize,
+    /// How often a choice came into view as the window was made larger.
+    larger: usize,
+    /// How often a press led back to a side of the session that has calls.
+    back: usize,
+    /// How often a key brought back a choice that has the focus.
+    brought: usize,
 }
 
 /// The steps of a walk so far, which it says with its seed where any of it fails.
@@ -1527,11 +1540,15 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
             .collect()
     };
     with_side(&[]);
-    let mut window = opened(all[dice.roll(3)]);
+    let mut size = all[dice.roll(3)];
+    let mut window = opened(size);
     let mut watch = Watch::default();
     watch.frame(&mut window, false);
     let mut at = Point::new(1.0, 1.0);
     let (mut meanwhile, mut is_beside) = (None, false);
+    // Since when the call shows to which the person was led last, and the sides that they have seen.
+    let mut led_since = None;
+    let mut sides = vec![window.app().app.state().location()];
     for _ in 0..steps {
         let step = match dice.roll(24) {
             0..=2 if calls.len() < 5 => Step::Comes(dice.roll(calls.len() + 1), 1 + dice.roll(12)),
@@ -1666,17 +1683,27 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 window.wheel(native_surface::Wheel { points, lines: 0.0 });
                 watch.frame(&mut window, true);
             }
-            Step::Sizes(size) => {
-                let (width, height, _) = all[size];
-                window.resize((width, height));
+            Step::Sizes(to) => {
+                let in_view = |watch: &Watch, window: &Shown| -> Vec<Id> {
+                    let all = watch.stands.iter().map(|it| &it.0);
+                    let all = all.filter(|it| is_verdict(it) && !support::is_away(window, it));
+                    all.cloned().collect()
+                };
+                let before = in_view(&watch, &window);
+                let was = std::mem::replace(&mut size, all[to]);
+                window.resize((size.0, size.1));
                 watch.past.clear();
                 watch.frame(&mut window, false);
+                let now = in_view(&watch, &window);
+                let has_new = now.iter().any(|it| !before.contains(it));
+                count.larger += usize::from(has_new && size.1 > was.1);
             }
             Step::Meanwhile(what) => meanwhile = Some(what),
             Step::Sides => {
                 is_beside = !is_beside;
                 window.app_mut().app.ask(Command::Open(at_side(is_beside)));
                 watch = Watch::default();
+                sides.push(at_side(is_beside));
                 for _ in 0..3 {
                     watch.frame(&mut window, true);
                 }
@@ -1694,6 +1721,7 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 };
                 if window.used().covers(&next) {
                     // The press would be on the dialog or the drawer that a key opened over the page.
+                    count.in_drawer += 1;
                     continue;
                 }
                 if window.app().places().any(lies_over) {
@@ -1705,6 +1733,7 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 // By the person's own hand, but to where they saw nothing yet: it stands there from the frame on that shows it.
                 watch.frame(&mut window, true);
                 watch.uncover();
+                led_since = Some(watch.now);
                 for _ in 0..3 {
                     watch.frame(&mut window, false);
                 }
@@ -1756,6 +1785,14 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                         on.iter()
                             .any(|it| it.0 == *id && it.2 + FRAME * 1.5 >= STOOD)
                     };
+                    // Until the frame in which one would be let through that is counted from the end of this step, and not from the first
+                    // frame that showed the call.
+                    let is_soon = led_since.is_some_and(|it| {
+                        let since = watch.now - it + FRAME * 1.5;
+                        (STOOD..STOOD + FRAME * 4.0).contains(&since)
+                    });
+                    let is_on_choice = on.iter().any(|it| is_down(&it.0) && is_verdict(&it.0));
+                    count.soon += usize::from(is_soon && is_on_choice);
                     let is_for_nothing = on.iter().any(|it| is_down(&it.0) && !seen(&it.0));
                     let does = |id: &Id, key| {
                         let page = window.app().page();
@@ -1785,6 +1822,7 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                         };
                         let is_out = focus.as_ref().is_some_and(is_out);
                         assert!(!is_out, "the key doesn't bring {focus:?} back: {}", case());
+                        count.brought += usize::from(focus.as_ref().is_some_and(is_verdict));
                     }
                     match by {
                         By::Key(key) => window.key(key, Modifiers::NONE, false),
@@ -1803,6 +1841,13 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     if window.app().app.state().shown_chat().is_none() {
                         // A key led elsewhere.
                         return;
+                    }
+                    let now_at = window.app().app.state().location();
+                    if sides.last() != Some(&now_at) {
+                        let is_back = sides.contains(&now_at)
+                            && watch.stands.iter().any(|it| is_verdict(&it.0));
+                        count.back += usize::from(is_back);
+                        sides.push(now_at);
                     }
                     let mut chose = false;
                     for (number, was) in had {
@@ -1835,17 +1880,38 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
 #[test]
 fn no_press_in_any_order_approves_what_had_not_stood_there() {
     let mut count = Count::default();
-    // In 78 the notices lie over what leads to the next call, and in 217 the drawer of contexts. In 358 a press
-    // follows on that, half a second after. In 368 the window is made larger, and a call comes into view by that. In 147 a
-    // person comes back to a side by a press, whose calls moved by 42 px as that was over. In 338 a key
-    // brings back the choice that has the focus.
-    let seeds = (0..40).chain([78, 147, 217, 338, 358, 368]);
-    seeds.for_each(|seed| walk(seed, 60, &mut count));
+    (0..40).for_each(|seed| walk(seed, 60, &mut count));
+    // Each of these is walked for what it meets, which few do. One that doesn't any more, as where Tab has another stop, makes way
+    // for a seed that does: `Count` of each of the first few hundred says which.
+    let named: [(u64, &str, fn(&Count) -> usize); 6] = [
+        (78, "the notices lie over the way to the next call", |it| {
+            it.covered
+        }),
+        (217, "the drawer lies over it", |it| it.in_drawer),
+        (
+            173,
+            "a press chooses as soon as it can after that way",
+            |it| it.soon.min(it.chose),
+        ),
+        (368, "a larger window brings a choice into view", |it| {
+            it.larger
+        }),
+        (147, "a press leads back to a side", |it| it.back),
+        (338, "a key brings back the choice with the focus", |it| {
+            it.brought
+        }),
+    ];
+    for (seed, what, meets) in named {
+        let mut own = Count::default();
+        walk(seed, 60, &mut own);
+        assert!(
+            meets(&own) > 0,
+            "{seed} no longer meets this: {what}: {own:?}"
+        );
+        count.chose += own.chose;
+        count.for_nothing += own.for_nothing;
+    }
     assert!(count.chose > 5 && count.for_nothing > 5, "{count:?}");
-    assert!(
-        count.covered > 0,
-        "no walk met the notices over it: {count:?}"
-    );
 }
 
 mod stress {
