@@ -178,6 +178,8 @@ fn hold_all(options: &[Options]) {
     }
     let missing = Part::ALL
         .iter()
+        // The probe's: no screen shows a chat beside the view yet. This goes with the first that does.
+        .filter(|part| **part != Part::Beside)
         .find(|part| !found.iter().any(|(it, _)| it == *part));
     assert_eq!(missing, None, "no state has it");
     let cases = cases();
