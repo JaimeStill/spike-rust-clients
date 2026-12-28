@@ -470,7 +470,8 @@ impl<F: Feed> Screen<F> {
                         if let Some(told) = told {
                             ui.place(&Id::Region(*told), more);
                         }
-                        row.show(ui, theme, (id, place, place.right), false);
+                        // What is pressed is what shows that it can be.
+                        row.show(ui, theme, (id, name, name.right), false);
                     }
                     Part::RowEnd => row_line(ui, theme, place),
                     Part::Edge => {
