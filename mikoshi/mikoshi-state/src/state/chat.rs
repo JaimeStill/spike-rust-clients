@@ -35,10 +35,8 @@ impl State {
 
     /// The session that shows.
     pub fn shown_chat(&self) -> Option<&Chat> {
-        match &self.view {
-            View::Session(view) => self.chat(view.session),
-            _ => None,
-        }
+        let (_, view) = self.talk()?;
+        self.chat(view.session)
     }
 
     /// How a session stands.
@@ -72,7 +70,7 @@ impl State {
     }
 
     pub(super) fn shows(&self, session: SessionId) -> bool {
-        matches!(&self.view, View::Session(view) if view.session == session)
+        self.talk().is_some_and(|(_, view)| view.session == session)
     }
 
     pub(super) fn is_busy_in(&self, session: SessionId) -> bool {
@@ -84,8 +82,7 @@ impl State {
 impl State {
     /// Readies the session that the view has just gone to. What is held of it shows at once, and is read again.
     pub(super) fn open_chat(&mut self) {
-        if let View::Session(SessionView { session, agent }) = self.view {
-            let context = self.selected;
+        if let Some((context, SessionView { session, agent })) = self.talk() {
             if self.chat(session).is_none() {
                 let chat = Chat::new(context, session, Load::Reading(None));
                 self.chats.push(chat);
@@ -311,10 +308,8 @@ impl State {
         let name = thread.and_then(|thread| agents::name(thread, agent));
         let who = name.map_or("A sub-agent".to_owned(), |it| it.to_string());
         let what = format!("{who} had ended, so the main agent took the message to it");
-        let is_there = matches!(
-            &self.view,
-            View::Session(view) if (view.session, view.agent) == (session, None)
-        );
+        let shown = self.talk().map(|(_, view)| (view.session, view.agent));
+        let is_there = shown == Some((session, None));
         let key = NoticeKey::PassedOn(session, agent);
         self.note_wrong((session, None), key, &what, !is_there);
     }
@@ -405,10 +400,8 @@ impl State {
         what: &str,
     ) {
         let key = NoticeKey::Unsent(session, agent);
-        let is_here = matches!(
-            &self.view,
-            View::Session(view) if (view.session, view.agent) == (session, agent)
-        );
+        let shown = self.talk().map(|(_, view)| (view.session, view.agent));
+        let is_here = shown == Some((session, agent));
         self.note_wrong((session, agent), key, what, !is_here);
     }
 

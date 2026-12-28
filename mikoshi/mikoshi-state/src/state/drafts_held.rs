@@ -58,13 +58,11 @@ impl State {
 
     /// Where what a person writes in the view goes, where they can: the one place that says which views those are.
     pub(crate) fn here(&self) -> Option<Draft> {
-        match &self.view {
-            View::Sessions(_) => Some((Address::New(self.selected), None)),
-            View::Session(SessionView { session, agent }) => {
-                Some((Address::Session(self.selected, *session), *agent))
-            }
-            _ => None,
+        if let Some((context, SessionView { session, agent })) = self.talk() {
+            return Some((Address::Session(context, session), agent));
         }
+        let begins = matches!(self.view, View::Sessions(_));
+        begins.then_some((Address::New(self.selected), None))
     }
 
     /// What deleting a context does to the messages that were written in a chat and not sent.

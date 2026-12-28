@@ -13,14 +13,11 @@ use crate::focus::cited;
 use crate::kept_answers::SavedAnswer;
 use crate::location::Location;
 use crate::request::{Names, Request};
-use crate::view::View;
 
 impl State {
     /// The side of the session that shows.
     fn shown_side(&self) -> Option<(Option<SubagentId>, &Lane)> {
-        let View::Session(view) = self.view() else {
-            return None;
-        };
+        let (_, view) = self.talk()?;
         let lane = self.shown_chat()?.thread.shown()?.lane(view.agent)?;
         Some((view.agent, lane))
     }

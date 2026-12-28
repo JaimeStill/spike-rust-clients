@@ -410,8 +410,10 @@ impl State {
     }
 
     fn side(&self, session: SessionId, agent: Option<SubagentId>) -> Location {
+        // The chat that shows may be of another context than the one that is selected.
+        let own = self.chat(session).map(Chat::context);
         Location::Session {
-            context: self.selected(),
+            context: own.unwrap_or(self.selected()),
             session,
             agent,
         }

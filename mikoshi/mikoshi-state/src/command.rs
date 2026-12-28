@@ -58,6 +58,8 @@ pub enum Command {
     Settings(settings::Command),
     /// The window has room for the side pane beside the view, or hasn't. The UI tells it when that changes.
     SetWide(bool),
+    /// The window's layout has room for a chat beside the view, or hasn't. The UI tells it when that changes.
+    SetBeside(bool),
     /// Go to the search field.
     EditSearch,
     /// Leave the search field, keeping its text.
@@ -229,6 +231,7 @@ impl Command {
             | Self::GoToSetting(_)
             | Self::Settings(_)
             | Self::SetWide(_)
+            | Self::SetBeside(_)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -340,7 +343,7 @@ impl Command {
             Self::TryPage(page) => node_id(&(kind, page)),
             Self::Recording(playing) => node_id(&(kind, std::mem::discriminant(playing))),
             // The stages open by themselves too.
-            Self::SetWide(way) | Self::ShowStages(way) => node_id(&(kind, way)),
+            Self::SetWide(way) | Self::SetBeside(way) | Self::ShowStages(way) => node_id(&(kind, way)),
             Self::Expand(tree, context)
             | Self::Collapse(tree, context)
             | Self::ReadMore(tree, context) => node_id(&(kind, tree, context)),
@@ -427,6 +430,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
+            | Self::SetBeside(_)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -513,6 +517,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
+            | Self::SetBeside(_)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -586,6 +591,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
+            | Self::SetBeside(_)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)

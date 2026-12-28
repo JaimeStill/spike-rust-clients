@@ -22,7 +22,6 @@ use crate::kit::notices::Notice;
 use crate::location::Location;
 use crate::numbers::CallNumber;
 use crate::request::{Calls, Pace, Request, Source, Trouble, Wait};
-use crate::view::View;
 
 /// How long decisions wait for the calls to be read again. A read may take 90 s with its tries, and by then a
 /// person no longer expects an approval of theirs to go.
@@ -109,11 +108,10 @@ impl State {
     }
 
     pub(super) fn write_note(&mut self, call: CallNumber, note: String) {
-        if let View::Session(view) = &self.view {
-            let session = view.session;
-            if let Some(chat) = self.chat_mut(session) {
-                chat.note(call, note);
-            }
+        if let Some((_, view)) = self.talk()
+            && let Some(chat) = self.chat_mut(view.session)
+        {
+            chat.note(call, note);
         }
     }
 

@@ -10,6 +10,7 @@ use mikoshi_domain::id::{ContextId, ItemId, SessionId};
 use mikoshi_domain::search::{Match, Query};
 use native_core::page::{At, PageRequest};
 
+use super::beside::Beside;
 use super::{Live, State};
 use crate::command::Refusal;
 use crate::dialog::Dialog;
@@ -38,6 +39,8 @@ pub(super) struct Step {
     unasked: Option<String>,
     /// What its context was called.
     was_called: Option<Called>,
+    /// The chat that was open beside it.
+    beside: Option<Beside>,
 }
 
 /// What a context was called when its path was read. The two are one value, since a step may be in no context while another
@@ -85,7 +88,10 @@ impl State {
     /// Whether a place that is kept whole shows `session`.
     pub(super) fn may_come_back_to(&self, session: SessionId) -> bool {
         let mut near = self.history.near(NEAR);
-        near.any(|step| matches!(&step.view, View::Session(view) if view.session == session))
+        near.any(|step| {
+            let is_beside = step.beside.is_some_and(|it| it.view.session == session);
+            is_beside || matches!(&step.view, View::Session(view) if view.session == session)
+        })
     }
 
     /// Where the client is, to come back to.
@@ -106,7 +112,15 @@ impl State {
             is_let_go: false,
             unasked: self.unasked.clone(),
             was_called: self.was_called.clone(),
+            beside: self.beside,
         }
+    }
+
+    /// Has the history hold where the client is, since it goes on from there.
+    pub(super) fn leave_step(&mut self) {
+        let left = self.leave();
+        self.history.leave(left);
+        self.let_go_of_far();
     }
 
     /// What the selected context was called when its path was last read, if it was.
@@ -211,8 +225,14 @@ impl State {
             is_let_go: _,
             unasked,
             was_called,
+            beside,
         }: Step,
     ) {
+        self.show_beside(beside);
+        // What is open besides what was gone to is left as it is.
+        if number == self.step {
+            return;
+        }
         let is_in_one = view.location(context).context().is_some();
         self.go(is_in_one.then_some(context), view);
         self.step = number;
@@ -229,6 +249,9 @@ impl State {
     /// it again, and what is typed in the search and wasn't asked stays there. Otherwise that is left behind with the place
     /// it was typed at, unless the same search is asked with other filters.
     pub(super) fn open(&mut self, location: Location) {
+        if self.opens_beside(&location) {
+            return self.lead_beside(location);
+        }
         let is_same = match (&location, &self.view) {
             (Location::Search { context, terms }, View::Search(view)) => {
                 *context == self.selected && terms.query == view.terms().query
@@ -252,10 +275,11 @@ impl State {
     /// Goes to `location` as a new step of the history, as an answer leads there and not a person: what they have typed in
     /// the search meanwhile stays.
     pub(super) fn lead(&mut self, location: Location) {
+        if self.opens_beside(&location) {
+            return self.lead_beside(location);
+        }
         if self.location() != location {
-            let left = self.leave();
-            self.history.leave(left);
-            self.let_go_of_far();
+            self.leave_step();
         }
         let is_there = location.context() == Some(self.selected);
         let before = match (&location, &self.view) {
@@ -284,7 +308,11 @@ impl State {
     /// brings the view: only where they went themselves does [`open`](Self::open) drop it, and a step they come back to
     /// have its own.
     fn go(&mut self, context: Option<ContextId>, view: View) {
-        self.leave_doubt();
+        // A chat beside the view stays, with all that is written there.
+        let stays = self.beside_shown().is_some();
+        if !stays {
+            self.leave_doubt();
+        }
         let from = self.location();
         let left = self.here().map(|(address, _)| address);
         if let Some(context) = context
@@ -302,7 +330,9 @@ impl State {
         if self.here().map(|(address, _)| address) != left {
             self.drafts.forget_discarded();
         }
-        self.open_chat();
+        if !stays {
+            self.open_chat();
+        }
         self.note_listed();
         let was_covered = self.close_drawer() || self.overlay.is_some();
         self.drop_overlay();
@@ -375,7 +405,7 @@ impl State {
         self.path.again();
         self.tree.read_again();
         self.view.ask_again();
-        if let View::Session(view) = self.view {
+        if let Some((_, view)) = self.talk() {
             self.read_chat_again(view.session);
         }
         if let Some(Dialog::Rules { read, .. }) = self.dialog_mut() {
@@ -476,7 +506,7 @@ impl State {
             .context()
             .is_some_and(|it| it != ContextId::ROOT);
         if is_gone && is_in_one {
-            if self.holds_words() {
+            if self.beside_shown().is_none() && self.holds_words() {
                 self.undo_is_gone();
                 // What else it shows was read while the context was there.
                 self.view.read_again();

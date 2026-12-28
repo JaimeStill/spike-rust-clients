@@ -10,6 +10,7 @@
 //! what an event made old, and `focus` keeps the focus on something a person can use.
 
 mod answers;
+mod beside;
 mod changes;
 mod chat;
 mod content;
@@ -213,6 +214,9 @@ pub struct State {
     /// What a context was called when its path was last read, for where that can't be read any more.
     was_called: Option<Called>,
     view: View,
+    /// The chat that is open beside it, and whether the layout has room for one.
+    beside: Option<beside::Beside>,
+    has_beside: bool,
     tree: Tree,
     pane: Pane,
     settings: settings::Model,
@@ -276,6 +280,8 @@ impl State {
             path: Load::Reading(None),
             was_called: None,
             view: View::Signals(Box::default()),
+            beside: None,
+            has_beside: false,
             tree: Tree::new(),
             pane: if start.is_wide {
                 Pane::Docked
@@ -532,6 +538,7 @@ impl State {
             | Command::ShowHelp
             | Command::ShowSettings
             | Command::SetWide(_)
+            | Command::SetBeside(_)
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
@@ -639,6 +646,7 @@ impl State {
             Command::GoToMissing => self.go_to_missing(),
             Command::Settings(command) => self.apply_settings(command),
             Command::SetWide(is_wide) => self.fit_width(is_wide),
+            Command::SetBeside(has_beside) => self.fit_beside(has_beside),
             Command::Close => self.close(),
             Command::EditSearch => {
                 self.put_over(None);
