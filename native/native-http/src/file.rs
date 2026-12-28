@@ -342,12 +342,7 @@ impl Partial {
     /// Begins a file that will be at `to`. It is written beside it, so that it can take its place at once,
     /// and where the system has users, only this one can read it.
     pub fn create(to: &Path) -> Result<Self, Error> {
-        loop {
-            match Self::create_at(beside(to)?, to) {
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                created => return created.map_err(|error| failed("write", to, &error)),
-            }
-        }
+        Self::create_at(beside(to)?, to).map_err(|error| failed("write", to, &error))
     }
 
     /// Begins one at `path`, which [`beside`] gave for `to`, and where nothing may be yet.
@@ -421,14 +416,14 @@ pub async fn copy_whole(from: &Path, to: &Path) -> Result<(), Error> {
         let failed = |error| failed("read", &from, &error);
         let mut source = File::open(&from).map_err(failed)?;
         let mut partial = Partial::create(&to)?;
-        let mut block = vec![0; BLOCK];
+        let mut block = Vec::new();
         loop {
-            match io::Read::read(&mut source, &mut block) {
-                Ok(0) => return partial.keep(),
-                Ok(read) => partial.write(&block[..read])?,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(failed(error)),
+            block.clear();
+            let mut next = io::Read::take(&mut source, BLOCK as u64);
+            if io::Read::read_to_end(&mut next, &mut block).map_err(failed)? == 0 {
+                return partial.keep();
             }
+            partial.write(&block)?;
         }
     })
     .await

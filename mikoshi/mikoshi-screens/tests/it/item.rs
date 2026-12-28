@@ -1310,9 +1310,9 @@ fn a_person_who_comes_back_from_what_opens_over_a_text_finds_their_place() {
                 [Key::Char('?'), Key::Escape],
                 // The pane at the side closes and opens; the drawer opens, and closes as a dialog does.
                 [
-                    Key::Char('t'),
+                    Key::Char('c'),
                     if size.0 > 700.0 {
-                        Key::Char('t')
+                        Key::Char('c')
                     } else {
                         Key::Escape
                     },

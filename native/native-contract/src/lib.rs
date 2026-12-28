@@ -1162,7 +1162,8 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
     }
 }
 
-/// A letter that means a command means none with Control, Alt, or Meta held, and types nothing.
+/// A letter that means a command means none with Control, Alt, or Meta held, and types nothing. Where the page hears that
+/// press as a key of its own, such as the one that copies, that is what it does.
 fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>(
     window: &mut D,
     letter: char,
@@ -1175,8 +1176,14 @@ fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>
         Modifiers { meta, ..none },
     ] {
         let key = Key::Char(letter);
+        // A page hears a command as Control on every system. So Command and C on a Mac, which copies, is Control and C here.
+        let heard = if modifiers == D::COMMAND {
+            Modifiers { control, ..none }
+        } else {
+            modifiers
+        };
         let press = Press {
-            modifiers,
+            modifiers: heard,
             ..key.into()
         };
         if window.used().keys().any(|known| *known == press) {
