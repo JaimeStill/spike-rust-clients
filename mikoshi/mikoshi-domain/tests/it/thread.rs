@@ -167,6 +167,55 @@ fn words_that_were_cut_off_show_until_the_next_answer_starts() {
     view.look(&thread);
 }
 
+/// Nothing that stands over a call goes away while a person may be deciding on it. Another client's answer can keep a turn then,
+/// and after it another call waits.
+#[test]
+fn words_that_were_cut_off_stay_as_long_as_calls_wait() {
+    let read = |turns: u32, waits: &[u32]| -> Transcript {
+        let turns = (1..=turns).map(|seq| turn(seq, &[asked("And?"), answered("So.")]));
+        // Whose they are isn't known, so they show on the main agent's side.
+        let calls = waits.iter();
+        let calls = calls.map(|it| pending(&numbered(*it), &format!("c/{it}"), "list", "{}"));
+        parse(&transcript(
+            SESSION,
+            &Held {
+                turns: turns.collect(),
+                pending: calls.collect(),
+                ..Held::default()
+            },
+        ))
+    };
+    // What waits in each read after the cut with how many turns, and whether the words still show.
+    type Read = (u32, &'static [u32], bool);
+    let cases: [&[Read]; 5] = [
+        &[
+            (1, &[31], true),
+            (2, &[32], true),
+            (3, &[32], true),
+            (3, &[], false),
+        ],
+        &[(1, &[31], true), (2, &[], false)],
+        // The turn that they were of was kept after all, and a call waits in it.
+        &[(2, &[31], false)],
+        &[(1, &[], true), (2, &[31], false)],
+        &[(1, &[31], true), (1, &[], true), (1, &[31], true)],
+    ];
+    for case in cases {
+        let mut thread = Thread::new(read(1, &[]));
+        thread.take(text(None, "half a"));
+        thread.take(Update::Ended(Ending::Cut(None)));
+        for (at, (turns, waits, stays)) in case.iter().enumerate() {
+            let edition = thread.edition();
+            thread.renew(read(*turns, waits));
+            let lane = thread.lane(None).unwrap();
+            let shows = (lane.is_cut(), !lane.arriving().is_empty());
+            assert_eq!(shows, (*stays, *stays), "{case:?}, read {at}");
+            let went = at.checked_sub(1).is_none_or(|it| case[it].2) && !stays;
+            assert!(!went || thread.edition() != edition, "{case:?}, read {at}");
+        }
+    }
+}
+
 #[test]
 fn an_update_that_cannot_be_read_costs_its_own_words_until_the_session_is_read() {
     let steps = answer();

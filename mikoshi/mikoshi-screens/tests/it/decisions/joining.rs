@@ -2133,6 +2133,80 @@ fn scrolled(
     (window, choices, calls)
 }
 
+/// The service takes no line out of a conversation. The client has one that can leave: the words of an answer that was cut off
+/// here, once another client's answer has gone on. They stay while a call waits, however short the conversation is.
+#[test]
+fn words_that_were_cut_off_here_leave_no_call_to_move() {
+    let turns = [fixture::turn(1, &[asked("And?"), answered("So.")])];
+    let more = fixture::turn(2, &[answered("Yes.")]);
+    // The names say of no agent that it made them, and so they show on this side.
+    let calls = [31, 32].map(|it| lasting(it, &format!("other/c{it}"), 2));
+    let mut in_view = 0;
+    for size in sizes() {
+        has(&turns, &[]);
+        let mut window = opened(size);
+        super::go_to(&mut window, &Id::View(InView::Message));
+        window.text("More?");
+        window.press(Key::Enter, Modifiers::NONE);
+        window.frame();
+        let listens = window.app().app.state().listens();
+        let mut posts = listens.into_iter();
+        let post = posts.find(|it| matches!(it.source, Source::Message(..)));
+        let post = post.unwrap();
+        let words = Heard::Update(Update::Text {
+            agent: None,
+            delta: "It was cut off here. ".repeat(12),
+        });
+        let cut = Heard::Update(Update::Ended(Ending::Cut(None)));
+        for heard in [Heard::Started, words, cut] {
+            window.app_mut().app.feed_mut().state.hear(&post, heard);
+        }
+        has(&turns, &calls);
+        window
+            .app_mut()
+            .app
+            .feed_mut()
+            .state
+            .run(Command::Reload)
+            .unwrap();
+        rest(&mut window);
+        let is_there = |window: &Shown| {
+            let mut texts = support::texts(window);
+            texts.any(|it| it.text.contains("It was cut off here."))
+        };
+        let choices = [31, 32].map(|it| (it, approve(&window, it)));
+        window.point(view(&window).center());
+        window.wheel(Wheel {
+            points: 9000.0,
+            lines: 0.0,
+        });
+        rest(&mut window);
+        assert!(is_there(&window), "{size:?}");
+        window.stand();
+        let was = tops(&window, &choices);
+        in_view += was.iter().filter(|it| it.0 == 32).count();
+        // Another person decided the first, and a turn came with that.
+        has(&[turns[0].clone(), more.clone()], &calls[1..]);
+        window
+            .app_mut()
+            .app
+            .feed_mut()
+            .state
+            .run(Command::Reload)
+            .unwrap();
+        for _ in 0..40 {
+            window.frame();
+            let now = tops(&window, &choices);
+            for (it, top) in was.iter().filter(|it| it.0 == 32) {
+                let own = now.iter().find(|own| own.0 == *it);
+                let is_same = own.is_some_and(|own| (own.1 - top).abs() <= 1.0);
+                assert!(is_same, "{size:?}: from {was:?} to {now:?}");
+            }
+        }
+    }
+    assert!(in_view >= 3, "{in_view}");
+}
+
 /// Conversations that have less over their calls than one of those is high, or far more, with the lines of each call, and which
 /// of them go at once.
 fn that_go() -> [(Vec<String>, &'static [usize], &'static [usize]); 7] {

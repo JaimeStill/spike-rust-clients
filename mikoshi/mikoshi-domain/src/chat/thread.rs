@@ -43,6 +43,8 @@ pub struct Lane {
     asked: Vec<(usize, MessageId)>,
     reports: Vec<Part>,
     is_cut: bool,
+    /// The last turn before what was cut off.
+    cut_after: u32,
     is_whole: bool,
 }
 
@@ -261,6 +263,9 @@ impl Lane {
             self.asked = asked.collect();
         }
         self.arriving.retain(stays);
+        if !self.is_cut {
+            self.cut_after = self.last();
+        }
         self.is_cut = !self.arriving.is_empty();
         if !self.is_cut {
             self.asked.clear();
@@ -269,9 +274,9 @@ impl Lane {
     }
 
     /// Takes the turns as they were read again. Words that were cut off stay, unless a turn was kept that this
-    /// didn't know of, since that is the one they were of. Says whether anything but growth happened.
-    fn renew(&mut self, turns: Vec<Entry<Turn, u32>>) -> bool {
-        let known = self.last();
+    /// didn't know of, since that is the one they were of. Then they go as soon as they may. Says whether anything but growth
+    /// happened.
+    fn renew(&mut self, turns: Vec<Entry<Turn, u32>>, may_go: bool) -> bool {
         let had_words = self.is_cut;
         let parts = |turns: &[Entry<Turn, u32>]| {
             let turns = turns.iter().map(|turn| {
@@ -284,7 +289,7 @@ impl Lane {
         let is_same = parts(&self.turns) == parts(&turns);
         self.turns = turns;
         self.is_whole = true;
-        if self.is_cut && self.last() > known {
+        if self.is_cut && may_go && self.last() > self.cut_after {
             self.goes_on();
         }
         !is_same || had_words != self.is_cut
@@ -880,10 +885,13 @@ impl Thread {
     ///
     /// The words of a cut-off turn stay, unless the service kept that turn after all. A message that went back
     /// to the queue stays there too until the service shows it, since a read right after the cut can come
-    /// before the service has noticed.
+    /// before the service has noticed. Where calls waited before the read and some do after it, the words stay for now in any
+    /// case: nothing that stands over a call goes away while a person may be deciding.
     pub fn renew(&mut self, read: Transcript) {
         self.session = read.session;
-        let mut has_changed = self.main.renew(read.turns);
+        let mut waits = read.pending.iter().flatten();
+        let waits = waits.any(|it| it.decided.is_none()) && self.asks().next().is_some();
+        let mut has_changed = self.main.renew(read.turns, !waits);
         let mut workers = Vec::new();
         self.unreadable.clear();
         for subagent in read.subagents {
@@ -951,7 +959,7 @@ impl Thread {
         };
         worker.subagent = read.subagent;
         worker.mend();
-        let has_changed = worker.lane.renew(read.turns);
+        let has_changed = worker.lane.renew(read.turns, true);
         let (agent, lane) = (worker.subagent.id, worker.lane.clone());
         let is_taken = |it: &Returned| {
             it.by == Some(agent) && lane.says_after(it.after, &it.waiting.message.text)
