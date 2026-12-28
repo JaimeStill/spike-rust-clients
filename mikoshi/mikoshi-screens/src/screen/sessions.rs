@@ -10,7 +10,7 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::Address;
 use mikoshi_state::focus::{Focus, InView};
-use native_components::{Row, Theme, Tone, in_lines};
+use native_components::{Row, Theme, Tone};
 use native_surface::{Job, Point, Rect};
 use native_view::{Page, Ui};
 use std::rc::Rc;
@@ -118,9 +118,10 @@ impl<F: Feed> Screen<F> {
             if tools.iter().any(is_row) {
                 // Beside the heading, so that the list stays where it is while it is read again.
                 let from = title.right + space.xs;
-                let (words, _) = in_lines(ui, &said, (quiet, (width - from).max(1.0)), 1);
-                let down = title.top + ((title.height() - words.height) / 2.0).round();
-                placed.says(ui, Region::Standing, Point::new(from, down), words);
+                let high = theme.small(theme.muted).line;
+                let down = title.top + ((title.height() - high) / 2.0).round();
+                let place = Rect::new(from, down, width.max(from + 1.0), down + high);
+                placed.lines.push((Id::Region(Region::Standing), place));
             } else {
                 let mut job = Job::new(&said, quiet);
                 job.width = width;

@@ -64,14 +64,13 @@ impl State {
         }
     }
 
-    /// A session that the list shows, and the date it was last used, in words.
-    pub fn listed(&self, id: SessionId) -> Option<(&Session, String)> {
+    /// A session that the list shows.
+    pub fn listed(&self, id: SessionId) -> Option<&Session> {
         let View::Sessions(view) = self.view() else {
             return None;
         };
         let mut entries = view.sessions().entries().iter().flatten();
-        let session = entries.find(|session| session.id == id)?;
-        Some((session, session.active.local(self.zone()).date_in_words()))
+        entries.find(|session| session.id == id)
     }
 
     /// What a session is called: its own name, or by when it was made, where it has none.

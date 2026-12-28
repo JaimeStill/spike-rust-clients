@@ -408,6 +408,7 @@ fn a_service_that_answers_and_refuses_the_stream_is_said_to_have_stopped_telling
 fn a_client_that_only_reads_says_so_at_launch_and_its_writes_say_why() {
     let start = Start {
         is_read_only: true,
+        location: Location::HOME,
         ..quiet()
     };
     for width in [1280.0, 390.0] {

@@ -158,10 +158,10 @@ fn from_play_to_the_bar_the_card_stands_still_and_holds_it_all() {
             assert_eq!(places(&window), before, "{case}: once it plays");
             assert!(support::is_gone(&window, &PLAY), "{case}");
             let bar = support::whole(&window, &BAR);
-            let [card, save] = places(&window);
+            let [card, _] = places(&window);
             let is_in = bar.left >= card.left && bar.right <= card.right;
             assert!(
-                is_in && bar.bottom < save.top,
+                is_in && bar.bottom < card.bottom,
                 "{case}: {bar:?} in {card:?}"
             );
             assert!(

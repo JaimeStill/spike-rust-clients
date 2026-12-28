@@ -177,12 +177,12 @@ fn the_button_can_be_reached_in_a_low_window_with_a_long_name_and_large_text() {
 fn in_a_low_window(signals: bool) {
     let path = format!("/contexts/{}", numbered(TOUR));
     let mut window = opened(&path, (1280.0, 720.0), TextSize::Largest);
+    let long = "The agreements with every warehouse between the harbor and the border";
+    rename(&mut window, long);
     if signals {
         go_to(&mut window, &Id::Header(InHeader::Signals));
         press(&mut window, Key::Enter);
     }
-    let long = "The agreements with every warehouse between the harbor and the border";
-    rename(&mut window, long);
     window.resize((390.0, 400.0));
     rest(&mut window);
     go_to(&mut window, &UNDO);
@@ -202,11 +202,11 @@ fn the_key_leads_to_a_line_out_of_view_before_it_takes_back() {
     for signals in [false, true] {
         let path = format!("/contexts/{}", numbered(TOUR));
         let mut window = opened(&path, (1280.0, 720.0), TextSize::Largest);
+        rename(&mut window, long);
         if signals {
             go_to(&mut window, &Id::Header(InHeader::Signals));
             press(&mut window, Key::Enter);
         }
-        rename(&mut window, long);
         window.resize((390.0, 400.0));
         rest(&mut window);
         let view = whole(&window, &Id::Region(Region::View));

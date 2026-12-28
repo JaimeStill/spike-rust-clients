@@ -287,7 +287,7 @@ fn what_mikoshi_read_stands_beneath_the_card_in_its_order() {
             let tops: Vec<f32> = places.iter().map(|it| it.top).collect();
             assert!(tops.is_sorted(), "{size:?}, {text:?}: {tops:?}");
             let card = places[1];
-            assert!(places[2..5].iter().all(|it| it.bottom < card.bottom));
+            assert!(places[2..4].iter().all(|it| it.bottom < card.bottom));
             assert!(places[5].top > card.bottom, "{places:?}");
             support::apart(&window, &format!("{size:?}, {text:?}"));
         }

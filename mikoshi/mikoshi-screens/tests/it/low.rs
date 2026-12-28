@@ -114,20 +114,20 @@ fn each_control_that_the_focus_comes_to_shows_whole() {
                 let Some(id) = window.app().focus().cloned() else {
                     continue;
                 };
-                let Id::View(control) = id.clone() else {
+                if !matches!(id, Id::View(_) | Id::More) {
                     continue;
-                };
+                }
                 let (shown, all) = (support::whole(&window, &id), support::whole(&whole, &id));
                 let is_whole = (shown.height() - all.height()).abs() < 1.0;
                 assert!(
                     is_whole && shown.bottom <= height,
-                    "{path} at {height}: {control:?} is at {shown:?}, and {} high of itself",
+                    "{path} at {height}: {id:?} is at {shown:?}, and {} high of itself",
                     all.height()
                 );
-                if seen.contains(&control) {
+                if seen.contains(&id) {
                     break;
                 }
-                seen.push(control);
+                seen.push(id);
             }
             assert!(seen.len() >= least, "{path} at {height}: only {seen:?}");
         }

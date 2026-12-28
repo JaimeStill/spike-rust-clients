@@ -312,7 +312,7 @@ impl<I> Painter<I> for Rows {
         let size = theme.size.m;
         if let Some((icon, destroys)) = self.icons[index] {
             let own = match (is_off, destroys) {
-                (true, _) => theme.faint,
+                (true, _) => theme.muted,
                 (false, true) => theme.danger.ink,
                 (false, false) => theme.ink,
             };

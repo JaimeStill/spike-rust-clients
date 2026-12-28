@@ -484,6 +484,9 @@ fn the_closed_choice_tells_two_agents_apart_and_says_how_each_stands() {
                 let mut window = sized(side(Some(&numbered(it))), size.0, text);
                 window.resize(size);
                 rest(&mut window);
+                // In the low window the view scrolls to it.
+                go_to(&mut window, &AGENTS);
+                rest(&mut window);
                 let [(shown, place)] = &chosen(&window)[..] else {
                     panic!("{of}: {:?}", chosen(&window));
                 };

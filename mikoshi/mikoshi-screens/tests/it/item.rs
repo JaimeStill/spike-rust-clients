@@ -264,7 +264,11 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
                 .is_some_and(|it| it.top > 60.0 && it.bottom <= size.1)
         };
         assert!(!shows(&window, "Kind"), "{size:?}");
-        tab_to(&mut window, &Id::View(InView::Save));
+        window.wheel(Wheel {
+            points: 100_000.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
         assert!(shows(&window, "Kind"), "{size:?}");
         tab_to(&mut window, &Id::View(InView::Origin(Lead::Context)));
         assert!(shows(&window, "\"299\": 1"), "{size:?}");

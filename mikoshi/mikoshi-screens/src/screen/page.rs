@@ -13,6 +13,7 @@ use crate::Feed;
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::occurrence::Occurrence;
+use mikoshi_domain::time::Timestamp;
 use mikoshi_state::always::Allows;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Command as Asked, Field, Refusal};
@@ -344,9 +345,12 @@ impl<F: Feed> Screen<F> {
         controls.split_at(first.unwrap_or(controls.len()))
     }
 
-    /// What a session's row says beside its link, drawn and told alike: when it was last used.
+    /// What a session's row says beside its link, drawn and told alike: when it was last used, in as few words
+    /// as say it today. Nothing else says that of a session.
     pub(super) fn said_beside(&self, id: SessionId) -> Option<String> {
-        let (_, used) = self.feed.state().listed(id)?;
+        let state = self.feed.state();
+        let at = |time: Timestamp| time.local(state.zone());
+        let used = at(state.listed(id)?.active).shortly_in_words(at(self.now));
         Some(format!("active {used}"))
     }
 

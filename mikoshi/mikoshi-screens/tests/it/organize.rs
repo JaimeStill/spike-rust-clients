@@ -17,7 +17,7 @@ use mikoshi_fixture::contexts::{Context as Kept, Contexts, Refusal as Answered};
 use mikoshi_screens::Feed;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Change, Command, Field, FilterEdit, Kind, Refusal, Task};
-use mikoshi_state::focus::{InDialog, InFilter, InHeader, InPane, InView};
+use mikoshi_state::focus::{InDialog, InFilter, InPane, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Heard, Names, Outcome, Request, Source, Trouble};
 use mikoshi_state::settings::TextSize;
@@ -392,10 +392,6 @@ fn a_context_is_moved_to_one_chosen_by_keys_in_a_tree_of_the_dialog() {
     ] {
         let path = format!("/contexts/{}", numbered(TAPES));
         let mut window = opened(&path, size, text);
-        if size.0 < 768.0 {
-            go_to(&mut window, &Id::Header(InHeader::Contexts));
-            press(&mut window, Key::Enter);
-        }
         begin(&mut window, Task::MoveContext);
         assert_eq!(
             support::words(&window, Region::Subject).unwrap(),
