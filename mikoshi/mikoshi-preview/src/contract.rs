@@ -141,7 +141,7 @@ type OnEgui = native_egui::testing::Contract<Client>;
 ///
 /// The page's rules are about kinds of control, keys and widths, and cost most. The suite keeps them of the first few states, and the
 /// stress tests of the rest. The few are chosen by kind of control, so that they hold each two kinds that any state has at once, and
-/// by layer: the page, the drawer, a dialog, the notices. To count again, print the `Kind` of each control
+/// by layer, the page, the drawer, a dialog, the notices, and by layout: the places too. To count again, print the `Kind` of each control
 /// that a state's page has, and look for two that only the rest have together.
 ///
 /// `$used` and `$told` say what has to have been found, so that a state that shows nothing doesn't pass. In each some
@@ -220,6 +220,8 @@ each_state! {
     a_context_to_move: screen(WIDE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
     a_context_to_delete: screen(PHONE, Open::Delete), |it| it.sent > 0, |it| it.controls > 0;
     the_settings: screen(WIDE, Open::Settings), |it| it.alike > 10, |it| it.controls > 10;
+    a_chat_beside_the_others: placed(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
+    an_item_in_a_place_on_a_phone: placed(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
 }
 {
     a_tree_that_is_empty: tree(Stock::Empty), |it| it.sent > 0, |it| it.controls > 0;
@@ -322,11 +324,9 @@ each_state! {
     no_chats: placed(WIDE, Open::AllChats).with(Stock::Empty), |it| it.alike > 5, |it| it.controls > 5;
     no_chats_on_a_phone: placed(PHONE, Open::AllChats).with(Stock::Empty), |it| it.alike > 3, |it| it.controls > 5;
     the_chats_in_a_place_on_a_phone: placed(PHONE, Open::AllChats), |it| it.alike > 5, |it| it.controls > 5;
-    a_chat_beside_the_others: placed(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
     a_chat_in_a_place_on_a_phone: placed(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     a_new_chat_beside_the_others: placed(WIDE, Open::Chats), |it| it.alike > 10, |it| it.controls > 20;
     an_item_in_a_place: placed(WIDE, Open::Item(Held::Markdown)), |it| it.alike > 20, |it| it.controls > 20;
-    an_item_in_a_place_on_a_phone: placed(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
     a_message_whose_context_is_gone: screen(PHONE, Open::CutOff), |it| it.alike > 5, |it| it.controls > 5;
     what_isnt_updated: screen(WIDE, Open::Away), |it| it.alike > 20, |it| it.controls > 20;
     what_isnt_updated_on_a_phone: screen(PHONE, Open::Away), |it| it.alike > 5, |it| it.controls > 5;
