@@ -381,7 +381,7 @@ Jaime's review of M3 (2026-12-28) found a sound core under screens that don't ag
 
 | | Checkpoint | What a person sees at its end |
 |---|---|---|
-| 1 | Choose a direction | Two or three working layouts of the whole app to switch between, and Jaime's choice of what to keep from each |
+| 1 | Choose a direction | Three working layouts over one frame, chosen in the settings, with a first form of the one row, the one bar of actions, and an item's content and details. Jaime says, after use, which layouts stay |
 | 2 | One way to use it | One style of list and one set of keys for each kind of control, on every screen; the frame around them settled |
 | 3 | An item | One bar of actions for every kind, the content apart from the details, and stages, signals and events together in the details. Video fills the window or the screen, and its controls use its width |
 | 4 | Chat | A place of its own that gathers every conversation, each still held in its context |
@@ -402,7 +402,7 @@ item kept for as long as the item is.
 - **Round one:** Jaime uses all of them, in an order that isn't the order we prefer, and says what feels right, in any
   combination, and what doesn't. Feedback is recorded in their own words before it is interpreted.
 - **Round two and on:** the preferred parts are combined into one, Jaime uses it again, and it is refined until Jaime
-  accepts it. The variants' code is then removed.
+  accepts it. A layout that stays is a choice in the settings, and the code of the others is removed.
 - Each preference that holds beyond this application becomes a guideline, with the variant that lost beside it.
 
 Ends when Jaime accepts the design in use, every row of [parity](parity.md) still passes or differs with a reason that Jaime accepted, and

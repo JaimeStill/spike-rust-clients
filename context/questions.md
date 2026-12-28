@@ -20,6 +20,10 @@ for an answer.
 
 | # | Decision | Why | Date |
 |---|----------|-----|------|
+| A49 | Whether a person keeps a file open while asking about it: until Jaime says, the layouts are built both ways | It decides between the layouts "Places" and "Side by side" | 2026-12-28 |
+| A50 | Whether a chat lasts until it is deleted: until Jaime says, the list of chats tells when an unsaved one goes, after 30 days without use | One list of all chats that quietly loses some would be a surprise | 2026-12-28 |
+| A51 | Whether what is being processed is shown for everyone's files or a person's own: everyone's, until Jaime says | It is what the service can tell today | 2026-12-28 |
+| A52 | The monospaced font stays in headings and buttons and leaves the lists, until Jaime says | It gives the app some character, and makes long names harder to scan | 2026-12-28 |
 | A48 | The keys for going back, forward and home: Shift+H and Shift+L for back and forward, as Vimium has them, beside Alt with an arrow; `~` and Alt+Home for home. Jaime had thought of Shift+H for home | Shift+H for home would leave back and forward without a pair that is known from elsewhere. The letters work outside a field only. On some keyboards `~` takes two presses, and Alt+Home is there for them. A key is one line to change | 2026-12-28 |
 | A29 | A call that is gone keeps its place, with "This call no longer waits.", and the one that comes next stands beneath it. A press on the gone card itself does nothing; it goes by "Next call", by scrolling, or by a press or a key elsewhere | Another call that slid into its place could be approved by a press meant for the first | 2026-12-26 |
 | A30 | The half second in which a button takes no press (A28) holds for Approve, Deny, their Send, and "Always allow"; not for what can be taken back | None of these can be taken back once sent. Deleting can't either, but asks in a dialog of its own first | 2026-12-25 |
