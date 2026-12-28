@@ -118,65 +118,96 @@ impl State {
     }
 }
 
-/// Makes four tests of each state: its page's rules, once in the suite and on egui among the stress tests, and what is
-/// drawn on each backend. `$used` and `$told` say what has to have been found, so that a state that shows nothing
-/// doesn't pass. In each some act has to have been followed until the window rested, and some letter compared
-/// with the arrow that it stands for.
+type OnEgui = native_egui::testing::Contract<Client>;
+
+/// Makes the tests of each state: what is drawn and told of it, on each backend, and its page's rules, on egui, which is what ships.
+///
+/// The page's rules are about kinds of control, keys and widths, and cost most. The suite keeps them of the first few states, which
+/// hold each two kinds that any state has at once, and the stress tests of the rest.
+///
+/// `$used` and `$told` say what has to have been found, so that a state that shows nothing doesn't pass. In each some
+/// act has to have been followed until the window rested, and some letter compared with the arrow that it stands for.
 macro_rules! each_state {
-    ($($name:ident: $state:expr, $used:expr, $told:expr;)*) => {
+    ({$($few:tt)*} {$($rest:tt)*}) => {
         mod page {
             use super::*;
-            $(#[test]
-            fn $name() {
-                let is_enough: fn(Used) -> bool = $used;
-                let used = $state.page::<Headless>();
-                assert!(is_enough(used) && used.rested > 0 && used.steered > 0, "{used:?}");
-            })*
+            keeps_the_page!($($few)*);
             mod stress {
                 use super::*;
-                $(#[test]
-                fn $name() {
-                    let is_enough: fn(Used) -> bool = $used;
-                    let used = $state.page::<native_egui::testing::Contract<Client>>();
-                    assert!(is_enough(used) && used.rested > 0 && used.steered > 0, "{used:?}");
-                })*
+                keeps_the_page!($($rest)*);
             }
         }
         mod low {
             use super::*;
-            on_each_backend!($($name),*);
-            $(fn $name<D: Driver<Client>>() {
-                $state.low::<D>();
-            })*
+            is_low!($($few)* $($rest)*);
         }
         mod drawn {
             use super::*;
-            on_each_backend!($($name),*);
-            $(fn $name<D: Driver<Client>>() {
-                let is_enough: fn(Told) -> bool = $told;
-                let told = $state.drawn::<D>();
-                assert!(is_enough(told), "{told:?}");
-            })*
+            is_drawn!($($few)* $($rest)*);
         }
     };
 }
 
+macro_rules! keeps_the_page {
+    ($($name:ident: $state:expr, $used:expr, $told:expr;)*) => {
+        $(#[test]
+        fn $name() {
+            let is_enough: fn(Used) -> bool = $used;
+            let used = $state.page::<OnEgui>();
+            assert!(is_enough(used) && used.rested > 0 && used.steered > 0, "{used:?}");
+        })*
+    };
+}
+
+macro_rules! is_low {
+    ($($name:ident: $state:expr, $used:expr, $told:expr;)*) => {
+        on_each_backend!($($name),*);
+        $(fn $name<D: Driver<Client>>() {
+            $state.low::<D>();
+        })*
+    };
+}
+
+macro_rules! is_drawn {
+    ($($name:ident: $state:expr, $used:expr, $told:expr;)*) => {
+        on_each_backend!($($name),*);
+        $(fn $name<D: Driver<Client>>() {
+            let is_enough: fn(Told) -> bool = $told;
+            let told = $state.drawn::<D>();
+            assert!(is_enough(told), "{told:?}");
+        })*
+    };
+}
+
 each_state! {
+{
     a_tree: tree(Stock::Some), |it| it.sent > 0, |it| it.controls > 0;
+    the_whole_screen: screen(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
+    a_new_tool_rule: screen(WIDE, Open::Rules(Ruling::Written)), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
+    tool_rules_that_are_old: screen(PHONE, Open::Rules(Ruling::OldWritten)), |it| it.alike > 2, |it| it.controls > 2;
+    an_undo_with_no_answer: screen(PHONE, Open::Renamed(Since::Failed)), |it| it.alike > 5, |it| it.controls > 5;
+    an_item_on_a_phone: screen(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
+    a_recording_that_is_paused: screen(WIDE, Open::Item(Held::Tape(Tape::Paused))), |it| it.alike > 20, |it| it.controls > 20;
+    the_signals: screen(WIDE, Open::Signals(Relay::Busy)), |it| it.alike > 20, |it| it.controls > 20 && it.lists > 2;
+    the_events_on_a_phone: screen(PHONE, Open::Events(Relay::Retried)), |it| it.alike > 1, |it| it.controls > 2;
+    files_that_were_dropped: screen(PHONE, Open::Upload(Adding::Listed)), |it| it.alike > 2, |it| it.controls > 8;
+    calls_that_wait: talking(WIDE, Open::Nothing, Talk::Asking), |it| it.alike > 20 && it.stood > 0, |it| it.controls > 20;
+    calls_that_are_chosen_on: talking(PHONE, Open::Chosen, Talk::Asking), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
+    a_sub_agent_that_ended_as_it_was_written_to: talking(PHONE, Open::Agent(Shown::Ended), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
+    a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
+    the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;
+}
+{
     a_tree_that_is_empty: tree(Stock::Empty), |it| it.sent > 0, |it| it.controls > 0;
     a_tree_that_is_loading: tree(Stock::Silent), |it| it.sent > 0, |it| it.controls > 0;
     a_tree_that_failed: tree(Stock::Broken), |it| it.sent > 0, |it| it.controls > 0;
-    the_whole_screen: screen(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
     notices_over_it: screen(WIDE, Open::Notices), |it| it.alike > 20, |it| it.controls > 20;
     a_dialog_over_it: screen(WIDE, Open::Dialog), |it| it.alike > 1, |it| it.controls > 1;
     a_dialog_with_a_filter: screen(WIDE, Open::Query), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
-    a_new_tool_rule: screen(WIDE, Open::Rules(Ruling::Written)), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
-    a_filter_that_was_refused: screen(PHONE, Open::Refused), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
     a_context_to_rename: screen(PHONE, Open::Rename), |it| it.sent > 0, |it| it.controls > 0;
     a_context_that_was_renamed: screen(WIDE, Open::Renamed(Since::Nothing)), |it| it.alike > 20, |it| it.controls > 20;
     a_context_that_was_renamed_on_a_phone: screen(PHONE, Open::Renamed(Since::Nothing)), |it| it.alike > 5, |it| it.controls > 5;
     a_rename_that_was_undone: screen(PHONE, Open::Renamed(Since::Undone)), |it| it.alike > 5, |it| it.controls > 5;
-    an_undo_with_no_answer: screen(PHONE, Open::Renamed(Since::Failed)), |it| it.alike > 5, |it| it.controls > 5;
     a_rename_that_was_overtaken: screen(PHONE, Open::Renamed(Since::Overtaken)), |it| it.alike > 5, |it| it.controls > 5;
     a_context_to_move: screen(WIDE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
     a_context_to_move_on_a_phone: screen(PHONE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
@@ -185,7 +216,6 @@ each_state! {
     the_settings_on_a_phone: screen(PHONE, Open::Settings), |it| it.alike > 5, |it| it.controls > 5;
     the_help: screen(WIDE, Open::Help), |it| it.sent > 0, |it| it.controls > 20;
     an_item: screen(WIDE, Open::Item(Held::Markdown)), |it| it.alike > 20, |it| it.controls > 20;
-    an_item_on_a_phone: screen(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
     an_item_of_json: screen(PHONE, Open::Item(Held::Json)), |it| it.alike > 5, |it| it.controls > 5;
     a_text_whose_beginning_shows: screen(PHONE, Open::Item(Held::Long(Shows::Beginning))), |it| it.alike > 5, |it| it.controls > 5;
     a_text_that_is_read_whole: screen(PHONE, Open::Item(Held::Long(Shows::Reading))), |it| it.alike > 5, |it| it.controls > 5;
@@ -222,7 +252,6 @@ each_state! {
     a_recording: screen(PHONE, Open::Item(Held::Tape(Tape::Unasked))), |it| it.alike > 5, |it| it.controls > 5;
     a_recording_on_its_way: screen(PHONE, Open::Item(Held::Tape(Tape::Coming))), |it| it.alike > 5, |it| it.controls > 5;
     a_recording_that_didnt_come: screen(PHONE, Open::Item(Held::Tape(Tape::Lost))), |it| it.alike > 5, |it| it.controls > 5;
-    a_recording_that_is_paused: screen(WIDE, Open::Item(Held::Tape(Tape::Paused))), |it| it.alike > 20, |it| it.controls > 20;
     a_recording_that_is_paused_on_a_phone: screen(PHONE, Open::Item(Held::Tape(Tape::Paused))), |it| it.alike > 5, |it| it.controls > 5;
     a_recording_that_nobody_hears: screen(PHONE, Open::Item(Held::Tape(Tape::Unheard))), |it| it.alike > 5, |it| it.controls > 5;
     a_recording_that_is_damaged: screen(PHONE, Open::Item(Held::Tape(Tape::Damaged))), |it| it.alike > 5, |it| it.controls > 5;
@@ -231,7 +260,7 @@ each_state! {
     a_word_document_that_is_old: screen(PHONE, Open::OldItem(Held::Word(None))), |it| it.alike > 5, |it| it.controls > 5;
     an_item_that_is_tried_again: screen(PHONE, Open::TryingItem(Held::Word(None))), |it| it.alike > 5, |it| it.controls > 5;
     tool_rules_that_are_tried_again: screen(PHONE, Open::Rules(Ruling::Trying)), |it| it.alike > 2, |it| it.controls > 2;
-    tool_rules_that_are_old: screen(PHONE, Open::Rules(Ruling::OldWritten)), |it| it.alike > 2, |it| it.controls > 2;
+    a_filter_that_was_refused: screen(PHONE, Open::Refused), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
     an_item_that_is_loading: screen(PHONE, Open::Item(Held::Unread)), |it| it.alike > 5, |it| it.controls > 5;
     nothing_told_of_an_ingest_yet: screen(PHONE, Open::Item(Held::Ingest(Ingest::Untold))), |it| it.alike > 5, |it| it.controls > 5;
     an_ingest_that_is_queued: screen(PHONE, Open::Item(Held::Ingest(Ingest::Queued))), |it| it.alike > 5, |it| it.controls > 5;
@@ -249,14 +278,12 @@ each_state! {
     an_ingest_of_which_nothing_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::Unkept))), |it| it.alike > 5, |it| it.controls > 5;
     an_ingest_of_which_half_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::HalfKept))), |it| it.alike > 5, |it| it.controls > 5;
     a_failed_ingest_of_which_half_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::HalfKeptFailed))), |it| it.alike > 5, |it| it.controls > 5;
-    the_signals: screen(WIDE, Open::Signals(Relay::Busy)), |it| it.alike > 20, |it| it.controls > 20 && it.lists > 2;
     the_signals_on_a_phone: screen(PHONE, Open::Signals(Relay::Retried)), |it| it.alike > 5, |it| it.controls > 5 && it.lists > 2;
     signals_that_connect: screen(PHONE, Open::Signals(Relay::Unread)), |it| it.alike > 5, |it| it.controls > 5;
     signals_with_no_job: screen(PHONE, Open::Signals(Relay::Quiet)), |it| it.alike > 5, |it| it.controls > 5;
     signals_that_are_lost: screen(PHONE, Open::Signals(Relay::Lost)), |it| it.alike > 5, |it| it.controls > 5;
     signals_whose_read_broke_down: screen(PHONE, Open::Signals(Relay::Ended)), |it| it.alike > 5, |it| it.controls > 5;
     the_events_read: screen(WIDE, Open::Events(Relay::Retried)), |it| it.alike > 1, |it| it.controls > 2;
-    the_events_on_a_phone: screen(PHONE, Open::Events(Relay::Retried)), |it| it.alike > 1, |it| it.controls > 2;
     no_events_read: screen(PHONE, Open::Events(Relay::Quiet)), |it| it.sent > 0, |it| it.controls > 0;
     a_search: screen(WIDE, Open::Search(Went::Found(Texts::Dozen))), |it| it.alike > 20, |it| it.controls > 20;
     a_search_on_a_phone: screen(PHONE, Open::Search(Went::Found(Texts::Dozen))), |it| it.alike > 5, |it| it.controls > 5;
@@ -267,7 +294,6 @@ each_state! {
     the_filters: screen(WIDE, Open::Filters(Went::Found(Texts::Dozen))), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
     filters_that_were_refused: screen(PHONE, Open::Filters(Went::Refused)), |it| it.alike > 2, |it| it.controls > 2;
     a_place_to_add_files: screen(PHONE, Open::Upload(Adding::Nothing)), |it| it.alike > 2, |it| it.controls > 2;
-    files_that_were_dropped: screen(PHONE, Open::Upload(Adding::Listed)), |it| it.alike > 2, |it| it.controls > 8;
     files_on_their_way: screen(WIDE, Open::Upload(Adding::Going)), |it| it.alike > 2, |it| it.controls > 8;
     files_that_came_to_nothing: screen(PHONE, Open::Upload(Adding::Stuck)), |it| it.alike > 2, |it| it.controls > 8;
     files_on_their_way_on_a_phone: screen(PHONE, Open::Upload(Adding::Going)), |it| it.alike > 2, |it| it.controls > 8;
@@ -276,13 +302,10 @@ each_state! {
     what_isnt_updated: screen(WIDE, Open::Away), |it| it.alike > 20, |it| it.controls > 20;
     what_isnt_updated_on_a_phone: screen(PHONE, Open::Away), |it| it.alike > 5, |it| it.controls > 5;
     messages_that_were_not_sent: screen(PHONE, Open::Unsent), |it| it.alike > 5, |it| it.controls > 8;
-    calls_that_wait: talking(WIDE, Open::Nothing, Talk::Asking), |it| it.alike > 20 && it.stood > 0, |it| it.controls > 20;
     calls_that_wait_on_a_phone: talking(PHONE, Open::Nothing, Talk::Asking), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
-    calls_that_are_chosen_on: talking(PHONE, Open::Chosen, Talk::Asking), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
     a_sub_agent_s_call_that_waits: talking(PHONE, Open::Side, Talk::Asking), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
     sub_agents_to_choose_from: talking(WIDE, Open::Nothing, Talk::Agents), |it| it.alike > 20, |it| it.controls > 20 && it.lists > 2;
     sub_agents_on_a_phone: talking(PHONE, Open::Nothing, Talk::Agents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
-    a_sub_agent_that_ended_as_it_was_written_to: talking(PHONE, Open::Agent(Shown::Ended), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
     a_sub_agent_whose_side_isnt_read: talking(PHONE, Open::Agent(Shown::Unread), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
     a_sub_agent_whose_side_couldn_t_be_read: talking(PHONE, Open::Agent(Shown::Lost), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
     a_sub_agent_whose_side_couldn_t_be_read_on_a_desk: talking(WIDE, Open::Agent(Shown::Lost), Talk::Agents), |it| it.alike > 20, |it| it.controls > 20;
@@ -297,15 +320,13 @@ each_state! {
     what_was_written_in_a_session_that_is_refused: screen(PHONE, Open::Barred), |it| it.alike > 5, |it| it.controls > 8;
     // Its selects are refused, and count as no click here; the arrows of the steppers they replaced did.
     a_new_context_whose_place_is_gone: screen(PHONE, Open::Kept), |it| it.alike > 1, |it| it.controls > 5;
-    a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
-    the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;
     a_dialog_on_a_phone: screen(PHONE, Open::Dialog), |it| it.sent > 0, |it| it.controls > 0;
+}
 }
 
 /// The one rule that needs egui as well as a screen of calls, without the other rules, which are among the stress tests.
 #[test]
 fn all_that_comes_of_a_fold_beside_calls_shows_by_itself() {
-    type OnEgui = native_egui::testing::Contract<Client>;
     let state = talking(PHONE, Open::Nothing, Talk::Asking);
     let is_fold = |id: &client::Id| matches!(id, client::Id::Fold(_));
     let followed = keep_rest::<OnEgui, _>(PHONE, |look| state.client(look), is_fold);
