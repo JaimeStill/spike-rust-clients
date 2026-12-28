@@ -346,7 +346,7 @@ fn all_of_a_summary_that_is_cut_is_its_hint() {
 fn how_a_search_stands_breaks_into_three_lines_at_the_most_with_all_of_it_as_their_hint() {
     let largest = *TextSize::ALL.last().unwrap();
     let standing = Id::Region(Region::Standing);
-    for text in [TextSize::default(), largest] {
+    for (text, some) in [(TextSize::default(), 9), (largest, 6)] {
         let of = |words: usize| {
             let query = format!("?q={}", ["ghost"; 60][..words].join("+"));
             let mut window = open(starting_at(&query, text), many, PHONE.0);
@@ -355,7 +355,7 @@ fn how_a_search_stands_breaks_into_three_lines_at_the_most_with_all_of_it_as_the
             window
         };
         let high = |window: &Shown| support::whole(window, &standing).height();
-        let (some, mut long) = (of(9), of(60));
+        let (some, mut long) = (of(some), of(60));
         let theme = some.app().app.theme();
         let line = theme.small(theme.muted).line;
         assert!(high(&some) > line * 1.5, "{text:?}: it breaks");

@@ -373,15 +373,20 @@ impl<F: Feed> Screen<F> {
             ..Row::new(format!("{} {}", words.effect, words.tool))
         };
         let buttons: Vec<_> = size.map(|size| (button, size)).into_iter().collect();
-        let top = inside.next(0.0);
         let across = beside(theme, width, &buttons);
-        let other = row(!is_gone).lay(ui.backend, theme, across, (0.0, 0.0));
-        let is_own = !buttons.is_empty();
+        let mut high = |is_gone| {
+            row(is_gone)
+                .lay(ui.backend, theme, across, (0.0, 0.0))
+                .height
+        };
+        let more = if buttons.is_empty() {
+            0.0
+        } else {
+            (high(!is_gone) - high(is_gone)).max(0.0)
+        };
         let id = Id::Region(Region::Rule(id));
         inside.put_row(ui, theme, (id, &row(is_gone)), width, buttons);
-        if is_own {
-            inside.grow(top + other.height);
-        }
+        inside.grow(inside.next(more));
     }
 
     /// What stands by the button that adds: what became of the last change, and under it what the button does or why it

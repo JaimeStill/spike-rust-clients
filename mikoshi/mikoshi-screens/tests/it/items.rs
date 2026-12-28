@@ -714,7 +714,7 @@ fn a_context_is_named_once_over_what_it_holds() {
     for (part, heading) in [("", "Items"), ("/chat", "Chat"), ("?q=ghost", "Search")] {
         for (width, is_wide) in [(1280.0, true), (390.0, false)] {
             let path = format!("/contexts/{SHARE}{part}");
-            let window = at(&path, crate::tree::answer, (width, 720.0));
+            let window = at(&path, |_| None, (width, 720.0));
             let told = format!("{path} at {width}");
             assert_eq!(window.app().app.state().is_wide(), is_wide, "{told}");
             let view = support::whole(&window, &Id::Region(Region::View));
@@ -728,7 +728,7 @@ fn a_context_is_named_once_over_what_it_holds() {
             // The tab of the same name is a control, and says where it leads.
             assert_eq!(in_view(heading), usize::from(heading == "Chat"), "{told}");
             let top = support::heard(&window, &Id::View(InView::Top)).unwrap();
-            assert_eq!(top.name.as_deref(), Some(heading), "{told}");
+            assert_eq!(top.label.as_deref(), Some(heading), "{told}");
         }
     }
 }

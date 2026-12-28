@@ -101,6 +101,8 @@ pub(crate) enum Open {
     Rules(Ruling),
     /// The dialog of the conversation's answers, which stands like this.
     Answers(Keeping),
+    /// The chats of a context.
+    Chats,
     /// A first message that is being written in a context, which another client has deleted since.
     CutOff,
     /// What was there as the service went away.
@@ -319,7 +321,7 @@ impl Client {
                 })
                 .or_else(|| {
                     let context = options.location.context()?;
-                    let is_it = options.open == Open::CutOff;
+                    let is_it = matches!(options.open, Open::CutOff | Open::Chats);
                     is_it.then_some(Location::Sessions(context))
                 })
                 .unwrap_or(options.location),
@@ -342,6 +344,9 @@ impl Client {
         if options.open == Open::Agent(Shown::Lost) {
             feed.service.lose_side();
         }
+        if options.open == Open::Chats {
+            feed.service.list_chats();
+        }
         let screen = mikoshi_screens::Screen::new(feed, themes, options.system);
         let mut client = Self {
             screen: match options.shows_boxes {
@@ -355,7 +360,7 @@ impl Client {
         let opening: &[Asked] = match options.open {
             Open::Nothing | Open::Item(_) | Open::OldItem(_) | Open::TryingItem(_) => &[],
             Open::Found(_) | Open::Search(_) => &[],
-            Open::CutOff | Open::Away | Open::Unsent => &[],
+            Open::CutOff | Open::Chats | Open::Away | Open::Unsent => &[],
             Open::Gone | Open::Barred => &[],
             Open::Chosen
             | Open::Checking
