@@ -15,7 +15,7 @@ on_each_backend!(
     a_glyph_that_goes_and_comes_back_shows_its_name_after_half_a_second_again,
     a_gray_glyph_says_why_to_who_rests_on_it,
     escape_hides_a_name_until_a_person_comes_back_and_does_what_it_does,
-    a_hidden_name_stays_so_until_the_pointer_and_the_focus_have_both_left,
+    a_hidden_name_stays_so_until_a_person_asks_again,
     a_name_stands_clear_of_the_controls_around_it,
     what_is_said_of_a_glyph_breaks_at_a_width_to_read_and_where_the_window_ends,
     a_hint_that_an_open_list_kept_away_is_not_there_once_it_closes,
@@ -254,8 +254,9 @@ fn escape_hides_a_name_until_a_person_comes_back_and_does_what_it_does<D: Driver
 }
 
 /// Whatever the press led to, as a dialog over the glyph that is closed again: the pointer hasn't gone anywhere, and then the
-/// focus hasn't. Each stays in turn, and only once neither is there does a return show the name.
-fn a_hidden_name_stays_so_until_the_pointer_and_the_focus_have_both_left<D: Driver<Around>>() {
+/// focus hasn't. The pointer that has left and comes back asks for the name, though the focus never left, and the focus asks
+/// for it once neither was there.
+fn a_hidden_name_stays_so_until_a_person_asks_again<D: Driver<Around>>() {
     let other = Rect::new(200.0, 20.0, 260.0, 50.0);
     let away = Point::new(100.0, 199.0);
     for by_escape in [false, true] {
@@ -282,8 +283,19 @@ fn a_hidden_name_stays_so_until_the_pointer_and_the_focus_have_both_left<D: Driv
         }
         window.point(away);
         assert_eq!(frames(&mut window), None, "the focus is there still");
+        for _ in 0..2 {
+            window.point(GEAR.center());
+            assert!(frames(&mut window).is_some(), "the pointer has come back");
+            window.point(away);
+            window.frame();
+            assert!(!is_shown(&window), "the focus hasn't");
+        }
+        // Hidden again, while both are there.
         window.point(GEAR.center());
-        assert_eq!(frames(&mut window), None, "it never left");
+        assert!(frames(&mut window).is_some());
+        window.press(Key::Escape, Modifiers::NONE);
+        window.frame();
+        assert_eq!(frames(&mut window), None, "both are there still");
         window.tab(false);
         window.frame();
         assert_eq!(frames(&mut window), None, "the pointer is there still");

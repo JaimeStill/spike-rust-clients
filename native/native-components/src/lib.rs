@@ -37,7 +37,7 @@ pub use busy::busy;
 pub use button::{
     Content, Kind, button, button_filling, button_saying, button_size, button_size_within,
     button_within, glyph_button, glyph_button_size, label_size, label_size_within, mark_button,
-    mark_button_size, ring, small_button, small_button_width,
+    mark_button_size, name_hint, ring, small_button, small_button_width,
 };
 pub use choice::{check, check_size, choice, choice_height, choice_height_of, chosen_place};
 pub use contents::Contents;
@@ -66,7 +66,7 @@ pub use select::{Label, select, select_height, select_size, select_width};
 pub use slider::{slider, slider_height};
 pub use step::{StepMark, step, step_size};
 pub use stepper::{stepper, stepper_height, stepper_inline, stepper_inline_size};
-pub use table::{Cell, Table, TableLaid};
+pub use table::{Cap, Cell, Table, TableLaid};
 pub use transcript::{
     Command, Destination, Inside, Lead, LinkKey, Names, Over, Scroll, Sheet, Transcript,
 };

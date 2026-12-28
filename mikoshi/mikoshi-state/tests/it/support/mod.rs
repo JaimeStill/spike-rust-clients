@@ -347,7 +347,8 @@ impl World {
             | Change::RenameContext(..)
             | Change::MoveContext(..)
             | Change::DeleteContext { .. }
-            | Change::DeleteItem(_) => return None,
+            | Change::DeleteItem(_)
+            | Change::DeleteSession(..) => return None,
             Change::RetryIngest(_) => Outcome::Retried(IngestState::Pending),
             Change::SaveSession(_, session, is_saved) => {
                 self.chats.borrow_mut().save(*session, *is_saved);
@@ -394,6 +395,7 @@ impl World {
             let connected = events::Heard::Connected { missed: false };
             state.hear(&listen, Heard::Events(connected));
         }
+        self.settle(&mut state);
         let told = state.take().told;
         (state, told)
     }

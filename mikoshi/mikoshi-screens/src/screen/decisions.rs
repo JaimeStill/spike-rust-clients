@@ -17,6 +17,7 @@ use mikoshi_domain::chat::{Decided, Decision, Pending};
 use mikoshi_domain::error::sentence;
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::legible;
+use mikoshi_state::always::{Called, Reach};
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::Refusal;
 use mikoshi_state::focus::{Focus, InView, NOTE};
@@ -56,6 +57,29 @@ const CHECKS: Duration = Duration::from_secs(1);
 const COMES: f32 = 0.5;
 /// How much of a call has to show, in em, for a person to know that it is there.
 pub(super) const SEEN: f32 = 3.0;
+
+/// What is said of a call's target: on one line with its name, so that who reads which one it is has this before them, and
+/// nothing moves as it is known.
+fn target_said(reach: &Reach) -> String {
+    let named = |session: &Called| match session {
+        Called::Path(path) => path.clone(),
+        Called::Reading | Called::Unread | Called::Unasked => "this session's context".to_owned(),
+    };
+    match reach {
+        Reach::Within(target) => format!("target: {target}"),
+        Reach::Outside { target, session } => {
+            format!("target: {target}, outside {}", named(session))
+        }
+        Reach::Unknown { target, session } => {
+            let what = target.as_ref().map_or_else(
+                || "what it names is no context's id".to_owned(),
+                Called::to_string,
+            );
+            let session = named(session);
+            format!("target: {what}. Whether it is outside {session} isn't known.")
+        }
+    }
+}
 
 /// What a page is laid out by: the window's size, how large text is, and the fonts there are.
 type LaidBy = ((f32, f32), f32, u64);
@@ -703,6 +727,13 @@ impl<F: Feed> Screen<F> {
         (marked_strictly(&ask.call.name), whose)
     }
 
+    /// What is said of the target of a call that waits, where it names one.
+    pub(super) fn target_of(&self, call: CallNumber) -> Option<String> {
+        let state = self.feed.state();
+        let reach = state.reach(state.shown_chat()?.numbered(call)?);
+        reach.as_ref().map(target_said)
+    }
+
     /// What there is to read of a call, in order.
     fn card_said(
         &self,
@@ -717,9 +748,13 @@ impl<F: Feed> Screen<F> {
             let why = format!("The service lists no tool called {tool}: what it does isn't known.");
             said.push((AskedPart::Warning(said.len()), why.into()));
         }
-        if let Some(target) = ask.target() {
-            let target = format!("target: {}", state.called(target));
-            said.push((AskedPart::Note(said.len()), target.into()));
+        if let Some(reach) = state.reach(ask) {
+            let at = said.len();
+            let part = match reach {
+                Reach::Within(_) => AskedPart::Note(at),
+                Reach::Outside { .. } | Reach::Unknown { .. } => AskedPart::Warning(at),
+            };
+            said.push((part, target_said(&reach).into()));
         }
         if let Some(key) = ask.twice() {
             let why = format!(

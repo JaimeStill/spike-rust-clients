@@ -33,6 +33,10 @@ pub(crate) enum Ingest {
     Lost,
     /// It ended, and the service keeps no event of it.
     Unkept,
+    /// It is complete, and only what its job told is kept.
+    HalfKept,
+    /// The same of one that failed after its job had done its part.
+    HalfKeptFailed,
 }
 
 const JOB: &str = "01a2a0c0-0000-7000-8000-00000000000a";
@@ -75,9 +79,9 @@ impl Ingest {
     pub fn read(self) -> IngestState {
         match self {
             Self::Untold | Self::Queued => IngestState::Pending,
-            Self::Failed => IngestState::Failed,
+            Self::Failed | Self::HalfKeptFailed => IngestState::Failed,
             Self::Cancelled => IngestState::Cancelled,
-            Self::Completed | Self::Unkept => IngestState::Completed,
+            Self::Completed | Self::Unkept | Self::HalfKept => IngestState::Completed,
             _ => IngestState::Running,
         }
     }
@@ -89,6 +93,11 @@ impl Ingest {
             return told;
         }
         let own = |seconds, step| at(seconds, Some(JOB), step);
+        if matches!(self, Self::HalfKept | Self::HalfKeptFailed) {
+            let job = [Step::Queued, started(1), Step::Completed];
+            told.extend([1, 2, 31].into_iter().zip(job).map(|(at, it)| own(at, it)));
+            return told;
+        }
         told.push(at(0, None, Step::Uploaded));
         if self == Self::RetriedNew {
             told.push(at(1, None, ended(IngestState::Failed, Some(REFUSED))));
@@ -106,7 +115,12 @@ impl Ingest {
             ]
         };
         match self {
-            Self::Untold | Self::Unkept | Self::Queued | Self::RetriedNew => {}
+            Self::Untold
+            | Self::Unkept
+            | Self::HalfKept
+            | Self::HalfKeptFailed
+            | Self::Queued
+            | Self::RetriedNew => {}
             Self::Processing => told.push(own(2, started(1))),
             Self::Committing | Self::Lost => {
                 told.extend(goes);
@@ -158,6 +172,6 @@ impl Ingest {
 
     /// Whether a person has opened its stages, since they are folded where it was over before.
     pub fn is_opened(self) -> bool {
-        matches!(self, Self::Completed | Self::Unkept)
+        matches!(self, Self::Completed | Self::Unkept | Self::HalfKept)
     }
 }

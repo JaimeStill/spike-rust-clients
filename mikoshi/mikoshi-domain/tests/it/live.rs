@@ -15,7 +15,7 @@ use std::time::Duration;
 use crate::support::live::{Cleanup, RECORD, client, create_record};
 use crate::support::tree::{keeps_its_rules, lists_keep_their_rules};
 use crate::support::{condition, name, runtime, search};
-use mikoshi_domain::chat::Sessions;
+use mikoshi_domain::chat::{Lasts, SessionName, Sessions};
 use mikoshi_domain::contexts::{Contents, Contexts, FILTER_FIELDS, Move, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::{FieldKind, Filter};
@@ -302,8 +302,7 @@ fn the_service_keeps_the_rules_of_its_lists() {
     });
 }
 
-/// The service has no command that deletes a session: one goes with its context, or by age. Either way what is read of it
-/// then is gone, and not merely refused.
+/// What is read of a session is gone then, and not merely refused.
 #[test]
 #[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn a_session_that_went_with_its_context_is_gone() {
@@ -327,12 +326,48 @@ fn a_session_that_went_with_its_context_is_gone() {
         cleanup.context(other);
         let session = sessions.create(first, &once()).await.unwrap().id;
         assert!(sessions.find(first, session).await.is_ok());
-        // To a context that is there, it is the session that doesn't exist, as one that went by age.
+        // To a context that is there, it is the session that doesn't exist, as one that was deleted.
         let error = sessions.find(other, session).await.unwrap_err();
         assert!(error.is_gone(), "{error:?}");
         assert_eq!(error.to_string(), "Not Found: the session does not exist.");
         contexts.delete(first, 0, &once()).await.unwrap();
         let error = sessions.find(first, session).await.unwrap_err();
         assert!(error.is_gone(), "{error:?}");
+    });
+}
+
+#[test]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
+fn a_session_is_listed_among_all_renamed_and_deleted() {
+    let client = client(Access::ReadWrite);
+    let mut cleanup = Cleanup::new(client.clone());
+    let contexts = Contexts::new(client.clone());
+    let sessions = Sessions::new(client);
+    runtime().block_on(async {
+        let called = format!("mikoshi-domain all sessions {}", std::process::id());
+        let new = NewContext {
+            parent: ContextId::ROOT,
+            name: name(&called),
+            filter: None,
+        };
+        let context = contexts.create(&new, &once()).await.unwrap().id();
+        cleanup.context(context);
+        let made = sessions.create(context, &once()).await.unwrap();
+        assert_eq!((&made.name, made.lasts), (&None, Lasts::UntilDeleted));
+        let title = SessionName::new(" Of  ghosts ").unwrap();
+        let renamed = sessions.rename(context, made.id, &title, &once()).await;
+        assert_eq!(renamed.unwrap().name.as_deref(), Some("Of ghosts"));
+        // It is the latest, but for what others do here meanwhile.
+        let all = sessions.all(&sized(At::First, 100)).await.unwrap();
+        let mut all = all.items.into_iter().map(Result::unwrap);
+        let found = all.find(|it| it.session.id == made.id).unwrap();
+        assert_eq!(found.session.name.as_deref(), Some("Of ghosts"));
+        let path: Vec<_> = found.path.iter().map(|it| it.name.as_str()).collect();
+        assert_eq!((path, found.needs_decision), (vec!["root", &called], false));
+        let deleted = sessions.delete(context, made.id, &once()).await;
+        assert_eq!(deleted, Ok(()));
+        let again = sessions.delete(context, made.id, &once()).await;
+        let again = again.unwrap_err();
+        assert!(Operation::DeleteSession.was_done(&again), "{again}");
     });
 }

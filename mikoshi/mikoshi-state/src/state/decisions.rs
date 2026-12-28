@@ -12,8 +12,8 @@ use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ContextId, SessionId};
 
 use super::State;
-use super::fresh::Topic;
-use crate::always::{Allows, Called};
+use super::fresh::{Live, Topic};
+use crate::always::{Allows, Called, Reach};
 use crate::chat::{Chat, ToSend};
 use crate::command::{Address, Choice, Refusal};
 use crate::decisions::{Adds, Went};
@@ -129,6 +129,7 @@ impl State {
     ) -> Result<(), Refusal> {
         let chat = self.chat(session).ok_or(Refusal::NotThere)?;
         self.check_there(chat.context)?;
+        self.check_stays(chat.context, session)?;
         self.check_free(chat)?;
         let chosen = chat.decisions()?;
         let is_so =
@@ -299,6 +300,15 @@ impl State {
         self.always.named(target)
     }
 
+    /// Where the context lies that a call of the session which shows names as its target, seen from the session's own, whose
+    /// ever call it is. `None` where it names none.
+    pub fn reach(&self, ask: &Pending) -> Option<Reach> {
+        let session = self.shown_chat()?.context;
+        let names = ask.names_target();
+        let is_heard = self.live == Live::Connected;
+        names.then(|| self.always.reach(ask.target(), session, is_heard))
+    }
+
     /// Why the last decisions of a session weren't taken, or that nobody knows.
     pub fn trouble_of_decisions(&self, session: SessionId) -> Option<&Trouble> {
         let doubt = self.doubts.of(&Aim::Decide(session)).map(Doubt::trouble);
@@ -315,6 +325,7 @@ impl State {
                 on.extend(own);
                 called.extend(own);
                 called.extend(ask.target());
+                called.extend(ask.names_target().then_some(chat.context));
             }
         }
         let thread = self.shown_chat().and_then(|chat| chat.thread.shown());

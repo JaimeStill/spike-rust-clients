@@ -43,8 +43,35 @@ pub enum Error {
     Undrawn(PageError),
     /// A recording that couldn't be opened now, and may be another time.
     Unplayed(Trouble),
+    /// The service hasn't got the operation, so that nothing was read or changed.
+    Lacks(Lack),
     /// Anything else between the call and its answer, the service's other refusals among them.
     Service(ServiceError),
+}
+
+/// What a service that is older than this client hasn't got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Lack {
+    /// [`Sessions::all`](crate::chat::Sessions::all).
+    Conversations,
+    /// [`Sessions::rename`](crate::chat::Sessions::rename).
+    RenameSession,
+    /// [`Sessions::delete`](crate::chat::Sessions::delete).
+    DeleteSession,
+    /// [`Items::story`](crate::items::Items::story).
+    Story,
+}
+
+impl fmt::Display for Lack {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let what = match self {
+            Self::Conversations => "list the chats of all contexts",
+            Self::RenameSession => "rename a chat",
+            Self::DeleteSession => "delete a chat",
+            Self::Story => "tell what happened to an item",
+        };
+        write!(f, "This server can't {what}. It is older than this client.")
+    }
 }
 
 impl Error {
@@ -59,6 +86,7 @@ impl Error {
             Self::Invalid(_)
             | Self::Conditions { .. }
             | Self::Unconfirmed { .. }
+            | Self::Lacks(_)
             | Self::NotRetryable { .. } => false,
         }
     }
@@ -86,6 +114,15 @@ impl Error {
     /// Whether the service refused it for how things are there now, such as a name that another context has.
     pub fn is_conflict(&self) -> bool {
         matches!(self, Self::Service(ServiceError::Refused(problem)) if problem.status == 409)
+    }
+
+    /// This, or that the service lacks `what`, where it says that it has no such route: by a 405, or by a 404 of its own that
+    /// names nothing which isn't there, as it does of every thing that is gone.
+    pub(crate) fn or_lacks(self, what: Lack) -> Self {
+        let has_none = matches!(&self, Self::Service(ServiceError::Refused(problem))
+            if problem.member::<String>("instance").is_some()
+                && (problem.status == 405 || problem.status == 404 && problem.detail.is_none()));
+        if has_none { Self::Lacks(what) } else { self }
     }
 
     /// This, or that conditions were refused, where the detail of a refusal has any `named_in` it.
@@ -247,6 +284,7 @@ impl fmt::Display for Error {
             Self::NotRetryable { state } => {
                 write!(f, "An ingest that is {} can't be retried.", state.as_str())
             }
+            Self::Lacks(what) => what.fmt(f),
             Self::Undrawn(why) => why.fmt(f),
             Self::Unplayed(why) => f.write_str(&sentence(&why.to_string())),
             Self::Service(error) => f.write_str(&told(error)),

@@ -128,6 +128,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Begin(Task::MoveContext), true),
         (Command::Begin(Task::DeleteContext), true),
         (Command::Begin(Task::DeleteItem), true),
+        (Command::Begin(Task::DeleteChat(share, quiet())), true),
         (Command::Begin(Task::FilterSearch), false),
         (Command::Begin(Task::EditRules), false),
         (Command::Begin(Task::Upload), false),
@@ -148,6 +149,8 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::EditFilter(FilterEdit::Add), false),
         (Command::EditRule(RuleEdit::Tool("relay".to_owned())), true),
         (Command::ReadOlder, false),
+        (Command::ShowConversations(true), false),
+        (Command::ReadMoreConversations, false),
         (say(here(quiet()), "hello"), true),
         (Command::SendAgain(unsent), true),
         (Command::EditUnsent(unsent), true),
@@ -233,6 +236,8 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::EditFilter(_)
             | Command::EditRule(_)
             | Command::ReadOlder
+            | Command::ShowConversations(_)
+            | Command::ReadMoreConversations
             | Command::Say(..)
             | Command::SendAgain(_)
             | Command::EditUnsent(_)
@@ -333,6 +338,7 @@ fn every_command_says_whether_it_starts_what_goes_on_by_itself() {
     let [
         Command::Reload,
         Command::ReadOlder,
+        Command::ReadMoreConversations,
         Command::Say(..),
         Command::SendAgain(_),
         Command::SendAnew(_),
@@ -391,6 +397,7 @@ fn every_change_starts_but_the_one_that_a_check_box_sends() {
             descendants: 0,
         },
         Change::DeleteItem(held),
+        Change::DeleteSession(one, quiet()),
         Change::RetryIngest(held),
         Change::SaveSession(one, quiet(), true),
         Change::SaveSession(one, quiet(), false),
@@ -411,6 +418,7 @@ fn every_change_starts_but_the_one_that_a_check_box_sends() {
             | Change::MoveContext(..)
             | Change::DeleteContext { .. }
             | Change::DeleteItem(_)
+            | Change::DeleteSession(..)
             | Change::RetryIngest(_)
             | Change::SaveAnswer { .. }
             | Change::AddRule(..)

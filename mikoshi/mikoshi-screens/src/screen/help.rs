@@ -2,8 +2,8 @@
 
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_state::focus::{BINDINGS, Binding};
-use native_components::{Cell, Table};
+use mikoshi_state::focus::{BINDINGS, Binding, KeyName};
+use native_components::{Cap, Cell, Table};
 use native_interface::Control;
 use native_interface::aria::Role;
 use native_view::Page;
@@ -19,18 +19,23 @@ const OFF: &str = "off";
 /// The table of these keys, each with the word that says so where the settings turn it off.
 pub(super) fn table(bindings: &[Binding], has_shortcuts: bool) -> Table {
     let row = |binding: &Binding| {
-        let key = if has_shortcuts || binding.character.is_none() {
-            Cell::Key(binding.key())
-        } else {
-            Cell::KeyOff(binding.key(), OFF.to_owned())
-        };
-        vec![key, Cell::Words(binding.does.name().to_owned())]
+        let caps = binding.keys().map(|key| Cap {
+            off: is_off(&key, has_shortcuts).then(|| OFF.to_owned()),
+            name: key.name,
+        });
+        let does = Cell::Words(binding.does.name().to_owned());
+        vec![Cell::Keys(caps.collect()), does]
     };
     Table {
         head: HEAD.map(str::to_owned).into(),
         rows: bindings.iter().map(row).collect(),
         is_striped: false,
     }
+}
+
+/// Whether the settings turn a key off.
+fn is_off(key: &KeyName, has_shortcuts: bool) -> bool {
+    key.is_character && !has_shortcuts
 }
 
 impl<F: Feed> Screen<F> {
@@ -49,11 +54,12 @@ impl<F: Feed> Screen<F> {
         };
         row(page, 0, Role::ColumnHeader, HEAD);
         for (index, binding) in BINDINGS.iter().enumerate() {
-            let mut key = binding.key();
-            if !has_shortcuts && binding.character.is_some() {
-                key = format!("{key}, {OFF}");
-            }
-            let said = [key.as_str(), binding.does.name()];
+            let keys = binding.keys().map(|key| match is_off(&key, has_shortcuts) {
+                true => format!("{}, {OFF}", key.name),
+                false => key.name,
+            });
+            let keys: Vec<_> = keys.collect();
+            let said = [&*keys.join(" or "), binding.does.name()];
             row(page, index + 1, Role::Cell, said);
         }
         page.close();

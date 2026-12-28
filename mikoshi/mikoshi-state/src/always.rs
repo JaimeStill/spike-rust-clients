@@ -98,6 +98,8 @@ pub enum Called {
     Reading,
     /// It is gone, or its path can't be read.
     Unread,
+    /// Nothing asks what it is called: in a session that may change nothing, where no call can be approved.
+    Unasked,
 }
 
 impl fmt::Display for Called {
@@ -105,9 +107,31 @@ impl fmt::Display for Called {
         f.write_str(match self {
             Self::Path(path) => path,
             Self::Reading => "a context whose name is being read",
+            Self::Unasked => "a context whose name isn't known",
             Self::Unread => "a context that is gone, or whose name can't be read",
         })
     }
+}
+
+/// Where the context lies that a call names as its target, seen from the context of the session it waits in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reach {
+    /// It is that context, or beneath it.
+    Within(Called),
+    /// It is neither, so what is approved works where the session doesn't.
+    Outside {
+        /// What the target is called.
+        target: Called,
+        /// What the session's context is called.
+        session: Called,
+    },
+    /// Which of the two isn't known.
+    Unknown {
+        /// What the target is called, or `None` where what the call names is no context's id.
+        target: Option<Called>,
+        /// What the session's context is called.
+        session: Called,
+    },
 }
 
 /// The rules that were read to say it, for as long as a call shows that it is said of, and what the contexts are called that
@@ -209,7 +233,41 @@ impl Always {
         match way.map(|way| (way.shown(), way.error())) {
             Some((Some(way), _)) => Called::Path(shown(&path_label(way))),
             Some((None, Some(_))) => Called::Unread,
-            _ => Called::Reading,
+            Some((None, None)) => Called::Reading,
+            None => Called::Unasked,
+        }
+    }
+
+    /// Where a target lies, seen from the context `session`. Only its way from the root says that, read as it is now: names
+    /// can begin alike, and one that is being read again, or couldn't be, may have moved. While nobody tells what others
+    /// change (`is_heard`), it may have moved unheard, so only the context itself is said to be within. That it is outside is
+    /// said all the same, since that is what warns.
+    pub(crate) fn reach(
+        &self,
+        target: Option<ContextId>,
+        session: ContextId,
+        is_heard: bool,
+    ) -> Reach {
+        let way = target.and_then(|it| self.ways.get(&it));
+        let way = way.filter(|it| !it.is_reading()).and_then(Load::current);
+        let is_within = match (target, way) {
+            (Some(target), _) if target == session => Some(true),
+            (_, way) => {
+                let is_within = way.map(|way| way.passes(session));
+                is_within.filter(|is_within| is_heard || !is_within)
+            }
+        };
+        let target = target.map(|it| self.named(it));
+        match (is_within, target) {
+            (Some(true), Some(target)) => Reach::Within(target),
+            (Some(false), Some(target)) => Reach::Outside {
+                target,
+                session: self.named(session),
+            },
+            (_, target) => Reach::Unknown {
+                target,
+                session: self.named(session),
+            },
         }
     }
 
@@ -218,7 +276,7 @@ impl Always {
         match self.named(context) {
             Called::Path(path) => Some(path),
             Called::Unread => Some(format!("{context} (gone, or can't be read)")),
-            Called::Reading => None,
+            Called::Reading | Called::Unasked => None,
         }
     }
 
