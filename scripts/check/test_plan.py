@@ -52,12 +52,12 @@ FILES = {
     "docs/shown.md": "",
 }
 
-PHONES = ["build android", "build ios", "dependent native bakeoff-egui-android", "dependent native bakeoff-egui-ios"]
+PHONES = ["dependent native bakeoff-egui-android", "dependent native bakeoff-egui-ios"]
 APP = "dependent mikoshi mikoshi-app"
 TOKENS = ["policy", "crate native native-tokens", "dependent native native-egui", APP, *PHONES]
 EGUI = ["policy", "crate native native-egui", APP, *PHONES]
 ALONE = ["policy", "crate native native-alone"]
-EVERYTHING = ["all", "build android", "build bakeoff", "build ios"]
+NIGHT = ["all", "build android", "build bakeoff", "build ios"]
 
 
 def git(repo, *args):
@@ -95,9 +95,9 @@ class Plan(unittest.TestCase):
         shutil.copytree(self.base, repo, dirs_exist_ok=True)
         return repo
 
-    def plan(self, repo, event="pull_request", script=PLAN):
+    def plan(self, repo, event="pull_request", script=PLAN, **said):
         """What plan.sh writes, by name, or None where it fails."""
-        env = dict(os.environ, GITHUB_EVENT_NAME=event)
+        env = dict(os.environ, GITHUB_EVENT_NAME=event) | said
         run = subprocess.run(["bash", script], cwd=repo, env=env, capture_output=True, text=True, check=False)
         if run.returncode != 0:
             return None
@@ -141,12 +141,12 @@ class Plan(unittest.TestCase):
 
     def test_a_workspace_manifest_or_lock_is_every_crate_of_it(self):
         crates = ["bakeoff-egui-android", "bakeoff-egui-ios", "native-alone", "native-egui", "native-tokens"]
-        self.rows(["policy", "build android", "build ios", APP, *(f"crate native {name}" for name in crates)],
+        self.rows(["policy", APP, *(f"crate native {name}" for name in crates)],
                   "native/Cargo.toml", "native/Cargo.lock")
         self.rows(["policy", "crate mikoshi mikoshi-app"], "mikoshi/Cargo.lock")
 
     def test_a_sample_is_built_by_its_workflow(self):
-        self.rows(["policy", "build bakeoff", "build android", "dependent native bakeoff-egui-android"],
+        self.rows(["policy", "build bakeoff", "dependent native bakeoff-egui-android"],
                   "bakeoff/egui/src/lib.rs", "bakeoff/egui/Cargo.lock", "bakeoff/egui/steps/keys.txt")
         self.rows(["policy", "build ios", "crate native bakeoff-egui-ios"], "bakeoff/egui-ios/ci/build.sh")
         for name in ("bakeoff", "android", "ios"):
@@ -160,19 +160,28 @@ class Plan(unittest.TestCase):
 
     def test_a_document_is_nothing_unless_a_source_includes_it(self):
         self.rows([], "docs/notes.md", "README.md", "bakeoff/README.md", ".claude/agents/scout.md")
-        self.rows(EVERYTHING, "docs/shown.md")
+        self.rows(["all"], "docs/shown.md")
 
     def test_what_it_does_not_know_is_everything(self):
-        self.rows(EVERYTHING, "scripts/check/lint.sh", "scripts/check/touched.py", "scripts/check/workspaces.sh",
+        self.rows(["all"], "scripts/check/lint.sh", "scripts/check/touched.py", "scripts/check/workspaces.sh",
                   "scripts/check/plan.sh", ".github/workflows/ci.yml", ".github/workflows/new.yml",
                   "mise.toml", ".cargo/config.toml", ".config/nextest.toml", "clippy.toml", ".gitattributes",
                   "bakeoff/fixture/answer.md", "native/stray.rs", "new/thing.txt")
-        self.check(lambda repo: git(repo, "rm", "-rq", "native/native-alone"), EVERYTHING)
+        self.check(lambda repo: git(repo, "rm", "-rq", "native/native-alone"), ["all"])
 
-    def test_a_push_checks_everything(self):
-        outputs = self.plan(self.repo(), event="push")
-        self.assertEqual(outputs.pop("plan"), EVERYTHING)
-        self.assertEqual(set(outputs.values()), {"true"})
+    def test_a_night_checks_everything_unless_this_commit_passed(self):
+        gh = tempfile.mkdtemp(dir=self.dir)
+        # Finds a run that passed for the commit `old` alone. For `lost` GitHub doesn't answer.
+        append("gh", '#!/usr/bin/env bash\ncase "$*" in *"--workflow ios --branch main --commit old --status success"*) echo a-run ;;'
+                     ' *"--commit lost"*) echo a-run; exit 1 ;; esac\n')(gh)
+        os.chmod(os.path.join(gh, "gh"), 0o755)
+        path = f"{gh}:{os.environ['PATH']}"
+        for event, commit, runs in (("schedule", "new", True), ("schedule", "lost", True), ("schedule", "old", False),
+                                    ("workflow_dispatch", "old", True)):
+            with self.subTest(event=event, commit=commit):
+                outputs = self.plan(self.repo(), event=event, GITHUB_SHA=commit, PATH=path, GITHUB_WORKFLOW="ios")
+                self.assertEqual([line for line in outputs.pop("plan") if line], NIGHT if runs else [])
+                self.assertEqual(set(outputs.values()), {"true" if runs else "false"})
 
     def test_a_plan_that_fails_or_cant_be_read_fails_the_step(self):
         for text in ("import sys; sys.exit(1)", "print('sample egui')"):

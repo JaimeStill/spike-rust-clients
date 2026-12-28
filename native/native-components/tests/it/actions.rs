@@ -15,7 +15,7 @@ use native_view::Pressing;
 use native_view::{Page, Ui};
 use std::rc::Rc;
 
-on_each_backend!(
+on_egui!(
     at_every_width_what_shows_keeps_the_rules,
     how_long_the_name_is_changes_no_action,
     an_action_that_says_another_thing_moves_nothing,

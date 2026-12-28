@@ -9,7 +9,7 @@ use native_interface::{Control, Key, Modifiers, Shortcut};
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     letters_typed_on_as_their_field_goes_are_no_shortcuts,
     letters_typed_on_as_another_field_takes_its_place_are_typed_there,
     a_shortcut_is_one_again_once_the_run_has_ended,
@@ -357,8 +357,9 @@ fn a_dialog_that_opens_on_one_line_selects_it_once<D: Driver<Room>>() {
 }
 
 /// The key that goes to the line's start came before the person went back, which made the field another, all in one frame. So
-/// that key is for the one before. On egui each key has the frame end before what follows it, so only the headless backend
-/// hands all of them over at once.
+/// that key is for the one before. On egui it never comes to this: there a key comes to a field as egui's own event too, after which
+/// what means something outside of the field waits for the next frame, by `Typed::waits` in `native-interaction`. A backend that
+/// edits by the toolkit's keys alone, as the headless one, hands all of them over at once.
 #[test]
 fn a_field_of_a_new_generation_gets_nothing_that_was_pressed_before_it() {
     let mut window: native_headless::Window<Room> = typed(At::Renewed, At::Renewed);

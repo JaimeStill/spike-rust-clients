@@ -10,7 +10,7 @@ use native_interface::{Control, Key, Kind, Modifiers, Stop, node_id};
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     the_first_tab_marks_the_first_control_and_stays,
     the_first_enter_or_space_marks_the_first_control_and_presses_nothing,
     a_field_that_the_program_opens_on_takes_what_is_typed_and_enter_at_once,

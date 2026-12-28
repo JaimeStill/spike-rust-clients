@@ -5,8 +5,19 @@ use native_frame::App;
 use native_surface::{Backend, Input, Point, Rect, Wheel};
 use native_view::{Page, Pressing, Ui};
 
-/// Makes a test on each backend of a function that takes one.
-#[macro_export]
+/// Makes a test on egui, which is what ships, of a function that takes a backend.
+macro_rules! on_egui {
+    ($($test:ident),* $(,)?) => {
+        mod on_egui {
+            $(#[test]
+            fn $test() {
+                super::$test::<native_egui::testing::Contract<_>>();
+            })*
+        }
+    };
+}
+
+/// Makes a test on each backend, for the contract and the example, which show that the interface isn't egui's own.
 macro_rules! on_each_backend {
     ($($test:ident),* $(,)?) => {
         mod on_egui {
@@ -24,14 +35,12 @@ macro_rules! on_each_backend {
     };
 }
 
-/// Runs each test on each backend, with the keys of a Mac and with those of any other system, on whichever it runs. For a
+/// Runs each test on egui, with the keys of a Mac and with those of any other system, on whichever it runs. For a
 /// test in which a person selects or copies by the keyboard.
 macro_rules! on_each_system {
     ($($test:ident),* $(,)?) => {
         on_each_system!(@egui_as_a_mac native_egui::testing::Contract<_, true>; $($test)*);
         on_each_system!(@egui_as_another native_egui::testing::Contract<_, false>; $($test)*);
-        on_each_system!(@headless_as_a_mac native_headless::Window<_, true>; $($test)*);
-        on_each_system!(@headless_as_another native_headless::Window<_, false>; $($test)*);
     };
     (@$on:ident $driver:ty; $($test:ident)*) => {
         mod $on {

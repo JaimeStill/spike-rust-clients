@@ -9,7 +9,7 @@ use native_interface::Control;
 use native_surface::{Backend, Color, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     every_kind_shows_an_icon_words_and_a_key_in_a_row,
     a_button_with_an_icon_keeps_the_contract,
     a_button_that_fills_its_place_has_what_it_says_in_the_middle,

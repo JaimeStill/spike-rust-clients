@@ -12,7 +12,7 @@ use native_markdown::Speaker;
 use native_surface::{Backend, Point, Rect, Wheel};
 use native_view::{Around, Focused, Page, Ui};
 
-on_each_backend!(
+on_egui!(
     what_a_person_sees_stays_as_what_is_above_it_changes,
     at_the_very_top_what_comes_is_seen,
     what_is_pressed_stays_under_the_pointer,

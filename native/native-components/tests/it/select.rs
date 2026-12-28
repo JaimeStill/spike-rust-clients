@@ -14,7 +14,7 @@ use native_interface::{Control, Key, Kind, Modifiers, SelectOption, Short, Short
 use native_surface::{Backend, Point, Rect, Wheel};
 use native_view::{List, Page, Ui};
 
-on_each_backend!(
+on_egui!(
     it_opens_whole_from_a_part_that_scrolls_and_keeps_that_still,
     one_that_an_edge_cuts_comes_into_view_as_it_opens,
     keys_in_one_frame_choose_only_from_a_select_that_shows,

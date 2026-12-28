@@ -11,7 +11,7 @@ use native_frame::App as _;
 use native_interface::{Key, Modifiers};
 use native_surface::{Files, NoFiles, Point, Rect, Wheel};
 
-on_each_backend!(
+on_egui!(
     a_context_is_made_by_keys_and_by_clicks,
     a_name_that_is_taken_is_said_so,
     a_dialog_higher_than_the_window_scrolls_and_keeps_the_focus_in_view,

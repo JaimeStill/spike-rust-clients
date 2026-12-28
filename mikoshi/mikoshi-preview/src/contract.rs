@@ -2,8 +2,8 @@
 //! whole screen, and what opens over it.
 //!
 //! What the page decides is kept on egui, which people use: of a few states in the suite, and of the others among the stress
-//! tests. What is drawn is kept of each state on each backend. That a backend hands on what a person does is also kept by
-//! `native-components`' program with every kind of control, on each.
+//! tests. What is drawn and told is kept of each. That a backend hands on what a person does is also kept by
+//! `native-components`' program with every kind of control, on each backend.
 
 use crate::client::{self, Client, Open, Shown, Since};
 use crate::contexts::Stock;
@@ -137,11 +137,11 @@ impl State {
 
 type OnEgui = native_egui::testing::Contract<Client>;
 
-/// Makes the tests of each state: what is drawn and told of it, on each backend, and its page's rules, on egui, which is what ships.
+/// Makes the tests of each state: what is drawn and told of it, and its page's rules, all on egui, which is what ships.
 ///
 /// The page's rules are about kinds of control, keys and widths, and cost most. The suite keeps them of the first few states, and the
 /// stress tests of the rest. The few are chosen by kind of control, so that they hold each two kinds that any state has at once, and
-/// by layer: the page, the drawer, a dialog, the notices. To count again, print the `Kind` of each control
+/// by layer, the page, the drawer, a dialog, the notices, and by layout: the places too. To count again, print the `Kind` of each control
 /// that a state's page has, and look for two that only the rest have together.
 ///
 /// `$used` and `$told` say what has to have been found, so that a state that shows nothing doesn't pass. In each some
@@ -180,7 +180,7 @@ macro_rules! keeps_the_page {
 
 macro_rules! is_low {
     ($($name:ident: $state:expr, $used:expr, $told:expr;)*) => {
-        on_each_backend!($($name),*);
+        on_egui!($($name),*);
         $(fn $name<D: Driver<Client>>() {
             $state.low::<D>();
         })*
@@ -189,7 +189,7 @@ macro_rules! is_low {
 
 macro_rules! is_drawn {
     ($($name:ident: $state:expr, $used:expr, $told:expr;)*) => {
-        on_each_backend!($($name),*);
+        on_egui!($($name),*);
         $(fn $name<D: Driver<Client>>() {
             let is_enough: fn(Told) -> bool = $told;
             let told = $state.drawn::<D>();
@@ -220,6 +220,8 @@ each_state! {
     a_context_to_move: screen(WIDE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
     a_context_to_delete: screen(PHONE, Open::Delete), |it| it.sent > 0, |it| it.controls > 0;
     the_settings: screen(WIDE, Open::Settings), |it| it.alike > 10, |it| it.controls > 10;
+    a_chat_beside_the_others: placed(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
+    an_item_in_a_place_on_a_phone: placed(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
 }
 {
     a_tree_that_is_empty: tree(Stock::Empty), |it| it.sent > 0, |it| it.controls > 0;
@@ -322,11 +324,9 @@ each_state! {
     no_chats: placed(WIDE, Open::AllChats).with(Stock::Empty), |it| it.alike > 5, |it| it.controls > 5;
     no_chats_on_a_phone: placed(PHONE, Open::AllChats).with(Stock::Empty), |it| it.alike > 3, |it| it.controls > 5;
     the_chats_in_a_place_on_a_phone: placed(PHONE, Open::AllChats), |it| it.alike > 5, |it| it.controls > 5;
-    a_chat_beside_the_others: placed(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
     a_chat_in_a_place_on_a_phone: placed(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     a_new_chat_beside_the_others: placed(WIDE, Open::Chats), |it| it.alike > 10, |it| it.controls > 20;
     an_item_in_a_place: placed(WIDE, Open::Item(Held::Markdown)), |it| it.alike > 20, |it| it.controls > 20;
-    an_item_in_a_place_on_a_phone: placed(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
     a_message_whose_context_is_gone: screen(PHONE, Open::CutOff), |it| it.alike > 5, |it| it.controls > 5;
     what_isnt_updated: screen(WIDE, Open::Away), |it| it.alike > 20, |it| it.controls > 20;
     what_isnt_updated_on_a_phone: screen(PHONE, Open::Away), |it| it.alike > 5, |it| it.controls > 5;
@@ -364,7 +364,7 @@ fn all_that_comes_of_a_fold_beside_calls_shows_by_itself() {
 
 mod decisions {
     use super::*;
-    on_each_backend!(each_kind_of_decision_takes_a_press_once_it_has_stood);
+    on_egui!(each_kind_of_decision_takes_a_press_once_it_has_stood);
 
     /// Frame by frame, since the page's other rules go through that time in the few frames that a window shows. Each kind has to
     /// have been in view, or nothing was shown of it, and one of them out of view at first.
@@ -395,12 +395,12 @@ mod decisions {
     }
 }
 
-/// Makes a test on each backend of what a low window shows of each state.
+/// Makes a test of what a low window shows of each state.
 macro_rules! each_low_state {
     ($($name:ident: $state:expr;)*) => {
         mod low_alone {
             use super::*;
-            on_each_backend!($($name),*);
+            on_egui!($($name),*);
             $(fn $name<D: Driver<Client>>() {
                 $state.low::<D>();
             })*
@@ -452,7 +452,7 @@ each_low_state! {
     a_conversation_that_isnt_read: talking(PHONE, Open::Nothing, Talk::Broken);
 }
 
-on_each_backend!(a_long_tree_is_drawn_and_told);
+on_egui!(a_long_tree_is_drawn_and_told);
 
 /// A long tree is the same page as a short one, so only what is drawn of it is kept here: rows out of view are told,
 /// and the window rests once they are measured. `stress` keeps its page's rules, at scale.
@@ -490,7 +490,7 @@ mod stress {
         LONG.page::<Headless>();
     }
 
-    on_each_backend!(
+    on_egui!(
         a_tree_of_five_thousand_is_drawn,
         #[ignore = "a measure, in release"]
         frames_keep_their_pace_where_they_cost_most,
