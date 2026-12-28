@@ -134,8 +134,9 @@ A drawing that worked had:
   end, seen once and taken for work).
 - **A resumed agent's shell starts in the lead's folder,** not in its own. Every brief names the folder by its full path and the
   branch, and the lead's folder is never given to a builder: on 2026-12-26 two worked in it at once.
-- **Two branches that clash go in one after the other,** the second merging `origin/main` once the first is there. A branch that
-  carries another's commits, merged apart, looked like a clash to GitHub twice where git saw none.
+- **Two branches that clash go in one after the other,** the second merging `origin/main` once the first is there. **A branch stands on one
+  other at most:** three times one that carried two others, merged apart, was a conflict to GitHub where git saw none, and cost a whole run of
+  CI each. Where it needs both, it waits for the first to merge.
 - **Only the lead edits [parity](parity.md), [questions](questions.md) and [README](README.md);** an author puts the words for them in
   the journal's page.
 - **The lead's brief tells a reviewer** to build in a copy under the main folder's `.agent/scratch/`, started from there,
