@@ -129,6 +129,18 @@ options! {
     }
 }
 
+options! {
+    /// Which of the client's layouts the window has: a short list, each made with care, and nothing arranged by hand. Where the
+    /// parts of each stand is the UI's to say.
+    Layout {
+        /// The contexts beside what is open.
+        #[default]
+        One = "one", "Contexts beside";
+        /// A way to the files and one to the chats, each with its list beside what is open.
+        Places = "places", "Places";
+    }
+}
+
 /// Everything there is to choose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -144,6 +156,8 @@ pub struct Settings {
     pub text_size: TextSize,
     /// What becomes of long lines of code.
     pub code_lines: CodeLines,
+    /// Which layout the window has.
+    pub layout: Layout,
     /// Whether a character alone is a shortcut. Those with Control, Alt, or Meta stay on.
     pub has_shortcuts: bool,
     /// Whether the side pane shows where there is room for it.
@@ -165,6 +179,8 @@ pub enum Setting {
     TextSize(TextSize),
     /// For [`Settings::code_lines`].
     CodeLines(CodeLines),
+    /// For [`Settings::layout`].
+    Layout(Layout),
     /// For [`Settings::has_shortcuts`].
     Shortcuts(bool),
     /// For [`Settings::shows_contexts`].
@@ -188,6 +204,7 @@ impl Settings {
             letters: SetName::read(values, "letters", "default"),
             text_size: values.get("text_size").unwrap_or_default(),
             code_lines: values.get("code_lines").unwrap_or_default(),
+            layout: values.get("layout").unwrap_or_default(),
             has_shortcuts: values.get("shortcuts").unwrap_or(true),
             shows_contexts: values.get("contexts").unwrap_or(true),
         }
@@ -202,6 +219,7 @@ impl Settings {
             Setting::Letters(it) => self.letters = it,
             Setting::TextSize(it) => self.text_size = it,
             Setting::CodeLines(it) => self.code_lines = it,
+            Setting::Layout(it) => self.layout = it,
             Setting::Shortcuts(it) => self.has_shortcuts = it,
             Setting::Contexts(it) => self.shows_contexts = it,
         }
@@ -256,6 +274,7 @@ impl Setting {
             Self::Letters(it) => values.with("letters", it),
             Self::TextSize(it) => values.with("text_size", it),
             Self::CodeLines(it) => values.with("code_lines", it),
+            Self::Layout(it) => values.with("layout", it),
             Self::Shortcuts(it) => values.with("shortcuts", it),
             Self::Contexts(it) => values.with("contexts", it),
         }

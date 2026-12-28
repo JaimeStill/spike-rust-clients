@@ -6,8 +6,9 @@ use crate::command::Refusal;
 use crate::conversations::List;
 
 impl State {
-    /// The chats of every context, the latest first, each once, as far as they were read. `None` until the UI
-    /// [shows](crate::command::Command::ShowConversations) them first; while it doesn't, they are as they were.
+    /// The chats of every context, the latest first, each once, as far as they were read. `None` until they first
+    /// show, at [their own place](crate::location::Location::Chats) or [beside a chat](State::lists_chats_beside); while they
+    /// don't, they are as they were.
     ///
     /// A service that is older than this client can't list them. Then what [follows](crate::kit::list::Growing::rest) says so by
     /// [`Error::Lacks`](mikoshi_domain::error::Error::Lacks), and everything else goes on.
@@ -15,7 +16,7 @@ impl State {
         self.conversations.list()
     }
 
-    /// Whether the UI shows them.
+    /// Whether they show.
     pub fn shows_conversations(&self) -> bool {
         self.conversations.is_shown()
     }

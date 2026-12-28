@@ -26,7 +26,7 @@ use crate::support::chat::{
 use crate::support::states::{Dice, at, run};
 use crate::support::{Frame, PSYOPS, SHARE, TOUR, World, context, refusal, silence};
 
-const SHOW: Command = Command::ShowConversations(true);
+const SHOW: Command = Command::Open(Location::Chats);
 const WROTE: &str = "What was on the tape?";
 const SAID: &str = "Go on.";
 
@@ -156,6 +156,8 @@ impl<'a> Life<'a> {
         is_latest(world);
         call(world, "Tapes");
         let mut state = world.open(&at(TOUR));
+        // The list stands beside a chat too, and goes on being read there.
+        world.run(&mut state, Command::SetAreas(true));
         world.run(&mut state, SHOW);
         Self {
             world,
@@ -263,7 +265,7 @@ impl<'a> Life<'a> {
                 self.is_unknown = false;
             }
             Step::Close => self.state.run(Command::Close).unwrap(),
-            Step::Go => self.goes_to(&at(TOUR)),
+            Step::Go => self.goes_to("/chats"),
             Step::Come => self.goes_to(&chat_path(quiet())),
             Step::Write => {
                 let write = Command::Write(Field::Message, WROTE.to_owned());

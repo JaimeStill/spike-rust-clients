@@ -17,7 +17,7 @@ use mikoshi_state::kit::controls::{Key, Kind, Press, route};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request, Wait};
 use mikoshi_state::settings::{
-    self, CodeLines, Offered, Scheme, SetName, Setting, Settings, TextSize,
+    self, CodeLines, Layout, Offered, Scheme, SetName, Setting, Settings, TextSize,
 };
 use mikoshi_state::state::{Event, State};
 
@@ -113,6 +113,7 @@ fn every_choice_is_kept_for_the_next_client() {
         Setting::Space(name("compact")),
         Setting::Letters(name("sans")),
         Setting::CodeLines(CodeLines::Scroll),
+        Setting::Layout(Layout::Places),
         Setting::Shortcuts(false),
         Setting::TextSize(TextSize::Larger),
     ];
@@ -337,12 +338,13 @@ fn options(state: &State, control: InDialog) -> (Vec<String>, Option<usize>) {
 }
 
 /// The rows of the settings, in order.
-const ROWS: [InDialog; 6] = [
+const ROWS: [InDialog; 7] = [
     InDialog::Palette,
     InDialog::Scheme,
     InDialog::Space,
     InDialog::Letters,
     InDialog::CodeLines,
+    InDialog::Layout,
     InDialog::TextSize,
 ];
 

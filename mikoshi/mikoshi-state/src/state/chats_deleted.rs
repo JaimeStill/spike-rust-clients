@@ -145,8 +145,14 @@ impl State {
             self.notices.clear(key);
         }
         if self.shows(session) {
-            self.show(Location::Sessions(context));
+            self.show(if self.has_areas {
+                Location::Chats
+            } else {
+                Location::Sessions(context)
+            });
         }
+        self.left
+            .forget(|it| matches!(it, Location::Session { session: own, .. } if *own == session));
         self.chats.retain(|chat| chat.id != session);
     }
 }

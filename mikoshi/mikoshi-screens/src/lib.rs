@@ -99,6 +99,7 @@
 //! - `native-frame`'s `App`, which [`Screen`] implements, `native-view`'s `Ui` and `Page` in that, and `native-interface`'s
 //!   `Key` in [`tree::Contexts::press`]: what every screen is drawn through, whatever the backend.
 
+pub mod arrangement;
 mod entry;
 mod follow;
 pub mod screen;

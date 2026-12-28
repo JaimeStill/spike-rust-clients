@@ -4,6 +4,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use mikoshi_domain::signals::Job;
 
+use super::chats::OfChats;
 use super::{AGAIN, Control, InView, path_label};
 use crate::command::{Change, Command, Refusal, Task};
 use crate::kit::controls::{Key, Kind, OwnKey, SelectOption, Short, node_id};
@@ -16,13 +17,21 @@ use crate::view::{ContentView, ItemView, Lead, SearchView, View};
 impl State {
     pub(super) fn view_controls(&self) -> Vec<InView> {
         let mut controls = vec![InView::Top, InView::Context, InView::Chat];
-        if matches!(self.view(), View::Item(_)) {
+        if self.has_areas() {
+            // The ways to the areas lead there, and the tree beside.
+            controls.truncate(1);
+        } else if matches!(self.view(), View::Item(_)) {
             // Its name scrolls with the rest of it, beneath the tabs.
             controls.rotate_left(1);
         }
         // The line that it is in stands over the view.
         controls.insert(0, InView::Undo);
         match self.view() {
+            View::Chats if self.lists_chats_beside() => controls.push(InView::NewChat),
+            View::Chats => {
+                let chats = self.chats_controls(InView::NewChat, InView::Session, InView::Older);
+                controls.extend(chats);
+            }
             View::Sessions(view) => controls.extend(self.sessions_controls(view)),
             View::Session(view) => controls.extend(self.session_controls(view)),
             View::Context(view) => {
@@ -86,9 +95,17 @@ impl State {
         };
         match (self.view(), control) {
             (_, InView::Undo) => self.altered().map(|_| self.button("Undo", Command::Undo)),
-            (View::Signals(_) | View::Unknown(_), InView::Context | InView::Chat) => None,
+            (_, InView::Context | InView::Chat) if self.has_areas() => None,
+            (View::Chats | View::Signals(_) | View::Unknown(_), InView::Context | InView::Chat) => {
+                None
+            }
             (_, InView::Context) => Some(self.link("Context", Location::Context(self.selected()))),
             (_, InView::Chat) => Some(self.link("Chat", Location::Sessions(self.selected()))),
+            (View::Chats, InView::Top) => Some(top("Chats")),
+            (View::Chats, InView::NewChat) => self.chats_control(OfChats::New),
+            (View::Chats, InView::Session(id)) => self.chats_control(OfChats::One(*id)),
+            (View::Chats, InView::Older) => self.chats_control(OfChats::More),
+            (View::Sessions(_), InView::Top) if self.has_areas() => Some(top("New chat")),
             (View::Sessions(_), InView::Top) => Some(top("Chat")),
             (View::Session(_), InView::Top) => Some(top("Chat session")),
             (View::Sessions(view), control) => self.sessions_control(view, control),
