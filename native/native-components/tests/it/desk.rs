@@ -3,8 +3,8 @@
 //! that a client's own screens needn't look for that again in each of their states.
 
 use native_components::{
-    Cell, Kind as Look, Label, Row, Rows, Table, Theme, Tree, button, check, check_size,
-    choice, choice_height, field, field_height, glyph, glyph_button, glyph_button_size, preview,
+    Cell, Kind as Look, Label, Row, Rows, Table, Theme, Tree, button, check, check_size, choice,
+    choice_height, field, field_height, glyph, glyph_button, glyph_button_size, preview,
     preview_height, select, select_height, select_width, stepper, stepper_height,
 };
 use native_frame::{App, Effect};

@@ -407,7 +407,8 @@ impl<F: Feed> Screen<F> {
     pub(super) fn show_line(&self, ui: &mut Ui<'_, Id>, theme: &Theme, id: &Id, place: Rect) {
         if let (Id::Region(Region::Standing), Some(view)) = (id, self.searched()) {
             let said = Self::found_said(view);
-            let (words, is_whole) = in_lines(ui, &said, (theme.small(theme.muted), place.width()), MOST);
+            let (words, is_whole) =
+                in_lines(ui, &said, (theme.small(theme.muted), place.width()), MOST);
             ui.place(id, place);
             ui.backend.text(place.corner(), &words, None);
             if !is_whole {

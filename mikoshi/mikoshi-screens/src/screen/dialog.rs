@@ -387,7 +387,12 @@ impl<F: Feed> Screen<F> {
         let (_, view, _) = place;
         let height = inside.height + 2.0 * reach;
         // What has the focus: a choice's chosen option, or the whole control.
-        let mut controls = inside.controls.iter();
+        let rows = inside.parts.iter().filter_map(|(place, part)| match part {
+            Part::Row(id, _) => Some((id, place)),
+            _ => None,
+        });
+        let controls = inside.controls.iter().map(|(id, place)| (id, place));
+        let mut controls = controls.chain(rows);
         let focus = controls.find(|(id, _)| ui.focus() == Some(id));
         let focus = focus.map(|(id, place)| {
             let is_row = is_row(id);

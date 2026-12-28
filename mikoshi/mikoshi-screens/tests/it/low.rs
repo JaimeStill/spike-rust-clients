@@ -413,9 +413,9 @@ fn the_header_says_that_nothing_updates_and_leads_to_why() {
     let list = format!("/contexts/{SHARE}");
     let own = format!("{list}/items/{}", numbered(3));
     let talk = format!("{list}/chat/{}", chat(1));
-    // Why is away at the largest text: who is on the last of the page has it scrolled over the top.
+    // Why is away in a low window at the largest text: who is on the last of the page has it scrolled over the top.
     for (path, size, text, is_away) in [
-        (&*list, (390.0, 844.0), TextSize::Largest, true),
+        (&*list, (390.0, 844.0), TextSize::Largest, false),
         (&list, (390.0, 500.0), TextSize::Largest, true),
         (&list, (390.0, 844.0), TextSize::default(), false),
         (&list, (1280.0, 800.0), TextSize::default(), false),

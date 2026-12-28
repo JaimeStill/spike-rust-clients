@@ -6,8 +6,8 @@
 
 use native_components::layout::Part;
 use native_components::{
-    Asks, Body, Entries, EntryList, Kind, Layout, Row, Theme, button_size_within,
-    button_within, said,
+    Asks, Body, Entries, EntryList, Kind, Layout, Row, Theme, button_size_within, button_within,
+    said,
 };
 use native_frame::App;
 use native_interface::aria::Role;
@@ -184,10 +184,7 @@ impl App for Notes {
 }
 
 fn rows(notes: &[Note], version: u64) -> Rows<'_> {
-    Rows {
-        notes,
-        version,
-    }
+    Rows { notes, version }
 }
 
 /// The open note. The body lays it out as wide as it shows, brings into view what the focus goes to, and paints the texts, whose

@@ -23,8 +23,8 @@ use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
-    Contents, InPlayer, Over, RowLaid, Scrolled, Sheet, StepMark, Theme, area_height, busy, field_height,
-    glyph_button, glyph_button_size, hint_all, link, mark_button, ring, said, step,
+    Contents, InPlayer, Over, RowLaid, Scrolled, Sheet, StepMark, Theme, area_height, busy,
+    field_height, glyph_button, glyph_button_size, hint_all, link, mark_button, ring, said, step,
 };
 use native_interface::{Control, Kind as Does};
 use native_surface::{Job, Laid, Picture, Point, Rect, Segment};

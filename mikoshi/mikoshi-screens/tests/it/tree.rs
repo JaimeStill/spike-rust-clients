@@ -533,7 +533,7 @@ mod stress {
 /// The chosen row is marked on the accent's tint, which is the palette's cyan, as the web client's app layer sets
 /// over web-foundation's magenta; its box runs from its group's inset to the pane's edge, square, as the web's `.row`.
 #[test]
-fn the_chosen_row_is_on_the_palettes_cyan_from_its_groups_inset_to_the_panes_edge() {
+fn the_chosen_row_is_on_the_palettes_cyan_from_the_panes_edge_to_the_other() {
     use native_components::tokens::{Choice, DEFAULT, Hue, Scheme, Step};
     use native_contract::Ink;
     use native_surface::Color;
@@ -564,8 +564,10 @@ fn the_chosen_row_is_on_the_palettes_cyan_from_its_groups_inset_to_the_panes_edg
             _ => None,
         })
         .collect();
-    // Psyops is at the third level: two groups in.
-    let inset = 2.0 * theme.space.s;
+    // Psyops is at the third level, which its name alone is set in for. The pane's edge is its line's other side.
+    let pane = support::whole(&window, &Id::Region(Region::Pane));
+    let edge = pane.right - theme.width.thin;
+    assert_eq!((at.left, at.right), (pane.left, edge));
     assert_eq!(
         tinted
             .iter()
@@ -576,7 +578,7 @@ fn the_chosen_row_is_on_the_palettes_cyan_from_its_groups_inset_to_the_panes_edg
                 rect.bottom
             ))
             .collect::<Vec<_>>(),
-        [(inset, 0.0, at.top, at.bottom)],
+        [(0.0, 0.0, at.top, at.bottom)],
         "the tinted boxes against the row at {at:?}"
     );
 }

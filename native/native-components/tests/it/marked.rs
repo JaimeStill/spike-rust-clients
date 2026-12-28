@@ -14,6 +14,7 @@ use std::ops::Range;
 
 on_each_backend!(
     each_mark_is_behind_its_letters_on_each_line_it_is_on,
+    what_sets_a_row_apart_stands_at_its_end_or_under_a_name_that_needs_the_room,
     a_list_fills_the_row_that_a_person_is_at_from_edge_to_edge_and_moves_nothing,
 );
 
@@ -89,8 +90,7 @@ impl App for Found {
     fn show(&mut self, ui: &mut Ui<'_, usize>) {
         let place = Rect::new(0.0, 0.0, 200.0, 400.0);
         ui.place(&9, place);
-        self.list
-            .show(ui, &usual(false), (place, INSET), &Two);
+        self.list.show(ui, &usual(false), (place, INSET), &Two);
     }
 }
 
@@ -148,7 +148,109 @@ fn each_mark_is_behind_its_letters_on_each_line_it_is_on<D: Driver<Found>>() {
     );
 }
 
-fn a_list_fills_the_row_that_a_person_is_at_from_edge_to_edge_and_moves_nothing<D: Driver<Found>>() {
+/// A list one row long, whose name is this one.
+struct Long(EntryList<usize>, &'static str);
+
+struct One(&'static str);
+
+impl Many<usize, ()> for One {
+    fn count(&self) -> usize {
+        1
+    }
+
+    fn id(&self, _: usize) -> usize {
+        0
+    }
+
+    fn index(&self, id: &usize) -> Option<usize> {
+        Some(*id).filter(|it| *it == 0)
+    }
+
+    fn control(&self, _: usize) -> Control<()> {
+        Control::button(self.0, ())
+    }
+
+    fn version(&self) -> u64 {
+        0
+    }
+
+    fn stop(&self) -> Option<usize> {
+        None
+    }
+}
+
+impl Entries<usize, ()> for One {
+    fn entry(&self, _: usize) -> Result<Row, String> {
+        Ok(Row {
+            mark: Some((MARK.to_owned(), Asks::Action)),
+            more: Some(SAYS.into()),
+            ..Row::new(self.0)
+        })
+    }
+}
+
+const MARK: &str = "failed";
+
+impl App for Long {
+    type Id = usize;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, usize, ()> {
+        let mut page = Page::default();
+        page.open(9, Control::inert("One", Role::Group), Vec::new());
+        self.0.declare(&mut page, One(self.1));
+        page.close();
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, usize>) {
+        let window = ui.window();
+        ui.place(&9, window);
+        self.0
+            .show(ui, &usual(false), (window, INSET), &One(self.1));
+    }
+}
+
+/// The words of the row, each part whole, and none over another.
+fn what_sets_a_row_apart_stands_at_its_end_or_under_a_name_that_needs_the_room<D: Driver<Long>>() {
+    let long = "harbor-agreement-with-every-warehouse-and-its-amendments.pdf";
+    for (width, name, is_beside) in [
+        (400.0, "plan.pdf", true),
+        (400.0, long, true),
+        // A short name takes no more room than it needs.
+        (150.0, "plan.pdf", true),
+        (150.0, long, false),
+    ] {
+        let row = Long(EntryList::new("one"), name);
+        let mut window = D::open((width, 600.0), Watched::new(row));
+        window.frame();
+        let place = |words: &str| {
+            let mut marks = window.app().marks().iter();
+            let found = marks.find_map(|it| match it {
+                Mark::Text(it) if it.text == words => Some(it.rect),
+                _ => None,
+            });
+            found.unwrap_or_else(|| panic!("no {words:?} at {width}"))
+        };
+        let (own, mark, more) = (place(name), place(MARK), place(SAYS));
+        let told = format!("{own:?} {mark:?} {more:?} at {width}");
+        assert!(own.left == INSET && more.left == INSET, "{told}");
+        assert_eq!(mark.left >= own.right, is_beside, "{told}");
+        assert_eq!(mark.top >= own.bottom, !is_beside, "{told}");
+        if is_beside {
+            assert!((mark.right - (width - INSET)).abs() <= 1.0, "{told}");
+        }
+        assert!(more.top >= own.bottom.max(mark.bottom) - 1.0, "{told}");
+        let row = window.app().extent(&0).unwrap();
+        assert!(row.bottom >= more.bottom, "{told}");
+    }
+}
+
+fn a_list_fills_the_row_that_a_person_is_at_from_edge_to_edge_and_moves_nothing<
+    D: Driver<Found>,
+>() {
     let mut window: D = open();
     let texts = |window: &D| {
         let marks = window.app().marks().iter();

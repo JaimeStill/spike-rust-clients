@@ -1028,10 +1028,10 @@ fn cases() -> Vec<Case> {
             open(Open::Search(Went::Found(Texts::Dozen))),
             Part::View,
             within(vec![
+                said(Said::Standing),
                 view(Filters),
                 said(Said::Summary),
                 said(Said::Lexical),
-                said(Said::Standing),
                 said(Said::Listed),
             ]),
         ),
@@ -1040,9 +1040,9 @@ fn cases() -> Vec<Case> {
             open(Open::Search(Went::Refused)),
             Part::View,
             within(vec![
+                said(Said::Unlisted),
                 view(Filters),
                 said(Said::Summary),
-                said(Said::Unlisted),
                 view(Reload),
             ]),
         ),

@@ -355,8 +355,9 @@ fn how_a_search_stands_breaks_into_three_lines_at_the_most_with_all_of_it_as_the
             window
         };
         let high = |window: &Shown| support::whole(window, &standing).height();
-        let (short, some, mut long) = (of(1), of(6), of(60));
-        let line = high(&short);
+        let (some, mut long) = (of(9), of(60));
+        let theme = some.app().app.theme();
+        let line = theme.small(theme.muted).line;
         assert!(high(&some) > line * 1.5, "{text:?}: it breaks");
         let said = support::texts(&some).find(|it| it.text.starts_with("40 matches"));
         let said = said.map(|it| it.text.clone()).unwrap();
@@ -466,9 +467,9 @@ fn in_a_low_window_at_the_largest_text_each_match_comes_into_view() {
         in_view(&window, &row(number));
         let own = support::shows(&window, &row(number));
         let view = support::whole(&window, &Id::Region(Region::Listed));
-        // What is placed is the part that shows, which is all there is room for under the top of its ring.
+        // What is placed is the part that shows, which is all there is room for under the space that is kept over it.
         let over = own.top - view.top;
-        assert!((4.0..6.0).contains(&over), "{own:?} in {view:?}");
+        assert!((0.0..6.0).contains(&over), "{own:?} in {view:?}");
         assert!(own.bottom > view.bottom - 1.0, "{own:?} in {view:?}");
         let name = painted(&window, &format!("ghost-{number}.pdf")).unwrap();
         let is_in_view = name.top >= view.top && name.bottom <= view.bottom;

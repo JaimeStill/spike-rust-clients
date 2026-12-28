@@ -85,7 +85,7 @@ fn each_session_says_when_it_was_made_and_used_and_whether_it_is_saved() {
     assert!(!said(2).1.contains("Saved"));
     let mut above = 0.0;
     let used = about.strip_suffix(", Saved").unwrap();
-    let words = ["Chat", "Sessions", &name, used, "Saved"];
+    let words = ["Chat", "Sessions", &name, "Saved", used];
     for (index, words) in words.into_iter().enumerate() {
         let place = painted(&window, words).unwrap();
         assert!(index > 2 || place.top > above, "{words} is in its order");
@@ -487,9 +487,9 @@ fn the_sessions_scroll_beneath_a_head_that_stays() {
         let shown = |window: &Shown, id: &Id| window.app().whole(id).is_some();
         assert!(shown(&window, &first) && !shown(&window, &last));
         if width > 700.0 {
-            // As far apart as a browser sets them.
+            // As far apart as a context's items, with a name and a line under it.
             let tops = [1, 2, 3].map(|it| support::whole(&window, &row(it)).top);
-            assert_eq!([tops[1] - tops[0], tops[2] - tops[1]], [37.5; 2]);
+            assert_eq!([tops[1] - tops[0], tops[2] - tops[1]], [53.0; 2]);
         }
         window.point(support::whole(&window, &first).center());
         window.wheel(Wheel {

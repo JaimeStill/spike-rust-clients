@@ -5,6 +5,7 @@
 //! edge of the list to the other, and nothing of a row moves for that: a name looks the same whatever is filled.
 
 use crate::{Marked, Theme};
+use native_interface::{Control, Kind};
 use native_surface::{Backend, Job, Laid, Point, Rect, Style};
 use native_view::Ui;
 use std::hash::Hash;
@@ -114,7 +115,8 @@ impl Row {
         let beside = mark.as_ref().map(|it| inner - it.width.ceil() - gap);
         let mut own = name(beside.unwrap_or(inner).max(1.0));
         let least = NAME * theme.size.m;
-        let is_beside = beside.is_none_or(|room| room >= least || own.lines().len() <= 1 && room > 0.0);
+        let is_beside =
+            beside.is_none_or(|room| room >= least || own.lines().len() <= 1 && room > 0.0);
         if !is_beside {
             own = name(inner);
         }
@@ -177,7 +179,10 @@ impl RowLaid {
         (id, place, right): (&I, Rect, f32),
         is_chosen: bool,
     ) {
-        let is_at = ui.is_marked(id) || self.does && ui.pointer_on(id).is_some();
+        // A list's own rows aren't found here, and are told by what they say.
+        let does = |it: &Control<()>| !matches!(it.kind, Kind::Inert);
+        let does = self.does && ui.control(id).is_none_or(does);
+        let is_at = ui.is_marked(id) || does && ui.pointer_on(id).is_some();
         row_back(ui, theme, Rect { right, ..place }, (is_chosen, is_at));
         for behind in &self.boxes {
             let place = behind.moved(place.left, place.top);

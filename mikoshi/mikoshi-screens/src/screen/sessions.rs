@@ -198,8 +198,16 @@ impl<F: Feed> Screen<F> {
         across: (f32, f32),
         placed: &mut Placed,
     ) -> f32 {
-        let name = ui.control(&id).map_or("", |it| it.name.as_str());
-        let row = Row::of(Tone::More, name);
+        let Some(own) = ui.control(&id) else {
+            return across.0;
+        };
+        // While they are read it can't be used, and looks so.
+        let tone = if own.refused.is_some() {
+            Tone::Note
+        } else {
+            Tone::More
+        };
+        let row = Row::of(tone, own.name.as_str());
         self.put_row(ui, theme, (id, row), across, placed)
     }
 
