@@ -217,7 +217,7 @@ impl State {
         if !self.drafts.tells_of_homeless(session) {
             return;
         }
-        let Some(context) = self.chat(session).map(|chat| chat.context) else {
+        let Some(context) = self.drafts.home_of(session) else {
             return;
         };
         let to = Location::Session {

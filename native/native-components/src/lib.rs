@@ -38,7 +38,7 @@ pub use busy::busy;
 pub use button::{
     Content, Kind, button, button_filling, button_saying, button_size, button_size_within,
     button_within, glyph_button, glyph_button_size, label_size, label_size_within, mark_button,
-    mark_button_size, ring, small_button, small_button_width,
+    mark_button_size, name_hint, ring, small_button, small_button_width,
 };
 pub use choice::{check, check_size, choice, choice_height, choice_height_of, chosen_place};
 pub use contents::Contents;
@@ -62,13 +62,13 @@ pub use pieces::Each;
 pub use player::{InPlayer, Player, PlayerAct, PlayerBar};
 pub use preview::{preview, preview_height};
 pub use progress::{progress, progress_height};
-pub use row::{Asks, Row, RowLaid, Tone, row_back, row_inset, row_ring};
+pub use row::{Asks, Row, RowLaid, Tone, row_back, row_line, row_ring, width_beside};
 pub use said::said;
 pub use select::{Label, select, select_height, select_size, select_width};
 pub use slider::{slider, slider_height};
 pub use step::{StepMark, step, step_size};
 pub use stepper::{stepper, stepper_height, stepper_inline, stepper_inline_size};
-pub use table::{Cell, Table, TableLaid};
+pub use table::{Cap, Cell, Table, TableLaid};
 pub use transcript::{
     Command, Destination, Inside, Lead, LinkKey, Names, Over, Scroll, Sheet, Transcript,
 };

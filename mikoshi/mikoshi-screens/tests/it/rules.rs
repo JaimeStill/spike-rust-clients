@@ -20,7 +20,7 @@ use mikoshi_state::rules::Ruled;
 use mikoshi_state::settings::TextSize;
 use mikoshi_state::state::Start;
 use mikoshi_state::tree::TreeId;
-use native_contract::{Driver, Mark};
+use native_contract::{Driver, Mark, Painted};
 use native_frame::App;
 use native_interface::aria::Action;
 use native_interface::{Key, node_id};
@@ -267,6 +267,47 @@ fn the_rules_are_read_by_the_context_they_are_on_the_nearest_first() {
         .collect();
     assert_eq!(tops.len(), 5);
     assert!(tops.is_sorted(), "{tops:?}");
+}
+
+/// Each rule has the tool as its name, and directly after it what it has a call do. A denial is found at a glance: its word alone
+/// has the color of what went wrong.
+#[test]
+fn a_denial_is_told_from_the_other_rules_by_its_word_and_its_color() {
+    // High enough for all of them but the last, on a phone.
+    for size in [(1280.0, 1400.0), (390.0, 1600.0)] {
+        let mut window = opened(some(), size, TextSize::default(), false);
+        window.app_mut().app.ask(Command::Begin(Task::EditRules));
+        rest(&mut window);
+        let theme = window.app().app.theme().clone();
+        let rules = [
+            (1, "search", "Allow"),
+            (2, "extract", "Ask"),
+            (3, "start_subagent", "Deny"),
+            (4, "extract", "Deny"),
+            (5, "search", "Ask"),
+        ];
+        for (rule, tool, effect) in rules {
+            let row = Id::Region(Region::Rule(rule_id(rule)));
+            let Some(row) = window.app().whole(&row) else {
+                assert_eq!((rule, size.0), (5, 390.0));
+                continue;
+            };
+            let in_row = |words: &str| {
+                let mut texts = support::texts(&window);
+                let is_it = |it: &&Painted| it.text == words && row.contains(it.rect.center());
+                let found = texts.find(is_it);
+                found.map(|it| (it.rect, it.inks().next())).unwrap()
+            };
+            let ((tool, _), (place, ink)) = (in_row(tool), in_row(effect));
+            assert_eq!(tool.left, row.left, "{size:?}, {rule}");
+            let away = place.left - tool.right;
+            assert!((0.0..40.0).contains(&away), "{size:?}, {rule}: {away}");
+            let is_denied = ink == Some(theme.danger.ink);
+            assert_eq!(is_denied, effect == "Deny", "{size:?}, {rule}");
+            let row = Id::Region(Region::Rule(rule_id(rule)));
+            assert_eq!(support::icons_in(&window, &row), 0);
+        }
+    }
 }
 
 /// A person writes a rule by the keyboard. Nothing is chosen for them, and beside the button stands what it adds, on which

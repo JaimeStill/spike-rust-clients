@@ -183,6 +183,7 @@ impl State {
             | Change::DeleteContext { context, .. } => self.check_not_root(*context),
             Change::RetryIngest(item) => self.check_retry(*item),
             Change::DeleteItem(_) | Change::SaveSession(..) | Change::RemoveRule(..) => Ok(()),
+            Change::DeleteSession(_, session) => self.check_idle(*session),
             Change::SaveAnswer { session, seq, .. } => self.check_save_answer(*session, *seq),
             // The service takes the same rule twice.
             Change::AddRule(context, _) if self.doubts.may_have_added(*context) => {
@@ -258,6 +259,7 @@ impl State {
         }
         let is_undo = sending.is_undo();
         let said = self.altered().filter(|_| is_undo).map(str::to_owned);
+        let said = said.or_else(|| self.said_of_unsaved(&sending.change, &result));
         let report = Report {
             change: sending.change,
             result,
@@ -295,11 +297,18 @@ impl State {
                 self.context_altered(after);
             }
             // What is left shows since the news of it came.
-            (Change::DeleteContext { .. } | Change::DeleteItem(_), _) if sending.is_gone => {}
+            (
+                Change::DeleteContext { .. } | Change::DeleteItem(_) | Change::DeleteSession(..),
+                _,
+            ) if sending.is_gone => {}
             (Change::DeleteContext { context, .. }, _) => {
                 self.context_deleted(*context, sending.was_in())
             }
             (Change::DeleteItem(item), _) => self.item_deleted(*item),
+            // It may be asked about again by now, from a list that stays.
+            (Change::DeleteSession(context, session), _) => {
+                self.show_deleted(Target::Chat(*context, *session), None);
+            }
             (Change::RetryIngest(item), Outcome::Retried(state)) => {
                 self.ingest_retried(*item, state);
             }
@@ -323,6 +332,9 @@ impl State {
         let is_said = *from == Origin::Undo && self.undo_failed(trouble);
         if let Trouble::Changed { now } = trouble {
             self.context_altered(now);
+        }
+        if let Trouble::ChatChanged { now } = trouble {
+            self.chat_altered(now);
         }
         if let Change::AddRule(context, _) | Change::RemoveRule(context, _) = change {
             self.read_rules_of(*context);
@@ -374,6 +386,7 @@ impl State {
             Change::AddRule(..)
             | Change::RemoveRule(..)
             | Change::SaveSession(..)
+            | Change::DeleteSession(..)
             | Change::SaveAnswer { .. } => noticed(change, sending.name(), trouble),
             _ => trouble.to_string(),
         };
@@ -402,6 +415,9 @@ impl State {
 
     /// Reads what a change is about again when nobody knows whether it was done, so that what shows says it.
     fn read_what_changed(&mut self, change: &Change) {
+        if let Change::DeleteSession(context, session) = change {
+            return self.read_chat_everywhere(*context, *session);
+        }
         let around: Vec<ContextId> = match change {
             Change::CreateContext(new) => {
                 // What is in it says whether it was made, and it is opened for a new one as well.

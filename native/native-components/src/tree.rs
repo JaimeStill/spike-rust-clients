@@ -117,7 +117,7 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
             let words = ui.words(mark, theme.words(theme.muted));
             let at = Point::new(
                 left + (width - words.width) / 2.0 - 2.0,
-                rect.top + theme.space.xs3,
+                rect.top + laid.name_top(),
             );
             ui.backend.text(at, &words, None);
             // Wider than it looks, for a finger.

@@ -6,11 +6,15 @@ use crate::reading::usual;
 use native_components::{Asks, Row, Rows, Theme, Tree};
 use native_contract::{Driver, Mark, Watched};
 use native_frame::App;
-use native_interface::{Branch, Control, Kind, Many};
+use native_interface::aria::Action;
+use native_interface::{Branch, Control, Kind, Many, node_id};
 use native_surface::{Backend, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(choosing_a_row_moves_nothing_and_fills_it_from_edge_to_edge);
+on_each_backend!(
+    choosing_a_row_moves_nothing_and_fills_it_from_edge_to_edge,
+    a_chosen_row_has_a_bar_before_its_words_that_no_other_has,
+);
 
 const NAMES: [&str; 3] = [
     "operations-planning",
@@ -150,6 +154,66 @@ fn choosing_a_row_moves_nothing_and_fills_it_from_edge_to_edge<D: Driver<Room>>(
                 let (texts, filled) = painted(&window, &theme);
                 assert_eq!(texts, before, "{index} is chosen at {width}");
                 assert_eq!(filled, [whole], "{index} is chosen at {width}");
+            }
+        }
+    }
+}
+
+/// A color alone doesn't tell that a row is chosen: it has a bar along its left edge, whatever else the row is. A row that is pointed at, or has the keyboard, has none.
+fn a_chosen_row_has_a_bar_before_its_words_that_no_other_has<D: Driver<Room>>() {
+    for is_dark in [false, true] {
+        let theme = usual(is_dark);
+        let room = Room {
+            theme: theme.clone(),
+            tree: Tree::new("things"),
+            chosen: Some(1),
+        };
+        let mut window = D::open((180.0, HEIGHT), Watched::new(room));
+        window.rest();
+        // The keyboard is on one row, then on the chosen one, and the pointer on each in turn.
+        for focus in [0, 1] {
+            window.ask(Action::Focus, node_id(&Id::Row(focus)));
+            window.rest();
+            for under in 0..NAMES.len() {
+                let place = window.app().extent(&Id::Row(under)).unwrap();
+                window.point(place.center());
+                window.frame();
+                window.rest();
+                let row = window.app().extent(&Id::Row(1)).unwrap();
+                let told = format!("the focus at {focus}, the pointer at {under}");
+                let bars: Vec<Rect> = window
+                    .app()
+                    .marks()
+                    .iter()
+                    .filter_map(|mark| match mark {
+                        Mark::Fill(rect, color) if *color == theme.accent.ink => Some(*rect),
+                        _ => None,
+                    })
+                    .collect();
+                let [bar] = bars[..] else {
+                    panic!("{told}: {bars:?}")
+                };
+                let whole = Rect {
+                    right: row.left + 4.0,
+                    ..row
+                };
+                assert_eq!(bar, whole, "{told}");
+                // The ring of the keyboard is beside it, and hides none of it.
+                let rings = window.app().marks().iter().filter_map(|mark| match mark {
+                    Mark::Edge(rect, ..) if rect.top >= row.top && rect.bottom <= row.bottom => {
+                        Some(*rect)
+                    }
+                    _ => None,
+                });
+                let rings: Vec<Rect> = rings.collect();
+                assert_eq!(rings.len(), usize::from(focus == 1), "{told}: {rings:?}");
+                assert!(rings.iter().all(|it| it.left >= bar.right), "{told}");
+                let texts = window.app().marks().iter();
+                let mut texts = texts.filter_map(|mark| match mark {
+                    Mark::Text(it) if it.text == NAMES[1] => Some(it.rect),
+                    _ => None,
+                });
+                assert!(texts.all(|it| bar.right < it.left), "{told}: {bar:?}");
             }
         }
     }

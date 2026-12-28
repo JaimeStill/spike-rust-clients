@@ -1,6 +1,7 @@
 //! A button.
 
 use crate::{Theme, glyph, kbd, kbd_size};
+use native_interface::Control;
 use native_surface::{Color, Job, Laid, Point, Rect, Segment, Style};
 use native_view::{Hint, Ui};
 use std::hash::Hash;
@@ -363,13 +364,33 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
     if ui.pointer_on(id).is_some() || ui.is_marked(id) {
         // What has no room beside the glyph, such as the name of a chord, stands with the name.
         let about = control.about.as_ref().filter(|_| key.is_none());
-        let said = match (&control.refused, about) {
-            // It is gray, and nothing else that shows says why.
-            (Some(why), _) => format!("{}: {why}", control.name),
-            (None, Some(about)) => format!("{} ({about})", control.name),
-            (None, None) => control.name.clone().to_string(),
-        };
+        let said = named(control, about);
         hint(ui, theme, id, (&said, rect));
+    }
+}
+
+/// Gives a control its name as its hint, with why it can't be used or what is said about it, where something else stands for
+/// it, such as a glyph or an app's name.
+pub fn name_hint<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+    rect: Rect,
+) {
+    let Some(control) = ui.control(id) else {
+        return;
+    };
+    let said = named(control, control.about.as_ref());
+    hint(ui, theme, id, (&said, rect));
+}
+
+/// A control's name, with why it can't be used, or else what is said about it.
+fn named<C>(control: &Control<C>, about: Option<&String>) -> String {
+    match (&control.refused, about) {
+        // It is gray, and nothing else that shows says why.
+        (Some(why), _) => format!("{}: {why}", control.name),
+        (None, Some(about)) => format!("{} ({about})", control.name),
+        (None, None) => control.name.to_string(),
     }
 }
 

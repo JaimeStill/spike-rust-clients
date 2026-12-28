@@ -7,18 +7,21 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use crate::support::chat::{id, message, share};
-use crate::support::{PDF, SHARE, Service, TOUR, item, page, problem, wait_for_close};
+use crate::support::{PDF, ROOT, SHARE, Service, TOUR, item, page, problem, wait_for_close};
 use mikoshi_domain::chat::answer::{AnswerStream, Ending, Reason, Update};
 use mikoshi_domain::chat::thread::{Thread, Told};
 use mikoshi_domain::chat::turn::{Author, Part};
-use mikoshi_domain::chat::{Decided, Decision, NewMessage, NoRule, Pending, Reply, Sessions};
-use mikoshi_domain::error::Error;
+use mikoshi_domain::chat::{
+    Decided, Decision, Lasts, NewMessage, NoRule, Pending, Reply, Session, SessionName, Sessions,
+};
+use mikoshi_domain::error::{Error, Lack};
 use mikoshi_domain::id::SubagentId;
+use mikoshi_domain::operation::Operation;
 use mikoshi_domain::rules::{Effect, NewRule, Tool};
 use mikoshi_fixture::chat::{
-    AGENT, Held, SESSION, answered, asked, by, called, child, child_transcript, committed, delta,
-    interactions, numbered, pending, queued, result, returned, session, started, took, transcript,
-    turn,
+    AGENT, Held, OTHER, SESSION, TIME, answered, asked, by, called, child, child_transcript,
+    committed, conversation, delta, interactions, numbered, pending, queued, result, returned,
+    session, started, took, transcript, turn,
 };
 use mikoshi_fixture::server::{SOON, end, event, open_events, respond, send};
 use native_core::error::Error as ServiceError;
@@ -651,4 +654,127 @@ fn a_call_s_values_are_read_as_the_service_reads_them() {
         ask("{} {}").always(&tool(Some("a"))),
         Err(NoRule::NoValue("a".to_owned()))
     );
+}
+
+#[test]
+fn a_session_says_what_it_is_called_and_how_long_it_lasts() {
+    let read = |json: String| -> Session { serde_json::from_str(&json).unwrap() };
+    let new = read(session(SESSION));
+    assert_eq!((new.name, new.lasts), (None, Lasts::UntilDeleted));
+    let named = session(SESSION).replace(r#""name":null"#, r#""name":"Ghosts""#);
+    assert_eq!(read(named).name.as_deref(), Some("Ghosts"));
+    let dated = format!(r#""expires_at":"{TIME}""#);
+    let dated = session(SESSION).replace(r#""expires_at":null"#, &dated);
+    assert_eq!(read(dated).lasts, Lasts::Until(TIME.parse().unwrap()));
+    let old = session(SESSION).replace(r#""name":null,"#, "");
+    let old = read(old.replace(r#","expires_at":null"#, ""));
+    assert_eq!((old.name, old.lasts), (None, Lasts::Unsaid));
+}
+
+#[test]
+fn the_sessions_of_every_context_are_read_with_where_they_are() {
+    let path = [(ROOT, "root"), (SHARE, "share")];
+    let whole = conversation(&session(SESSION), &path, true);
+    // Without what the list is for, a row is damaged, and says which it is.
+    let bare = session(OTHER);
+    let body = page(&[whole, bare]).replace(r#""more":false"#, r#""more":true,"next":"n""#);
+    let service = Service::answering([(200, body), (200, page(&[]))]);
+    let sessions = Sessions::new(service.client());
+    service.wait(async {
+        let first = PageRequest::default();
+        let read = sessions.all(&first).await.unwrap();
+        let [whole, bare] = &read.items[..] else {
+            panic!("{read:?}");
+        };
+        let whole = whole.as_ref().unwrap();
+        assert_eq!((whole.session.id, whole.needs_decision), (id(), true));
+        let names: Vec<_> = whole.path.iter().map(|it| &*it.name).collect();
+        assert_eq!(names, ["root", "share"]);
+        assert_eq!(whole.path[1].id, share());
+        assert_eq!(bare.as_ref().unwrap_err().id, Some(OTHER.parse().unwrap()));
+        let next = first.following(&read).unwrap().unwrap();
+        assert!(sessions.all(&next).await.unwrap().items.is_empty());
+    });
+    assert_eq!(service.line(), "GET /api/sessions");
+    assert_eq!(service.line(), "GET /api/sessions?cursor=n");
+}
+
+#[test]
+fn a_session_is_renamed_and_deleted() {
+    let named = session(SESSION).replace(r#""name":null"#, r#""name":"Old ghosts""#);
+    let service = Service::answering([
+        (200, named),
+        (204, String::new()),
+        problem(409, "another answer holds the session", ""),
+        problem(404, "the session does not exist", ""),
+    ]);
+    let sessions = Sessions::new(service.client());
+    let name = SessionName::new("  Old\n\t ghosts ").unwrap();
+    service.wait(async {
+        let renamed = sessions.rename(share(), id(), &name, &once()).await;
+        assert_eq!(renamed.unwrap().name.as_deref(), Some("Old ghosts"));
+        assert_eq!(sessions.delete(share(), id(), &once()).await, Ok(()));
+        let busy = sessions.delete(share(), id(), &once()).await.unwrap_err();
+        assert!(!busy.is_gone(), "{busy}");
+        assert!(
+            busy.to_string()
+                .ends_with("another answer holds the session."),
+            "{busy}"
+        );
+        let gone = sessions.delete(share(), id(), &once()).await.unwrap_err();
+        assert!(Operation::DeleteSession.was_done(&gone), "{gone}");
+    });
+    let path = format!("/api/contexts/{SHARE}/sessions/{SESSION}");
+    let put = service.received();
+    assert_eq!(put.line, format!("PUT {path}"));
+    assert_eq!(put.body, r#"{"name":"Old ghosts"}"#);
+    assert_eq!(service.line(), format!("DELETE {path}"));
+}
+
+#[test]
+fn a_session_name_is_what_the_service_takes() {
+    for blank in ["", " \n\t "] {
+        assert!(SessionName::new(blank).is_err(), "{blank:?}");
+    }
+    let most = "é".repeat(200);
+    assert_eq!(SessionName::new(&most).unwrap().as_str(), most);
+    let error = SessionName::new(&(most + "x")).unwrap_err();
+    let told = "A name can have 200 characters at the most, and this has 201.";
+    assert_eq!(error.to_string(), told);
+}
+
+/// An older service answers as `net/http` does for a path that it hasn't got, or has by other methods alone. That says nothing of
+/// the session, so that nobody takes one for deleted.
+#[test]
+fn an_older_service_is_told_from_a_session_that_is_gone() {
+    let service = Service::answering([
+        problem(404, "", ""),
+        problem(405, "", ""),
+        problem(405, "", ""),
+    ]);
+    let sessions = Sessions::new(service.client());
+    service.wait(async {
+        let all = sessions.all(&PageRequest::default()).await;
+        assert_eq!(all.unwrap_err(), Error::Lacks(Lack::Conversations));
+        let name = SessionName::new("a").unwrap();
+        let renamed = sessions.rename(share(), id(), &name, &once()).await;
+        assert_eq!(renamed.unwrap_err(), Error::Lacks(Lack::RenameSession));
+        let error = sessions.delete(share(), id(), &once()).await.unwrap_err();
+        assert_eq!(error, Error::Lacks(Lack::DeleteSession));
+        assert!(!error.is_gone() && !error.is_transient());
+        assert!(!Operation::DeleteSession.was_done(&error));
+    });
+}
+
+#[test]
+fn a_read_only_client_renames_and_deletes_no_session() {
+    let service = Service::answering([(204, "")]);
+    let sessions = Sessions::new(service.client_with(Access::ReadOnly, Options::default()));
+    let read_only = Error::Service(ServiceError::ReadOnly);
+    let name = SessionName::new("a").unwrap();
+    let renamed = service.wait(sessions.rename(share(), id(), &name, &once()));
+    assert_eq!(renamed.unwrap_err(), read_only);
+    let deleted = service.wait(sessions.delete(share(), id(), &once()));
+    assert_eq!(deleted.unwrap_err(), read_only);
+    assert!(service.is_done());
 }

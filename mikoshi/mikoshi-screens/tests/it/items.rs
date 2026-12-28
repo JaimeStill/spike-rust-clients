@@ -116,27 +116,27 @@ fn each_item_says_its_size_its_type_and_its_date_and_how_it_stands_where_it_is_n
     let (name, about) = said(2);
     assert_eq!(name, "completed.pdf");
     assert!(
-        about.starts_with("completed, 745.8\u{a0}kB, PDF document, Dec 19, 2026, "),
+        about.starts_with("completed, 745.8\u{a0}kB, PDF document, Dec 19, 2026"),
         "{about}"
     );
     let (_, about) = said(6);
-    let below = "PDF document \u{b7} in psyops/tapes";
+    let below = "PDF document, in psyops/tapes";
     assert!(
         about.starts_with(&format!("cancelled, 745.8\u{a0}kB, {below}, Dec 19")),
         "{about}"
     );
-    let one = "745.8\u{a0}kB \u{b7} PDF document \u{b7} Dec 19, 2026, ";
+    let one = "745.8\u{a0}kB \u{b7} PDF document \u{b7} Dec\u{a0}19,\u{a0}2026";
     for words in [
         "completed.pdf",
         one,
-        &format!("745.8\u{a0}kB \u{b7} {below} \u{b7} "),
+        "745.8\u{a0}kB \u{b7} PDF document \u{b7} in psyops/tapes \u{b7} ",
     ] {
         let mut marks = window.app().marks().iter();
         let is_it = |mark: &Mark| matches!(mark, Mark::Text(it) if it.text.starts_with(words));
         assert!(marks.any(is_it), "{words}");
     }
     // Nearly every item is, so that it is tells a person nothing: a tool alone is told.
-    assert_eq!(painted(&window, "completed"), None);
+    assert_eq!(painted(&window, "Completed"), None);
     let theme = window.app().app.theme().clone();
     let color = |words: &str| {
         let mut marks = window.app().marks().iter();
@@ -146,13 +146,17 @@ fn each_item_says_its_size_its_type_and_its_date_and_how_it_stands_where_it_is_n
         })
     };
     for (stands, tone) in [
-        ("running", theme.accent.ink),
-        ("incomplete", theme.warning.ink),
-        ("failed", theme.danger.ink),
-        ("pending", theme.muted),
-        ("cancelled", theme.muted),
+        ("Running", theme.accent.ink),
+        ("Incomplete", theme.warning.ink),
+        ("Failed", theme.danger.ink),
+        ("Pending", theme.muted),
+        ("Cancelled", theme.muted),
     ] {
         assert_eq!(color(stands), Some(tone), "{stands}");
+    }
+    // Items are of many kinds, and each has the icon of its own.
+    for number in 1..=6 {
+        assert_eq!(support::icons_in(&window, &row(number)), 1, "{number}");
     }
     let unread = "Can't read an entry: no size.";
     assert_eq!(

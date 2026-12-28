@@ -8,7 +8,8 @@ use mikoshi_state::focus::{BINDINGS, Binding, Bound, InHeader};
 use native_components::glyph::octicons;
 use native_components::layout::Breadth;
 use native_components::{
-    Kind, Theme, field_height, glyph_button, glyph_button_size, small_button, small_button_width,
+    Kind, Theme, field_height, glyph_button, glyph_button_size, name_hint, ring, small_button,
+    small_button_width,
 };
 use native_surface::{Point, Rect, Segment};
 use native_view::Ui;
@@ -19,7 +20,7 @@ fn icon(control: InHeader) -> Option<&'static [Segment]> {
         InHeader::Contexts => octicons::SIDEBAR,
         InHeader::Back => octicons::ARROW_LEFT,
         InHeader::Forward => octicons::ARROW_RIGHT,
-        InHeader::Search => return None,
+        InHeader::Search | InHeader::Home => return None,
         InHeader::Upload => octicons::UPLOAD,
         InHeader::Notices => octicons::BELL,
         InHeader::Signals => octicons::PULSE,
@@ -28,8 +29,8 @@ fn icon(control: InHeader) -> Option<&'static [Segment]> {
     })
 }
 
-/// One of the header's buttons: its glyph, its key where that is a character, which stands beside it, and how large
-/// it is. A key of several names is in the hint.
+/// One of the header's buttons: its glyph, the [key](Binding::mark) that stands beside it, if one does, and how large it is.
+/// Other keys are in the hint.
 struct Button {
     control: InHeader,
     icon: &'static [Segment],
@@ -80,7 +81,7 @@ impl<F: Feed> Screen<F> {
                 continue;
             };
             if let Some(icon) = icon(control) {
-                let key = binding.character.map(|_| binding.key());
+                let key = binding.mark();
                 let size = glyph_button_size(ui, &theme, key.as_deref());
                 all.push(Button {
                     control,
@@ -90,8 +91,8 @@ impl<F: Feed> Screen<F> {
                 });
             }
         }
-        // What stands before the search in the page's one order stands before the title.
-        let before = |it: &Binding| it.does != Bound::Header(InHeader::Search);
+        // What stands before the app's name in the page's one order stands before it here.
+        let before = |it: &Binding| it.does != Bound::Header(InHeader::Home);
         let (ways, actions) = all.split_at(BINDINGS.iter().take_while(|it| before(it)).count());
         let wide = actions.iter().map(|it| it.size.0).sum::<f32>();
         let wide = wide + close * actions.len().saturating_sub(1) as f32;
@@ -162,8 +163,15 @@ impl<F: Feed> Screen<F> {
         if ui.control(&not_updating).is_some() {
             small_button(ui, &theme, Kind::Notice, &not_updating, name);
         } else {
+            let home = Id::Header(InHeader::Home);
             let at = Point::new(name.left, name.center().y - title.height / 2.0);
+            let place = Rect::sized(at, title.width.ceil(), title.height);
+            ui.place(&home, place);
             ui.backend.text(at, &title, None);
+            name_hint(ui, &theme, &home, place);
+            if ui.is_marked(&home) {
+                ring(ui, &theme, place);
+            }
         }
         self.put(ui, &search_id, search_place);
         ui.backend.fill(line, 0.0, theme.rule);

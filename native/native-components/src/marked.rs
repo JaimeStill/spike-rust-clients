@@ -9,6 +9,8 @@ use unicode_segmentation::GraphemeCursor;
 pub struct Marked {
     text: String,
     marks: Vec<Range<usize>>,
+    /// The parts that are told from the quieter words around them by their color alone, which no mark lies over.
+    values: Vec<Range<usize>>,
 }
 
 impl Marked {
@@ -29,7 +31,36 @@ impl Marked {
             }
             is_apart
         });
-        Self { text, marks }
+        Self {
+            text,
+            marks,
+            values: Vec::new(),
+        }
+    }
+
+    /// Adds this to its end, as what the words before it are about: it isn't as quiet as they are.
+    #[must_use]
+    pub fn with_value(mut self, value: &str) -> Self {
+        let from = self.text.len();
+        self.text.push_str(value);
+        self.values.push(from..self.text.len());
+        self
+    }
+
+    /// These, one after another, with what `between` says before each but the first, by its index.
+    pub fn joined(parts: &[Self], between: impl Fn(usize) -> &'static str) -> Self {
+        let mut all = Self::default();
+        for (index, part) in parts.iter().enumerate() {
+            if index > 0 {
+                all.text.push_str(between(index));
+            }
+            let from = all.text.len();
+            let moved = |it: &Range<usize>| it.start + from..it.end + from;
+            all.marks.extend(part.marks.iter().map(moved));
+            all.values.extend(part.values.iter().map(moved));
+            all.text.push_str(&part.text);
+        }
+        all
     }
 
     /// The text.
@@ -37,11 +68,18 @@ impl Marked {
         &self.text
     }
 
-    /// The text to lay out, what is marked in the color `ink`, since a quiet one is too faint on what lies behind it.
+    /// The text to lay out, what is marked in the color `ink`, since a quiet one is too faint on what lies behind it, and so is a
+    /// [value](Self::with_value).
     pub fn job(&self, style: &Style, ink: Color) -> Job {
         let mut job = Job::new("", style.clone());
         let mut from = 0;
-        for mark in &self.marks {
+        let mut parts: Vec<_> = self.marks.iter().chain(&self.values).collect();
+        parts.sort_by_key(|it| it.start);
+        for mark in parts {
+            if mark.start < from {
+                // It is within the one before.
+                continue;
+            }
             let before = self.text.get(from..mark.start).unwrap_or_default();
             job.push(before, style.clone());
             let color = Style {

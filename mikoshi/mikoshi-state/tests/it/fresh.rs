@@ -408,10 +408,32 @@ fn an_event_reads_again_what_it_concerns_and_nothing_else() {
         context: context(PSYOPS),
         session: waiting(),
     };
+    let put = |session| Happening::SessionPut {
+        context: context(PSYOPS),
+        session,
+    };
+    let gone = Happening::SessionDeleted {
+        context: context(PSYOPS),
+        session: quiet(),
+    };
+    let chats = format!("{list}/chat");
+    let own = session.clone();
+    let is_quiet = move |it: &Request| *it == own;
+    let is_chats = |it: &Request| matches!(it, Request::Sessions(..));
     let is_children = |of: ContextId| move |request: &Request| matches!(request, Request::Children(TreeId::Side, id, _) if *id == of);
     let cases: Vec<(&str, Happening, Vec<IsIt>)> = vec![
         (&chat, turned(), vec![Box::new(move |it| *it == session)]),
         (&chat, other, vec![]),
+        (&chat, put(quiet()), vec![Box::new(is_quiet.clone())]),
+        (&chat, put(waiting()), vec![]),
+        (&chat, gone, vec![Box::new(is_quiet.clone())]),
+        (
+            &chat,
+            Happening::Asks(quiet()),
+            vec![Box::new(is_quiet.clone())],
+        ),
+        (&chat, Happening::Asks(waiting()), vec![]),
+        (&chats, put(waiting()), vec![Box::new(is_chats)]),
         (&chat, Happening::Rules(ROOT), vec![]),
         (&chat, Happening::ItemMade(item(1)), vec![]),
         (
@@ -464,6 +486,20 @@ fn an_event_reads_again_what_it_concerns_and_nothing_else() {
     assert_eq!(requests(&state), []);
     hear(&mut state, happened(Happening::ItemDeleted(item(PLAIN))));
     assert_eq!(requests(&state), [Request::Item(item(PLAIN))]);
+}
+
+/// All that the service holds is another by then, and no other event tells of each thing.
+#[test]
+fn a_reset_of_the_service_reads_everything_that_shows() {
+    let world = World::new();
+    let [mut reset, mut missed] = [0; 2].map(|_| world.open(&chat_path(quiet())));
+    hear(&mut reset, happened(Happening::Reset));
+    hear(&mut missed, damaged());
+    let (reset, missed) = (requests(&reset), requests(&missed));
+    assert!(!reset.is_empty());
+    // In whatever order the tree has its branches.
+    assert_eq!(reset.len(), missed.len(), "{reset:?}");
+    assert!(missed.iter().all(|it| reset.contains(it)), "{reset:?}");
 }
 
 #[test]

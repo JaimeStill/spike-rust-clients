@@ -63,6 +63,20 @@ pub enum Happening {
     ItemDeleted(ItemId),
     /// The ingest of a content came further, ended, or was started again.
     Ingest(Sha256),
+    /// A session was made, or was renamed by a person. The name that its first message gives it no event tells.
+    SessionPut {
+        /// The context it is in.
+        context: ContextId,
+        /// The session.
+        session: SessionId,
+    },
+    /// A session was deleted. One that goes with its context no event tells.
+    SessionDeleted {
+        /// The context it was in.
+        context: ContextId,
+        /// The session.
+        session: SessionId,
+    },
     /// A session has another turn.
     Turn {
         /// The context it is in.
@@ -70,6 +84,8 @@ pub enum Happening {
         /// The session.
         session: SessionId,
     },
+    /// A session waits for a person's decision, or did when this was told.
+    Asks(SessionId),
     /// Someone decided on the calls a session waited with.
     Decided {
         /// The session.
@@ -80,6 +96,8 @@ pub enum Happening {
     },
     /// A rule was added to a context, or removed from it.
     Rules(ContextId),
+    /// All that the service held was put back to its beginning.
+    Reset,
     /// Something this client has no name for.
     Unknown(UnknownWord),
 }
@@ -97,7 +115,7 @@ pub enum Put {
 
 /// The types of the events this client has names for. Asking for these alone leaves out the jobs' own, which
 /// are far more.
-pub const KNOWN_TYPES: [&str; 16] = [
+pub const KNOWN_TYPES: [&str; 21] = [
     "mikoshi.context.created",
     "mikoshi.context.renamed",
     "mikoshi.context.moved",
@@ -110,10 +128,15 @@ pub const KNOWN_TYPES: [&str; 16] = [
     "mikoshi.content.ingested",
     "mikoshi.content.ingest.ended",
     "mikoshi.content.ingest.retried",
+    "mikoshi.chat.session.created",
+    "mikoshi.chat.session.renamed",
+    "mikoshi.chat.session.deleted",
     "mikoshi.chat.turn.committed",
+    "mikoshi.chat.interaction.required",
     "mikoshi.chat.interaction.decided",
     "mikoshi.chat.rule.added",
     "mikoshi.chat.rule.removed",
+    "mikoshi.database.reset",
 ];
 
 /// An event as the service writes one, around what its type makes of it.
@@ -215,6 +238,11 @@ fn happening(kind: String, subject: &str, data: &str) -> serde_json::Result<Happ
         rule_id: Option<RuleId>,
     }
     #[derive(Deserialize)]
+    struct Session {
+        id: SessionId,
+        context_id: ContextId,
+    }
+    #[derive(Deserialize)]
     struct OnContext {
         context_id: ContextId,
     }
@@ -253,6 +281,22 @@ fn happening(kind: String, subject: &str, data: &str) -> serde_json::Result<Happ
             context: serde_json::from_value(subject.into())?,
             session: of::<InSession>(data)?.session_id,
         },
+        "mikoshi.chat.session.created" | "mikoshi.chat.session.renamed" => {
+            let Session { id, context_id } = of(data)?;
+            Happening::SessionPut {
+                context: context_id,
+                session: id,
+            }
+        }
+        "mikoshi.chat.session.deleted" => {
+            let Session { id, context_id } = of(data)?;
+            Happening::SessionDeleted {
+                context: context_id,
+                session: id,
+            }
+        }
+        "mikoshi.chat.interaction.required" => Happening::Asks(of::<InSession>(data)?.session_id),
+        "mikoshi.database.reset" => Happening::Reset,
         "mikoshi.chat.interaction.decided" => {
             let Decisions { session_id, calls } = of(data)?;
             Happening::Decided {

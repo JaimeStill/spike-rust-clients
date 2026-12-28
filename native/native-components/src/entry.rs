@@ -1,6 +1,6 @@
 //! A list of things, each a [row](crate::Row) that opens it.
 
-use crate::{Row, RowLaid, Theme, Tone, look, row_inset};
+use crate::{Row, RowLaid, Theme, Tone, look};
 use native_interface::Many;
 use native_surface::{Backend, Rect};
 use native_view::{List, Look, Page, Painter, Ui, width_inside};
@@ -66,8 +66,7 @@ impl<I: Clone + PartialEq + Hash> EntryList<I> {
 struct Drawer<'a, E, C> {
     entries: &'a E,
     theme: &'a Theme,
-    /// How wide a row is, beside the scroll bar, and with it.
-    width: f32,
+    /// How wide the list is, with its scroll bar.
     whole: f32,
     /// How far its words keep off the list's edges.
     inset: f32,
@@ -80,16 +79,14 @@ impl<'a, E, C> Drawer<'a, E, C> {
     where
         E: Entries<I, C>,
     {
-        let width = width_inside(whole);
         let drawer = Self {
             entries,
             theme,
-            width,
             whole,
             inset,
             command: PhantomData,
         };
-        (drawer, look(theme, width))
+        (drawer, look(theme, width_inside(whole)))
     }
 }
 
@@ -99,8 +96,7 @@ impl<I: Clone + PartialEq + Hash, C, E: Entries<I, C>> Painter<I> for Drawer<'_,
     fn lay(&self, backend: &mut dyn Backend, index: usize) -> (Rc<RowLaid>, f32) {
         let row = self.entries.entry(index);
         let row = row.unwrap_or_else(|why| Row::of(Tone::Note, why));
-        let inset = row_inset(self.theme, (self.whole, self.inset));
-        let laid = row.lay(backend, self.theme, self.width, inset);
+        let laid = row.lay_in(backend, self.theme, (self.whole, self.inset));
         let height = laid.height;
         (Rc::new(laid), height)
     }

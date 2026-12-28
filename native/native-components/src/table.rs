@@ -11,10 +11,17 @@ use std::rc::Rc;
 pub enum Cell {
     /// Words to read.
     Words(String),
-    /// One key.
-    Key(String),
-    /// One key that does nothing now, and the word that says so.
-    KeyOff(String, String),
+    /// The keys that do one thing, side by side where there is room, or else below each other.
+    Keys(Vec<Cap>),
+}
+
+/// One key in a cell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cap {
+    /// What it is called. One that is held with others, as `Alt+Home`, is parted after a plus where it has no room.
+    pub name: String,
+    /// The word that says that it does nothing now, where it does nothing.
+    pub off: Option<String>,
 }
 
 /// A table to show. It says nothing to an accessibility tool: the page declares its rows, or that it is a picture.
@@ -84,16 +91,106 @@ fn aside(theme: &Theme) -> Style {
     }
 }
 
-/// Shows a key with the middle of its left edge at a place.
-fn key<I: Clone + PartialEq + Hash>(
+/// A part of a key's cell: a key, or a part of its name, or the word beside it.
+struct Piece {
+    text: String,
+    is_word: bool,
+    width: f32,
+}
+
+/// The parts of a key's name, each after a plus.
+fn parts(name: &str) -> Vec<&str> {
+    // A plus that is the key itself has nothing after it.
+    name.split_inclusive('+').collect()
+}
+
+fn piece<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
-    name: &str,
+    text: &str,
+    is_word: bool,
+) -> Piece {
+    let width = match is_word {
+        true => ui.words(text, aside(theme)).width,
+        false => kbd_size(ui, theme, text).0,
+    };
+    Piece {
+        text: text.to_owned(),
+        is_word,
+        width,
+    }
+}
+
+/// The lines that keys take in a cell this wide.
+fn lines<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    caps: &[Cap],
+    width: f32,
+) -> Vec<Vec<Piece>> {
+    let gap = theme.space.xs3;
+    // A little over, as with words.
+    let width = width + 0.5;
+    let mut lines: Vec<Vec<Piece>> = Vec::new();
+    let mut taken = 0.0;
+    for cap in caps {
+        let whole = piece(ui, theme, &cap.name, false);
+        let mut pieces = match whole.width <= width {
+            true => vec![whole],
+            false => {
+                let parts = parts(&cap.name).into_iter();
+                parts.map(|it| piece(ui, theme, it, false)).collect()
+            }
+        };
+        pieces.extend(cap.off.iter().map(|it| piece(ui, theme, it, true)));
+        for piece in pieces {
+            match lines.last_mut() {
+                Some(line) if taken + gap + piece.width <= width => {
+                    taken += gap + piece.width;
+                    line.push(piece);
+                }
+                _ => {
+                    taken = piece.width;
+                    lines.push(vec![piece]);
+                }
+            }
+        }
+    }
+    lines
+}
+
+/// How wide keys are where there is room for no two of their parts beside each other, and all on one line.
+fn keys_want<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    caps: &[Cap],
+) -> (f32, f32) {
+    let widest = |lines: Vec<Vec<Piece>>| {
+        let widths = lines.iter().map(|line| {
+            let pieces = line.iter().map(|it| it.width).sum::<f32>();
+            pieces + theme.space.xs3 * line.len().saturating_sub(1) as f32
+        });
+        widths.fold(0.0, f32::max)
+    };
+    let narrow = widest(lines(ui, theme, caps, 0.0));
+    (narrow, widest(lines(ui, theme, caps, f32::INFINITY)))
+}
+
+/// Shows a piece with the middle of its left edge at a place.
+fn show_piece<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    piece: &Piece,
     at: Point,
-) -> Rect {
-    let high = kbd_size(ui, theme, name).1;
-    let at = Point::new(at.x, (at.y - high / 2.0).round());
-    kbd(ui, theme, name, at, theme.ink)
+) {
+    let top = |high: f32| Point::new(at.x, (at.y - high / 2.0).round());
+    if piece.is_word {
+        let word = ui.words(&piece.text, aside(theme));
+        ui.backend.text(top(word.height), &word, None);
+    } else {
+        let high = kbd_size(ui, theme, &piece.text).1;
+        kbd(ui, theme, &piece.text, top(high), theme.ink);
+    }
 }
 
 fn words<I: Clone + PartialEq + Hash>(
@@ -132,15 +229,7 @@ impl Table {
             let style = style(theme, is_head);
             for (want, cell) in wants.iter_mut().zip(row) {
                 let (narrow, whole) = match cell {
-                    Cell::Key(name) => {
-                        let wide = kbd_size(ui, theme, &name).0;
-                        (wide, wide)
-                    }
-                    Cell::KeyOff(name, word) => {
-                        let word = ui.words(&word, aside(theme)).width;
-                        let wide = kbd_size(ui, theme, &name).0 + theme.space.xs3 + word;
-                        (wide, wide)
-                    }
+                    Cell::Keys(caps) => keys_want(ui, theme, &caps),
                     Cell::Words(text) => {
                         let each = text.split_whitespace();
                         let each = each.map(|it| ui.words(it, style.clone()).width);
@@ -180,10 +269,11 @@ impl Table {
             let line = style(theme, is_head).line;
             let mut high = line;
             for (width, cell) in columns.iter().zip(row) {
-                if let Cell::Words(text) = cell {
-                    let inner = (width - around).max(1.0);
-                    high = high.max(words(ui, &text, style(theme, is_head), inner).height);
-                }
+                let inner = (width - around).max(1.0);
+                high = high.max(match cell {
+                    Cell::Words(text) => words(ui, &text, style(theme, is_head), inner).height,
+                    Cell::Keys(caps) => line * lines(ui, theme, &caps, inner).len() as f32,
+                });
             }
             rows.push((high + 2.0 * theme.space.xs3 + theme.width.thin).round());
         }
@@ -214,17 +304,18 @@ impl Table {
                 let inside = left + laid.pad + thin;
                 let middle = place.center().y;
                 match cell {
-                    Cell::Key(name) => {
-                        key(ui, theme, &name, Point::new(inside, middle));
-                    }
-                    Cell::KeyOff(name, word) => {
-                        let right = key(ui, theme, &name, Point::new(inside, middle)).right;
-                        let word = ui.words(&word, aside(theme));
-                        let at = Point::new(
-                            right + theme.space.xs3,
-                            (middle - word.height / 2.0).round(),
-                        );
-                        ui.backend.text(at, &word, None);
+                    Cell::Keys(caps) => {
+                        let lines = lines(ui, theme, &caps, (width - around).max(1.0));
+                        let line = style(theme, is_head).line;
+                        let mut middle = middle - line * lines.len().saturating_sub(1) as f32 / 2.0;
+                        for pieces in lines {
+                            let mut left = inside;
+                            for piece in pieces {
+                                show_piece(ui, theme, &piece, Point::new(left, middle));
+                                left += piece.width + theme.space.xs3;
+                            }
+                            middle += line;
+                        }
                     }
                     Cell::Words(text) => {
                         let inner = (width - around).max(1.0);

@@ -1,12 +1,14 @@
 //! What a search found as it shows: by which filters it was asked, how many matches there are and for what, and each with
 //! its words marked, in the web client's order. The head stays while the matches scroll.
 
+use super::icons::icon_of;
 use super::names::offered;
 use super::page::refusal;
 use super::places::Shows;
 use super::session::Placed;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
+use mikoshi_domain::content::kind::media_type_of;
 use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::filter::{Arity, Condition, Value};
 use mikoshi_domain::id::ItemId;
@@ -199,7 +201,12 @@ impl Entries<Id, Command> for Rows<'_> {
             // One whose name could not be read shows its id.
             name: name.unwrap_or_else(|| own.item.to_string().into()),
             mark: (!is_usual).then(|| (own.source.place().to_owned(), Asks::Nothing)),
-            more: Some(self.results.marked(&own.snippet)),
+            more: vec![self.results.marked(&own.snippet)],
+            // A match says nothing of the item's kind but by its name.
+            icon: Some(icon_of(
+                None,
+                media_type_of(own.name.as_deref().unwrap_or_default()),
+            )),
             ..Row::default()
         })
     }

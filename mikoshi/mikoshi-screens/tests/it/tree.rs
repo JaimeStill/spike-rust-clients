@@ -918,7 +918,10 @@ fn a_query_context_says_so_doesn_t_open_and_offers_no_context_under_it() {
     let why = window.app().page().find(&create).and_then(|it| it.refused);
     let why = why.unwrap_or_else(|| panic!("New context is offered"));
     assert_eq!(why, "A query context holds no other contexts.");
-    assert!(support::says(&window, "query"), "its kind doesn't show");
+    assert!(support::says(&window, "Query"), "its kind doesn't show");
+    // Every row is a context, so none has an icon, and this one has no arrow either.
+    let row = Id::Pane(InPane::Row(RowKey::Context(id(TOUR))));
+    assert_eq!(support::icons_in(&window, &row), 0);
     // Its hint says why, as that of anything else that can't be used now.
     let place = support::whole(&window, &create);
     window.point(place.center());

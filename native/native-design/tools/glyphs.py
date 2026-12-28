@@ -41,7 +41,18 @@ ICONS = [
     ("SOUND", "unmute", "There is sound, and it can be turned off."),
     ("MUTED", "mute", "There is none, and it can be turned on."),
     ("DOWNLOAD", "download", "Saves to this computer."),
+    ("DOCUMENT", "file", "A document, or a text to read: the page of a file, with two lines of ours on it."),
+    ("TABLE", "table", "A table."),
+    ("IMAGE", "image", "A picture."),
+    ("ANALYSIS", "sparkle", "What the chat made."),
+    ("DATA", "file-code", "What programs read."),
+    ("ARCHIVE", "file-zip", "Files in one."),
+    ("MAIL", "mail", "A message."),
 ]
+# What we add to an icon of the set, which has no page with words on it: two lines within the page of FILE, as thick and as round
+# at their ends as its edge.
+WORDS = [f"M5.25 {y}h5.5a.75.75 0 0 1 0 1.5h-5.5a.75.75 0 0 1 0-1.5Z" for y in (7.5, 10.75)]
+ADDED = {"DOCUMENT": WORDS}
 COUNT = {"m": 2, "l": 2, "h": 1, "v": 1, "c": 6, "s": 4, "q": 4, "t": 2, "a": 7, "z": 0}
 
 
@@ -143,7 +154,7 @@ def main(dist):
     for name, icon, about in ICONS:
         source = open(f"{dist}/octicon/{icon}-16.js", encoding="utf-8").read()
         print(f"/// {about}\n#[rustfmt::skip]\npub const {name}: &[Segment] = &[")
-        for d in re.findall(r' d=\\"([^"\\]*)\\"', source):
+        for d in re.findall(r' d=\\"([^"\\]*)\\"', source) + ADDED.get(name, []):
             for kind, points in segments(d):
                 said = ", ".join(f"p({px:.4f}, {py:.4f})" for px, py in points)
                 print(f"    {kind}({said})," if points else f"    {kind},")

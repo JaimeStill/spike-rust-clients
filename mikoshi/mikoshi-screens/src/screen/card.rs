@@ -5,6 +5,7 @@
 //! last, beneath the button that opens them, so that it moves nothing over it.
 
 use super::copying::OPEN;
+use super::icons::icon_of;
 use super::item::Far;
 use super::page::Leave;
 use super::recording::is_playing;
@@ -106,13 +107,8 @@ impl Card {
             | Preview::Playable(..)
             | Preview::Recording(_) => return None,
         };
-        let icon = match preview {
-            Preview::NotYet(Kind::Video) => octicons::VIDEO,
-            _ if kind == Kind::Audio => octicons::SOUND,
-            _ => octicons::FILE,
-        };
         Some(Self {
-            icon,
+            icon: icon_of(None, media_type),
             heading,
             more,
         })

@@ -48,11 +48,18 @@ pub struct Bridge {
     /// Whether Meta was held after each change of the modifiers that the window told of since the last frame. egui tells
     /// of the same changes, in order, and not of Meta.
     metas: Vec<bool>,
-    is_composing: bool,
+    /// The field in which an input method composes. It isn't always told that it's over: a field that goes, and a window that
+    /// loses the keyboard, end it too.
+    composing: Option<NodeId>,
+    /// The field in which that ended in mid-word: with nothing said of it, or with the word gone and none in its place. The
+    /// person may think that the input method still waits for their Enter, so the next one there sends nothing. It is over once
+    /// they do anything else in the field or go to another, and once the field isn't shown.
+    cut_off: Option<NodeId>,
     is_touched: bool,
     /// The fields of the last frame: each one's node, id, and what is told of it.
     fields: Vec<(NodeId, Id, Told)>,
-    is_typing: bool,
+    /// The one of them that has the focus.
+    typing: Option<NodeId>,
     nodes: Vec<(NodeId, Node)>,
     focus: Option<NodeId>,
     root: Option<(Node, f32)>,
@@ -78,7 +85,7 @@ impl Bridge {
     /// Returns what happened since the last frame, and how far the wheel turned, down and to the side.
     pub fn start_frame(&mut self, ctx: &Context) -> (Vec<Event>, [Wheel; 2]) {
         self.fields.clear();
-        self.is_typing = false;
+        self.typing = None;
         self.broken.start_frame();
         self.pictures.start_frame();
         self.films.start_frame();
@@ -130,8 +137,10 @@ impl Bridge {
 
     /// Notes that a field shows, and whether it has the focus.
     pub fn shows(&mut self, field: (NodeId, Id, Told), is_focused: bool) {
+        if is_focused {
+            self.typing = Some(field.0);
+        }
         self.fields.push(field);
-        self.is_typing |= is_focused;
     }
 
     /// Keeps an accessibility tree update for the end of the frame, where egui's own nodes join it.
@@ -466,7 +475,15 @@ impl Plugin for Bridge {
         let mut events = events.into_iter();
         let is_mac = ctx.os().is_mac();
         let mut is_typed = false;
-        let mut is_composed = self.is_composing;
+        // Only a field composes. winit says that the input method was turned off, and egui doesn't hand that on.
+        let typing = self.typing;
+        if self.composing.is_some() && self.composing != typing {
+            self.cut_off = self.composing.take();
+        }
+        let is_shown = |field: &NodeId| self.fields.iter().any(|it| it.0 == *field);
+        let is_there = |field: &NodeId| typing.is_none_or(|it| it == *field) && is_shown(field);
+        self.cut_off = self.cut_off.filter(is_there);
+        let mut is_composed = self.composing.is_some();
         let mut at = ctx.input(|input| input.pointer.latest_pos());
         while let Some((mut event, has_meta)) = events.next() {
             if is_typed && matches!(event, egui::Event::PointerButton { pressed: true, .. }) {
@@ -475,18 +492,48 @@ impl Plugin for Bridge {
                 ctx.request_repaint();
                 break;
             }
+            let mut is_for_cut_off = false;
             match &event {
                 egui::Event::PointerMoved(to) => at = Some(*to),
-                egui::Event::Text(_) | egui::Event::Paste(_) => is_typed = self.is_typing,
-                egui::Event::Ime(ImeEvent::Preedit { text, .. }) => {
-                    self.is_composing = !text.is_empty();
-                    is_composed |= self.is_composing;
+                egui::Event::Text(_) | egui::Event::Paste(_) => {
+                    is_typed = typing.is_some();
+                    self.cut_off = self.cut_off.filter(|_| !is_typed);
+                }
+                egui::Event::Ime(ImeEvent::Preedit { text, .. }) if text.is_empty() => {
+                    // Where a word was confirmed, that is said right after. A desktop may clear it before it says that the window
+                    // lost the keyboard. One that is empty already says nothing: it comes also as a field has the focus again.
+                    self.cut_off = self.composing.take().or(self.cut_off);
+                }
+                egui::Event::Ime(ImeEvent::Preedit { .. }) => {
+                    self.composing = typing;
+                    is_composed |= typing.is_some();
+                    self.cut_off = self.cut_off.filter(|_| typing.is_none());
                 }
                 egui::Event::Ime(ImeEvent::Commit(_)) => {
-                    (self.is_composing, is_composed) = (false, true);
+                    is_composed = true;
+                    (self.composing, self.cut_off) = (None, None);
+                }
+                egui::Event::WindowFocused(false) => {
+                    is_composed = false;
+                    self.cut_off = self.composing.take().or(self.cut_off);
+                }
+                egui::Event::Key {
+                    key: Pressed::Enter,
+                    pressed: true,
+                    ..
+                } if typing.is_some() => is_for_cut_off = self.cut_off.take().is_some(),
+                // It leaves the field, and does nothing in it.
+                egui::Event::Key {
+                    key: Pressed::Tab, ..
+                } => {}
+                egui::Event::Key { pressed: true, .. } | egui::Event::Copy | egui::Event::Cut
+                    if typing.is_some() && !is_composed =>
+                {
+                    self.cut_off = None;
                 }
                 _ => {}
             }
+            let is_composed = is_composed || is_for_cut_off;
             let were_two = self.fingers.are_two();
             let mut is_lost = matches!(event, egui::Event::WindowFocused(false));
             if self.take(&mut event, (has_meta, is_composed, is_mac)) {

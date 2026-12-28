@@ -4,16 +4,17 @@
 //! What is said and what is used stand in one list of [lines](Line), which the page is declared from and the body laid out
 //! from, so that a tool hears them in the order an eye finds them.
 
-use super::dialog::{Beside, Inside, Part, beside};
+use super::dialog::{Beside, Inside, Part};
 use super::page::Leave;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::id::RuleId;
+use mikoshi_domain::rules::Effect;
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::rules::{RuleRow, RuleWords, Ruled, by_default};
-use native_components::{Asks, Row, Tone, glyph_button_size};
+use native_components::{Asks, Marked, Row, Tone, glyph_button_size};
 use native_interface::Control;
 use native_interface::aria::Role;
 use native_surface::{Job, Point, Rect};
@@ -363,20 +364,30 @@ impl<F: Feed> Screen<F> {
         let size = ui
             .control(&button)
             .map(|_| glyph_button_size(ui, theme, None));
+        // What it has a call do sets one rule apart from another, and a denial is to be found at a glance.
+        let mark = |is_gone| match (is_gone, words.effect == Effect::Deny.as_str()) {
+            (true, _) => (format!("{}, {REMOVED}", words.effect), Asks::Nothing),
+            (false, true) => (words.effect.clone(), Asks::Action),
+            (false, false) => (words.effect.clone(), Asks::Nothing),
+        };
         let row = |is_gone| Row {
             tone: if is_gone { Tone::Note } else { Tone::Thing },
-            mark: is_gone.then(|| (REMOVED.to_owned(), Asks::Nothing)),
+            mark: Some(mark(is_gone)),
             more: words
                 .only
                 .as_ref()
-                .map(|(argument, values)| format!("when {argument} is {values}").into()),
-            ..Row::new(format!("{} {}", words.effect, words.tool))
+                .map(|(argument, values)| {
+                    Marked::from(format!("when {argument} is ")).with_value(values)
+                })
+                .into_iter()
+                .collect(),
+            ..Row::new(words.tool.as_str())
         };
         let buttons: Vec<_> = size.map(|size| (button, size)).into_iter().collect();
-        let across = beside(theme, width, &buttons);
+        let sizes: Vec<_> = size.into_iter().collect();
         let mut high = |is_gone| {
             row(is_gone)
-                .lay(ui.backend, theme, across, (0.0, 0.0))
+                .lay_with(ui.backend, theme, width, &sizes)
                 .height
         };
         let more = if buttons.is_empty() {
@@ -385,8 +396,8 @@ impl<F: Feed> Screen<F> {
             (high(!is_gone) - high(is_gone)).max(0.0)
         };
         let id = Id::Region(Region::Rule(id));
-        inside.put_row(ui, theme, (id, &row(is_gone)), width, buttons);
-        inside.grow(inside.next(more));
+        inside.put_row(ui, theme, (id, &row(is_gone), None), width, buttons);
+        inside.end_row(theme, width, more);
     }
 
     /// What stands by the button that adds: what became of the last change, and under it what the button does or why it

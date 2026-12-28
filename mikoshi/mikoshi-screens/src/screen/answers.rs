@@ -129,16 +129,19 @@ impl<F: Feed> Screen<F> {
     pub(super) fn answers(&self, ui: &mut Ui<'_, Id>, width: f32) -> Inside {
         let theme = &self.theme;
         let mut inside = Inside::default();
+        let mut has_row = false;
         for line in self.lines_of_answers() {
             match line {
                 Line::Answer(seq) => {
+                    if std::mem::replace(&mut has_row, true) {
+                        inside.end_row(theme, width, theme.space.xs);
+                    }
                     let row = Row {
-                        more: Some(self.answer_cut(ui, seq, width).into()),
+                        more: vec![self.answer_cut(ui, seq, width).into()],
                         ..Row::new(format!("Turn {seq}"))
                     };
-                    inside.grow(inside.next(theme.space.xs));
                     let id = Id::Region(Region::Answer(seq));
-                    inside.put_row(ui, theme, (id, &row), width, Vec::new());
+                    inside.put_row(ui, theme, (id, &row, None), width, Vec::new());
                 }
                 Line::Save(seq) => self.save_row(ui, &mut inside, seq, width),
                 Line::Trouble => {
@@ -153,6 +156,9 @@ impl<F: Feed> Screen<F> {
                     inside.add(place, Part::Said(words));
                 }
             }
+        }
+        if has_row {
+            inside.end_row(theme, width, theme.space.xs);
         }
         inside
     }

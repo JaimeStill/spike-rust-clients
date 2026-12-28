@@ -91,6 +91,18 @@ fn each_session_says_when_it_was_made_and_used_and_whether_it_is_saved() {
         assert!(index > 2 || place.top > above, "{words} is in its order");
         above = place.top;
     }
+    assert_eq!(support::icons_in(&window, &row(1)), 0);
+    // The line that ends each goes to the window's edge, under the scroll bar.
+    let rule = window.app().app.theme().rule;
+    for number in [1, 2] {
+        let bottom = support::whole(&window, &row(number)).bottom;
+        let mut marks = window.app().marks().iter();
+        let ends = marks.find_map(|mark| match mark {
+            Mark::Fill(rect, color) if *color == rule && rect.bottom == bottom => Some(rect.right),
+            _ => None,
+        });
+        assert_eq!(ends, Some(1280.0), "{number}");
+    }
     assert_eq!(support::declared(&window, Region::Standing), None);
 }
 
@@ -489,7 +501,7 @@ fn the_sessions_scroll_beneath_a_head_that_stays() {
         if width > 700.0 {
             // As far apart as a context's items, with a name and a line under it.
             let tops = [1, 2, 3].map(|it| support::whole(&window, &row(it)).top);
-            assert_eq!([tops[1] - tops[0], tops[2] - tops[1]], [53.0; 2]);
+            assert_eq!([tops[1] - tops[0], tops[2] - tops[1]], [63.0; 2]);
         }
         window.point(support::whole(&window, &first).center());
         window.wheel(Wheel {
@@ -590,7 +602,7 @@ fn a_person_types_on_after_what_came_back_and_where_they_were_in_what_they_had_t
 fn a_dialog_that_fits_does_not_scroll() {
     let mut window = list(two);
     for (command, size) in [
-        (Command::ShowHelp, 640..650_u16),
+        (Command::ShowHelp, 670..680_u16),
         (Command::Begin(Task::CreateContext), 400..430),
     ] {
         window.app_mut().app.ask(command.clone());

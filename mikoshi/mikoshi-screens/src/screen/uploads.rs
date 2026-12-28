@@ -2,7 +2,7 @@
 //! upload stands. And what comes from the system's dialog for files, on its way back to the state.
 
 use super::card::SAVES;
-use super::dialog::{Inside, Part, beside};
+use super::dialog::{Inside, Part};
 use super::page::Leave;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
@@ -13,8 +13,10 @@ use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::handed::{Handed, Listed, ListedFile, ListedId, NotTaken};
 use mikoshi_state::uploads::{Stage, Upload, UploadId};
 use mikoshi_state::view::Playback;
-use native_components::{Row, flow, glyph_button_size, label_size, progress_height};
-use native_surface::{Event, FileList, Files, Input, NoFiles, Point, Rect, Style, Wheel};
+use native_components::{
+    Asks, Marked, Row, flow, glyph_button_size, label_size, progress_height, width_beside,
+};
+use native_surface::{Event, FileList, Files, Input, NoFiles, Point, Rect, Wheel};
 use native_view::{Page, Ui};
 use std::path::PathBuf;
 
@@ -181,7 +183,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// How an upload stands, with where it goes where that is another context than the one chosen now.
-    fn standing_of(&self, upload: &Upload) -> String {
+    fn standing_of(&self, upload: &Upload) -> Vec<String> {
         let mut said = vec![upload.to_string()];
         if upload.is_over() {
             said.extend(upload.length().map(size_in_words));
@@ -189,14 +191,14 @@ impl<F: Feed> Screen<F> {
             said.push(format!("{} of {}", size_in_words(sent), size_in_words(all)));
         }
         said.extend(self.feed.state().goes_into(upload));
-        said.join(" \u{b7} ")
+        said
     }
 
     /// What a tool is told of an upload: its file, all of its name, and how it stands.
     pub(super) fn upload_said(&self, id: UploadId) -> String {
         let upload = self.feed.state().upload(id);
         upload.map_or(String::new(), |it| {
-            format!("{}: {}", it.said(), self.standing_of(it))
+            format!("{}: {}", it.said(), self.standing_of(it).join(" \u{b7} "))
         })
     }
 
@@ -476,7 +478,10 @@ impl<F: Feed> Screen<F> {
     /// of file it is. Where another is called the same, the folder it is in is beneath that.
     fn file_row(name: &str, folder: Option<&str>) -> Row {
         Row {
-            more: folder.map(|folder| format!("in {folder}").into()),
+            more: folder
+                .map(|folder| format!("in {folder}").into())
+                .into_iter()
+                .collect(),
             ..Row::new(name)
         }
     }
@@ -488,7 +493,8 @@ impl<F: Feed> Screen<F> {
         let id = Id::Region(Region::Waiting(file.id()));
         let size = glyph_button_size(ui, theme, None);
         let button = (Id::Dialog(InDialog::LeaveOut(file.id())), size);
-        inside.put_row(ui, theme, (id, &row), width, vec![button]);
+        inside.put_row(ui, theme, (id, &row, None), width, vec![button]);
+        inside.end_row(theme, width, 0.0);
     }
 
     /// An upload: its file's name, whole too, what can be done with it beside that or beneath, how far it is, and how it stands.
@@ -507,7 +513,8 @@ impl<F: Feed> Screen<F> {
                 buttons.push((button, label_size(ui, theme, said)));
             }
         }
-        let is_beside = beside(theme, width, &buttons) >= theme.em(NAME);
+        let sizes: Vec<_> = buttons.iter().map(|it| it.1).collect();
+        let is_beside = width_beside(theme, width, &sizes) >= theme.em(NAME);
         let under = if is_beside {
             Vec::new()
         } else {
@@ -516,29 +523,24 @@ impl<F: Feed> Screen<F> {
         let link = of(InDialog::Uploaded(id));
         let is_link = ui.control(&link).is_some();
         let own = if is_link { link } else { Id::Region(region) };
-        let row = Self::file_row(upload.name(), upload.folder());
-        inside.grow(inside.next(theme.space.xs2));
-        inside.put_row(ui, theme, (own, &row), width, buttons);
+        let mut row = Self::file_row(upload.name(), upload.folder());
+        row.mark = match upload.stage() {
+            Stage::Failed(_) | Stage::Homeless(_) => Some(("failed".to_owned(), Asks::Action)),
+            Stage::Paused => Some(("paused".to_owned(), Asks::Nothing)),
+            _ => None,
+        };
+        // The mark says that it's paused.
+        let skipped = usize::from(*upload.stage() == Stage::Paused);
+        let standing = self.standing_of(upload).into_iter().skip(skipped);
+        row.more.extend(standing.map(Marked::from));
+        let told = is_link.then_some(region);
+        inside.put_row(ui, theme, (own, &row, told), width, buttons);
         if let Some((sent, all)) = upload.sent().filter(|_| !upload.is_over()) {
             let at = Point::new(0.0, inside.next(0.0));
             let bar = Rect::sized(at, width, progress_height(theme));
             inside.add(bar, Part::Progress(sent, all));
+            inside.grow(inside.next(theme.space.xs));
         }
-        let words = self.lines(
-            ui,
-            &self.standing_of(upload),
-            self.standing_style(upload),
-            width,
-        );
-        let at = Point::new(0.0, inside.next(0.0));
-        let place = Rect::sized(at, words.width.ceil(), words.height);
-        let part = if is_link {
-            Part::Words(region, words)
-        } else {
-            // The row's line has the region, which a tool is told with this in it.
-            Part::Said(words)
-        };
-        inside.add(place, part);
         if !under.is_empty() {
             let start = inside.next(theme.space.xs3);
             let body = Rect::new(0.0, start, width, start);
@@ -546,15 +548,8 @@ impl<F: Feed> Screen<F> {
             for ((button, _), place) in under.into_iter().zip(places) {
                 inside.put(button, place);
             }
+            inside.grow(inside.next(theme.space.xs));
         }
-    }
-
-    fn standing_style(&self, upload: &Upload) -> Style {
-        let theme = &self.theme;
-        theme.small(match upload.stage() {
-            Stage::Failed(_) | Stage::Homeless(_) => theme.danger.ink,
-            Stage::Done { .. } => theme.success.ink,
-            _ => theme.muted,
-        })
+        inside.end_row(theme, width, 0.0);
     }
 }

@@ -51,6 +51,7 @@ impl State {
         if let Address::Session(context, session) = address {
             let chat = self.chat(session).filter(|chat| chat.context == context);
             chat.ok_or(Refusal::NotThere)?.read()?;
+            self.check_stays(context, session)?;
             self.check_agent(session, message.agent())?;
         } else if message.agent().is_some() {
             return Err(Refusal::NotThere);
@@ -262,7 +263,8 @@ impl State {
         self.notices.clear(&NoticeKey::Broke(session));
         self.note_waiting(session);
         // What was asked of the session before tells of how it was then, also where it comes after the end.
-        self.touch(&[]);
+        let all = self.topic_of_conversations();
+        self.touch(all.as_slice());
     }
 
     fn take_update(&mut self, index: usize, update: Update) {
@@ -355,6 +357,8 @@ impl State {
             chat.looks = LOOKS;
         }
         self.drop_chats();
-        self.touch(&[Topic::Chat(session)]);
+        let topics = [Topic::Chat(session)].into_iter();
+        let topics: Vec<_> = topics.chain(self.topic_of_conversations()).collect();
+        self.touch(&topics);
     }
 }
