@@ -686,55 +686,23 @@ fn no_message_and_delete_are_out_at_once() {
     walk_all(10..13);
 }
 
-/// Every step there is.
-fn all() -> Vec<Step> {
-    use Step::*;
-    use Theirs::*;
-    let mut all = vec![
-        Read,
-        Passes,
-        Begin,
-        Press,
-        Close,
-        Go,
-        Come,
-        Write,
-        Say,
-        Take,
-        End,
-        Cut,
-        Miss,
-        Answer,
-        Refuse,
-        Tells,
-        Lose { done: true },
-        Lose { done: false },
-    ];
-    let theirs = [Rename, Speak, Answers, Asks, Decides];
-    all.extend(
-        theirs
-            .into_iter()
-            .flat_map(|it| [Other(it, true), Other(it, false)]),
-    );
-    // A walk is of little use once what it is about is gone.
-    let mut all = all.repeat(10);
-    all.extend([Other(Delete, true), Other(Delete, false)]);
-    all
-}
-
 #[test]
 fn no_chat_is_deleted_unseen_and_no_word_lost_in_a_long_walk() {
     let world = RefCell::new(World::new());
-    walks(300, &beginnings(), all(), 320, |beginning, steps| {
+    let beginnings = beginnings();
+    walks(300, beginnings.len(), 80, |beginning, draws| {
         let mut world = world.borrow_mut();
         let mut life = Life::new(&mut world);
-        for step in beginning {
+        for step in &beginnings[beginning] {
             life.does(*step);
         }
-        for step in steps {
-            if life.steps().contains(step) {
-                life.does(*step);
+        for draw in draws {
+            let mut steps = life.steps();
+            // A walk is of little use once what it is about is gone.
+            if !draw.is_one_in(6, "gone") {
+                steps.retain(|step| !matches!(step, Step::Other(Theirs::Delete, _)));
             }
+            life.does(draw.pick(&steps));
         }
         life.end();
     });
