@@ -103,8 +103,7 @@ impl State {
             InView::Session(id) => {
                 let mut entries = list.entries().iter().flatten();
                 let session = entries.find(|session| session.id == *id)?;
-                let made = session.created.local(self.zone()).in_words();
-                self.link(format!("Session of {made}"), self.side(*id, None))
+                self.link(session.called(self.zone()), self.side(*id, None))
             }
             InView::Reload if has_failed && list.entries().is_empty() => {
                 self.button(AGAIN, Command::Reload)

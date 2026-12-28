@@ -27,7 +27,7 @@ pub(super) enum OfChats {
 /// What a row of the list says of a chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
-    /// What it is called, or when it began where nothing names it.
+    /// What it is [called](mikoshi_domain::chat::Session::called).
     pub name: String,
     /// The path of its context.
     pub place: String,
@@ -91,16 +91,14 @@ impl State {
         let mut entries = list.entries().iter().flatten();
         let own = entries.find(|it| it.session.id == id)?;
         let session = &own.session;
-        let date = |at: mikoshi_domain::time::Timestamp| at.local(self.zone()).date_in_words();
-        let name = session.name.as_deref().map(handed::shown);
         // The root's own name says nothing, but where it is all there is.
         let below = if own.path.len() > 1 { 1 } else { 0 };
         let place = own.path.iter().skip(below);
         let place: Vec<_> = place.map(|it| handed::shown(&it.name)).collect();
         Some(Listed {
-            name: name.unwrap_or_else(|| format!("Chat of {}", date(session.created))),
+            name: session.called(self.zone()),
             place: place.join("/"),
-            active: date(session.active),
+            active: session.active.local(self.zone()).date_in_words(),
             waits: own.needs_decision,
         })
     }

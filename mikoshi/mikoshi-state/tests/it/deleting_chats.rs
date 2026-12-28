@@ -15,7 +15,7 @@ use mikoshi_domain::id::{ContextId, SessionId};
 use mikoshi_fixture::chat::{answered, asked, numbered, pending, turn};
 use mikoshi_fixture::sessions::Kept;
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
-use mikoshi_state::focus::{Focus, InDialog};
+use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::removal::Removal;
 use mikoshi_state::request::{Answer, Expected, Heard, Listen, Request, Trouble, Wait};
@@ -728,11 +728,39 @@ fn the_dialog_names_the_chat_and_says_what_goes() {
     with(&world, quiet(), |it| it.name = None);
     let mut state = asking(&world);
     let asked = state.removal().unwrap().to_string();
-    assert!(asked.starts_with("Delete the chat? "), "{asked}");
+    assert!(
+        asked.starts_with("Delete Chat of Dec 19, 2026, 4:03 PM? "),
+        "{asked}"
+    );
     Life::press(&mut state).unwrap();
     world.settle(&mut state);
-    assert_eq!(state.told(), ["Deleted the chat."]);
+    assert_eq!(state.told(), ["Deleted Chat of Dec 19, 2026, 4:03 PM."]);
     assert!(!listed(&state).contains(&quiet()));
+}
+
+/// A chat is called the same in the list of all, in that of its context, and where a person is asked about it.
+#[test]
+fn a_chat_is_called_the_same_wherever_it_shows() {
+    let world = world();
+    for name in [None, Some("Tapes")] {
+        with(&world, quiet(), |it| it.name = name.map(str::to_owned)).unwrap();
+        let all = world.open("/chats");
+        let mut own = world.open(&format!("{}/chat", at(PSYOPS)));
+        world.run(&mut own, Command::ReadOlder);
+        let row = Focus::View(InView::Session(quiet()));
+        let called = all.chat_listed(quiet()).unwrap().name;
+        for said in [
+            all.control(&row).unwrap().label,
+            own.control(&row).unwrap().label,
+            asking(&world).removal().unwrap().name(),
+        ] {
+            assert_eq!(said, called);
+        }
+        match name {
+            Some(name) => assert_eq!(called, name),
+            None => assert!(called.starts_with("Chat of "), "{called}"),
+        }
+    }
 }
 
 #[test]

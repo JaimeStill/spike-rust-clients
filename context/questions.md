@@ -56,6 +56,8 @@ principles](../docs/design-principles.md):
   of the upload, which the first step of Events then says.
 - **A chat:** a page, with the assistant's steps on one line, and one press on Approve or Deny. The button that sent them, which A28 and
   A30 name, goes, and their half second stays.
+- **Whether a person can see the chats of one context in Places,** where the list holds those of all: by the field that finds a chat (D31), which comes
+  after the first build.
 - **What the app tells:** where it happened, with nothing floating over the work. Notices are for "anything that the human should know
   about that happens in a workspace outside of what they are currently looking at".
 - **How a sound looks as it plays:** a moving wave first, with bars, a line, a ring and a spectrogram to choose from: "We can keep them all".

@@ -22,10 +22,30 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::Pane(InPane::Row(_)) => {
             vec![Id::Region(Region::Contexts), Id::Header(InHeader::Contexts)]
         }
-        // A chat that is gone from the list, or the way to more once all are there.
-        Id::Pane(InPane::Chat(_) | InPane::MoreChats | InPane::NewChat) => {
-            vec![Id::Pane(InPane::NewChat), Id::Area(Area::Chats)]
-        }
+        // The list of chats goes from beside the view into it as the window gets narrow, and back as it gets wide.
+        Id::Pane(InPane::Chat(id)) => vec![
+            Id::View(InView::Session(*id)),
+            Id::Pane(InPane::NewChat),
+            Id::Area(Area::Chats),
+        ],
+        Id::Pane(InPane::MoreChats) => vec![
+            Id::View(InView::Older),
+            Id::Pane(InPane::NewChat),
+            Id::View(InView::NewChat),
+            Id::Area(Area::Chats),
+        ],
+        Id::View(InView::Older) => vec![Id::Pane(InPane::MoreChats)],
+        Id::Pane(InPane::NewChat) => vec![
+            Id::View(InView::NewChat),
+            Id::Pane(InPane::NewChat),
+            Id::Area(Area::Chats),
+        ],
+        Id::View(InView::Session(id)) => vec![
+            Id::Pane(InPane::Chat(*id)),
+            Id::Pane(InPane::NewChat),
+            Id::View(InView::NewChat),
+        ],
+        Id::View(InView::NewChat) => vec![Id::Pane(InPane::NewChat)],
         Id::Area(_) => vec![Id::Header(InHeader::Home)],
         Id::Pane(_) => vec![Id::Header(InHeader::Contexts)],
         Id::Dialog(InDialog::Row(_)) => vec![Id::Region(Region::Targets)],

@@ -256,6 +256,62 @@ fn a_row_says_which_chat_it_is_where_and_what_waits_and_one_that_cant_be_read_sa
     }
 }
 
+/// What waits is told in the color of what a person is to look at, and not in that of what went wrong.
+#[test]
+fn a_chat_that_waits_has_the_color_of_a_warning() {
+    for width in BOTH {
+        let window = placed("/chats", three, width);
+        let said = support::text_with(&window, "Waiting for you").unwrap();
+        let ink = window.app().app.theme().warning.ink;
+        assert_eq!(said.inks().next(), Some(ink), "{width}");
+    }
+}
+
+/// The rows go from beside the view into it, and back, as the window gets narrow and wide. The focus stays on the same.
+#[test]
+fn the_focus_stays_on_a_chat_as_the_window_gets_narrow_and_wide() {
+    for id in [numbered(1), SESSION.to_owned()] {
+        let mut window = placed("/chats", three, WIDE);
+        go_to(&mut window, &row(true, &id));
+        for (width, is_beside) in [(NARROW, false), (WIDE, true), (NARROW, false)] {
+            window.resize((width, 720.0));
+            support::rest(&mut window);
+            let on = row(is_beside, &id);
+            assert_eq!(window.app().focus(), Some(&on), "{width}");
+            support::in_view(&window, &on);
+        }
+        press(&mut window, Key::Enter);
+        let session = id.parse().unwrap();
+        let shown = support::state(&window).location();
+        assert!(matches!(shown, Location::Session { session: it, .. } if it == session));
+    }
+}
+
+/// So does it on what begins one, and on the way to more of them.
+#[test]
+fn the_focus_stays_on_what_is_over_and_under_the_chats_as_the_window_gets_narrow_and_wide() {
+    let more: Answers = |request| {
+        let mut answer = three(request);
+        if let Some(Answer::Conversations(Ok(page))) = &mut answer {
+            (page.more, page.next) = (true, Some("later".to_owned()));
+        }
+        answer
+    };
+    for (beside, within) in [
+        (InPane::NewChat, InView::NewChat),
+        (InPane::MoreChats, InView::Older),
+    ] {
+        let (beside, within) = (Id::Pane(beside), Id::View(within));
+        let mut window = placed("/chats", more, WIDE);
+        go_to(&mut window, &beside);
+        for (width, on) in [(NARROW, &within), (WIDE, &beside)] {
+            window.resize((width, 720.0));
+            support::rest(&mut window);
+            assert_eq!(window.app().focus(), Some(on), "{width}");
+        }
+    }
+}
+
 /// Why there is no row is said where the rows would be.
 #[test]
 fn what_there_is_to_say_of_the_chats_is_said_in_their_place() {

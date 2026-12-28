@@ -78,7 +78,7 @@ fn each_session_says_when_it_was_made_and_used_and_whether_it_is_saved() {
         (row.name, row.about.unwrap_or_default())
     };
     let (name, about) = said(1);
-    assert!(name.starts_with("Session of Dec "), "{name}");
+    assert!(name.starts_with("Chat of Dec "), "{name}");
     assert!(name.ends_with(" AM") || name.ends_with(" PM"), "{name}");
     assert!(about.starts_with("active Dec "), "{about}");
     assert!(about.ends_with(", Saved"), "{about}");

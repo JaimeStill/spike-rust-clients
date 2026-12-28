@@ -41,7 +41,7 @@ impl State {
         known.reduce(|known, it| if it.active > known.active { it } else { known })
     }
 
-    /// What tells a session from the others, as it is `known`, beside its name.
+    /// What tells a session from the others, as it is `known`.
     pub(super) fn marks_of(&self, known: &Session) -> ChatMarks {
         let conversation = self.conversations.find(known.id);
         let subject = self.subject(known.context);
@@ -54,6 +54,7 @@ impl State {
         });
         let zone = if self.lacks_zone() { " UTC" } else { "" };
         ChatMarks {
+            called: known.called(self.zone()),
             place,
             last: known.active.local(self.zone()).in_words() + zone,
             waits: self.waits_in(known, true).unwrap_or(false),
