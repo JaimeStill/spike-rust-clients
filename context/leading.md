@@ -100,7 +100,8 @@ screens.
   client's screens, the state and network, or use of the app. It is not one crate, nor a single narrow domain. What a
   domain knows is written in its crates' documents, and a profile is short and points there, since agents start fresh.
   The lead weighs the profiles again when a crate graduates and at each checkpoint's end, by the faults that came back
-  and the rounds they cost, and changes them as the pillars shift. Since checkpoint B: interaction, design, the client's
+  and the rounds they cost, and changes them as the pillars shift. They are changed as we learn, without asking each
+  time (Jaime, 2026-12-28), in a reviewed pull request as all else is. Since checkpoint B: interaction, design, the client's
   screens, the core, the platforms, use of the app, research, and review.
 - **A brief caps what it asks to be timed** (2026-12-24: one timing held both lanes for over an hour, and its median
   could not tell two builds apart on the base alone). Count first what a frame does; time the mean, in short turns.

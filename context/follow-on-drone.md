@@ -85,7 +85,7 @@ Asked for in steps, each justified by the stage before.
 
 - The interface's crates have graduated, and Mikoshi's client runs on them.
 - The surface that a program draws itself has a place in the interface's design, though it isn't built.
-- The standard (M6) is written, so that the second program tests it.
+- The standard (M7) is written, so that the second program tests it.
 
 ## First action
 

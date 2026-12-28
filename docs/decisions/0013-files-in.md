@@ -176,7 +176,7 @@ its end. So a path that comes is the one that was written, letter for letter.
 ### What a phone would change
 
 Android gives a `content://` address and iOS one that is open only while the program holds its scope. Neither is a path that
-any code may open later, so M4 may need `Files` to give files that can be opened. Nothing is built for it. It would change:
+any code may open later, so M6 may need `Files` to give files that can be opened. Nothing is built for it. It would change:
 
 - **An entry of `FileList`:** from a `PathBuf` to a name, a size, and a way to open it that its provider makes: a file of
   the disk's, a descriptor from Android's `ContentResolver`, or a scoped address that is held until the file is dropped.
