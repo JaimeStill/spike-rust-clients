@@ -420,7 +420,7 @@ fn a_chat_s_actions_stand_beside_its_name_and_say_why_one_cant_be_done() {
             assert!(support::extent(&window, &head).right > 0.0, "{case}");
             support::act(&mut window, &own[2], "Delete");
             let subject = support::words(&window, Region::Subject).unwrap();
-            assert_eq!(subject, "Delete the chat?", "{case}");
+            assert_eq!(subject, "Delete Chat of Dec 19, 2026, 4:03 PM?", "{case}");
         }
     }
 }
