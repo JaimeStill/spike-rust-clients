@@ -355,6 +355,18 @@ pub fn texts<F: Feed>(window: &Window<Screen<F>>) -> impl Iterator<Item = &Paint
     })
 }
 
+/// How many icons are drawn in the place of a row. Only a list of things of several kinds has any: in another they would say
+/// the same on every row.
+#[track_caller]
+pub fn icons_in<F: Feed>(window: &Window<Screen<F>>, row: &Id) -> usize {
+    let place = whole(window, row);
+    let marks = window.app().marks().iter().filter_map(|mark| match mark {
+        Mark::Path(path, ..) => path.bounds(),
+        _ => None,
+    });
+    marks.filter(|it| place.contains(it.center())).count()
+}
+
 /// Where a text is painted that is these words, and no more.
 pub fn painted<F: Feed>(window: &Window<Screen<F>>, words: &str) -> Option<Rect> {
     texts(window).find(|it| it.text == words).map(|it| it.rect)

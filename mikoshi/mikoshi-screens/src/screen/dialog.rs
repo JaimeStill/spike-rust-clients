@@ -16,7 +16,7 @@ use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{BINDINGS, CitedPlace, Focus, InDialog};
 use native_components::{
     Body, Row, RowLaid, Scrolled, Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button,
-    glyph_button_size, link, link_size, preview, preview_height, progress, ring,
+    glyph_button_size, link, link_size, preview, preview_height, progress, ring, row_line,
 };
 use native_surface::{Job, Laid, Point, Rect, Style};
 use native_view::{Page, Ui};
@@ -41,8 +41,12 @@ pub(super) enum Part {
     Words(Region, Rc<Laid>),
     /// A row of a list, which stands for this.
     Row(Id, RowLaid),
+    /// The line that ends a row, and what stands beneath it of the same thing.
+    RowEnd,
     /// Words that a control says already.
     Said(Rc<Laid>),
+    /// A region whose words are in a row that a control stands for.
+    Told(Region),
     /// The ring before an entry of a list within another.
     Ring,
     /// The bar before a condition that was refused.
@@ -103,7 +107,7 @@ impl Inside {
         self.controls.iter().for_each(|(id, place)| say(id, place));
         for (place, part) in &self.parts {
             match part {
-                Part::Words(region, _) => say(&Id::Region(*region), place),
+                Part::Words(region, _) | Part::Told(region) => say(&Id::Region(*region), place),
                 Part::Row(id, _) => say(id, place),
                 Part::Keys(..) => say(&Id::Region(Region::Keys), place),
                 Part::Picker => say(&Id::Region(Region::Targets), place),
@@ -116,7 +120,7 @@ impl Inside {
     pub(super) fn words(&self, region: Region) -> Option<Rect> {
         let mut parts = self.parts.iter();
         let found = parts.find(|(_, it)| match it {
-            Part::Words(own, _) => *own == region,
+            Part::Words(own, _) | Part::Told(own) => *own == region,
             Part::Row(id, _) => *id == Id::Region(region),
             _ => false,
         });
@@ -157,6 +161,15 @@ impl Inside {
         let place = laid.own.moved(0.0, top);
         self.grow(top + laid.height);
         self.add(place, Part::Row(id, laid));
+    }
+
+    /// Ends a row, and what stands beneath it of the same thing, this far below that.
+    pub(super) fn end_row(&mut self, theme: &Theme, width: f32, gap: f32) {
+        let top = self.next(gap);
+        self.add(
+            Rect::new(0.0, top, width, top + theme.width.thin),
+            Part::RowEnd,
+        );
     }
 
     /// Adds a control.
@@ -434,6 +447,10 @@ impl<F: Feed> Screen<F> {
                         ui.place(id, place);
                         row.show(ui, theme, (id, place, place.right), false);
                     }
+                    Part::Told(region) => {
+                        ui.place(&Id::Region(*region), place);
+                    }
+                    Part::RowEnd => row_line(ui, theme, place),
                     Part::Edge => {
                         let (round, thin) = (theme.radius.s, theme.width.thin);
                         ui.backend.edge(place, round, thin, theme.outline);

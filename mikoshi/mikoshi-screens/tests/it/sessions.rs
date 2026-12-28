@@ -91,6 +91,7 @@ fn each_session_says_when_it_was_made_and_used_and_whether_it_is_saved() {
         assert!(index > 2 || place.top > above, "{words} is in its order");
         above = place.top;
     }
+    assert_eq!(support::icons_in(&window, &row(1)), 0);
     assert_eq!(support::declared(&window, Region::Standing), None);
 }
 

@@ -41,6 +41,13 @@ ICONS = [
     ("SOUND", "unmute", "There is sound, and it can be turned off."),
     ("MUTED", "mute", "There is none, and it can be turned on."),
     ("DOWNLOAD", "download", "Saves to this computer."),
+    ("DOCUMENT", "log", "A document, or a text to read."),
+    ("TABLE", "table", "A table."),
+    ("IMAGE", "image", "A picture."),
+    ("ANALYSIS", "sparkle", "What the chat made."),
+    ("DATA", "file-code", "What programs read."),
+    ("ARCHIVE", "file-zip", "Files in one."),
+    ("MAIL", "mail", "A message."),
 ]
 COUNT = {"m": 2, "l": 2, "h": 1, "v": 1, "c": 6, "s": 4, "q": 4, "t": 2, "a": 7, "z": 0}
 

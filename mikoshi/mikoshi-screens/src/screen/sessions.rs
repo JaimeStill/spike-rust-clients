@@ -11,7 +11,7 @@ use mikoshi_state::command::Address;
 use mikoshi_state::focus::{Focus, InView};
 use native_components::{Asks, Row, Theme, Tone, in_lines};
 use native_surface::{Job, Point, Rect};
-use native_view::{Page, Ui, width_inside};
+use native_view::{Page, Ui};
 use std::rc::Rc;
 
 /// How many sessions show at the least. Where the window is too low for them under what stands over them, all of it

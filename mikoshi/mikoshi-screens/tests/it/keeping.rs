@@ -20,7 +20,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Gone, Heard, Names, Outcome, Request, Source, Trouble};
 use mikoshi_state::settings::TextSize;
 use mikoshi_state::view::Lead;
-use native_contract::{Driver, Mark};
+use native_contract::Driver;
 use native_core::error::Error as ServiceError;
 use native_frame::App;
 use native_interface::{Key, Kind as Means};
@@ -260,6 +260,8 @@ fn every_row_fits_its_place() {
                 .find(|it| it.text.ends_with('\u{2026}') && row.contains(it.rect.center()))
                 .unwrap();
             assert_eq!(begins.lines.len(), 2, "{}", told("two lines"));
+            let row = Id::Region(Region::Answer(1));
+            assert_eq!(support::icons_in(&window, &row), 0);
             assert!(!begins.text.contains("**"));
             let write = Command::Write(Field::AnswerName(1), LONG_NAME.to_owned());
             window.app_mut().app.ask(write);

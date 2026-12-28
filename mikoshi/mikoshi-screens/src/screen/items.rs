@@ -3,6 +3,7 @@
 //! foot stay while the items scroll.
 
 use super::controls::number_size;
+use super::icons::icon_of;
 use super::names::offered;
 use super::page::{UNREAD, refusal};
 use super::places::Shows;
@@ -163,6 +164,7 @@ impl Entries<Id, Command> for Rows<'_> {
                 .iter()
                 .map(|it| it.as_str().into())
                 .collect(),
+            icon: Some(icon_of(Some(&item.item_type), &item.media_type)),
             ..Row::new(item.name.clone())
         })
     }

@@ -161,6 +161,9 @@ fn each_match_says_its_name_and_where_with_the_words_marked() {
         let unread = support::declared(&window, Region::Damaged(2)).unwrap();
         assert!(unread.contains("no text"), "{unread}");
         assert!(painted(&window, &unread).is_some());
+        for number in [1, 2] {
+            assert_eq!(support::icons_in(&window, &row(number)), 1, "{number}");
+        }
 
         let boxes = marked(&window);
         assert_eq!(boxes.len(), 2, "the name's and the snippet's: {boxes:?}");

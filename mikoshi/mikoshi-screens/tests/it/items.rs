@@ -136,7 +136,7 @@ fn each_item_says_its_size_its_type_and_its_date_and_how_it_stands_where_it_is_n
         assert!(marks.any(is_it), "{words}");
     }
     // Nearly every item is, so that it is tells a person nothing: a tool alone is told.
-    assert_eq!(painted(&window, "completed"), None);
+    assert_eq!(painted(&window, "Completed"), None);
     let theme = window.app().app.theme().clone();
     let color = |words: &str| {
         let mut marks = window.app().marks().iter();
@@ -146,13 +146,17 @@ fn each_item_says_its_size_its_type_and_its_date_and_how_it_stands_where_it_is_n
         })
     };
     for (stands, tone) in [
-        ("running", theme.accent.ink),
-        ("incomplete", theme.warning.ink),
-        ("failed", theme.danger.ink),
-        ("pending", theme.muted),
-        ("cancelled", theme.muted),
+        ("Running", theme.accent.ink),
+        ("Incomplete", theme.warning.ink),
+        ("Failed", theme.danger.ink),
+        ("Pending", theme.muted),
+        ("Cancelled", theme.muted),
     ] {
         assert_eq!(color(stands), Some(tone), "{stands}");
+    }
+    // Items are of many kinds, and each has the icon of its own.
+    for number in 1..=6 {
+        assert_eq!(support::icons_in(&window, &row(number)), 1, "{number}");
     }
     let unread = "Can't read an entry: no size.";
     assert_eq!(
