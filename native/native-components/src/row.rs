@@ -116,7 +116,7 @@ impl Row {
         let width = width_inside(whole);
         // The bar's room is part of what they keep at the right, and they never touch it.
         let right = (inset - (whole - width)).max(theme.space.xs3);
-        let mut laid = self.lay_out(backend, theme, width, (inset, right), theme.space.xs);
+        let mut laid = self.lay_out(backend, theme, width, (inset, right), theme.space.xs2);
         laid.has_line = true;
         laid.height += theme.width.thin;
         laid.own.bottom = laid.height;
@@ -134,7 +134,7 @@ impl Row {
         buttons: &[(f32, f32)],
     ) -> RowLaid {
         let across = width_beside(theme, width, buttons);
-        let pad = theme.space.xs;
+        let pad = theme.space.xs2;
         let mut laid = self.lay_out(backend, theme, across, (0.0, 0.0), pad);
         let line = theme.reading(theme.ink).line + 2.0 * pad;
         let high = buttons.iter().map(|size| size.1).fold(0.0, f32::max);
@@ -243,6 +243,7 @@ impl Row {
             end = end.max(at.y + laid.height);
             words.push((at.moved(before, 0.0), laid));
         }
+        let quiet = end;
         if !self.more.is_empty() {
             let more = &Marked::joined(&self.more, BETWEEN);
             let mut job = more.job(&theme.small(theme.muted), theme.ink);
@@ -253,6 +254,13 @@ impl Row {
             end += laid.height;
             words.push((at, laid));
         }
+        // In the middle of the name and the line under it, however many lines follow.
+        let icon = icon.map(|it| {
+            let lines = style.line + theme.small(theme.muted).line;
+            let down = ((end - top).min(lines) - place) / 2.0;
+            let place = it.place.moved(0.0, down.max(0.0).round());
+            Icon { place, ..it }
+        });
         let end = icon.as_ref().map_or(end, |it| end.max(it.place.bottom));
         let height = (end + top).ceil();
         RowLaid {
@@ -262,6 +270,7 @@ impl Row {
             icon,
             has_line: false,
             own: Rect::new(0.0, 0.0, width, height),
+            more: if self.more.is_empty() { height } else { quiet },
             buttons: Vec::new(),
             height,
             does: self.tone != Tone::Note,
@@ -292,6 +301,8 @@ pub struct RowLaid {
     has_line: bool,
     /// Its own place, beside its buttons: what a person points at, and the keyboard goes to.
     pub own: Rect,
+    /// Where its quiet line begins, from the top of that place, or where that place ends.
+    pub more: f32,
     /// The places of the buttons at its end.
     pub buttons: Vec<Rect>,
     /// How high it is, with its buttons.

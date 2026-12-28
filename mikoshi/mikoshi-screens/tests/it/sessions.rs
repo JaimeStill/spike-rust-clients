@@ -92,6 +92,17 @@ fn each_session_says_when_it_was_made_and_used_and_whether_it_is_saved() {
         above = place.top;
     }
     assert_eq!(support::icons_in(&window, &row(1)), 0);
+    // The line that ends each goes to the window's edge, under the scroll bar.
+    let rule = window.app().app.theme().rule;
+    for number in [1, 2] {
+        let bottom = support::whole(&window, &row(number)).bottom;
+        let mut marks = window.app().marks().iter();
+        let ends = marks.find_map(|mark| match mark {
+            Mark::Fill(rect, color) if *color == rule && rect.bottom == bottom => Some(rect.right),
+            _ => None,
+        });
+        assert_eq!(ends, Some(1280.0), "{number}");
+    }
     assert_eq!(support::declared(&window, Region::Standing), None);
 }
 

@@ -956,7 +956,7 @@ impl<F: Feed> Screen<F> {
         }
         for (id, place, row) in &placed.rows {
             ui.place(id, at(place));
-            row.show(ui, theme, (id, at(place), at(place).right), false);
+            row.show(ui, theme, (id, at(place), inside.right), false);
         }
         for (id, place) in &placed.links {
             link(ui, theme, id, at(place));

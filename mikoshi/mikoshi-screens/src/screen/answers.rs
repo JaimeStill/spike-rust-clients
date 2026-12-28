@@ -141,7 +141,7 @@ impl<F: Feed> Screen<F> {
                         ..Row::new(format!("Turn {seq}"))
                     };
                     let id = Id::Region(Region::Answer(seq));
-                    inside.put_row(ui, theme, (id, &row), width, Vec::new());
+                    inside.put_row(ui, theme, (id, &row, None), width, Vec::new());
                 }
                 Line::Save(seq) => self.save_row(ui, &mut inside, seq, width),
                 Line::Trouble => {

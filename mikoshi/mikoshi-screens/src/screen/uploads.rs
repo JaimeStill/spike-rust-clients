@@ -493,7 +493,7 @@ impl<F: Feed> Screen<F> {
         let id = Id::Region(Region::Waiting(file.id()));
         let size = glyph_button_size(ui, theme, None);
         let button = (Id::Dialog(InDialog::LeaveOut(file.id())), size);
-        inside.put_row(ui, theme, (id, &row), width, vec![button]);
+        inside.put_row(ui, theme, (id, &row, None), width, vec![button]);
         inside.end_row(theme, width, 0.0);
     }
 
@@ -533,12 +533,8 @@ impl<F: Feed> Screen<F> {
         let skipped = usize::from(*upload.stage() == Stage::Paused);
         let standing = self.standing_of(upload).into_iter().skip(skipped);
         row.more.extend(standing.map(Marked::from));
-        let top = inside.next(0.0);
-        inside.put_row(ui, theme, (own, &row), width, buttons);
-        if is_link {
-            let place = Rect::new(0.0, top, width, inside.next(0.0));
-            inside.add(place, Part::Told(region));
-        }
+        let told = is_link.then_some(region);
+        inside.put_row(ui, theme, (own, &row, told), width, buttons);
         if let Some((sent, all)) = upload.sent().filter(|_| !upload.is_over()) {
             let at = Point::new(0.0, inside.next(0.0));
             let bar = Rect::sized(at, width, progress_height(theme));

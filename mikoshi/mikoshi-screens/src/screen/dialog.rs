@@ -39,14 +39,12 @@ const ESCAPE: &str = "Esc";
 pub(super) enum Part {
     /// Words, which an accessibility tool is told as this region.
     Words(Region, Rc<Laid>),
-    /// A row of a list, which stands for this.
-    Row(Id, RowLaid),
+    /// A row of a list, which stands for this, and the region that a tool is told its quiet line as, where that is another.
+    Row(Id, RowLaid, Option<Region>),
     /// The line that ends a row, and what stands beneath it of the same thing.
     RowEnd,
     /// Words that a control says already.
     Said(Rc<Laid>),
-    /// A region whose words are in a row that a control stands for.
-    Told(Region),
     /// The ring before an entry of a list within another.
     Ring,
     /// The bar before a condition that was refused.
@@ -100,6 +98,22 @@ impl Beside {
     }
 }
 
+/// The parts of a row in this place: what stands for the row, and what stands for its quiet line where that `is_apart`.
+fn parted(place: &Rect, row: &RowLaid, is_apart: bool) -> (Rect, Rect) {
+    let at = if is_apart {
+        place.top + row.more
+    } else {
+        place.bottom
+    };
+    (
+        Rect {
+            bottom: at,
+            ..*place
+        },
+        Rect { top: at, ..*place },
+    )
+}
+
 impl Inside {
     /// Says each piece of it that has a name, with its edges `down` from its top.
     fn each(&self, down: f32, each: &mut dyn FnMut(&Id, (f32, f32))) {
@@ -107,8 +121,14 @@ impl Inside {
         self.controls.iter().for_each(|(id, place)| say(id, place));
         for (place, part) in &self.parts {
             match part {
-                Part::Words(region, _) | Part::Told(region) => say(&Id::Region(*region), place),
-                Part::Row(id, _) => say(id, place),
+                Part::Words(region, _) => say(&Id::Region(*region), place),
+                Part::Row(id, laid, told) => {
+                    let (name, more) = parted(place, laid, told.is_some());
+                    say(id, &name);
+                    if let Some(told) = told {
+                        say(&Id::Region(*told), &more);
+                    }
+                }
                 Part::Keys(..) => say(&Id::Region(Region::Keys), place),
                 Part::Picker => say(&Id::Region(Region::Targets), place),
                 _ => {}
@@ -120,8 +140,8 @@ impl Inside {
     pub(super) fn words(&self, region: Region) -> Option<Rect> {
         let mut parts = self.parts.iter();
         let found = parts.find(|(_, it)| match it {
-            Part::Words(own, _) | Part::Told(own) => *own == region,
-            Part::Row(id, _) => *id == Id::Region(region),
+            Part::Words(own, _) => *own == region,
+            Part::Row(id, _, told) => *id == Id::Region(region) || *told == Some(region),
             _ => false,
         });
         found.map(|(place, _)| *place)
@@ -143,12 +163,13 @@ impl Inside {
         self.parts.push((place, part));
     }
 
-    /// Adds a row under what is there, its words at the body's left edge, and `buttons` at its end, on the line of its name.
+    /// Adds a row under what is there, its words at the body's left edge, and `buttons` at its end, on the line of its name. A
+    /// tool is `told` its quiet line as a region of its own, where the row is a control that doesn't say it.
     pub(super) fn put_row(
         &mut self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
-        (id, row): (Id, &Row),
+        (id, row, told): (Id, &Row, Option<Region>),
         width: f32,
         buttons: Vec<(Id, (f32, f32))>,
     ) {
@@ -160,7 +181,7 @@ impl Inside {
         }
         let place = laid.own.moved(0.0, top);
         self.grow(top + laid.height);
-        self.add(place, Part::Row(id, laid));
+        self.add(place, Part::Row(id, laid, told));
     }
 
     /// Ends a row, and what stands beneath it of the same thing, this far below that.
@@ -391,7 +412,7 @@ impl<F: Feed> Screen<F> {
         let height = inside.height + 2.0 * reach;
         // What has the focus: a choice's chosen option, or the whole control.
         let rows = inside.parts.iter().filter_map(|(place, part)| match part {
-            Part::Row(id, _) => Some((id, place)),
+            Part::Row(id, ..) => Some((id, place)),
             _ => None,
         });
         let controls = inside.controls.iter().map(|(id, place)| (id, place));
@@ -443,12 +464,13 @@ impl<F: Feed> Screen<F> {
                         ui.place(&Id::Region(*region), place);
                         ui.backend.text(place.corner(), words, None);
                     }
-                    Part::Row(id, row) => {
-                        ui.place(id, place);
+                    Part::Row(id, row, told) => {
+                        let (name, more) = parted(&place, row, told.is_some());
+                        ui.place(id, name);
+                        if let Some(told) = told {
+                            ui.place(&Id::Region(*told), more);
+                        }
                         row.show(ui, theme, (id, place, place.right), false);
-                    }
-                    Part::Told(region) => {
-                        ui.place(&Id::Region(*region), place);
                     }
                     Part::RowEnd => row_line(ui, theme, place),
                     Part::Edge => {

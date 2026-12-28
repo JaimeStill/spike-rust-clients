@@ -396,7 +396,7 @@ impl<F: Feed> Screen<F> {
             (high(!is_gone) - high(is_gone)).max(0.0)
         };
         let id = Id::Region(Region::Rule(id));
-        inside.put_row(ui, theme, (id, &row(is_gone)), width, buttons);
+        inside.put_row(ui, theme, (id, &row(is_gone), None), width, buttons);
         inside.end_row(theme, width, more);
     }
 
