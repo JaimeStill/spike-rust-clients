@@ -2,7 +2,7 @@
 
 Each test of a component and of a screen ran twice, on egui and on the headless backend. What ships is egui. Now it runs there alone. The headless
 backend keeps what shows that our interface isn't egui's own: `contract.rs` and `example.rs` of `native-components`. It also keeps the tests that name it because
-they count its frames or play what egui's driver can't, such as a key that comes within a frame.
+they count its frames or play what can't come from egui.
 
 **What went:** 694 tests, 325 and 369, each with a twin of the same name on egui that stays, by the two lists of nextest.
 
@@ -36,6 +36,8 @@ Sixteen faults planted in the shared crates, each run against all these tests be
 | an Enter that ends a composition sends | 3 | 3 | 0 | 0 |
 | a primary button has no legible text | 7 | 7 | 24 | 24 |
 | a button is drawn elsewhere | 8 | 8 | 26 | 26 |
+
+The sixteen weren't chosen for what the two drivers do differently, so they say little about that.
 
 No headless test failed whose twin passed. The other way round it happened, most of all with the hint: 121 of
 the preview's tests on egui saw that nobody asked for its frame, and one on headless.
@@ -71,8 +73,14 @@ table weren't its to see.
 
 - **A difference between the backends in what the shared crates are told.** The contract keeps one form and one page on both, not each component. A component that
   asks a backend for something the contract doesn't try could work on egui alone, and we would learn it with a second real backend.
-- **A fault that egui's driver hides.** It ends a frame after each key, so two keys within a frame reach a component only on the headless backend. The tests that are
-  about that stay there (`adrift.rs`), and one that nobody thought of is no longer tried by chance.
+- **Events in one frame, in a field.** Neither driver splits a frame. Counted in `once.rs`, a list that is closed and opened in one frame is never shown closed, on
+  either. But after something for a field, what means something outside of it waits for the next frame (`Typed::waits` in `native-interaction`). From egui each key comes to
+  a field as egui's own event too, and so counts as that. From the headless backend only text and a command do. So an arrow and then Enter in one frame are played in one
+  on the headless backend, and in two on egui, as in the app. One test is about that and names the headless window (`adrift.rs`): it holds the rule for a backend that
+  edits by the toolkit's keys alone.
 - **An exact count of frames.** The headless window draws one frame for each call, and egui's may draw another for its own reasons. What asks for too many frames
   is held by the tests that name the headless window, and by `look:frames` on the real one.
 - **The headless backend itself** is now proved by its contract and by few users. It ships nowhere.
+
+**With egui the only half,** its driver panics at a character that egui has no key for. Before, it sent the text alone, which took the modifiers and the repeat of the key before. So `~`
+failed 111 of 137 states with nothing that named it. What a person may meet by such a key is still open (issue 361).
