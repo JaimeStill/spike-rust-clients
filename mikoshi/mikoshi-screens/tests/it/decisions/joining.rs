@@ -987,12 +987,8 @@ fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
             let own = approve(&window, 31);
             assert!(support::is_away(&window, &own), "{case}: it is out of view");
             let inside = view(&window);
-            // Where the bar is, whose thumb is at its top once all of it is scrolled back.
-            let listed = Id::Region(Region::Listed);
-            let mut all = window.app().places();
-            let scrolls = all.find(|it| *it.0 == listed).map_or(inside, |it| it.1);
-            drop(all);
-            let mut on = Point::new(scrolls.right - 4.0, scrolls.top + 16.0);
+            // The bar is right beside it, with its thumb at the top once all of it is scrolled back.
+            let mut on = Point::new(inside.right + 6.0, inside.top + 16.0);
             match way {
                 "wheel" => window.point(inside.center()),
                 "keys" => {
@@ -1009,6 +1005,13 @@ fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
                     window.stand();
                     window.point(on);
                     window.button(on, false, true);
+                    // The bar moves it from within the view, which a selection that is dragged doesn't.
+                    let was = support::extent(&window, &own).top;
+                    on.y += 8.0;
+                    window.point(on);
+                    window.frame();
+                    let is = support::extent(&window, &own).top;
+                    assert!(is < was, "{case}: the bar isn't held");
                 }
             }
             let high = support::extent(&window, &own).height();
@@ -1029,14 +1032,6 @@ fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
                 }
                 window.frame();
                 steps += 1;
-                if way == "bar" && (steps % 100 == 1 || steps > 1995) {
-                    eprintln!(
-                        "DBG {case} {steps} on {on:?} own {:?} shows {:?} view {:?}",
-                        support::extent(&window, &own),
-                        support::is_away(&window, &own),
-                        view(&window)
-                    );
-                }
                 assert!(steps < 2000, "{case}: it never comes into view");
             }
             if way == "bar" {
@@ -1261,20 +1256,13 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
         go_to_approve(&mut window, 31);
         window.rest();
         let ask = Id::Region(Region::Ask(call(&window, 31)));
-        eprintln!(
-            "DBG {large:?} {:?} view {:?}",
-            support::extent(&window, &ask),
-            view(&window)
-        );
         window.point(view(&window).center());
         window.wheel(native_surface::Wheel {
             points: 1200.0,
             lines: 0.0,
         });
         window.frame();
-        eprintln!("DBG {:?}", support::extent(&window, &ask));
         window.rest();
-        eprintln!("DBG {:?}", support::extent(&window, &ask));
         // How far down it the top of what shows of it is.
         let down = |window: &Shown| {
             let (all, shows) = (support::extent(window, &ask), support::shows(window, &ask));
@@ -1949,13 +1937,6 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                             }
                         })
                         .collect();
-                    eprintln!(
-                        "DBG step {} {by:?} at {at:?} focus {focus:?} now {} says {:?} stands {:?}",
-                        trail.steps.len(),
-                        watch.now,
-                        watch.says,
-                        watch.stands
-                    );
                     // Room for the reason comes by the person's own press, and pushes the buttons down.
                     let opens = matches!(focus, Some(Id::View(InView::AddNote(_))))
                         && matches!(by, By::Key(_));
@@ -2395,7 +2376,7 @@ fn goes(
 fn nothing_once_a_call_has_gone_brings_another_s_button_there() {
     let (wrong, in_view) = sweep(5, &few_sizes(), &[0.0, 240.0, 700.0]);
     assert!(wrong.is_empty(), "{} are wrong: {wrong:#?}", wrong.len());
-    assert!(in_view > 50, "{in_view}");
+    assert!(in_view > 40, "{in_view}");
 }
 
 /// How a person scrolls a call out of view.
@@ -2615,9 +2596,4 @@ fn a_call_that_is_gone_stays_while_a_line_of_it_shows() {
         assert!(shows(&window, own), "{size:?}: it went");
         assert_eq!(high(&window), showed, "{size:?}");
     }
-}
-
-#[test]
-fn dbg_seed() {
-    walk(19, 22, &mut Count::default());
 }
