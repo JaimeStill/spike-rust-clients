@@ -407,7 +407,9 @@ pub(super) fn apart<A: App<Id: Debug>>(window: &impl Driver<A>) -> Option<String
             }
             (Part::Whole, Kind::Inert) | (Part::Key(_) | Part::List, _) => return false,
             (Part::Option(index), Kind::Choice { options, .. }) => options[*index].0.as_str(),
-            (Part::Option(index), Kind::Select { options, .. }) => options[*index].name.as_str(),
+            (Part::Option(index), Kind::Select { options, .. } | Kind::Menu { options }) => {
+                options[*index].name.as_str()
+            }
             _ => &*control.name,
         };
         let mut texts = app.marks.iter().filter_map(|mark| match mark {
@@ -419,7 +421,7 @@ pub(super) fn apart<A: App<Id: Debug>>(window: &impl Driver<A>) -> Option<String
             (&it.part, &control.kind),
             (
                 Part::Whole,
-                Kind::Button(_) | Kind::Link(_) | Kind::Check { .. }
+                Kind::Button(_) | Kind::Link(_) | Kind::Check { .. } | Kind::Menu { .. }
             )
         );
         let marks = app.marks.iter().enumerate().filter(|_| is_button);

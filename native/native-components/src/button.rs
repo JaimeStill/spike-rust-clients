@@ -2,7 +2,7 @@
 
 use crate::{Theme, glyph, kbd, kbd_size};
 use native_interface::Control;
-use native_surface::{Color, Job, Laid, Point, Rect, Segment, Style};
+use native_surface::{Backend, Color, Job, Laid, Point, Rect, Segment, Style};
 use native_view::{Hint, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
@@ -19,6 +19,9 @@ pub enum Kind {
     /// One that destroys something: the design's `danger` role. It shows an icon too, so that it isn't told apart by color
     /// alone (WCAG 1.4.1).
     Danger,
+    /// The same among other actions on a thing, before anything is asked: plain, in the ink of `danger`. The one that goes ahead,
+    /// in the dialog that asks, is [`Danger`](Self::Danger).
+    Grave,
     /// One that says that something is amiss and leads to it, in the colors of the notice that it leads to.
     Notice,
 }
@@ -125,6 +128,10 @@ fn show<I: Clone + PartialEq + Hash>(
         Kind::Primary if is_usable => (theme.primary.solid, theme.primary.solid, theme.primary.on),
         Kind::Link if is_usable => (theme.bg.base, theme.bg.base, theme.primary.ink),
         Kind::Danger if is_usable => (theme.danger.solid, theme.danger.solid, theme.danger.on),
+        Kind::Grave if is_usable => {
+            let (fill, edge, _) = plain(theme, true, ui.pointer_on(id).is_some());
+            (fill, edge, theme.danger.ink)
+        }
         Kind::Notice if is_usable => {
             let is_under = ui.pointer_on(id).is_some();
             let fill = if is_under {
@@ -392,6 +399,53 @@ fn named<C>(control: &Control<C>, about: Option<&String>) -> String {
         (None, Some(about)) => format!("{} ({about})", control.name),
         (None, None) => control.name.to_string(),
     }
+}
+
+/// How wide and high an action's button is, with its word or without. All of them are as high.
+pub(crate) fn action_size(
+    backend: &mut dyn Backend,
+    theme: &Theme,
+    word: Option<&str>,
+) -> (f32, f32) {
+    let around = 2.0 * (theme.space.xs2 + theme.width.thin);
+    let high = theme.control(theme.ink).line + 2.0 * (theme.space.xs3 + theme.width.thin);
+    let word = word.map_or(0.0, |word| {
+        let laid = backend.lay(Job::new(word, theme.words(theme.ink)));
+        theme.space.xs3 + laid.width
+    });
+    ((theme.size.m + word + around).ceil(), high.ceil())
+}
+
+/// Shows a control of the page as an action's button in a place of [`action_size`]: its icon, and its word where it has one
+/// there. What isn't seen of it is its hint: its name without the word, and why it can't be used.
+pub(crate) fn action_button<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    (kind, id): (Kind, &I),
+    (icon, word): (&[Segment], Option<&str>),
+    rect: Rect,
+) {
+    let Some(control) = ui.control(id) else {
+        return;
+    };
+    let content = Content {
+        icon: Some(icon),
+        words: word,
+        key: None,
+    };
+    let row = Row::new(ui, theme, content, f32::INFINITY);
+    let left = rect.left + theme.width.thin + theme.space.xs2;
+    show(ui, theme, (kind, id), (rect, left), &row);
+    if ui.pointer_on(id).is_none() && !ui.is_marked(id) {
+        return;
+    }
+    let said = match (word, &control.refused) {
+        (Some(_), None) => return,
+        (Some(_), Some(why)) => why.clone(),
+        (None, Some(why)) => format!("{}: {why}", control.name),
+        (None, None) => control.name.to_string(),
+    };
+    hint(ui, theme, id, (&said, rect));
 }
 
 /// How wide the words of a hint are at the most, in em: some forty letters of the interface's font.

@@ -9,7 +9,7 @@ use super::typed::{At, begins_line};
 use super::{Acting, Interaction};
 use crate::Used;
 use native_interface::aria::{Action, NodeId};
-use native_interface::{Control, Entry, Key, Kind, Modifiers, Press, Stop, opens};
+use native_interface::{Control, Entry, Key, Kind, Modifiers, Press, Stop};
 use native_surface::{Event, Point};
 use std::hash::Hash;
 
@@ -159,11 +159,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         };
         let is_moving = control.kind.moves_on(press.key);
         // One whose list is open was shown as it opened, or the focus had just come to it.
-        let is_select =
-            matches!(control.kind, Kind::Select { .. }) && !self.select.is_open(&self.focus);
-        let does = !is_moving
-            && control.refused.is_none()
-            && ((is_select && opens(&first)) || control.kind.acts_on(press));
+        let is_opened = control.kind.opened_by(&first) && !self.select.is_open(&self.focus);
+        let does =
+            !is_moving && control.refused.is_none() && (is_opened || control.kind.acts_on(press));
         let is_away = !control.kind.takes_text()
             && !self.focus.has_just_come()
             && !page.reach(id).1.is_empty()
@@ -307,7 +305,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                 }
                 let on = pressed.as_ref().and_then(|(id, _)| page.find(id));
                 if let (Some((id, part)), Some(control)) = (&pressed, &on)
-                    && matches!(control.kind, Kind::Select { .. })
+                    && control.kind.opens().is_some()
                 {
                     let Released::Chose(command) =
                         self.select.release_on(&self.focus, (id, *part), control)

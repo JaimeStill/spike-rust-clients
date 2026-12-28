@@ -1,4 +1,4 @@
-//! How the open list of a select looks, and where it lies. Whether one is open, on which select, and what a person does in
+//! How the open list of a select or a menu looks, and where it lies. Whether one is open, on which select, and what a person does in
 //! it are not decided here.
 
 use super::list::{
@@ -19,6 +19,8 @@ pub struct Popup<I> {
     pub field: Rect,
     /// How wide the list is.
     pub width: f32,
+    /// Whether it ends where the select does, and else it begins there: for what stands at the right of its place.
+    pub ends_there: bool,
     /// How far it stands from the select, and from the window's edges.
     pub gap: f32,
     /// What its options depend on. How wide those are is in it.
@@ -100,8 +102,13 @@ impl OpenList {
             field.bottom + gap
         };
         let held = |at: f32, from: f32, to: f32| at.min(to).max(from).round();
+        let left = if popup.ends_there {
+            field.right - popup.width
+        } else {
+            field.left
+        };
         let place = Point::new(
-            held(field.left, within.left, within.right - popup.width),
+            held(left, within.left, within.right - popup.width),
             held(top, within.top, within.bottom - high),
         );
         let rect = Rect::sized(place, popup.width, high.ceil());

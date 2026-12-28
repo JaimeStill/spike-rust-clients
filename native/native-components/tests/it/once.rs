@@ -71,6 +71,7 @@ impl App for Shelf {
         let style = self.theme.control(self.theme.ink);
         let jobs = self.names.iter().map(|name| Job::new(name, style.clone()));
         let popup = Popup {
+            ends_there: false,
             field,
             width: 200.0,
             gap: 4.0,

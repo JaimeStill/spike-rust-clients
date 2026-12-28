@@ -15,7 +15,8 @@ on_each_backend!(
     a_button_that_fills_its_place_has_what_it_says_in_the_middle,
 );
 
-const KINDS: [Kind; 5] = [
+const KINDS: [Kind; 6] = [
+    Kind::Grave,
     Kind::Primary,
     Kind::Plain,
     Kind::Link,
@@ -78,6 +79,7 @@ fn role(theme: &Theme, kind: Kind) -> (Color, Color) {
         Kind::Plain => (theme.bg.control, theme.ink),
         Kind::Link => (theme.bg.base, theme.primary.ink),
         Kind::Danger => (theme.danger.solid, theme.danger.on),
+        Kind::Grave => (theme.bg.control, theme.danger.ink),
         Kind::Notice => (theme.warning.tint, theme.ink),
     }
 }
