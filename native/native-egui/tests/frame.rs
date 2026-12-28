@@ -423,7 +423,11 @@ fn nothing_that_came_before_keeps_alt_and_an_arrow_from_going_back() {
         window.step();
         let names: Vec<_> = history.iter().map(|it| heard[*it].0).collect();
         let went = &window.app().0;
-        assert_eq!(*went, [true], "after {names:?}, in one frame: {is_one_frame}");
+        assert_eq!(
+            *went,
+            [true],
+            "after {names:?}, in one frame: {is_one_frame}"
+        );
     }
 }
 

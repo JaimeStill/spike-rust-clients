@@ -9,8 +9,8 @@ use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Command as Settle, Setting};
 use mikoshi_state::state::Start;
 use native_contract::{Driver, Mark};
-use native_interface::Key;
 use native_interface::aria::Role;
+use native_interface::{Key, Modifiers};
 use native_surface::Wheel;
 
 /// What a person finds after using a control: where they are, what is open, and what has the keyboard.
@@ -51,8 +51,17 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
                 // The system's own keys: see `back_and_forward_are_seen_and_used` and `undo`.
                 continue;
             };
-            let key = Key::Char(character);
             let id = Id::Header(control);
+            let press = |window: &mut Shown| {
+                let shift = character.is_uppercase();
+                let held = Modifiers {
+                    shift,
+                    ..Modifiers::NONE
+                };
+                window.press(Key::Char(character), held);
+                window.frame();
+                window.rest();
+            };
             let mut clicked = start();
             let at = support::whole(&clicked, &id);
             clicked.click(at.center());
@@ -62,24 +71,24 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
             for from in [InHeader::Contexts, InHeader::Settings] {
                 let mut pressed = start();
                 focus_on(&mut pressed, &Id::Header(from));
-                press(&mut pressed, key);
+                press(&mut pressed);
                 assert_eq!(found(&pressed), expected, "{binding:?} at {width}");
             }
             // In a field it is a letter.
             let mut writing = start();
             focus_on(&mut writing, &Id::Header(InHeader::Search));
             let there = found(&writing);
-            press(&mut writing, key);
+            press(&mut writing);
             assert_eq!(found(&writing), there, "{binding:?} at {width}");
             let query = writing.app().app.state().query().to_owned();
             assert_eq!(query, character.to_string());
             // Under a dialog it isn't heard.
             let mut covered = start();
-            press(&mut covered, Key::Char('?'));
+            support::press(&mut covered, Key::Char('?'));
             let there = found(&covered);
-            press(&mut covered, key);
+            press(&mut covered);
             assert_eq!(found(&covered), there, "{binding:?} at {width}");
-            press(&mut covered, Key::Escape);
+            support::press(&mut covered, Key::Escape);
             assert_eq!(found(&covered), before, "Escape closes it, at {width}");
         }
     }
@@ -109,8 +118,12 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
     let web = [
         ["Keys", "Action"],
         ["T", "Contexts"],
+        ["Shift+H", "Back"],
         [BACK, "Back"],
+        ["Shift+L", "Forward"],
         [FORWARD, "Forward"],
+        ["~", "Home"],
+        [HOME, "Home"],
         ["/", "Search"],
         ["U", "Upload"],
         ["N", "Notices"],
@@ -125,11 +138,12 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
     assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Top)));
     let listed = table(&window);
     assert_eq!(listed, web);
-    let keys = heard
-        .iter()
-        .map(|it| it.character.to_uppercase().to_string());
+    let keys = heard.iter().map(|it| match it.character {
+        it if it.is_uppercase() => format!("Shift+{it}"),
+        it => it.to_uppercase().to_string(),
+    });
     let letters = listed[1..].iter().map(|it| it[0].clone());
-    let letters = letters.filter(|it| ![BACK, FORWARD, UNDO].contains(&it.as_str()));
+    let letters = letters.filter(|it| ![BACK, FORWARD, HOME, UNDO].contains(&it.as_str()));
     assert!(keys.eq(letters));
     // Turned off, they are listed still, each with the word that says so, drawn too.
     press(&mut window, Key::Escape);
@@ -142,11 +156,23 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
     assert_eq!(
         keys,
         [
-            "T, off", BACK, FORWARD, "/, off", "U, off", "N, off", "F, off", "?, off", "S, off",
+            "T, off",
+            "Shift+H, off",
+            BACK,
+            "Shift+L, off",
+            FORWARD,
+            "~, off",
+            HOME,
+            "/, off",
+            "U, off",
+            "N, off",
+            "F, off",
+            "?, off",
+            "S, off",
             UNDO
         ]
     );
-    assert_eq!(drawn(&window, "off"), 7);
+    assert_eq!(drawn(&window, "off"), 10);
     support::whole(&window, &Id::Region(Region::Note));
 }
 
@@ -167,6 +193,12 @@ const FORWARD: &str = if cfg!(target_os = "macos") {
     "\u{2318}+]"
 } else {
     "Alt+\u{2192}"
+};
+/// And the one home.
+const HOME: &str = if cfg!(target_os = "macos") {
+    "\u{2325}+Home"
+} else {
+    "Alt+Home"
 };
 
 #[test]
@@ -189,7 +221,11 @@ fn back_and_forward_are_seen_and_used() {
         // The hint says the key.
         window.point(at(&window, &back).center());
         wait(&mut window, 0.7);
-        assert_eq!(drawn(&window, &format!("Back ({BACK})")), 1, "at {width}");
+        assert_eq!(
+            drawn(&window, &format!("Back (Shift+H or {BACK})")),
+            1,
+            "at {width}"
+        );
         for (id, expected) in [(&back, start), (&forward, Location::Signals)] {
             window.click(at(&window, id).center());
             window.rest();

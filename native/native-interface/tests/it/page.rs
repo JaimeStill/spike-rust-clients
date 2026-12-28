@@ -418,6 +418,30 @@ fn a_letter_with_a_modifier_is_no_shortcut() {
     assert_eq!(page.pressed(&"save", &press), None);
 }
 
+/// A field keeps Home for itself, but what goes home in a browser goes home from it.
+#[test]
+fn alt_with_home_is_heard_from_a_field() {
+    let mut page = Page::default();
+    page.add(
+        "field",
+        Control::new("Message", Kind::Field { submit: "send" }),
+    );
+    let held = |alt, shift| Press {
+        modifiers: Modifiers {
+            alt,
+            shift,
+            ..Modifiers::NONE
+        },
+        ..Press::from(Key::Home)
+    };
+    let all = [(true, false), (false, false), (true, true)];
+    for (alt, shift) in all {
+        page.hear(held(alt, shift), "home");
+    }
+    let went = all.map(|(alt, shift)| page.pressed(&"field", &held(alt, shift)));
+    assert_eq!(went, [Some("home"), None, None]);
+}
+
 #[test]
 fn a_region_closed_twice_ends_nothing_more() {
     let mut page = Page::default();

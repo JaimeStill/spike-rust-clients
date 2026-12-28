@@ -2,7 +2,7 @@
 
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_state::focus::{BINDINGS, Binding};
+use mikoshi_state::focus::{BINDINGS, Binding, KeyName};
 use native_components::{Cell, Table};
 use native_interface::Control;
 use native_interface::aria::Role;
@@ -16,19 +16,28 @@ const HEAD: [&str; 2] = ["Keys", "Action"];
 /// What stands after a key that the settings turn off.
 const OFF: &str = "off";
 
+/// Every key of these, each in a row of its own with what it does.
+fn listed(bindings: &[Binding]) -> impl Iterator<Item = (KeyName, &'static str)> {
+    let each = |it: &Binding| {
+        let name = it.does.name();
+        it.keys().map(move |key| (key, name))
+    };
+    bindings.iter().flat_map(each)
+}
+
 /// The table of these keys, each with the word that says so where the settings turn it off.
 pub(super) fn table(bindings: &[Binding], has_shortcuts: bool) -> Table {
-    let row = |binding: &Binding| {
-        let key = if has_shortcuts || binding.character.is_none() {
-            Cell::Key(binding.key())
+    let row = |(key, name): (KeyName, &'static str)| {
+        let cell = if has_shortcuts || !key.is_character {
+            Cell::Key(key.name)
         } else {
-            Cell::KeyOff(binding.key(), OFF.to_owned())
+            Cell::KeyOff(key.name, OFF.to_owned())
         };
-        vec![key, Cell::Words(binding.does.name().to_owned())]
+        vec![cell, Cell::Words(name.to_owned())]
     };
     Table {
         head: HEAD.map(str::to_owned).into(),
-        rows: bindings.iter().map(row).collect(),
+        rows: listed(bindings).map(row).collect(),
         is_striped: false,
     }
 }
@@ -48,13 +57,12 @@ impl<F: Feed> Screen<F> {
             page.close();
         };
         row(page, 0, Role::ColumnHeader, HEAD);
-        for (index, binding) in BINDINGS.iter().enumerate() {
-            let mut key = binding.key();
-            if !has_shortcuts && binding.character.is_some() {
-                key = format!("{key}, {OFF}");
+        for (index, (key, name)) in listed(&BINDINGS).enumerate() {
+            let mut said = key.name;
+            if !has_shortcuts && key.is_character {
+                said = format!("{said}, {OFF}");
             }
-            let said = [key.as_str(), binding.does.name()];
-            row(page, index + 1, Role::Cell, said);
+            row(page, index + 1, Role::Cell, [&said, name]);
         }
         page.close();
         page.add(Id::Region(Region::Note), Control::inert(NOTE, Role::Text));
