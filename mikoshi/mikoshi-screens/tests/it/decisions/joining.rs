@@ -1336,6 +1336,27 @@ impl Watch {
         self.sees(places(window), there.collect(), is_by_hand);
     }
 
+    /// Shows the frame of a key that scrolls where it finds nothing to press, as Space does. By how much it did the client says,
+    /// which is whether it did, and all that stood has moved by just that. So nothing is excused that moved by itself in this frame.
+    fn frame_of_key(&mut self, window: &mut Shown) -> bool {
+        window.frame();
+        let by = window.app().app.transcript().scrolled();
+        let by = by.unwrap_or_default() as f32;
+        let drawn = places(window);
+        if by != 0.0 {
+            let view = view(window);
+            let moved = self.stands.iter();
+            let moved = moved.filter(|it| self.of_long(&self.stands, &it.0));
+            let moved = moved.map(|it| (it.0.clone(), it.1.moved(0.0, -by).cut(&view), it.2));
+            let moved: Vec<Stood> = moved.filter(|it| it.1.height() > 0.0).collect();
+            no_other_took_a_place(&moved, &drawn);
+            the_first_stays(&moved, &drawn);
+        }
+        let there = window.app().page().ids().into_iter().map(|it| it.1);
+        self.sees(drawn, there.collect(), by != 0.0);
+        by != 0.0
+    }
+
     /// Takes in what a frame drew, and all that is on the page.
     fn sees(&mut self, mut drawn: Vec<(Id, Rect)>, mut there: Vec<Id>, is_by_hand: bool) {
         self.now += FRAME;
@@ -1574,10 +1595,108 @@ struct Count {
     back: usize,
     /// How often a key brought back a choice that has the focus.
     brought: usize,
+    /// How often Space scrolled by a page, since the choice that had the focus was gone.
+    paged: usize,
 }
 
-/// A walk that is there for what it meets: its seed, that in words, and how often it met it.
-type Named = (u64, &'static str, fn(&Count) -> usize);
+/// A walk that is there for what it meets: that in words, the size it begins in, its steps, and how often it met it.
+type Kept = (&'static str, usize, &'static [Step], fn(&Count) -> usize);
+
+/// What few walks meet, each in the least steps that do. All were cut from walks at random, by [`shrink::shrink`].
+const KEPT: [Kept; 6] = {
+    use Step::{Aims, Comes, Leads, Meanwhile, Passes, Presses, Sides, Sizes, Swaps, Tabs, Wheels};
+    const ENTER: Step = Presses(By::Key(Key::Enter));
+    const SPACE: Step = Presses(By::Key(Key::Space));
+    [
+        (
+            "the notices lie over the way to the next call",
+            0,
+            &[
+                Tabs,
+                Tabs,
+                Tabs,
+                Tabs,
+                Tabs,
+                Tabs,
+                Comes(1, 5, false),
+                Tabs,
+                Swaps(0),
+                ENTER,
+                Leads,
+            ],
+            |it| it.covered,
+        ),
+        (
+            "the drawer lies over it",
+            2,
+            &[
+                Comes(0, 12, false),
+                Comes(2, 5, false),
+                Sides,
+                SPACE,
+                Sides,
+                SPACE,
+                Leads,
+            ],
+            |it| it.in_drawer,
+        ),
+        (
+            "a larger window brings a choice into view",
+            0,
+            &[
+                Comes(1, 11, true),
+                Sizes(1),
+                Comes(1, 5, true),
+                Aims(0, 0),
+                Meanwhile(Some(60.0)),
+                Swaps(3),
+                Sizes(0),
+            ],
+            |it| it.larger,
+        ),
+        (
+            "a press leads back to a side",
+            0,
+            &[Comes(0, 5, true), ENTER, Sides, Tabs, ENTER],
+            |it| it.back,
+        ),
+        (
+            "a key brings back the choice with the focus",
+            1,
+            &[
+                Comes(1, 7, true),
+                Comes(1, 2, false),
+                Aims(1, 1),
+                Leads,
+                Presses(By::Two),
+                Tabs,
+                Comes(0, 6, false),
+                Wheels(-600.0),
+                SPACE,
+            ],
+            |it| it.brought,
+        ),
+        (
+            "Space scrolls, since the choice with the focus is gone, and the next one's choice comes to its height by that",
+            0,
+            &[
+                Comes(0, 5, true),
+                Comes(0, 4, false),
+                Swaps(1),
+                Comes(2, 8, true),
+                Leads,
+                Aims(0, 0),
+                Comes(4, 2, false),
+                Sizes(1),
+                Swaps(4),
+                Passes(0.05),
+                Presses(By::Held),
+                SPACE,
+            ],
+            |it| it.paged,
+        ),
+    ]
+};
 
 /// The size that a walk begins in, and its steps, by dice of this seed.
 fn thrown(seed: u64, steps: usize) -> (usize, Vec<Step>) {
@@ -1875,16 +1994,18 @@ fn go(size: usize, steps: &[Step], count: &mut Count) {
                         (By::Key(key), Some(id)) => does(id, key) && support::is_away(&window, id),
                         _ => false,
                     };
-                    let is_region = matches!(focus, Some(Id::Region(_)));
-                    let scrolls = by == By::Key(Key::Space) && is_region;
                     match by {
                         By::Key(key) => window.key(key, Modifiers::NONE, true),
                         By::Finger => window.finger(at, true),
                         _ => window.button(at, false, true),
                     }
-                    // Space scrolls the region that has the focus. And the first key that does something to a control that is
-                    // scrolled away brings that back. A key that does nothing there, as Enter on a choice, brings nothing.
-                    watch.frame(&mut window, scrolls || brings_back);
+                    // The first key that does something to a control that is scrolled away brings that back. A key that does nothing
+                    // there, as Enter on a choice, brings nothing.
+                    if brings_back || !matches!(by, By::Key(_)) {
+                        watch.frame(&mut window, brings_back);
+                    } else if watch.frame_of_key(&mut window) {
+                        count.paged += usize::from(focus.as_ref().is_some_and(is_verdict));
+                    }
                     if brings_back {
                         // Or the frame would be excused for nothing.
                         let is_out = |id: &Id| {
@@ -1952,32 +2073,16 @@ fn go(size: usize, steps: &[Step], count: &mut Count) {
 fn no_press_in_any_order_approves_what_had_not_stood_there() {
     let mut count = Count::default();
     (0..40).for_each(|seed| walk(seed, 60, &mut count));
-    // Each of these is walked for what it meets, which few do. One that doesn't any more, as where Tab has another stop, makes way
-    // for a seed that does: `Count` of each of the first few hundred says which.
-    let named: [Named; 5] = [
-        (78, "the notices lie over the way to the next call", |it| {
-            it.covered
-        }),
-        (217, "the drawer lies over it", |it| it.in_drawer),
-        (368, "a larger window brings a choice into view", |it| {
-            it.larger
-        }),
-        (147, "a press leads back to a side", |it| it.back),
-        (338, "a key brings back the choice with the focus", |it| {
-            it.brought
-        }),
-    ];
-    for (seed, what, meets) in named {
-        let mut own = Count::default();
-        walk(seed, 60, &mut own);
-        assert!(
-            meets(&own) > 0,
-            "{seed} no longer meets this: {what}: {own:?}"
-        );
-        count.chose += own.chose;
-        count.for_nothing += own.for_nothing;
-    }
     assert!(count.chose > 5 && count.for_nothing > 5, "{count:?}");
+}
+
+#[test]
+fn what_few_walks_meet_is_met_and_passes() {
+    for (what, size, steps, meets) in KEPT {
+        let mut own = Count::default();
+        go(size, steps, &mut own);
+        assert!(meets(&own) > 0, "it is no longer met that {what}: {own:?}");
+    }
 }
 
 mod stress {
