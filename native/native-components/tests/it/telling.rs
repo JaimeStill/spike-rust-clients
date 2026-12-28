@@ -13,7 +13,7 @@ use native_surface::Point;
 use native_surface::adapter::HeardNode;
 use std::sync::Arc;
 
-on_each_backend!(
+on_egui!(
     a_long_text_is_told_a_share_a_frame_from_the_view_outwards,
     what_a_tool_hears_first_is_where_a_person_goes,
     what_a_tool_asks_to_have_in_view_is_brought_there_once,

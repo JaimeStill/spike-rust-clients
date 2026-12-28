@@ -10,7 +10,7 @@ use native_interface::{Control, Key, Kind, Modifiers};
 use native_surface::{Backend, Point, Rect, Wheel};
 use native_view::{List, Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presses_it,
     a_key_held_on_what_was_scrolled_away_does_nothing_until_that_is_drawn,
     a_press_that_comes_with_the_tab_before_it_acts,

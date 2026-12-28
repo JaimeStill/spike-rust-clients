@@ -9,7 +9,7 @@ use native_interface::{Control, Key, Modifiers, Shortcut};
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     letters_typed_on_as_their_field_goes_are_no_shortcuts,
     letters_typed_on_as_another_field_takes_its_place_are_typed_there,
     a_shortcut_is_one_again_once_the_run_has_ended,

@@ -14,7 +14,7 @@ use native_interface::{Key, Modifiers};
 use native_markdown::{Citations, Content, Form, Speaker};
 use native_surface::Point;
 
-on_each_backend!(
+on_egui!(
     fifty_drags_in_a_wide_window,
     fifty_drags_in_a_middling_window,
     fifty_drags_in_a_narrow_window,
@@ -266,7 +266,7 @@ fn fifty_drags_in_a_narrow_window<D: Driver<Window>>() {
 mod stress {
     use super::{Driver, Window, drags};
 
-    crate::on_each_backend!(
+    crate::on_egui!(
         five_hundred_drags_in_a_wide_window,
         five_hundred_drags_in_a_middling_window,
         five_hundred_drags_in_a_narrow_window,

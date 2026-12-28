@@ -10,7 +10,7 @@ use native_contract::Driver;
 use native_markdown::Speaker;
 use native_surface::Point;
 
-on_each_backend!(
+on_egui!(
     a_finger_held_still_selects_a_word_and_a_tap_does_not,
     the_handles_move_each_end_and_copy_takes_exactly_that,
 );

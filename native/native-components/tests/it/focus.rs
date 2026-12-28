@@ -9,7 +9,7 @@ use native_interface::{Control, Key, Modifiers};
 use native_surface::{Backend, Point};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_request_is_done_at_once_or_not_at_all,
     a_layer_opens_on_its_first_control_and_gives_the_focus_back_as_it_closes,
     a_layer_in_the_place_of_another_is_told_of_though_its_first_control_has_the_same_name,

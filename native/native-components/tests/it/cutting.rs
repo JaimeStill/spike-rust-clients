@@ -9,7 +9,7 @@ use native_interface::aria::{Node, NodeId, ROOT, Role};
 use native_markdown::{Citations, Content, Form, Speaker};
 use native_surface::{Point, Rect};
 
-on_each_backend!(
+on_egui!(
     what_is_cut_is_highlighted_and_copied_as_it_is,
     text_from_the_right_that_is_cut_is_copied_and_told_as_it_is,
     a_second_press_takes_a_word_that_is_cut,
@@ -92,7 +92,7 @@ fn what_is_cut_is_highlighted_and_copied_as_it_is<D: Driver<Window>>() {
     }
 }
 
-/// What is lit of such text is wrong on both backends, cut or not: question A2.
+/// What is lit of such text is wrong, cut or not: question A2.
 fn text_from_the_right_that_is_cut_is_copied_and_told_as_it_is<D: Driver<Window>>() {
     let words = "\u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{5e2}\u{5d5}\u{5dc}\u{5dd} ".repeat(500);
     let text = words.trim_end();

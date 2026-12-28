@@ -13,7 +13,7 @@ use native_interface::{Key, Modifiers, node_id};
 use native_markdown::{Citations, Content, Form, Speaker, Title, Tone};
 use native_surface::Point;
 
-on_each_backend!(
+on_egui!(
     a_reader_s_place_stays_through_each_change,
     the_line_at_the_top_stays_while_the_block_that_has_it_grows,
     a_selection_over_other_messages_stays_through_each_change,

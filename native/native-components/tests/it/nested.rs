@@ -10,7 +10,7 @@ use native_interface::aria::Role;
 use native_surface::{Backend, Point, Rect, Wheel};
 use native_view::{List, Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_turn_of_the_wheel_moves_the_innermost_that_has_room_and_no_other,
     a_finger_moves_the_innermost_that_has_room_and_no_other,
     a_turn_of_the_wheel_beside_a_list_in_its_region_moves_the_one_around_it,

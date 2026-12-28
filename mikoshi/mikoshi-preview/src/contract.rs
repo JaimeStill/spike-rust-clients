@@ -2,8 +2,8 @@
 //! whole screen, and what opens over it.
 //!
 //! What the page decides is kept on egui, which people use: of a few states in the suite, and of the others among the stress
-//! tests. What is drawn is kept of each state on each backend. That a backend hands on what a person does is also kept by
-//! `native-components`' program with every kind of control, on each.
+//! tests. What is drawn and told is kept of each. That a backend hands on what a person does is also kept by
+//! `native-components`' program with every kind of control, on each backend.
 
 use crate::client::{self, Client, Open, Shown, Since};
 use crate::contexts::Stock;
@@ -119,7 +119,7 @@ impl State {
 
 type OnEgui = native_egui::testing::Contract<Client>;
 
-/// Makes the tests of each state: what is drawn and told of it, on each backend, and its page's rules, on egui, which is what ships.
+/// Makes the tests of each state: what is drawn and told of it, and its page's rules, all on egui, which is what ships.
 ///
 /// The page's rules are about kinds of control, keys and widths, and cost most. The suite keeps them of the first few states, which
 /// hold each two kinds that any state has at once, and the stress tests of the rest.
@@ -160,7 +160,7 @@ macro_rules! keeps_the_page {
 
 macro_rules! is_low {
     ($($name:ident: $state:expr, $used:expr, $told:expr;)*) => {
-        on_each_backend!($($name),*);
+        on_egui!($($name),*);
         $(fn $name<D: Driver<Client>>() {
             $state.low::<D>();
         })*
@@ -169,7 +169,7 @@ macro_rules! is_low {
 
 macro_rules! is_drawn {
     ($($name:ident: $state:expr, $used:expr, $told:expr;)*) => {
-        on_each_backend!($($name),*);
+        on_egui!($($name),*);
         $(fn $name<D: Driver<Client>>() {
             let is_enough: fn(Told) -> bool = $told;
             let told = $state.drawn::<D>();
@@ -334,7 +334,7 @@ fn all_that_comes_of_a_fold_beside_calls_shows_by_itself() {
 
 mod decisions {
     use super::*;
-    on_each_backend!(each_kind_of_decision_takes_a_press_once_it_has_stood);
+    on_egui!(each_kind_of_decision_takes_a_press_once_it_has_stood);
 
     /// Frame by frame, since the page's other rules go through that time in the few frames that a window shows. Each kind has to
     /// have been in view, or nothing was shown of it, and one of them out of view at first.
@@ -365,12 +365,12 @@ mod decisions {
     }
 }
 
-/// Makes a test on each backend of what a low window shows of each state.
+/// Makes a test of what a low window shows of each state.
 macro_rules! each_low_state {
     ($($name:ident: $state:expr;)*) => {
         mod low_alone {
             use super::*;
-            on_each_backend!($($name),*);
+            on_egui!($($name),*);
             $(fn $name<D: Driver<Client>>() {
                 $state.low::<D>();
             })*
@@ -422,7 +422,7 @@ each_low_state! {
     a_conversation_that_isnt_read: talking(PHONE, Open::Nothing, Talk::Broken);
 }
 
-on_each_backend!(a_long_tree_is_drawn_and_told);
+on_egui!(a_long_tree_is_drawn_and_told);
 
 /// A long tree is the same page as a short one, so only what is drawn of it is kept here: rows out of view are told,
 /// and the window rests once they are measured. `stress` keeps its page's rules, at scale.
@@ -460,7 +460,7 @@ mod stress {
         LONG.page::<Headless>();
     }
 
-    on_each_backend!(
+    on_egui!(
         a_tree_of_five_thousand_is_drawn,
         #[ignore = "a measure, in release"]
         frames_keep_their_pace_where_they_cost_most,

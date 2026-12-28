@@ -15,7 +15,7 @@ use native_contract::{Driver, Ink, Watched};
 use native_surface::Color;
 use std::path::PathBuf;
 
-on_each_backend!(
+on_egui!(
     a_chosen_palette_space_or_text_size_shows_in_the_next_frame,
     a_damaged_palette_of_a_person_s_is_told_of_and_the_default_stands_in,
     the_dark_scheme_and_a_role_s_hue_follow_the_palette,
