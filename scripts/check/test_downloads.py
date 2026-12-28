@@ -52,7 +52,7 @@ class Downloads(unittest.TestCase):
                         TOP / "bakeoff/egui-android/ci/sdk.sh", "log", "an image")
 
     def test_a_broken_archive_is_fetched_anew(self):
-        # It is kept, and what is kept is unpacked again, as sdkmanager does.
+        # As if it were kept, and unpacked again.
         kept = '[ -e "$HERE/.downloadIntermediates/image" ] && exit 1\n[ "$(wc -l <"$HERE/did")" = 1 ] || exit 0\n'
         kept += 'mkdir "$HERE/.downloadIntermediates"; touch "$HERE/.downloadIntermediates/image"; exit 1'
         self.assertEqual(self.sdk(kept)[:2], (0, ["--install an image"] * 2))

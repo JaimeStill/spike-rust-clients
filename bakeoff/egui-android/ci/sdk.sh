@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installs packages of the Android SDK: sdk.sh LOG PACKAGE...
 # A download is held to a time, and tried three times: on 2026-12-28 the emulator's image came broken ("Error on ZipFile
-# unknown archive"). sdkmanager keeps what it downloaded, and would unpack the same broken file again, so that goes between
-# the tries. It holds each file to the checksum in Google's list itself.
+# unknown archive"). What sdkmanager left of a try goes before the next, which so fetches all of it anew and doesn't go on
+# from a file that may be the broken one.
 set -eu
 log=$1
 shift
