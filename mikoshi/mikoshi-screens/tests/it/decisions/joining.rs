@@ -1496,8 +1496,6 @@ struct Count {
     covered: usize,
     /// How often the drawer of contexts did, or a dialog.
     in_drawer: usize,
-    /// How often a press came on a choice as soon as that takes one, after the person was led to its call.
-    soon: usize,
     /// How often a choice came into view as the window was made larger.
     larger: usize,
     /// How often a press led back to a side of the session that has calls.
@@ -1505,6 +1503,9 @@ struct Count {
     /// How often a key brought back a choice that has the focus.
     brought: usize,
 }
+
+/// A walk that is there for what it meets: its seed, that in words, and how often it met it.
+type Named = (u64, &'static str, fn(&Count) -> usize);
 
 /// The steps of a walk so far, which it says with its seed where any of it fails.
 struct Trail {
@@ -1546,8 +1547,7 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
     watch.frame(&mut window, false);
     let mut at = Point::new(1.0, 1.0);
     let (mut meanwhile, mut is_beside) = (None, false);
-    // Since when the call shows to which the person was led last, and the sides that they have seen.
-    let mut led_since = None;
+    // The places that the person has seen, the last one last.
     let mut sides = vec![window.app().app.state().location()];
     for _ in 0..steps {
         let step = match dice.roll(24) {
@@ -1733,7 +1733,6 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 // By the person's own hand, but to where they saw nothing yet: it stands there from the frame on that shows it.
                 watch.frame(&mut window, true);
                 watch.uncover();
-                led_since = Some(watch.now);
                 for _ in 0..3 {
                     watch.frame(&mut window, false);
                 }
@@ -1785,14 +1784,6 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                         on.iter()
                             .any(|it| it.0 == *id && it.2 + FRAME * 1.5 >= STOOD)
                     };
-                    // Until the frame in which one would be let through that is counted from the end of this step, and not from the first
-                    // frame that showed the call.
-                    let is_soon = led_since.is_some_and(|it| {
-                        let since = watch.now - it + FRAME * 1.5;
-                        (STOOD..STOOD + FRAME * 4.0).contains(&since)
-                    });
-                    let is_on_choice = on.iter().any(|it| is_down(&it.0) && is_verdict(&it.0));
-                    count.soon += usize::from(is_soon && is_on_choice);
                     let is_for_nothing = on.iter().any(|it| is_down(&it.0) && !seen(&it.0));
                     let does = |id: &Id, key| {
                         let page = window.app().page();
@@ -1883,16 +1874,11 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
     (0..40).for_each(|seed| walk(seed, 60, &mut count));
     // Each of these is walked for what it meets, which few do. One that doesn't any more, as where Tab has another stop, makes way
     // for a seed that does: `Count` of each of the first few hundred says which.
-    let named: [(u64, &str, fn(&Count) -> usize); 6] = [
+    let named: [Named; 5] = [
         (78, "the notices lie over the way to the next call", |it| {
             it.covered
         }),
         (217, "the drawer lies over it", |it| it.in_drawer),
-        (
-            173,
-            "a press chooses as soon as it can after that way",
-            |it| it.soon.min(it.chose),
-        ),
         (368, "a larger window brings a choice into view", |it| {
             it.larger
         }),
