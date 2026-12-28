@@ -364,7 +364,7 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
     if ui.pointer_on(id).is_some() || ui.is_marked(id) {
         // What has no room beside the glyph, such as the name of a chord, stands with the name.
         let about = control.about.as_ref().filter(|_| key.is_none());
-        let said = named(&control, about);
+        let said = named(control, about);
         hint(ui, theme, id, (&said, rect));
     }
 }
@@ -380,7 +380,7 @@ pub fn name_hint<I: Clone + PartialEq + Hash>(
     let Some(control) = ui.control(id) else {
         return;
     };
-    let said = named(&control, control.about.as_ref());
+    let said = named(control, control.about.as_ref());
     hint(ui, theme, id, (&said, rect));
 }
 

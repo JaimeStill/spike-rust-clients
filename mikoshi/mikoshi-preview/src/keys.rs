@@ -13,6 +13,7 @@ use native_interface::{Key, Modifiers, Press};
 
 on_each_backend!(
     each_key_that_is_shown_does_what_it_says,
+    a_key_with_nowhere_to_go_says_nothing,
     in_a_field_a_character_is_text_and_the_system_s_own_key_goes,
     the_hints_of_the_ways_name_the_keys_that_work,
     the_app_s_name_leads_home_by_a_click_and_by_enter,
@@ -125,6 +126,26 @@ fn each_key_that_is_shown_does_what_it_says<D: Driver<Client>>() {
         }
     }
     assert!(pressed > 2 * BINDINGS.len(), "{pressed}");
+}
+
+/// As in a browser: there is nothing behind the first place, and nothing after the last.
+fn a_key_with_nowhere_to_go_says_nothing<D: Driver<Client>>() {
+    for way in [InHeader::Back, InHeader::Forward] {
+        for (name, key) in keys(Bound::Header(way).binding().unwrap()) {
+            let client = Client::new(Options::default(), shipped(), "none");
+            let mut window = D::open((1280.0, 800.0), Watched::new(client));
+            window.rest();
+            go_to(&mut window, &Id::View(InView::Chat));
+            let before = found(&window);
+            press(&mut window, &key);
+            assert_eq!(found(&window), before, "{name}");
+            let is_told = window
+                .app()
+                .places()
+                .any(|it| matches!(it.0, Id::Refused(_)));
+            assert!(!is_told, "{name} says why it does nothing");
+        }
+    }
 }
 
 fn in_a_field_a_character_is_text_and_the_system_s_own_key_goes<D: Driver<Client>>() {
