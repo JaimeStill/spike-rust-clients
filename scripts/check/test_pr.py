@@ -125,7 +125,7 @@ class Pr(unittest.TestCase):
     def test_ready_names_the_job_that_failed_on_main_and_marks_all_the_same(self):
         told = self.ready(("cancelled", {}), ("cancelled", {}), ("failure", {"test": "success", "stress (mikoshi)": "failure"}),
                           ("success", {"test": "success"}))
-        self.assertIn("MAIN IS RED: its newest finished run, at 33333333, failed", told)
+        self.assertIn("MAIN IS RED: its newest finished run of ios, at 33333333, failed", told)
         self.assertIn("pr:   stress (mikoshi) (failure): https://example.test/run/3/stress (mikoshi)\n", told)
         self.assertNotIn("run/3/test", told)
 

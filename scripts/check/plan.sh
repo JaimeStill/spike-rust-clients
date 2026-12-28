@@ -11,7 +11,7 @@ touched="$(cd "$(dirname "$0")" && pwd)/touched.py"
 cd "$(git rev-parse --show-toplevel)"
 if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
   plan=$(python3 -I "$touched" HEAD^1)
-elif [ "${GITHUB_EVENT_NAME:-}" = schedule ] && passed=$(timeout 30 gh run list --workflow ci --branch main \
+elif [ "${GITHUB_EVENT_NAME:-}" = schedule ] && passed=$(timeout 30 gh run list --workflow "$GITHUB_WORKFLOW" --branch main \
   --commit "$GITHUB_SHA" --status success --limit 1 --json url -q '.[].url') && [ -n "$passed" ]; then
   echo "plan: nothing, since this commit passed in $passed" >&2
   plan=

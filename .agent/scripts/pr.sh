@@ -35,34 +35,34 @@ merges() {
 }
 
 night_came() {
-  [ "$1" -le 26 ] ||
-    echo "pr: ======== NO NIGHT CAME: main's newest finished run ended $1 hours ago, $2; start one: gh workflow run ci ========" >&2
+  [ "$2" -le 26 ] ||
+    echo "pr: ======== NO NIGHT CAME: main's newest finished run of $1 ended $2 hours ago, $3; start one: gh workflow run $1 ========" >&2
 }
 
-# Says so when main's newest finished run of `ci` failed: main is checked whole once a night, and no pull
+# Says so when main's newest finished run of the workflow `$1` failed: main is checked whole once a night, and no pull
 # request waits for that.
 # A run that a newer push replaced while it waited has no jobs, and is passed over. One that was cancelled and has jobs ran out
 # of its time, since on main nothing ends a run that began.
 # It says so too when that run ended more than 26 hours ago: then no night came, and a green run says nothing of today's main.
 main_is_red() {
-  local runs id conclusion commit url hours jobs
-  runs=$(timeout 30 gh run list --branch main --workflow ci --status completed --limit 40 \
+  local workflow=$1 runs id conclusion commit url hours jobs
+  runs=$(timeout 30 gh run list --branch main --workflow "$workflow" --status completed --limit 40 \
     --json databaseId,conclusion,headSha,url,updatedAt -q '.[] | [.databaseId, .conclusion, .headSha[0:8], .url,
       ((now - (.updatedAt | fromdate)) / 3600 | floor)] | @tsv') || runs=
   while IFS=$'\t' read -r id conclusion commit url hours; do
     [ -n "$id" ] || break
-    [ "$conclusion" != success ] || { night_came "$hours" "$url"; return 0; }
+    [ "$conclusion" != success ] || { night_came "$workflow" "$hours" "$url"; return 0; }
     jobs=$(timeout 30 gh run view "$id" --json jobs \
       -q '.jobs[] | [(.conclusion | IN("success", "skipped") | not), .name, .conclusion, .url] | @tsv') || break
     [ -n "$jobs" ] || [ "$conclusion" = cancelled ] || jobs=$'true\t'"the run itself"$'\t'"$conclusion"$'\t'"$url"
     [ -n "$jobs" ] || continue
-    night_came "$hours" "$url"
-    { echo "pr: ======== MAIN IS RED: its newest finished run, at $commit, failed ========"
+    night_came "$workflow" "$hours" "$url"
+    { echo "pr: ======== MAIN IS RED: its newest finished run of $workflow, at $commit, failed ========"
       sed -n 's/^true\t\(.*\)\t\(.*\)\t\(.*\)$/pr:   \1 (\2): \3/p' <<<"$jobs"
       echo "pr: ======== unless this pull request mends it, mend main first ========"; } >&2
     return 0
   done <<<"$runs"
-  echo "pr: whether main's newest finished run passed isn't known: GitHub named none" >&2
+  echo "pr: whether main's newest finished run of $workflow passed isn't known: GitHub named none" >&2
 }
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 number=$(gh pr list --head "$branch" --state open --json number -q '.[0].number')
@@ -78,7 +78,7 @@ if [ "${1:-}" = ready ]; then
   sha=$(git rev-parse --verify "$2^{commit}")
   [ "$sha" = "$head" ] || { echo "pr: $sha isn't the pull request's head ($head); review that, or push and review" >&2; exit 2; }
   merges "$sha" || exit 1
-  main_is_red
+  for workflow in ci android ios bakeoff; do main_is_red "$workflow"; done
   gh api --silent -X POST "repos/$repo/statuses/$sha" -f state=success -f context=reviewed \
     -f description="the review and the acceptance test accepted this commit"
   gh pr ready "$number"
