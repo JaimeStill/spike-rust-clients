@@ -59,8 +59,8 @@ A rule is one sentence that a reviewer can mark kept or broken. Its status:
   rule.
 - **Failed:** kept here with the reason.
 
-A rule keeps its number. A letter marks one of several that shared a number until 2026-12-22. C10's letters are from 2026-12-28, when it was
-written anew ([0019](docs/decisions/0019-economical-tests.md)); an older record's C10b means the one of its day.
+A rule keeps its number. A letter marks one of several that shared a number until 2026-12-22. C10 was written anew on
+2026-12-28 ([0019](docs/decisions/0019-economical-tests.md)): its letters a to h keep their subjects, and i to l are new.
 
 | # | Rule | Held by | Status |
 |---|------|---------|--------|
@@ -81,18 +81,18 @@ written anew ([0019](docs/decisions/0019-economical-tests.md)); an older record'
 | C8c | The async runtime is built in the composition root, and a future that needs it is documented to panic without it | Reviewer | Testing: one app so far |
 | C8b | Every task and thread has an owner and a way to end it, and the UI thread never blocks | Tests | Testing |
 | C9 | `unsafe` is denied, except in a function that calls the platform, with its `// SAFETY:` reason and an `#[expect]` | Clippy; that it calls the platform, a reviewer | Proven |
-| C10a | A behaviour is proved once, in the lowest crate that can show it, at the smallest size that shows it. A layer above proves only its wiring; a rule of the toolkit is proved on a small program, and on a screen only for what the screen adds | Reviewer | Partly: the screens' contract walks the app's frame in each of 137 states ([0019](docs/decisions/0019-economical-tests.md)) |
-| C10b | Only what ships is tested. A backend that nobody uses keeps one program that shows the interface isn't the other's | Reviewer | Partly: the preview's and the components' headless halves |
+| C10a | Public behaviour is tested from `tests/`, in one binary for each crate, `tests/it/main.rs`; an in-module test is for a private algorithm | Reviewer | Partly: `frame.rs` in `native-egui`, `field.rs` in `native-headless` |
+| C10b | A behaviour is proved once, in the lowest crate that can show it, at the smallest size that shows it. A layer above proves only its wiring; a rule of the toolkit is proved on a small program, and on a screen only for what the screen adds | Reviewer | Partly: the screens' contract walks the app's frame in each of 137 states ([0019](docs/decisions/0019-economical-tests.md)) |
 | C10c | A test reads no clock, waits for no time, starts no real device, and writes only to a folder of its own. One that must is a system test, and runs at night. A time that only bounds a hang is at least ten times what is expected | Reviewer | Partly: `events.rs` in `native-http` sleeps; `item.rs` and `uploads.rs` in `mikoshi-screens` share the system's folder |
 | C10d | A new or changed test is seen to fail once, by a planted fault; several go into one build | `plant` | Testing |
 | C10e | A test double sends what the service sends, checked against the real service before each build that a person gets, and keeps what it received byte for byte | `mise run live` | Partly: it ran at checkpoints alone |
 | C10f | A test of what a tool or a person perceives reads it as they do, and not by the code under test | Tests | Testing |
-| C10g | What can come in any order is a property, drawn at random and shrunk when it fails, with each failure kept as a test; or it is gone through whole where it is small enough. No order is waited for | Tests | Partly: walks by hand, with dice of their own |
+| C10g | What can come in any order is a property, drawn at random and shrunk when it fails, with each failure kept as a test; or it is gone through whole where it is small enough. No order is waited for, and a test that claims an order is given the answers out of it | Tests | Partly: walks by hand, with dice of their own |
 | C10h | Each promise about cancelling or dropping has a test, and a claim about files, locks or paths is proved only on the systems where its test ran | Tests | Testing |
-| C10i | A pull request runs what it touches: on Linux all of it, elsewhere the build, the lint and the crates that meet the system. The newest `main` runs whole each night, with the stress tests: load, scale, endurance and speed, in release. One whole check, and it is CI's | `ci.yml` | Partly: being built |
-| C10j | A test that fails now and then is mended or taken out within the week. It is tried again to learn from it, never to pass | Reviewer | Testing |
-| C10k | What can lose, send, delete or approve for a person is on [the list of critical bases](docs/critical-bases.md), with the tests that hold it, and is tested before the merge | Reviewer | Partly: the list names its gaps |
-| C10l | Public behaviour is tested from `tests/`, in one binary for each crate, `tests/it/main.rs`; an in-module test is for a private algorithm | Reviewer | Partly: `frame.rs` in `native-egui`, `field.rs` in `native-headless` |
+| C10i | Only what ships is tested. A backend that nobody uses keeps one program that shows the interface isn't the other's; its other tests go to the night before they go | Reviewer | Partly: the preview's and the components' headless halves |
+| C10j | A pull request runs what it touches: on Linux all of it, elsewhere the build, the lint and the crates that [0019](docs/decisions/0019-economical-tests.md) names. The newest `main` runs whole each night, with the stress tests: load, scale, endurance and speed, in release. A stress test that also proves a behaviour is split, and the behaviour stays before the merge at a small size. A time that a test holds, by `time_limit`, is proved on a person's machine before a build; CI allows twice that, so red there means that it grew | `ci.yml` | Partly: being built |
+| C10k | A test that fails now and then is mended or taken out within the week, by the lead where nobody else does. It is tried again to learn from it, never to pass | Reviewer | Testing |
+| C10l | What can lose, send, delete or approve for a person is on [the list of critical bases](docs/critical-bases.md), with the tests that hold it, and is tested before the merge | Reviewer | Partly: the list names its gaps |
 | C11 | Everything read from outside the process has a limit in bytes and in time, set where it is read, and a test that exceeds each | Tests | Proven for the network; Testing for files |
 | C12 | An operation takes and returns plain data in the lowest crate that can hold it, and moves to a shared crate when a second caller needs it | Reviewer | Testing: a principle, hard to mark broken |
 | C13a | What is kept on disk names its service and its format's version, and is written whole or not at all | Tests | Testing |

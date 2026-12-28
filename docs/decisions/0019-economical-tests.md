@@ -29,7 +29,8 @@ nobody had asked for a week why it was slow.
 2. **What ships is tested.** The headless backend keeps the components' contract and their example, which is what shows that the interface isn't
    egui's own. The screens are proved on egui.
 3. **Where a test runs follows what it can find.** A pull request runs what it touches: on Linux all of it; on Windows and the Mac it builds and lints
-   all, and tests the crates that meet the system. Each night the newest `main` runs whole on all three, stress tests included, and a red night is the next
+   all, and tests every crate but `mikoshi-screens` and `mikoshi-preview`. Most of the time goes there, and since 20 December Windows alone failed
+   nothing in them, and the Mac alone three times: a name that was taken, a player's rest, and a rule of the contract that was itself wrong. Each night the newest `main` runs whole on all three, stress tests included, and a red night is the next
    thing mended. Nothing runs whole after each merge, nor before CI by the author.
 4. **What may come in any order is a property,** drawn at random, shrunk when it fails, and the failure kept as a test of its own. What is small enough is
    gone through whole instead.
@@ -54,7 +55,7 @@ nobody had asked for a week why it was slow.
 ## What is given up
 
 A fault that shows only on Windows or the Mac outside the crates that meet the system, or on one state together with the app's frame, is found by the next
-morning and not before the merge. So is one that two pull requests make together. Nothing on the list of critical bases may rest on the night alone.
+morning and not before the merge. So is one that two pull requests make together. What the list of critical bases names runs before the merge.
 
 ## How it is judged
 
