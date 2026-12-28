@@ -199,7 +199,7 @@ impl Entries<Id, Command> for Rows<'_> {
             // One whose name could not be read shows its id.
             name: name.unwrap_or_else(|| own.item.to_string().into()),
             mark: (!is_usual).then(|| (own.source.place().to_owned(), Asks::Nothing)),
-            more: Some(self.results.marked(&own.snippet)),
+            more: vec![self.results.marked(&own.snippet)],
             ..Row::default()
         })
     }

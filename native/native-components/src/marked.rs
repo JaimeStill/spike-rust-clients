@@ -32,6 +32,22 @@ impl Marked {
         Self { text, marks }
     }
 
+    /// These, one after another, with this between them.
+    pub fn joined(parts: &[Self], between: &str) -> Self {
+        let mut all = Self::default();
+        for (index, part) in parts.iter().enumerate() {
+            if index > 0 {
+                all.text.push_str(between);
+            }
+            let from = all.text.len();
+            let marks = part.marks.iter();
+            all.marks
+                .extend(marks.map(|it| it.start + from..it.end + from));
+            all.text.push_str(&part.text);
+        }
+        all
+    }
+
     /// The text.
     pub fn text(&self) -> &str {
         &self.text

@@ -2,7 +2,7 @@
 //! upload stands. And what comes from the system's dialog for files, on its way back to the state.
 
 use super::card::SAVES;
-use super::dialog::{Inside, Part, beside};
+use super::dialog::{Inside, Part};
 use super::page::Leave;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
@@ -13,7 +13,7 @@ use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::handed::{Handed, Listed, ListedFile, ListedId, NotTaken};
 use mikoshi_state::uploads::{Stage, Upload, UploadId};
 use mikoshi_state::view::Playback;
-use native_components::{Row, flow, glyph_button_size, label_size, progress_height};
+use native_components::{Row, flow, glyph_button_size, label_size, progress_height, width_beside};
 use native_surface::{Event, FileList, Files, Input, NoFiles, Point, Rect, Style, Wheel};
 use native_view::{Page, Ui};
 use std::path::PathBuf;
@@ -476,7 +476,10 @@ impl<F: Feed> Screen<F> {
     /// of file it is. Where another is called the same, the folder it is in is beneath that.
     fn file_row(name: &str, folder: Option<&str>) -> Row {
         Row {
-            more: folder.map(|folder| format!("in {folder}").into()),
+            more: folder
+                .map(|folder| format!("in {folder}").into())
+                .into_iter()
+                .collect(),
             ..Row::new(name)
         }
     }
@@ -507,7 +510,8 @@ impl<F: Feed> Screen<F> {
                 buttons.push((button, label_size(ui, theme, said)));
             }
         }
-        let is_beside = beside(theme, width, &buttons) >= theme.em(NAME);
+        let sizes: Vec<_> = buttons.iter().map(|it| it.1).collect();
+        let is_beside = width_beside(theme, width, &sizes) >= theme.em(NAME);
         let under = if is_beside {
             Vec::new()
         } else {

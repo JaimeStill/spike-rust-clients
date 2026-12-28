@@ -133,7 +133,7 @@ impl<F: Feed> Screen<F> {
             match line {
                 Line::Answer(seq) => {
                     let row = Row {
-                        more: Some(self.answer_cut(ui, seq, width).into()),
+                        more: vec![self.answer_cut(ui, seq, width).into()],
                         ..Row::new(format!("Turn {seq}"))
                     };
                     inside.grow(inside.next(theme.space.xs));

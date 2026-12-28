@@ -18,8 +18,10 @@ on_each_backend!(
     a_list_fills_the_row_that_a_person_is_at_from_edge_to_edge_and_moves_nothing,
 );
 
-const SAYS: &str = "one ghost by the harbor and another ghost by the sea";
-/// The first ghost, and from within the last words of a line to the end, on the line after it.
+/// What the first says, in two parts, and what it reads as.
+const PARTS: [&str; 2] = ["one ghost by the harbor", "another ghost by the sea and the old pier"];
+const SAYS: &str = "one ghost by the harbor \u{b7} another ghost by the sea and the old pier";
+/// The first ghost, and in the second part from within the last words of a line to the end, on the line after it.
 const MARKS: [Range<usize>; 2] = [4..9, 30..SAYS.len()];
 
 /// How far the words keep off the list's edges.
@@ -60,14 +62,18 @@ impl Many<usize, ()> for Two {
 
 impl Entries<usize, ()> for Two {
     fn entry(&self, index: usize) -> Result<Row, String> {
-        let marks = if index == 0 {
-            MARKS.to_vec()
-        } else {
-            Vec::new()
+        let marks = |part: usize| {
+            let from = SAYS.find(PARTS[part]).unwrap();
+            let own = &MARKS[part];
+            let is_marked = index == 0;
+            Vec::from_iter(is_marked.then(|| own.start - from..own.end - from))
         };
         Ok(Row {
             mark: Some(("in details".to_owned(), Asks::Nothing)),
-            more: Some(Marked::new(SAYS, marks)),
+            more: vec![
+                Marked::new(PARTS[0], marks(0)),
+                Marked::new(PARTS[1], marks(1)),
+            ],
             ..Row::new(format!("ghost {index}"))
         })
     }
@@ -183,7 +189,7 @@ impl Entries<usize, ()> for One {
     fn entry(&self, _: usize) -> Result<Row, String> {
         Ok(Row {
             mark: Some((MARK.to_owned(), Asks::Action)),
-            more: Some(SAYS.into()),
+            more: vec![SAYS.into()],
             ..Row::new(self.0)
         })
     }

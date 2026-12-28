@@ -159,7 +159,10 @@ impl Entries<Id, Command> for Rows<'_> {
         let item = self.item(index)?;
         Ok(Row {
             mark: mark(&item.ingest),
-            more: Some(self.listing.parts[index].join(" \u{b7} ").into()),
+            more: self.listing.parts[index]
+                .iter()
+                .map(|it| it.as_str().into())
+                .collect(),
             ..Row::new(item.name.clone())
         })
     }

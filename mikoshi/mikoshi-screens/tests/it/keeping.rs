@@ -255,11 +255,10 @@ fn every_row_fits_its_place() {
         for text in [TextSize::default(), largest()] {
             let mut window = listing(size, text);
             let told = |what: &str| format!("{size:?} {text:?}: {what}");
-            let begins = window.app().marks().iter().find_map(|mark| match mark {
-                Mark::Text(text) if text.text.ends_with('\u{2026}') => Some(text),
-                _ => None,
-            });
-            let begins = begins.unwrap();
+            let row = support::extent(&window, &Id::Region(Region::Answer(1)));
+            let begins = support::texts(&window)
+                .find(|it| it.text.ends_with('\u{2026}') && row.contains(it.rect.center()))
+                .unwrap();
             assert_eq!(begins.lines.len(), 2, "{}", told("two lines"));
             assert!(!begins.text.contains("**"));
             let write = Command::Write(Field::AnswerName(1), LONG_NAME.to_owned());

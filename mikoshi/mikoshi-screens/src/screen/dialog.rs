@@ -148,25 +148,14 @@ impl Inside {
         width: f32,
         buttons: Vec<(Id, (f32, f32))>,
     ) {
-        let across = beside(theme, width, &buttons);
-        let laid = row.lay(ui.backend, theme, across, (0.0, 0.0));
-        let line = theme.reading(theme.ink).line + 2.0 * theme.space.xs3;
-        let high = buttons.iter().map(|(_, size)| size.1).fold(0.0, f32::max);
-        // Room over and under the buttons, so that those of one row and the next stand apart.
-        let around = ((high + 2.0 * theme.space.xs3 - line) / 2.0)
-            .max(0.0)
-            .round();
-        let around = if buttons.is_empty() { 0.0 } else { around };
-        let top = self.next(0.0) + around;
-        let place = Rect::sized(Point::new(0.0, top), across, laid.height);
-        self.grow(place.bottom + around);
-        let mut left = across;
-        for (id, (wide, high)) in buttons {
-            let down = ((line - high) / 2.0).round();
-            left += theme.space.xs2;
-            self.put(id, Rect::sized(Point::new(left, top + down), wide, high));
-            left += wide;
+        let sizes: Vec<_> = buttons.iter().map(|it| it.1).collect();
+        let laid = row.lay_with(ui.backend, theme, width, &sizes);
+        let top = self.next(0.0);
+        for ((id, _), place) in buttons.into_iter().zip(&laid.buttons) {
+            self.put(id, place.moved(0.0, top));
         }
+        let place = laid.own.moved(0.0, top);
+        self.grow(top + laid.height);
         self.add(place, Part::Row(id, laid));
     }
 
@@ -191,12 +180,6 @@ impl Inside {
         };
         self.add(place, part);
     }
-}
-
-/// How wide a row is in a body this wide, with these buttons at its end.
-pub(super) fn beside(theme: &Theme, width: f32, buttons: &[(Id, (f32, f32))]) -> f32 {
-    let taken = buttons.iter().map(|(_, size)| size.0 + theme.space.xs2);
-    (width - taken.sum::<f32>()).max(1.0)
 }
 
 impl<F: Feed> Screen<F> {

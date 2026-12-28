@@ -9,7 +9,7 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::Address;
 use mikoshi_state::focus::{Focus, InView};
-use native_components::{Asks, Row, Theme, Tone, in_lines, row_inset};
+use native_components::{Asks, Row, Theme, Tone, in_lines};
 use native_surface::{Job, Point, Rect};
 use native_view::{Page, Ui, width_inside};
 use std::rc::Rc;
@@ -190,7 +190,7 @@ impl<F: Feed> Screen<F> {
         let name = ui.control(&id).map_or("", |it| it.name.as_str());
         let row = Row {
             mark: kept.map(|it| (it, Asks::Notice)),
-            more: Some(used.into()),
+            more: vec![used.into()],
             ..Row::new(name)
         };
         self.put_row(ui, theme, (id, row), (top, width), placed)
@@ -226,10 +226,8 @@ impl<F: Feed> Screen<F> {
         (top, whole): (f32, f32),
         placed: &mut Placed,
     ) -> f32 {
-        let around = row_inset(theme, (whole, self.margin()));
-        let width = width_inside(whole);
-        let row = row.lay(ui.backend, theme, width, around);
-        let place = Rect::sized(Point::new(0.0, top), width, row.height);
+        let row = row.lay_in(ui.backend, theme, (whole, self.margin()));
+        let place = row.own.moved(0.0, top);
         placed.rows.push((id, place, row));
         place.bottom
     }

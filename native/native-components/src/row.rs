@@ -15,6 +15,9 @@ use std::rc::Rc;
 /// of its own.
 const NAME: f32 = 9.6;
 
+/// What stands between the parts of its quiet line.
+const BETWEEN: &str = " \u{b7} ";
+
 /// What a row is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tone {
@@ -53,8 +56,8 @@ pub struct Row {
     /// What sets it apart from the others, at the end of the name's line. What is so of nearly all of them is no mark, and a
     /// tool alone is told of it.
     pub mark: Option<(String, Asks)>,
-    /// What else there is to say, quietly, under the name.
-    pub more: Option<Marked>,
+    /// What else there is to say, quietly, under the name, a part for each thing.
+    pub more: Vec<Marked>,
 }
 
 impl Row {
@@ -72,6 +75,50 @@ impl Row {
             tone,
             ..Self::new(words)
         }
+    }
+
+    /// Lays it out in a list this wide with its scroll bar, whose words keep `inset` off its edges.
+    pub fn lay_in(
+        &self,
+        backend: &mut dyn Backend,
+        theme: &Theme,
+        (whole, inset): (f32, f32),
+    ) -> RowLaid {
+        let width = width_inside(whole);
+        // The bar's room is part of what they keep at the right, and they never touch it.
+        let right = (inset - (whole - width)).max(theme.space.xs3);
+        self.lay(backend, theme, width, (inset, right))
+    }
+
+    /// Lays it out in a place this wide with buttons of these sizes at its end, on the line of its name, and room over and
+    /// under them, so that those of one row and the next stand apart.
+    pub fn lay_with(
+        &self,
+        backend: &mut dyn Backend,
+        theme: &Theme,
+        width: f32,
+        buttons: &[(f32, f32)],
+    ) -> RowLaid {
+        let across = width_beside(theme, width, buttons);
+        let mut laid = self.lay(backend, theme, across, (0.0, 0.0));
+        let line = theme.reading(theme.ink).line + 2.0 * theme.space.xs3;
+        let high = buttons.iter().map(|size| size.1).fold(0.0, f32::max);
+        let around = if buttons.is_empty() {
+            0.0
+        } else {
+            let more = high + 2.0 * theme.space.xs3 - line;
+            (more / 2.0).max(0.0).round()
+        };
+        laid.own = laid.own.moved(0.0, around);
+        laid.height += 2.0 * around;
+        let mut left = across;
+        for (wide, high) in buttons {
+            left += theme.space.xs2;
+            let at = Point::new(left, around + ((line - high) / 2.0).round());
+            laid.buttons.push(Rect::sized(at, *wide, *high));
+            left += wide;
+        }
+        laid
     }
 
     /// Lays it out in a row this wide, whose words keep this far from its left and its right.
@@ -139,7 +186,8 @@ impl Row {
             end = end.max(down + mark.height);
             words.push((Point::new(from, down), mark));
         }
-        if let Some(more) = &self.more {
+        if !self.more.is_empty() {
+            let more = &Marked::joined(&self.more, BETWEEN);
             let mut job = more.job(&theme.small(theme.muted), theme.ink);
             job.width = inner + 0.5;
             let laid = backend.lay(job);
@@ -148,35 +196,46 @@ impl Row {
             end += laid.height;
             words.push((at, laid));
         }
+        let height = (end + top).ceil();
         RowLaid {
             words,
             boxes,
-            height: (end + top).ceil(),
+            own: Rect::new(0.0, 0.0, width, height),
+            buttons: Vec::new(),
+            height,
             does: self.tone != Tone::Note,
         }
     }
 }
 
-/// Where a row's words go, from its corner, and how high it is.
+/// Where a row's words go, from the corner of its own place, and how high it is.
 #[derive(Clone, Debug, Default)]
 pub struct RowLaid {
     words: Vec<(Point, Rc<Laid>)>,
     /// The boxes behind what is marked.
     boxes: Vec<Rect>,
-    /// How high it is.
+    /// Its own place, beside its buttons: what a person points at, and the keyboard goes to.
+    pub own: Rect,
+    /// The places of the buttons at its end.
+    pub buttons: Vec<Rect>,
+    /// How high it is, with its buttons.
     pub height: f32,
     /// Whether a person can do something with it.
     does: bool,
 }
 
-/// How far a row's words keep from its left and its right, in a list this wide whose words keep `inset` off its edges, where a
-/// row has the width beside the scroll bar. The bar's room is part of what they keep at the right, and they never touch it.
-pub fn row_inset(theme: &Theme, (whole, inset): (f32, f32)) -> (f32, f32) {
-    let bar = whole - width_inside(whole);
-    (inset, (inset - bar).max(theme.space.xs3))
+/// How wide a row's own place is in one this wide, with buttons of these sizes at its end.
+pub fn width_beside(theme: &Theme, width: f32, buttons: &[(f32, f32)]) -> f32 {
+    let taken = buttons.iter().map(|(wide, _)| wide + theme.space.xs2);
+    (width - taken.sum::<f32>()).max(1.0)
 }
 
 impl RowLaid {
+    /// How far under the top of its own place the line of its name begins.
+    pub fn name_top(&self) -> f32 {
+        self.words.first().map_or(0.0, |(at, _)| at.y)
+    }
+
     /// Shows it in its place. The one that a person chose is filled in the accent's tint, and the one that they are at in a
     /// quieter color, from one edge of the list to the other, which is at `right`: its scroll bar stands over that.
     pub fn show<I: Clone + PartialEq + Hash>(

@@ -4,7 +4,7 @@
 //! What is said and what is used stand in one list of [lines](Line), which the page is declared from and the body laid out
 //! from, so that a tool hears them in the order an eye finds them.
 
-use super::dialog::{Beside, Inside, Part, beside};
+use super::dialog::{Beside, Inside, Part};
 use super::page::Leave;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
@@ -369,14 +369,16 @@ impl<F: Feed> Screen<F> {
             more: words
                 .only
                 .as_ref()
-                .map(|(argument, values)| format!("when {argument} is {values}").into()),
+                .map(|(argument, values)| format!("when {argument} is {values}").into())
+                .into_iter()
+                .collect(),
             ..Row::new(format!("{} {}", words.effect, words.tool))
         };
         let buttons: Vec<_> = size.map(|size| (button, size)).into_iter().collect();
-        let across = beside(theme, width, &buttons);
+        let sizes: Vec<_> = size.into_iter().collect();
         let mut high = |is_gone| {
             row(is_gone)
-                .lay(ui.backend, theme, across, (0.0, 0.0))
+                .lay_with(ui.backend, theme, width, &sizes)
                 .height
         };
         let more = if buttons.is_empty() {
