@@ -342,7 +342,11 @@ fn what_opened_nothing_says_why_and_what_helps() {
                 "{told}"
             );
             support::apart(&window, said);
-            assert!(says(&window, "Download"));
+            assert!(
+                support::actions(&window)
+                    .0
+                    .contains(&Id::View(InView::Save))
+            );
         }
     }
 }

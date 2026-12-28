@@ -237,8 +237,14 @@ pub fn at(number: usize) -> Shown {
 }
 
 pub fn begin(window: &mut Shown, task: Task) {
-    go_to(window, &Id::View(InView::Begin(task)));
-    press(window, Key::Enter);
+    let word = match task {
+        Task::CreateContext => "New context",
+        Task::RenameContext => "Rename",
+        Task::MoveContext => "Move",
+        Task::EditRules => "Tool rules",
+        _ => "Delete",
+    };
+    support::act(window, &Id::View(InView::Begin(task)), word);
     assert!(state(window).dialog().is_some(), "{task:?} opens");
 }
 
@@ -325,8 +331,7 @@ fn has_glyph(window: &Shown, id: &Id) -> bool {
 fn an_item_is_deleted_after_each_context_that_loses_it_is_named() {
     let path = format!("/contexts/{}/items/{}", numbered(PSYOPS), numbered(ITEM));
     let mut window = opened(&path, (390.0, 720.0), TextSize::default());
-    go_to(&mut window, &Id::View(InView::Delete));
-    press(&mut window, Key::Enter);
+    support::act(&mut window, &Id::View(InView::Delete), "Delete");
     assert_eq!(
         support::words(&window, Region::Subject).unwrap(),
         "Delete tape.pdf?"

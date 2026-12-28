@@ -90,6 +90,12 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
         self.list.scroll_to(0.0);
     }
 
+    /// Has what shows stay where it is in the window, where the view stands higher or lower as it is shown next:
+    /// [`List::outstay`].
+    pub fn outstay(&mut self) {
+        self.list.outstay();
+    }
+
     /// Shows it in its view, scrolled to what is to be seen of it. `paint` is given where its top is. While the body itself has
     /// the keyboard, as `id`, a ring stands around it, this far inside at its sides, and at its top and bottom.
     ///

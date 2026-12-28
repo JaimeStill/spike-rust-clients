@@ -229,23 +229,13 @@ fn each_file_that_can_t_show_says_what_it_is_and_is_handed_over() {
             let is_it =
                 |it: &Mark| matches!(it, Mark::Fill(at, ink) if *at == save && *ink == filled);
             assert!(fills.any(is_it), "{name}: Download isn't filled");
-            assert!(says(&window, "Download"));
-            // Each line stands in the middle of the card, as its button does, whose icon stands before its word.
+            // Each line stands in the middle of the card.
             let middle = support::extent(&window, &CARD).center().x;
             for words in [heading, more] {
                 let own = support::text_with(&window, words).unwrap().rect;
                 assert!((own.center().x - middle).abs() < 1.0, "{name}: {own:?}");
             }
-            let word = support::painted(&window, "Download").unwrap();
-            let room = word.left - save.left;
-            assert!(room > save.right - word.right + 10.0, "{name}: no icon");
             // It says nothing twice, and promises nothing that isn't there.
-            let offers = support::painted(&window, "Open a copy").is_some();
-            assert_eq!(
-                offers,
-                !["crane.dat", "tape.xyz", "all.zip"].contains(&name),
-                "{name}"
-            );
             assert_eq!(support::declared(&window, Region::Standing), None);
             for word in ["Play", "yet", "Changes to a copy"] {
                 let shown = support::texts(&window).any(|it| it.text.contains(word));
@@ -276,7 +266,6 @@ fn what_mikoshi_read_stands_beneath_the_card_in_its_order() {
             ]
             .map(Id::Region)
             .into_iter()
-            .chain([SAVE])
             .chain(
                 [
                     Region::FoundBy,
@@ -526,16 +515,14 @@ fn the_card_is_used_by_the_keyboard_whatever_the_room() {
             assert_eq!(saves.count(), 1);
             focus_on(&mut window, &SAVE);
             let save = support::extent(&window, &SAVE);
-            assert!(says(&window, "Stop saving"));
+            let stops = window.app().page().find(&SAVE).unwrap().name;
+            assert!(stops.starts_with("Stop saving"), "{stops}");
             let said = support::extent(&window, &Id::Region(Region::Saved));
             assert!(said.top >= save.bottom, "{said:?}");
             let card = support::extent(&window, &CARD);
             assert!(card.left >= 0.0 && card.right <= size.0, "{card:?}");
-            let own = [Region::CardHead, Region::CardMore, Region::Saved].map(Id::Region);
-            let shown = own
-                .iter()
-                .chain([&SAVE])
-                .filter(|id| !support::is_away(&window, id));
+            let own = [Region::CardHead, Region::CardMore].map(Id::Region);
+            let shown = own.iter().filter(|id| !support::is_away(&window, id));
             for id in shown {
                 let at = support::extent(&window, id);
                 let is_in = at.left > card.left && at.right < card.right;

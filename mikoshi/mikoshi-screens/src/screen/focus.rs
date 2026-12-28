@@ -3,7 +3,7 @@
 use super::names::{field_of, name};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_state::command::{Command as Asked, Field};
+use mikoshi_state::command::{Command as Asked, Field, Task};
 use mikoshi_state::focus::{InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::tree::TreeId;
 use native_components::InPlayer;
@@ -61,6 +61,20 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::Dialog(InDialog::SavedAs(seq)) => vec![Id::Dialog(InDialog::AnswerName(*seq))],
         // Once all of the text is there, which was asked for by it.
         Id::View(InView::Fetch | InView::FetchBelow) => vec![Id::Region(Region::Conversation)],
+        // The menu that an action went into as its room became less, or the first of those that it held.
+        Id::View(
+            InView::Begin(_)
+            | InView::Save
+            | InView::OpenCopy
+            | InView::Citations
+            | InView::Answers
+            | InView::Delete,
+        ) => vec![Id::More],
+        Id::More => vec![
+            Id::View(InView::Begin(Task::RenameContext)),
+            Id::View(InView::OpenCopy),
+            Id::View(InView::Citations),
+        ],
         // The bar has its place once the recording is here.
         Id::View(InView::Play) => vec![Id::Player(InPlayer::Play)],
         // How loud it is goes where the window has no room for it.

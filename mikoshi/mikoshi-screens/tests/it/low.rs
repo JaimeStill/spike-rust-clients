@@ -296,8 +296,7 @@ fn the_focus_shows_after_a_delete_that_the_keyboard_confirms() {
             "{height}: the path is away"
         );
         press(&mut window, Key::Enter);
-        tab_to(&mut window, &Id::View(InView::Delete));
-        press(&mut window, Key::Enter);
+        support::act(&mut window, &Id::View(InView::Delete), "Delete");
         tab_to(&mut window, &Id::Dialog(InDialog::Confirm));
         press(&mut window, Key::Enter);
         let state = window.app().app.state();

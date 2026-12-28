@@ -1190,13 +1190,9 @@ fn a_download_that_ends_leaves_a_person_where_they_have_scrolled() {
                 .contains("wasn't saved")
         );
         assert_eq!(lines(&window), before, "{size:?}");
+        // What has the focus stands over what scrolls, so it is in view all along.
         assert_eq!(window.app().focus(), Some(&save));
-        // What has the focus comes back into view as the keyboard goes on from it.
-        window.tab(false);
-        window.tab(true);
-        rest(&mut window);
-        assert_eq!(window.app().focus(), Some(&save));
-        assert!(says(&window, "Download notes.md"));
+        support::whole(&window, &save);
     }
 }
 

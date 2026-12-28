@@ -207,7 +207,7 @@ fn by_the_keyboard_alone_a_person_goes_through_the_pages_and_is_told_which_they_
         press(&mut window, Key::PageUp);
         assert_eq!(read(&window), "Page 1 of 10000");
         // What there is to do is what comes next.
-        for next in [Id::PageNumber, Id::Smaller, Id::Larger, SAVE] {
+        for next in [Id::PageNumber, Id::Smaller, Id::Larger] {
             window.tab(false);
             rest(&mut window);
             assert_eq!(window.app().focus(), Some(&next));
@@ -661,8 +661,6 @@ fn there_is_one_download_whether_pages_show_or_not() {
             let ids = window.app().page().ids().into_iter();
             let count = ids.filter(|(_, id)| *id == SAVE).count();
             assert_eq!(count, 1);
-            let shown = support::texts(&window).filter(|it| it.text.starts_with("Download"));
-            assert_eq!(shown.count(), 1, "{at}");
             let page = window.app().page();
             let name = &page.find(&SAVE).unwrap().name;
             assert_eq!(
@@ -678,7 +676,7 @@ fn there_is_one_download_whether_pages_show_or_not() {
 }
 
 #[test]
-fn a_download_says_how_it_stands_over_its_button_which_stays() {
+fn a_download_says_how_it_stands_beneath_its_button_which_stays() {
     let mut window = open(9, SIZES[1], WHOLE);
     let before = support::whole(&window, &SAVE);
     window.click(before.center());
@@ -692,9 +690,10 @@ fn a_download_says_how_it_stands_over_its_button_which_stays() {
     );
     let saved = support::extent(&window, &Id::Region(Region::Saved));
     let now = support::whole(&window, &SAVE);
-    assert!(saved.bottom <= now.top);
+    assert!(saved.top >= now.bottom);
     assert_eq!((now.right, now.top), (before.right, before.top));
-    assert!(says(&window, "Stop saving"));
+    let stops = window.app().page().find(&SAVE).unwrap().name;
+    assert!(stops.starts_with("Stop saving"), "{stops}");
 }
 
 /// Its pages fill the window and scroll by themselves, and the way to why nothing updates is over them all the same.
@@ -722,9 +721,9 @@ fn number(window: &Shown) -> String {
 }
 
 /// Goes on from the field to what follows it, and comes back, with all of it selected.
-fn to_download_and_back(window: &mut Shown) {
-    support::tab_to(window, &SAVE);
-    for before in [Id::Larger, Id::Smaller, Id::PageNumber] {
+fn past_it_and_back(window: &mut Shown) {
+    support::tab_to(window, &Id::Larger);
+    for before in [Id::Smaller, Id::PageNumber] {
         window.tab(true);
         rest(window);
         assert_eq!(window.app().focus(), Some(&before));
@@ -789,7 +788,7 @@ fn what_is_no_page_says_so_and_moves_nothing_and_escape_puts_back_what_stood() {
             press(&mut window, Key::Enter);
             draw(&mut window, WHOLE);
             let place = pictures(&window)[0];
-            to_download_and_back(&mut window);
+            past_it_and_back(&mut window);
             window.text(typed);
             if typed.is_empty() {
                 window.erase(true, false);
@@ -814,15 +813,15 @@ fn a_number_that_is_left_goes_there_and_one_that_is_scrolled_from_is_let_go_of()
     let mut window = open(412, SIZES[0], WHOLE);
     support::tab_to(&mut window, &Id::PageNumber);
     window.text("20");
-    to_download_and_back(&mut window);
+    past_it_and_back(&mut window);
     assert_eq!(read(&window), "Page 20 of 412");
     window.text("300");
     turn(&mut window, 300.0);
-    to_download_and_back(&mut window);
+    past_it_and_back(&mut window);
     assert_eq!(read(&window), "Page 20 of 412", "they went on from there");
     // One that is none is taken back as they leave it.
     window.text("900");
-    to_download_and_back(&mut window);
+    past_it_and_back(&mut window);
     assert_eq!((no_page(&window), number(&window)), (None, "20".to_owned()));
 }
 

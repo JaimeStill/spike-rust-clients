@@ -128,7 +128,7 @@ fn from_play_to_the_bar_the_card_stands_still_and_holds_it_all() {
                 Some("Play fetches all of it first: 3.2\u{a0}MB."),
                 "{case}"
             );
-            assert!(says(&window, "Play") && says(&window, "Download"), "{case}");
+            assert!(says(&window, "Play"), "{case}");
             let name = window.app().page().find(&PLAY).unwrap().name;
             assert_eq!(name, format!("Play {NAME}"));
             let theme = window.app().app.theme().clone();
@@ -141,7 +141,7 @@ fn from_play_to_the_bar_the_card_stands_still_and_holds_it_all() {
             };
             assert!(is_filled(&window, play), "{case}: Play is the first");
             let save = support::whole(&window, &SAVE);
-            assert!(!is_filled(&window, save), "{case}: Download is another");
+            assert!(is_filled(&window, save), "{case}: Download is the file's");
 
             window.click(play.center());
             assert_eq!(card(&window).0, "Fetching the recording", "{case}");

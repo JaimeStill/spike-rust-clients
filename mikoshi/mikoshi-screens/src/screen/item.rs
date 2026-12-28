@@ -495,6 +495,14 @@ impl<F: Feed> Screen<F> {
         let head = self.arrange_head(ui, theme, width);
         let top = placed.rule + theme.space.xs + head.bottom + theme.space.xs2;
         placed.append(head, placed.rule + theme.space.xs);
+        // How a download went comes and goes over what a person reads, which stays where it is meanwhile.
+        let here = &mut self.here;
+        let began = here.began.replace((width, top));
+        if began.is_some_and(|it| it.0 == width && it.1 != top) {
+            here.transcript.outstay();
+            here.leaves.outstay();
+            here.listed.outstay();
+        }
         let least = 6.0 * theme.reading(theme.ink).line;
         let has_pages = self.pdf().is_some();
         let foot = has_pages.then(|| self.arrange_page_read(ui, theme, width));

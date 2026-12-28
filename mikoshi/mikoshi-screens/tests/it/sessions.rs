@@ -61,7 +61,8 @@ fn two(request: &Request) -> Option<Answer> {
     if page_of.at != At::First {
         return None;
     }
-    let named = session(&numbered(1)).replacen('{', r#"{"name":"Carriers and their terms","#, 1);
+    let named =
+        session(&numbered(1)).replace(r#""name":null"#, r#""name":"Carriers and their terms""#);
     Some(page(&[named, session(&numbered(2))], true))
 }
 

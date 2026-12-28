@@ -144,20 +144,22 @@ impl<F: Feed> Screen<F> {
         })
     }
 
-    /// Declares the actions among these `controls`, in their order: those that show, and the menu with the rest.
+    /// Declares the actions among these `controls`, in their order: those that show, and the menu with the rest. One that nobody
+    /// has found room for yet, as before the first frame, is no less there, and is declared as if it showed.
     pub(super) fn declare_actions(
         &self,
         page: &mut Page<'_, Id, Command>,
         controls: &[Focus],
         leave: Leave<'_>,
     ) {
-        let of = |id: &Id| controls.iter().find(|at| name(at).as_ref() == Some(id));
-        for action in self.actions.shown() {
-            if let Some(at) = of(&action.id) {
+        let hidden = self.actions.in_menu();
+        for at in controls {
+            if !hidden.iter().any(|it| name(at).as_ref() == Some(&it.id)) {
                 self.declare_control(page, at, leave);
             }
         }
-        let hidden = self.actions.in_menu().iter().filter_map(|action| {
+        let of = |id: &Id| controls.iter().find(|at| name(at).as_ref() == Some(id));
+        let hidden = hidden.iter().filter_map(|action| {
             let control = self.control(of(&action.id)?)?;
             let Kind::Button(sends) = control.kind else {
                 return None;

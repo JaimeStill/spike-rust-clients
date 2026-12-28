@@ -261,7 +261,8 @@ impl Rows {
     fn lay_out(&self, backend: &mut dyn Backend, index: usize) -> Rc<Laid> {
         let (theme, option) = (&self.theme, &self.offers[index].option);
         let ink = match &option.refused {
-            Some(_) => theme.faint,
+            // Fainter it couldn't be read, and it says what the reason under it is about.
+            Some(_) => theme.muted,
             None if self.destroys(index) => theme.danger.ink,
             None => theme.ink,
         };

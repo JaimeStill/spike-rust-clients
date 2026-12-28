@@ -248,7 +248,7 @@ each_state! {
     an_ingest_of_which_nothing_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::Unkept))), |it| it.alike > 5, |it| it.controls > 5;
     an_ingest_of_which_half_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::HalfKept))), |it| it.alike > 5, |it| it.controls > 5;
     a_failed_ingest_of_which_half_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::HalfKeptFailed))), |it| it.alike > 5, |it| it.controls > 5;
-    the_signals: screen(WIDE, Open::Signals(Relay::Busy)), |it| it.alike > 20, |it| it.controls > 20 && it.lists > 2;
+    the_signals: screen(WIDE, Open::Signals(Relay::Busy)), |it| it.alike > 20, |it| it.controls > 14 && it.lists > 2;
     the_signals_on_a_phone: screen(PHONE, Open::Signals(Relay::Retried)), |it| it.alike > 5, |it| it.controls > 5 && it.lists > 2;
     signals_that_connect: screen(PHONE, Open::Signals(Relay::Unread)), |it| it.alike > 5, |it| it.controls > 5;
     signals_with_no_job: screen(PHONE, Open::Signals(Relay::Quiet)), |it| it.alike > 5, |it| it.controls > 5;
