@@ -709,7 +709,6 @@ impl<F: Feed> native_frame::App for Screen<F> {
         if self.feed.state().is_wide() != is_wide {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }
-        self.tell_of_areas();
         self.pressing = pressing;
         self.high = input.size.1;
         self.see_pages(input.time);
