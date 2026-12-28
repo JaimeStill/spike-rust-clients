@@ -17,9 +17,12 @@ the way of Vim, and nothing else can.
 - **Parity is of what a person can do, not of how it looks.** Every row of [parity](../../context/parity.md) must still pass, or differ with a reason that
   Jaime accepted. Layout, placement and keys are now ours to design.
 - **Several layouts, one structure** (Jaime, the same day): "we don't want our layouts to be so dynamic that they don't have a consistent structure and
-  identity. But we should have the ability to establish several well crafted layouts that users can select from to accommodate their preferences." The
-  three that are tried are built over one frame and chosen in the settings. Which of them stay is decided after use. The list
-  is short and closed, and nothing is built for arranging the parts by hand ([D15](../design-principles.md)).
+  identity. But we should have the ability to establish several well crafted layouts that users can select from to accommodate their preferences."
+  - **What the lead proposed, and Jaime concurred with:** a short, closed list, chosen in the settings; a first layout that is good for a person
+    who never chooses; nothing built for arranging the parts by hand; and which of the three stay is decided after use
+    ([D15](../design-principles.md)).
+  - **What is tried first:** one frame that all three are laid over, so that a screen is written once. It is being probed, and nothing is built. If
+    it doesn't hold, there are fewer layouts, or Jaime weighs what the others cost.
 - **What Mikoshi's service lacks may be built in this project** (Jaime: "Any adjustments that would be beneficial for the Mikoshi service itself
   can be executed as part of this spike"). The work is done in the clone under `.agent/repos/`, on a branch, with the service's own tests, and runs on this project's own Mikoshi.
   Bringing it into Mikoshi's own repository is asked of Jaime each time.
@@ -29,6 +32,7 @@ the way of Vim, and nothing else can.
 ## What it costs
 
 - The two clients look different until the web client follows.
-- Each layout that stays is checked with every new screen from then on, and the web client has to follow it too.
+- Each layout that stays is checked with every new screen from then on. Bringing the web client into line grows with each of them too, and Jaime weighs
+  that when choosing which stay.
 - Devices come later, so a surprise there could undo design work. Against that, narrow windows, macOS and Windows stay in every check, and
   typing on a phone, the least known part, gets a day's trial early in M4.
