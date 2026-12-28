@@ -239,6 +239,8 @@ impl<F: Feed> Screen<F> {
             Part::Header => Region::Header,
             Part::Notices => Region::Notices,
             Part::Pane => Region::Pane,
+            // The probe's: no screen says that it has room for a chat beside the view.
+            Part::Beside => return,
             Part::View => Region::View,
             Part::Dialog => Region::Dialog,
         };
@@ -260,6 +262,7 @@ impl<F: Feed> Screen<F> {
             Part::Notices => self.declare_controls(page, &controls, leave),
             Part::Pane => self.declare_pane(page, &controls, leave),
             Part::View => self.declare_view(page, &controls, leave),
+            Part::Beside => {}
             Part::Dialog => self.declare_dialog(page, &controls, leave),
         }
         page.close();

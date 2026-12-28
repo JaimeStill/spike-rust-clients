@@ -147,6 +147,27 @@ impl State {
         Some(self.button(label, command))
     }
 
+    /// The controls of the chat beside the view: a session's, with a heading of its own.
+    pub(super) fn beside_controls(&self) -> Vec<InView> {
+        let Some((_, view)) = self.beside().and(self.talk()) else {
+            return Vec::new();
+        };
+        let mut controls = vec![InView::Top];
+        controls.extend(self.session_controls(&view));
+        controls
+    }
+
+    pub(super) fn beside_control(&self, control: &InView) -> Option<Control> {
+        let (_, view) = self.beside().and(self.talk())?;
+        if *control == InView::Top {
+            return Some(Control {
+                label: "Chat session".to_owned(),
+                kind: Kind::Inert,
+            });
+        }
+        self.session_control(&view, control)
+    }
+
     pub(super) fn session_controls(&self, view: &SessionView) -> Vec<InView> {
         let mut controls = vec![InView::Reload, InView::Agent];
         let Some(chat) = self.shown_chat() else {
@@ -177,7 +198,7 @@ impl State {
     pub(super) fn session_control(&self, view: &SessionView, control: &InView) -> Option<Control> {
         let chat = self.shown_chat()?;
         if *control == InView::Reload {
-            return self.again(SESSION_AGAIN, self.view_tries_again());
+            return self.again(SESSION_AGAIN, self.chat_tries_again());
         }
         if let InView::Unsent(id, act) = control {
             return self.unsent_control(*id, *act);
@@ -295,9 +316,7 @@ impl State {
 
     /// Why the agent whose side of a session shows takes no message, where that is so.
     pub fn takes_none(&self) -> Option<Refusal> {
-        let View::Session(view) = self.view() else {
-            return None;
-        };
+        let (_, view) = self.talk()?;
         self.check_agent(view.session, view.agent).err()
     }
 
@@ -345,10 +364,9 @@ impl State {
     }
 
     fn composer_control(&self, control: &InView) -> Option<Control> {
-        let is_answering = match self.view() {
-            View::Session(view) => self.standing(view.session) == Standing::Answering,
-            _ => false,
-        };
+        let is_answering = self
+            .talk()
+            .is_some_and(|(_, view)| self.standing(view.session) == Standing::Answering);
         Some(match control {
             InView::Message => Control {
                 label: "Message".to_owned(),
@@ -368,16 +386,16 @@ impl State {
 
     /// What the empty message says: what it is for, or while an answer streams, what its keys do.
     pub fn message_prompt(&self) -> &'static str {
-        match self.view() {
-            View::Session(view) if self.standing(view.session) == Standing::Answering => {
+        match self.talk() {
+            Some((_, view)) if self.standing(view.session) == Standing::Answering => {
                 if cfg!(target_os = "macos") {
                     "Enter queues \u{b7} \u{2318}+Enter interrupts"
                 } else {
                     "Enter queues \u{b7} Ctrl+Enter interrupts"
                 }
             }
-            View::Session(_) => "Ask a follow-up",
-            _ => "Ask about this context",
+            Some(_) => "Ask a follow-up",
+            None => "Ask about this context",
         }
     }
 
@@ -403,10 +421,8 @@ impl State {
 
     /// Stops the answer that streams into the session that shows, if it shows one.
     pub(super) fn stop_offer(&self) -> Option<Offer> {
-        match self.view() {
-            View::Session(view) => Some(self.offer(Command::Stop(view.session))),
-            _ => None,
-        }
+        let (_, view) = self.talk()?;
+        Some(self.offer(Command::Stop(view.session)))
     }
 
     fn side(&self, session: SessionId, agent: Option<SubagentId>) -> Location {

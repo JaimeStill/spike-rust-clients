@@ -9,7 +9,7 @@ use super::State;
 use crate::agents::AgentName;
 use crate::command::{Address, NoticeKey, Refusal};
 use crate::drafts::{Draft, Event, Held, Unsent, UnsentId};
-use crate::focus::{Focus, InView};
+use crate::focus::InView;
 use crate::kit::notices::Notice;
 use crate::location::Location;
 use crate::removal::Unsent as Fate;
@@ -170,7 +170,7 @@ impl State {
     pub(super) fn edit_unsent(&mut self, id: UnsentId) {
         let event = self.drafts.edit(id, &mut self.turns);
         self.take_draft_events(event);
-        self.request_focus(Focus::View(InView::Message));
+        self.request_focus(self.in_chat(InView::Message));
     }
 
     /// Has the draft's own keys not send what is written here as it is, for [`SEEN`](crate::drafts::SEEN).

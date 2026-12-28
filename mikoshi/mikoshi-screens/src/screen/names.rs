@@ -15,7 +15,8 @@ pub(super) fn name(focus: &Focus) -> Option<Id> {
         Focus::View(control) => Id::View(control.clone()),
         Focus::Dialog(control) => Id::Dialog(control.clone()),
         Focus::Notices(control) => Id::Notice(control.clone()),
-        Focus::Elsewhere => return None,
+        // The probe's: no screen says that it has room for a chat beside the view.
+        Focus::Beside(_) | Focus::Elsewhere => return None,
     })
 }
 

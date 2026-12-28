@@ -85,8 +85,11 @@ impl State {
         near.map(|step| step.number).chain([self.step])
     }
 
-    /// Whether a place that is kept whole shows `session`.
+    /// Whether a place that is kept whole shows `session`, or it is open beside the view with no room to show.
     pub(super) fn may_come_back_to(&self, session: SessionId) -> bool {
+        if self.beside.is_some_and(|it| it.view.session == session) {
+            return true;
+        }
         let mut near = self.history.near(NEAR);
         near.any(|step| {
             let is_beside = step.beside.is_some_and(|it| it.view.session == session);

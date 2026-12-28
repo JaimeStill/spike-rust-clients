@@ -4,6 +4,7 @@
 use mikoshi_domain::id::ContextId;
 
 use super::State;
+use crate::focus::{Focus, InView};
 use crate::location::Location;
 use crate::view::{SessionView, View};
 
@@ -12,8 +13,6 @@ use crate::view::{SessionView, View};
 pub(super) struct Beside {
     pub(super) context: ContextId,
     pub(super) view: SessionView,
-    /// The number of the step that first opened it.
-    pub(super) step: u64,
 }
 
 impl Beside {
@@ -38,7 +37,7 @@ impl State {
     }
 
     /// The one chat that shows, wherever it stands, and its context: whoever asks which chat a person sees asks here.
-    pub(super) fn talk(&self) -> Option<(ContextId, SessionView)> {
+    pub(crate) fn talk(&self) -> Option<(ContextId, SessionView)> {
         if let Some(beside) = self.beside_shown() {
             return Some((beside.context, beside.view));
         }
@@ -48,12 +47,21 @@ impl State {
         }
     }
 
+    /// A control of the chat or the composer that shows, where that stands.
+    pub(super) fn in_chat(&self, control: InView) -> Focus {
+        match self.beside_shown() {
+            Some(_) => Focus::Beside(control),
+            None => Focus::View(control),
+        }
+    }
+
     /// Whether `location` opens beside the view and not in its place.
     pub(super) fn opens_beside(&self, location: &Location) -> bool {
         self.has_beside && matches!(location, Location::Session { .. })
     }
 
-    /// Goes to a chat beside the view, as a new step of the history. The view stays as it is, and so does the focus on it.
+    /// Goes to a chat beside the view, as a new step of the history. The view stays as it is,
+    /// and the focus goes to the chat, which the person asked for.
     pub(super) fn lead_beside(&mut self, location: Location) {
         if self.beside() != Some(location.clone()) {
             self.leave_step();
@@ -66,12 +74,11 @@ impl State {
         else {
             return;
         };
-        self.visits += 1;
         self.show_beside(Some(Beside {
             context,
             view: SessionView { session, agent },
-            step: self.visits,
         }));
+        self.request_focus(Focus::Beside(InView::Top));
     }
 
     /// Shows this chat beside the view. One that shows there already is left alone.
@@ -98,7 +105,6 @@ impl State {
                 self.beside = Some(Beside {
                     context: self.selected,
                     view,
-                    step: self.step,
                 });
                 self.view = View::at(Location::Context(self.selected));
                 self.visits += 1;

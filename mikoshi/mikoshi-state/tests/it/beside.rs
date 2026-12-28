@@ -5,6 +5,7 @@
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::id::SessionId;
 use mikoshi_state::command::{Choice, Command, Field, NoticeKey};
+use mikoshi_state::focus::{Focus, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Source};
 use mikoshi_state::state::State;
@@ -12,7 +13,7 @@ use mikoshi_state::state::State;
 use crate::support::chat::{
     ask_of, calls, chat_path, ended, hear, here, posts, quiet, said, say, text, took, waiting,
 };
-use crate::support::states::{at, of_item, run};
+use crate::support::states::{at, of_item, run, states};
 use crate::support::{ANALYSIS, PLAIN, PSYOPS, SHARE, World, context};
 
 fn chat(session: SessionId) -> Location {
@@ -147,5 +148,58 @@ fn a_chat_that_has_no_room_leaves_a_notice_of_what_goes_wrong() {
         hear(&mut state, &post, [ended(Ending::Cut(None))]);
         let told = state.notices().get(&NoticeKey::Broke(quiet())).is_some();
         assert_eq!(told, !has_room);
+    }
+}
+
+/// A chat has the controls that it has as the view, at the end of the page, and each is found once.
+#[test]
+fn a_chat_beside_an_item_has_its_controls_after_the_items_and_escape_stops_it_there_alone() {
+    let world = World::new();
+    let mut state = both(&world, waiting());
+    let alone = world.open(&chat_path(waiting()));
+    let of_chat = |state: &State, part: Part| -> Vec<String> {
+        // The tabs are the view's.
+        let is_tab = |it: &Focus| matches!(it, Focus::View(InView::Context | InView::Chat));
+        let order = state.order_in(part).into_iter();
+        let controls = order.filter(|it| !is_tab(it));
+        controls
+            .map(|it| state.control(&it).unwrap().label)
+            .collect()
+    };
+    assert_eq!(of_chat(&state, Part::Beside), of_chat(&alone, Part::View));
+    let order = state.order();
+    let first = order.iter().position(|it| matches!(it, Focus::Beside(_)));
+    let last = order.iter().rposition(|it| matches!(it, Focus::View(_)));
+    assert!(first > last && last.is_some());
+
+    world.run(&mut state, Command::Open(chat(quiet())));
+    run(&mut state, [say(here(quiet()), "go")]);
+    let post = posts(&state).remove(0);
+    hear(&mut state, &post, [Heard::Started]);
+    let stop = Some(Ok(Command::Stop(quiet())));
+    assert_eq!(state.left_by(&Focus::Beside(InView::Message)), stop);
+    assert_eq!(state.left_by(&Focus::View(InView::Delete)), None);
+}
+
+/// One walk over every kind of state there is, for each layout: what is open, and what a person wrote and chose, are the
+/// same in all, and each control is there once.
+#[test]
+fn every_state_keeps_what_is_open_in_every_layout() {
+    for (name, state) in states() {
+        let chat = |state: &State| state.shown_chat().map(|chat| (chat.id(), chat.decisions()));
+        let unsent = |state: &State| state.unsent().map(|it| it.id()).collect::<Vec<_>>();
+        let kept = |state: &State| (chat(state), state.draft().to_owned(), unsent(state));
+        let mut turned = state.clone();
+        for has_room in [true, false, true] {
+            run(&mut turned, [Command::SetBeside(has_room)]);
+            if has_room || state.shown_chat().is_none() {
+                assert_eq!(kept(&turned), kept(&state), "{name}, {has_room}");
+            }
+            let order = turned.order();
+            let mut once = order.clone();
+            once.sort_by_key(|it| format!("{it:?}"));
+            once.dedup();
+            assert_eq!(once.len(), order.len(), "{name}, {has_room}");
+        }
     }
 }

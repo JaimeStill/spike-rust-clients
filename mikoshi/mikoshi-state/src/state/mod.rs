@@ -404,7 +404,9 @@ impl State {
     /// have the view read again.
     fn has_unread(&self) -> bool {
         let again = Focus::View(InView::Reload);
-        self.unreachable().is_some() || self.control(&again).is_some()
+        let beside = Focus::Beside(InView::Reload);
+        let is_offered = [again, beside].iter().any(|it| self.control(it).is_some());
+        self.unreachable().is_some() || is_offered
     }
 
     /// The zone times are shown and typed in.
