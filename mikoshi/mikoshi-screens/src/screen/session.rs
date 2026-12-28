@@ -635,22 +635,28 @@ impl<F: Feed> Screen<F> {
         // Beside the docked tree, which has the context marked and named, it isn't said again. A tree that was put away says
         // nothing.
         let is_told = state.is_wide() && state.shows_contexts() && !state.pane_has_chats();
+        // Until the path is read the page has no region for it, and one that the page doesn't have would keep the wheel from
+        // what scrolls beneath it.
         let head = if is_named {
-            Id::Region(Region::Path)
+            state.path_said().map(|_| Id::Region(Region::Path))
         } else {
-            TOP
+            Some(TOP)
+        };
+        let named = |part: Piece| match head.clone() {
+            Some(head) => part.key(head),
+            None => part,
         };
         let path = path.filter(|_| !is_told).map(|path| {
             let said = if is_blank { " " } else { &path };
             let style = theme.reading(theme.ink).weighing(theme.strong);
             let words = Part::words(Job::new(said, style));
-            words.key(head.clone()).align_self(Align::Start)
+            named(words).align_self(Align::Start)
         });
         let tabs = tabs.into_iter();
         let tabs = tabs.map(|id| Part::named(id).shrink(0.0).align_self(Align::End));
         // The row stands for the heading then, for whoever hears it or comes to it by keyboard.
         let row = if path.is_none() && tabs.len() > 0 {
-            Part::row().key(head)
+            named(Part::row())
         } else {
             Part::row()
         };
