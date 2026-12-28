@@ -3,7 +3,7 @@
 use crate::field::Edit;
 use crate::frame::{Frame, Kit};
 use crate::text::Fonts;
-use native_contract::{Driver, Heard, Out, Touch, Watched};
+use native_contract::{Driver, FRAME_TIME, Heard, Out, Touch, Watched};
 use native_frame::{App, Memory};
 use native_interface::aria::{Action, NodeId, ROOT};
 use native_interface::{Key, Modifiers, Press};
@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 /// What a frame takes, in seconds.
-const STEP: f32 = 0.016;
+const STEP: f32 = FRAME_TIME.as_millis() as f32 / 1000.0;
 
 /// A program, and all that a window would keep for it. It takes the keys of the system that it runs on, or with `MAC` those
 /// of a Mac.
@@ -72,6 +72,7 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
             memory,
             kit: Kit {
                 fonts: Fonts::new(),
+                paths: Default::default(),
                 fields: HashMap::new(),
                 painted: Vec::new(),
                 nodes: Vec::new(),
@@ -134,6 +135,10 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
             self.kit.focus,
             accesskit_id(ROOT),
         ));
+    }
+
+    fn idle(&mut self, time: Duration) {
+        self.input.time += time.as_secs_f64();
     }
 
     fn resize(&mut self, size: (f32, f32)) {

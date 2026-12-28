@@ -72,6 +72,8 @@ pub trait Driver<A: App>: Sized {
     fn open(size: (f32, f32), app: Watched<A>) -> Self;
     /// Shows a frame.
     fn frame(&mut self);
+    /// Has so much time go by without a frame: the next one comes that much later.
+    fn idle(&mut self, time: Duration);
     /// Makes it as wide and high as this.
     fn resize(&mut self, size: (f32, f32));
     /// A key goes down, as the system says it, which says it again and again for one that is held. One that
@@ -173,12 +175,25 @@ pub trait Driver<A: App>: Sized {
         }
         panic!("rest: it still asks for frames after {PATIENCE}");
     }
-    /// Shows frames until what shows has stood for so long that a press is for it, where that
+    /// Has so much time pass as it does for a person who waits: the window shows each frame that it asked for, when it asked for
+    /// it, and none besides. So what has to come by itself, such as a button that takes a press after a while, comes only if the
+    /// window asks for the frame that it comes in.
+    fn pass(&mut self, time: Duration) {
+        let mut left = time;
+        while let Some(next) = self.wakes().map(|it| it.max(FRAME_TIME)) {
+            if next > left {
+                break;
+            }
+            self.idle(next - FRAME_TIME);
+            self.frame();
+            left -= next;
+        }
+        self.idle(left);
+    }
+    /// Waits until what shows has stood for so long that a press is for it, where that
     /// [can't be taken back](native_interface::Control::is_final).
     fn stand(&mut self) {
-        for _ in 0..STOOD {
-            self.frame();
-        }
+        self.pass(FRAME_TIME * STOOD);
     }
     /// Presses a key and lets go of it, with a frame after each.
     fn press(&mut self, key: Key, modifiers: Modifiers) {
@@ -306,6 +321,8 @@ pub const STEPS: usize = 32;
 pub fn budget() -> Budget {
     Budget::steps(STEPS)
 }
+/// How long after the one before a frame comes in a [`Driver`]'s window, where nothing [idles](Driver::idle).
+pub const FRAME_TIME: Duration = Duration::from_millis(16);
 /// What is so far off that the window counts as resting.
 const LONG: Duration = Duration::from_secs(1);
 const KEYS: [Key; 12] = [
@@ -1173,13 +1190,11 @@ pub const WITHIN: usize = DOUBLE - 3;
 /// A press that comes this many frames after a click is just no longer the second of a double click.
 pub const PAST: usize = DOUBLE + 2;
 /// After how many frames a control that can't be undone has stood long enough to be pressed.
-const STOOD: usize = 32;
+const STOOD: u32 = 32;
 
-/// Shows frames until a press is neither the second of a double click, nor for what stood there before.
+/// Waits until a press is neither the second of a double click, nor for what stood there before.
 fn wait<A: App>(window: &mut impl Driver<A>) {
-    for _ in 0..PAST {
-        window.frame();
-    }
+    window.pass(Duration::from_secs_f64(native_surface::DOUBLE_CLICK) + FRAME_TIME * 2);
 }
 
 /// A click, and a finger's tap, send what the control on top declares, once, and wherever they land, the focus is
@@ -1985,8 +2000,9 @@ impl<A: App> App for Watched<A> {
             let is_final = ui.control(&it.id).is_some_and(|it| it.is_final);
             it.is_held = is_final && !ui.is_told_ready(&it.id);
         }
-        rows_stop_nothing::<A>(&self.app.page(), &self.drawn);
-        only_buttons_start::<A>(&self.app.page(), &self.drawn);
+        let page = self.app.page();
+        rows_stop_nothing::<A>(&page, &self.drawn);
+        only_buttons_start::<A>(&page, &self.drawn);
     }
 
     fn landed(&mut self, command: A::Command, backend: &mut dyn Backend) {

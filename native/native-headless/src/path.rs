@@ -13,8 +13,46 @@ const BAND: f32 = 0.25;
 /// How many corners stand for a join's circle.
 const ROUND: usize = 16;
 
+/// The paths of the last frame, each with its triangles, so that one that stays as it is isn't cut anew.
+#[derive(Default)]
+pub struct Kept(Vec<Cut>);
+
+struct Cut {
+    path: Path,
+    paint: Paint,
+    clip: Rect,
+    inks: Vec<Ink>,
+    /// Whether this frame asked for it.
+    is_used: bool,
+}
+
+impl Kept {
+    /// Forgets every path that the last frame didn't ask for.
+    pub fn start_frame(&mut self) {
+        self.0.retain_mut(|it| std::mem::take(&mut it.is_used));
+    }
+
+    /// What [`paint`] says of it.
+    pub fn paint(&mut self, path: &Path, paint: Paint, clip: &Rect) -> Vec<Ink> {
+        let is_it = |it: &&mut Cut| it.path == *path && it.paint == paint && it.clip == *clip;
+        if let Some(cut) = self.0.iter_mut().find(is_it) {
+            cut.is_used = true;
+            return cut.inks.clone();
+        }
+        let inks = self::paint(path, paint, clip);
+        self.0.push(Cut {
+            path: path.clone(),
+            paint,
+            clip: *clip,
+            inks: inks.clone(),
+            is_used: true,
+        });
+        inks
+    }
+}
+
 /// The triangles of a path's fill, as far down as `clip` shows it, then of its stroke.
-pub fn paint(path: &Path, paint: Paint, clip: &Rect) -> Vec<Ink> {
+fn paint(path: &Path, paint: Paint, clip: &Rect) -> Vec<Ink> {
     let outlines = path.outlines(TOLERANCE);
     let area = |triangles: Vec<[Point; 3]>, color: Color| {
         let triangles = triangles.into_iter().map(|it| (it, color)).collect();
