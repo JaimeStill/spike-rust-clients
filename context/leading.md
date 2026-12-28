@@ -28,6 +28,32 @@ The lead decides what its agents propose, writes the decision records, and close
 in [milestones](milestones.md) hold. At each milestone, notify Jaime in a few lines, with a contact sheet once there are
 screens.
 
+## Drawing before building
+
+**Whatever a person will see or use is drawn first, as a page that Jaime can try, and built once they have chosen** (Jaime, 2026-12-28:
+"That is a strategy we should use from now on when designing anything"). On that day seven parts of the design were settled so, and in most
+of them what Jaime changed in the drawing was what mattered most: actions that show wherever they fit, details as a panel and not a page.
+Each would have been a slice built and then built again.
+
+A page that worked had:
+
+- **One question,** and about four answers to it, drawn with the app's own colors, names and sizes and switched by a button.
+- **The cases where they differ:** a desktop, half a screen and a phone, light and dark, and the awkward moments, such as a long name,
+  nothing there yet, something that failed, or something that waits.
+- **What moves, moving.** A key is pressed, a slider is dragged and a sound is heard. A still picture settles only how a thing looks.
+- **A recommendation, with what each answer costs,** the rules that would follow from it, and where the reasons come from. What nobody
+  has studied is said to be our own judgment.
+- **At most three questions at its end,** each with the lead's answer. When Jaime has chosen, the page shows what was chosen, and the
+  questions go.
+
+**Before it is shown,** a script tries every state at every width for what overflows, and the lead looks at a picture of each kind.
+**Before it is drawn,** the code is read for what the thing does today, so that a drawing leaves nothing out and promises nothing that
+can't be built. **After it is settled,** the choice becomes principles in [the design principles](../docs/design-principles.md), with what is
+Jaime's and what is the lead's told apart, since the drawings aren't in the repository.
+
+A small change that a settled principle already decides needs no drawing. The tools for such pages are in `.agent/reports/kit/`, on the
+lead's machine alone.
+
 ## Cutting the work
 
 - **Each iteration realizes a whole concept** (Jaime, 2026-12-20, after Kaizen): small and verifiable, and enough to see

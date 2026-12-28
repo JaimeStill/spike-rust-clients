@@ -10,6 +10,8 @@ goes in [its own page](interface.md). M5 tests each principle against the whole 
 **Status:** *New* is a principle that the app doesn't follow yet. *Followed* names the change that made it so. *Held* names the check that
 fails when it's broken.
 
+**Before a new part is built,** it is drawn as a page that can be tried, and chosen there: [Leading](../context/leading.md) says how.
+
 ## The app as a whole
 
 | # | Principle | What taught it | How we would notice | Status |
