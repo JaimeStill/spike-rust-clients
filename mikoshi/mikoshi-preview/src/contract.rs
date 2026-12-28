@@ -184,6 +184,8 @@ each_state! {
     the_settings_on_a_phone: screen(PHONE, Open::Settings), |it| it.alike > 5, |it| it.controls > 5;
     the_help: screen(WIDE, Open::Help), |it| it.sent > 0, |it| it.controls > 20;
     an_item: screen(WIDE, Open::Item(Held::Markdown)), |it| it.alike > 20, |it| it.controls > 20;
+    an_item_and_its_details: screen(WIDE, Open::Item(Held::Details)), |it| it.alike > 20, |it| it.controls > 20;
+    the_details_of_an_item_on_a_phone: screen(PHONE, Open::Item(Held::Details)), |it| it.alike > 5, |it| it.controls > 5;
     an_item_on_a_phone: screen(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
     an_item_of_json: screen(PHONE, Open::Item(Held::Json)), |it| it.alike > 5, |it| it.controls > 5;
     a_text_whose_beginning_shows: screen(PHONE, Open::Item(Held::Long(Shows::Beginning))), |it| it.alike > 5, |it| it.controls > 5;

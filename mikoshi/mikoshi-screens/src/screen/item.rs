@@ -21,7 +21,6 @@ use native_surface::{Job, Level, Picture, Point, Rect};
 use native_view::{Page, Ui, width_inside};
 use std::rc::Rc;
 
-/// How the ingest stands, among what is said of an item, which is told when it changes.
 /// Over why, where what was read shows on.
 const UNREAD_AGAIN: &str = "Couldn't load this artifact again.";
 

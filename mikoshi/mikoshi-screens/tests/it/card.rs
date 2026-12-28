@@ -21,13 +21,14 @@ use native_contract::{Driver, Mark};
 use native_frame::App;
 use native_interface::Key;
 use native_interface::aria::Role;
-use native_surface::{Point, Rect, Wheel};
+use native_surface::Rect;
 
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
 const SIZES: [(f32, f32); 2] = [(1280.0, 720.0), (390.0, 844.0)];
 const WORD: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const SAVE: Id = Id::View(InView::Save);
-const STAGES: Id = Id::View(InView::Stages);
+const DETAILS: Id = Id::View(InView::Details);
+const UNWHOLE: Id = Id::Region(Region::Unwhole);
 const RETRY: Id = Id::View(InView::Retry);
 const CARD: Id = Id::Region(Region::Card);
 
@@ -256,26 +257,11 @@ fn what_mikoshi_read_stands_beneath_the_card_in_its_order() {
                 ..word()
             };
             let mut window = led(files, "barge", 0, (size.0, 3000.0), text);
-            // They stand open by themselves where Retry is offered.
             go_to(&mut window, &RETRY);
-            let order = [
-                Region::Fact(4),
-                Region::Card,
-                Region::CardHead,
-                Region::CardMore,
-            ]
-            .map(Id::Region)
-            .into_iter()
-            .chain(
-                [
-                    Region::FoundBy,
-                    Region::AsRead,
-                    Region::Passage,
-                    Region::Unwhole,
-                ]
-                .map(Id::Region),
-            )
-            .chain([STAGES, RETRY, Id::Region(Region::Stages)]);
+            let regions = [Region::Card, Region::CardHead, Region::CardMore];
+            let beneath = [Region::FoundBy, Region::AsRead, Region::Passage];
+            let own = regions.into_iter().chain(beneath).map(Id::Region);
+            let order = [DETAILS, UNWHOLE, RETRY].into_iter().chain(own);
             let order: Vec<_> = order.collect();
             let ids = window.app().page().ids();
             let ids: Vec<_> = ids.iter().map(|(_, id)| id.clone()).collect();
@@ -283,46 +269,17 @@ fn what_mikoshi_read_stands_beneath_the_card_in_its_order() {
             assert_eq!(own, order.iter().collect::<Vec<_>>());
             let places = order.iter().map(|id| support::whole(&window, id));
             let places: Vec<Rect> = places.collect();
-            // The two buttons share a row, and what is in the card stands in it.
-            let tops: Vec<f32> = places.iter().map(|it| it.top).collect();
+            // Retry stands beside what is said of the reading, in the middle of it, and what is in the card stands in that.
+            let (said, retry) = (places[1], places[2]);
+            assert!(places[0].bottom <= said.top.min(retry.top), "{places:?}");
+            assert!(said.right <= retry.left, "{places:?}");
+            assert!(said.bottom.max(retry.bottom) <= places[3].top, "{places:?}");
+            let tops: Vec<f32> = places[3..].iter().map(|it| it.top).collect();
             assert!(tops.is_sorted(), "{size:?}, {text:?}: {tops:?}");
-            let card = places[1];
-            assert!(places[2..4].iter().all(|it| it.bottom < card.bottom));
-            assert!(places[5].top > card.bottom, "{places:?}");
+            let card = places[3];
+            assert!(places[4..6].iter().all(|it| it.bottom < card.bottom));
+            assert!(places[6].top > card.bottom, "{places:?}");
             support::apart(&window, &format!("{size:?}, {text:?}"));
-        }
-    }
-}
-
-/// In a low window the view may scroll as they open, by no more than keeps what was pressed whole, and all moves alike.
-#[test]
-fn opening_the_stages_moves_nothing_over_them() {
-    for size in [SIZES[0], SIZES[1], (390.0, 420.0)] {
-        for text in [TextSize::default(), largest()] {
-            let mut window = led(word(), "barge", 0, size, text);
-            go_to(&mut window, &STAGES);
-            let mut before = Vec::new();
-            for turn in 0..3 {
-                let regions = [Region::Card, Region::Passage].map(Id::Region);
-                let shown = regions
-                    .iter()
-                    .filter(|id| !support::is_away(&window, id))
-                    .map(|id| support::extent(&window, id));
-                let mut now: Vec<Rect> = shown.collect();
-                now.push(support::whole(&window, &STAGES));
-                if turn > 0 {
-                    let moved = |(now, before): (&Rect, &Rect)| now.top - before.top;
-                    let moved: Vec<f32> = now.iter().zip(&before).map(moved).collect();
-                    let is_alike = moved.iter().all(|it| (it - moved[0]).abs() < 0.1);
-                    assert!(is_alike, "{size:?}, {text:?}: {moved:?}");
-                    let most = if size.1 < 500.0 { 10.0 } else { 0.1 };
-                    assert!(moved[0].abs() < most, "{size:?}, {text:?}: {moved:?}");
-                }
-                before = now;
-                press(&mut window, Key::Enter);
-                let has_stages = support::declared(&window, Region::Stages).is_some();
-                assert_eq!(has_stages, turn % 2 == 0);
-            }
         }
     }
 }
@@ -378,66 +335,6 @@ fn a_passage_says_whose_words_it_is() {
     }
 }
 
-/// Only of a kind that its media type doesn't tell is anything read before the card comes, and that puts the button for the
-/// stages beneath it. One that is being pressed then stays under the pointer, and opens them; a click where it was does
-/// nothing; and the focus goes with it.
-#[test]
-fn a_press_as_the_card_comes_does_what_it_was_for_or_nothing() {
-    let each = SIZES.map(|size| [TextSize::default(), largest()].map(|text| (size, text)));
-    for (size, text) in each.into_iter().flatten() {
-        let reading = || {
-            let strange = Files {
-                media: "application/octet-stream",
-                ..word()
-            };
-            let place = format!("items/{ITEM}");
-            let mut window = open(strange, &place, size, text);
-            // The largest text has more over it than the window is high.
-            window.point(Point::new(size.0 / 2.0, size.1 * 0.75));
-            window.frame();
-            window.wheel(Wheel {
-                points: -2000.0,
-                ..Wheel::default()
-            });
-            rest(&mut window);
-            window
-        };
-        let has_stages = |window: &Window| support::declared(window, Region::Stages).is_some();
-        let come = |window: &mut Window| give(window, Preview::Unshown(None));
-
-        let mut window = reading();
-        let before = support::whole(&window, &STAGES);
-        let at = before.center();
-        window.point(at);
-        window.button(at, false, true);
-        window.frame();
-        come(&mut window);
-        assert_eq!(
-            support::whole(&window, &STAGES),
-            before,
-            "{size:?}, {text:?}"
-        );
-        window.button(at, false, false);
-        rest(&mut window);
-        assert!(has_stages(&window), "{size:?}, {text:?}");
-
-        let mut window = reading();
-        come(&mut window);
-        assert!(support::extent(&window, &STAGES).top > before.bottom);
-        window.click(at);
-        rest(&mut window);
-        assert!(!has_stages(&window), "{size:?}, {text:?}");
-        let mut listens = state(&window).listens().into_iter();
-        assert!(!listens.any(|it| matches!(it.source, Source::Save(..))));
-
-        let mut window = reading();
-        go_to(&mut window, &STAGES);
-        come(&mut window);
-        press(&mut window, Key::Enter);
-        assert!(has_stages(&window), "{size:?}, {text:?}");
-    }
-}
-
 #[test]
 fn a_file_that_no_search_led_to_has_no_passage() {
     let window = holding(
@@ -478,8 +375,12 @@ fn a_reading_that_isn_t_whole_says_what_a_search_may_miss() {
     ] {
         let files = Files { ingest, ..word() };
         let window = holding(files, Preview::Unshown(None), SIZES[1], TextSize::default());
+        // A tool hears that it is whole, where a person sees that nothing is said.
         let told = support::declared(&window, Region::Unwhole);
-        assert_eq!(told.as_deref(), said);
+        let whole = "Mikoshi has read all of this file.";
+        assert_eq!(told.as_deref(), said.or(Some(whole)));
+        assert_eq!(support::is_gone(&window, &UNWHOLE), said.is_none());
+        assert!(!says(&window, whole));
         assert!(said.is_none_or(|said| says(&window, said)));
     }
 }
@@ -502,7 +403,7 @@ fn the_card_is_used_by_the_keyboard_whatever_the_room() {
                 ..word()
             };
             let mut window = led(files, "barge", 0, size, text);
-            for id in [SAVE, STAGES, RETRY] {
+            for id in [SAVE, DETAILS, RETRY] {
                 support::tab_to(&mut window, &id);
                 support::in_view(&window, &id);
             }

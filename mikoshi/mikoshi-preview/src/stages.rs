@@ -169,9 +169,4 @@ impl Ingest {
         }
         told
     }
-
-    /// Whether a person has opened its stages, since they are folded where it was over before.
-    pub fn is_opened(self) -> bool {
-        matches!(self, Self::Completed | Self::Unkept | Self::HalfKept)
-    }
 }

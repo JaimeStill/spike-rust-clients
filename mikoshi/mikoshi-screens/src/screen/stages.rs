@@ -87,7 +87,10 @@ impl<F: Feed> Screen<F> {
         let view = self.item()?;
         let ingest = view.ingest()?;
         let own = reading(&ingest)?;
-        let why = view.stages().filter(|_| ingest.is_ended());
+        // What came before is told again, too, and why an earlier attempt failed is no news.
+        let why = view
+            .stages()
+            .filter(|it| it.knows_history() && ingest.is_ended());
         let why = why.and_then(|it| it.stages().reason());
         Some(why.map_or_else(|| own.to_owned(), |why| format!("{own} {}", sentence(why))))
     }
@@ -106,17 +109,18 @@ impl<F: Feed> Screen<F> {
         })
     }
 
-    /// When the file was read, and in how long.
+    /// When the file was read, and in how long since it was queued for that.
     pub(super) fn took(&self) -> Option<String> {
         let (steps, state) = (self.steps()?, self.feed.state());
         let ended = steps.last()?;
         let ended = ended
             .ended
             .filter(|_| ended.standing == Standing::Complete)?;
-        let began = self.uploaded(&steps[0])?;
+        // It may have been read again long after it was uploaded.
+        let began = steps[1].ended?;
         let took = (began <= ended).then(|| ended.since(began))?;
         let day = ended.local(state.zone()).date_in_words();
-        Some(format!("Read in {} on {day}", duration_text(took)))
+        Some(format!("Processed in {} on {day}", duration_text(took)))
     }
 
     /// When it was uploaded: by the event of that, or else as the item says, which is kept for as long as that.

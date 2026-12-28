@@ -22,6 +22,7 @@ use mikoshi_screens::Feed;
 use mikoshi_screens::screen::rows;
 pub use mikoshi_screens::screen::{Command, Id, Leaf, Region};
 use mikoshi_state::command::{Choice, Command as Asked, Field, FilterEdit, Refusal, Task};
+use mikoshi_state::details::Tab;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
@@ -502,9 +503,13 @@ impl Client {
                     client.hear(&listen, heard);
                 }
             }
-            if ingest.is_opened() {
-                client.ask(Asked::ShowStages(true));
+            if matches!(held, Some(Held::Ingest(_))) {
+                client.ask(Asked::ToggleDetails);
+                client.ask(Asked::ShowTab(Tab::Events));
             }
+        }
+        if let Some(Held::Details) = held {
+            client.ask(Asked::ToggleDetails);
         }
         if let Some(Held::Long(shows @ (Shows::Reading | Shows::Failed))) = held {
             client.ask(Asked::Fetch);

@@ -142,31 +142,31 @@ fn painted_below(window: &Shown, words: &str) -> Option<Rect> {
 }
 
 #[test]
-fn an_item_says_its_name_type_size_date_and_how_its_ingest_stands() {
+fn an_items_details_say_its_kind_size_date_place_and_how_its_reading_stands() {
     for size in SIZES {
-        let window = at(answer::<0>, size);
+        let mut window = at(answer::<0>, size);
+        let head = window.app().page().find(&Id::View(InView::Top));
+        assert_eq!(head.unwrap().name, "notes.md");
+        assert!(says(&window, "notes.md"));
+        assert_eq!(support::declared(&window, Region::Fact(0)), None, "closed");
+        window.app_mut().app.ask(Command::ToggleDetails);
+        rest(&mut window);
         let facts: Vec<_> = (0..6)
             .map_while(|at| support::declared(&window, Region::Fact(at)))
             .collect();
-        assert_eq!(facts.len(), 5);
-        assert_eq!(facts[1], "Kind: Markdown text");
+        assert_eq!(facts.len(), 5, "{facts:?}");
         for (fact, words) in facts.iter().zip([
-            "Type: File",
             "Kind: Markdown text",
             "Size: 745.8\u{a0}kB",
-            "Created: Dec 19, 2026, ",
-            "Ingest: completed",
+            // The day and the time of it.
+            "Added: Dec 19, 2026, ",
+            "Context: ",
+            "Status: Ready",
         ]) {
             assert!(fact.starts_with(words), "{fact}");
-            let own = words.split_once(": ").unwrap().1;
+            let own = fact.split_once(": ").unwrap().1;
             assert!(says(&window, own), "{own} at {size:?}");
         }
-        let page = window.app().page();
-        let ingest = page.find(&Id::Region(Region::Fact(4))).unwrap();
-        assert_eq!(ingest.role, Some(Role::Status));
-        let head = page.find(&Id::View(InView::Top)).unwrap();
-        assert_eq!(head.name, "notes.md");
-        assert!(says(&window, "notes.md"));
     }
 }
 
