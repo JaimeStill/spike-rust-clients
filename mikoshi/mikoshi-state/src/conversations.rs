@@ -1,5 +1,6 @@
 //! The chats of every context in one list, as far as they are read: the latest first, each with where it is and whether it
-//! waits for a person. It is read, and kept as new as the service, only while the UI [shows](Conversations::show) it.
+//! waits for a person. It is read, and kept as new as the service, only while the UI says that it shows it
+//! ([`Command::ShowConversations`](crate::command::Command::ShowConversations)).
 
 use mikoshi_domain::chat::{Conversation, Session};
 use mikoshi_domain::entry::Entry;
