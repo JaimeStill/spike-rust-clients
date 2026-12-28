@@ -16,12 +16,13 @@ The lead session also reads [`context/leading.md`](context/leading.md): how work
 - **What is small goes by `bounded.sh --light`,** a lane of its own that doesn't queue behind builds: one crate's tests,
   Clippy or docs, within the two minutes and the memory that its usage names. A run that is ended there belongs in the
   other. What measures time takes `--alone`.
-- **A whole check, or a long run of tests, goes by `.agent/scripts/remote.sh COMMAND`** to another machine, on the pushed
+- **A long run of tests goes by `.agent/scripts/remote.sh COMMAND`** to another machine, on the pushed
   commit, two at once. Without that machine's name it says so, and the build lane takes it.
-- `mise run check` runs every gate CI runs, by the step scripts in `scripts/check/`. It runs once, before a push.
+- `mise run check` runs every gate CI runs, by the step scripts in `scripts/check/`. CI is where it runs: a pull request's
+  draft starts it.
 - `mise run check:fast` is the check while working: what the diff against `origin/main` touches; `--own` leaves out the
   crates that depend on it.
-- `mise run mutants` mutation-tests the changed lines, at a slice's end. `mise run plant` injects one fault.
+- `mise run plant` injects one fault. `mise run mutants` mutation-tests changed lines: once a week, on the critical bases' files.
 - `.agent/scripts/copy-work.sh DEST` copies the work to build it elsewhere, under `.agent/`, with its own
   `CARGO_TARGET_DIR`.
 - `mise run look` captures a screen; `look:places` and `look:frames` compare places and frame times with an earlier
@@ -49,7 +50,9 @@ build into `target/` at the top. A crate's page is the top of its `src/lib.rs`; 
 - **Look for the faults reviews keep finding** before handing back: a test, a comment or a record that claims more than the code holds; safety that
   rests on the order of calls; a read, a walk, or a wait without a stated limit; a test that depends on the machine (its
   fonts, paths, clock, or speed); an operation with more than one owner (C14); a record left stale.
-- **Inject one fault for each new or changed test, once,** running only the tests that should see it.
+- **Test a behaviour once, where it is decided** (C10): not again on each screen, size, backend and system. See each new or changed
+  test fail once, by a planted fault, several to a build. What can cost a person their work is in
+  [`docs/critical-bases.md`](docs/critical-bases.md).
 - **Match the depth to the stakes.** What sends, deletes, or stores a person's work is checked exhaustively.
 - **Record evidence, not claims:** a test's name, a capture's path, a measurement with its command; failures too.
 - **Clean up:** a scratch copy, a build folder, or a process you started goes when your task ends.
@@ -57,8 +60,10 @@ build into `target/` at the top. A crate's page is the top of its `src/lib.rs`; 
   another agent may be working there.
 - **Only the lead marks a pull request ready.** An author may open a draft with `mise run pr`, never `pr ready` nor the
   `reviewed` status.
-- **The author runs the whole check once,** by `remote.sh mise run check`, or by `bounded.sh` where that machine can't be
-  reached, on the commit that it hands back.
+- **One whole check, and it is CI's.** Push when `mise run check:fast -- --own` passes with the tests that the change could
+  break in other crates, and not to find out whether they do. Open the draft and name the commit; the lead reads CI's run and
+  brings back what it found. Two things CI can't answer: `native-sound`'s tests on a sound server, which a change to that crate
+  or beneath it runs here; and a time at its true limit, which CI doubles. The lead runs both before a build goes to Jaime.
 - **End the report with what slowed the work,** in a line or two.
 
 ## Local pieces

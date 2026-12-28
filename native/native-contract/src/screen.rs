@@ -8,6 +8,7 @@ use native_interface::Kind;
 use native_surface::{Color, Family, Generic, Path, Point, Rect, Style};
 use std::collections::HashMap;
 use std::fmt::Debug;
+use std::rc::Rc;
 
 /// Something on the screen, as whatever draws it is told.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,7 +39,7 @@ pub enum Ink {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Area {
     /// The triangles. Where two in one color lie over each other, they cover once.
-    pub triangles: Vec<([Point; 3], Color)>,
+    pub triangles: Rc<[([Point; 3], Color)]>,
 }
 
 /// Letters that look alike.
@@ -610,7 +611,7 @@ mod tests {
         let marks = [sliver(0.0), Mark::Fill(ground, ink), sliver(20.0)];
         let [a, b, c, d] = corners(20.0);
         let second = Area {
-            triangles: vec![([a, b, c], ink), ([a, c, d], ink)],
+            triangles: [([a, b, c], ink), ([a, c, d], ink)].into(),
         };
         let out = |what| Out { clip, what };
         let screen = [out(Ink::Fill(ground, ink)), out(Ink::Path(second))];
