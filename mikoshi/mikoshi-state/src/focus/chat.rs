@@ -261,7 +261,7 @@ impl State {
             let on = match over.map_or(Called::Unread, |over| self.called(over)) {
                 Called::Path(path) => Some(path),
                 // It joins once it is read, and says nothing where it can't be.
-                Called::Reading | Called::Unread => None,
+                Called::Reading | Called::Unread | Called::Unasked => None,
             };
             (Some(id), name.to_string(), Some(name.alone()), on)
         });

@@ -11,7 +11,7 @@ use mikoshi_domain::error::{Error, sentence};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::ItemId;
 use mikoshi_domain::items::{Item, ItemType};
-use mikoshi_domain::stages::{Progress, Stages};
+use mikoshi_domain::stages::{Progress, Stages, Step};
 use native_core::error::Error as ServiceError;
 
 use super::ended::How;
@@ -143,7 +143,7 @@ impl State {
                 stages: Stages::default(),
                 live: Live::Waiting,
                 is_told: false,
-                runs: false,
+                news: None,
                 history: History::Awaited,
             });
         }
@@ -654,10 +654,9 @@ impl State {
             Heard::Stage(Told::Event(Ok(progress))) => {
                 let progress: Progress = progress;
                 shown.is_told |= progress.step.ends_or_retries();
+                let is_retried = progress.step == Step::Retried;
                 shown.stages.take(progress);
-                if let Some(detail) = view.detail.shown() {
-                    shown.note_run(&detail.item.ingest);
-                }
+                shown.note_news(&view.detail, is_retried);
             }
             // The stages go on without it, and the item itself is read again for each such event.
             Heard::Stage(Told::Event(Err(_))) => {}

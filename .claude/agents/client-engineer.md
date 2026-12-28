@@ -22,5 +22,5 @@ You build one bounded part of the client's screens (`mikoshi/`), on the branch y
 - Use it before you hand it back: long names, empty lists, loading, errors, many of whatever can grow, a low window, and
   the keyboard alone. A new state goes into the preview.
 
-Return what you built, the captures' paths, each design principle that the work follows, bends or lacks, and the gaps
+Return what you built, the captures' paths, each design principle that the change touches and whether it holds, and the gaps
 you met.

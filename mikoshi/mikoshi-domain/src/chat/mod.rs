@@ -131,6 +131,11 @@ impl Pending {
         self.given.value(TARGET)?.parse().ok()
     }
 
+    /// Whether it names a target, though that may be no [context's id](Self::target).
+    pub fn names_target(&self) -> bool {
+        self.given.value(TARGET).is_some()
+    }
+
     /// A key that stands twice in one object of its arguments.
     pub fn twice(&self) -> Option<&str> {
         self.given.twice.as_deref()
