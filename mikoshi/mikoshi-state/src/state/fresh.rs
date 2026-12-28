@@ -261,6 +261,7 @@ impl State {
         let topics = match heard {
             Heard::Connected { missed } => {
                 let was_lost = matches!(self.live, Live::Lost(_));
+                let was_heard = self.live == Live::Connected;
                 self.live = Live::Connected;
                 let go_on = self
                     .uploads
@@ -271,8 +272,12 @@ impl State {
                 // again, the view itself keeps (`View::read_again`).
                 if missed || was_lost {
                     self.all()
-                } else {
+                } else if was_heard {
                     Vec::new()
+                } else {
+                    // Nothing tells of what came between a read and the first connection, nor when all that a break held back
+                    // has been told. An approval can't be taken back, so what one goes by is read anew.
+                    self.always.ways_on(None).map(Topic::Way).collect()
                 }
             }
             Heard::Reconnecting => {

@@ -395,6 +395,7 @@ impl World {
             let connected = events::Heard::Connected { missed: false };
             state.hear(&listen, Heard::Events(connected));
         }
+        self.settle(&mut state);
         let told = state.take().told;
         (state, told)
     }
