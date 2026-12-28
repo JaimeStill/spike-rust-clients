@@ -145,6 +145,8 @@ fn known(key: Key) -> Option<egui::Key> {
         Key::End => egui::Key::End,
         Key::PageUp => egui::Key::PageUp,
         Key::PageDown => egui::Key::PageDown,
+        // egui has no key for this one, and egui-winit then names the key at its place, here a US keyboard's.
+        Key::Char('~') => egui::Key::Backtick,
         Key::Char(typed) => return egui::Key::from_name(&typed.to_uppercase().to_string()),
     })
 }
