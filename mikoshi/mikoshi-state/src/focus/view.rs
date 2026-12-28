@@ -27,7 +27,8 @@ impl State {
         // The line that it is in stands over the view.
         controls.insert(0, InView::Undo);
         match self.view() {
-            View::Chats if self.lists_chats_beside() => controls.push(InView::NewChat),
+            // They are beside it, with the way to a new one over them.
+            View::Chats if self.lists_chats_beside() => {}
             View::Chats => {
                 let chats = self.chats_controls(InView::NewChat, InView::Session, InView::Older);
                 controls.extend(chats);

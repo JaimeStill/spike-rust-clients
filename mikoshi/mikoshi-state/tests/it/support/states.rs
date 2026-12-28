@@ -198,6 +198,15 @@ pub fn states() -> Vec<(&'static str, State)> {
             ..Start::in_zone(Zone::UTC)
         })
     };
+    let in_areas = |location, is_wide| {
+        let mut state = world.open_as(Start {
+            location,
+            is_wide,
+            ..Start::in_zone(Zone::UTC)
+        });
+        world.run(&mut state, Command::SetAreas(true));
+        state
+    };
     let after = |path: &str, commands: Vec<Command>| {
         let mut state = world.open(path);
         for command in commands {
@@ -273,6 +282,17 @@ pub fn states() -> Vec<(&'static str, State)> {
         ("delete, asked again", after("/", vec![delete(SHARE)])),
         ("delete item", begin(&of_item(PLAIN), Task::DeleteItem)),
         ("filters", filters),
+        ("areas", in_areas(Location::HOME, true)),
+        ("areas, chats", in_areas(Location::Chats, true)),
+        (
+            "areas, a chat",
+            in_areas(Location::read(&chat_path(waiting())), true),
+        ),
+        (
+            "areas, a new chat",
+            in_areas(Location::Sessions(context(SHARE)), true),
+        ),
+        ("areas, narrow chats", in_areas(Location::Chats, false)),
     ];
     states.extend(chats(&world));
     states.extend(files(&world));
