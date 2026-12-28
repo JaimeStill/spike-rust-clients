@@ -342,6 +342,140 @@ fn a_key_of_an_input_method_goes_nowhere_until_that_is_over() {
     }
 }
 
+/// A field that sends what is written on Enter, beside a button to leave it for.
+#[derive(Default)]
+struct Sends {
+    text: String,
+    sent: Vec<String>,
+}
+
+impl App for Sends {
+    type Id = u8;
+    type Command = Option<String>;
+
+    fn page(&self) -> Page<'_, u8, Option<String>> {
+        let mut page = Page::default();
+        let (submit, urgent) = (None, None);
+        page.add(0, Control::new("Message", Kind::Area { submit, urgent }));
+        page.add(1, Control::button("Beside", None));
+        page.write = Some(|_, text| Some(Some(text)));
+        page
+    }
+
+    fn run(&mut self, written: Option<String>, _backend: &mut dyn Backend) {
+        match written {
+            Some(text) => self.text = text,
+            None => self.sent.push(self.text.clone()),
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        let mut text = self.text.clone();
+        let field = Field {
+            text: &mut text,
+            rect: Rect::new(0.0, 0.0, 200.0, 50.0),
+            style: WORDS,
+            marks: (WORDS.color, WORDS.color),
+            lines: true,
+            is_short: false,
+        };
+        ui.edit(&0, field);
+        ui.place(&1, Rect::new(0.0, 50.0, 200.0, 100.0));
+    }
+}
+
+/// An Enter that may be meant to confirm what is composed sends no half-written message, also where the input method was cut off
+/// in mid-word and nothing says so. It costs one Enter at most: the next one sends, and so does the first after more is written.
+#[test]
+fn an_enter_that_may_be_for_an_input_method_sends_nothing() {
+    use egui::{Event, ImeEvent};
+    let enter = |modifiers| {
+        [true, false].map(|pressed| Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        })
+    };
+    let composed = |text: &str| {
+        Event::Ime(ImeEvent::Preedit {
+            text: text.to_owned(),
+            active_range_chars: None,
+        })
+    };
+    let focus = |has_it| vec![Event::WindowFocused(has_it)];
+    let tab = |shift| {
+        [true, false].map(|pressed| Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: if shift { Held::SHIFT } else { Held::NONE },
+        })
+    };
+    // What comes after the word was begun, and how many of the two Enters that follow send.
+    let ways: [(&str, Vec<Vec<Event>>, usize); 7] = [
+        ("goes on", vec![], 0),
+        (
+            "is confirmed",
+            vec![vec![Event::Ime(ImeEvent::Commit("ni".into()))]],
+            2,
+        ),
+        ("window lost", vec![focus(false), focus(true)], 1),
+        (
+            "window lost, and an empty word as it is back",
+            vec![focus(false), focus(true), vec![composed("")]],
+            1,
+        ),
+        (
+            "window lost, and written on",
+            vec![focus(false), focus(true), vec![Event::Text("x".into())]],
+            2,
+        ),
+        (
+            "window lost, and composed on",
+            vec![focus(false), focus(true), vec![composed("n")]],
+            0,
+        ),
+        ("field left", vec![vec![composed("")]], 1),
+    ];
+    for held in [Held::NONE, Held::CTRL | Held::COMMAND] {
+        for in_one_frame in [false, true] {
+            for (what, after, sends) in &ways {
+                let mut window = open((200.0, 100.0), Sends::default());
+                window.run_steps(3);
+                let mut step = |events: Vec<Event>| {
+                    window.input_mut().events.extend(events);
+                    window.step();
+                };
+                step(vec![Event::Text("half ".into())]);
+                step(vec![composed("ni")]);
+                if *what == "field left" {
+                    step(tab(false).to_vec());
+                    // It waits a frame for the field to take the word.
+                    step(vec![]);
+                    step(tab(true).to_vec());
+                }
+                let mut after = after.clone();
+                after.push(enter(held).to_vec());
+                if in_one_frame {
+                    step(after.concat());
+                } else {
+                    after.into_iter().for_each(&mut step);
+                }
+                step(enter(held).to_vec());
+                step(vec![]);
+                let sent = &window.app().sent;
+                let case = format!("{what}, {held:?}, in one frame: {in_one_frame}: {sent:?}");
+                // The Enter that comes with the word is the one that confirms it.
+                let is_its = in_one_frame && *what == "is confirmed";
+                assert_eq!(sent.len(), *sends - usize::from(is_its), "{case}");
+            }
+        }
+    }
+}
+
 /// What a window hears of the keyboard besides the key itself: whatever came before, in whatever order a desktop sends it, an
 /// arrow that is pressed with Alt alone goes back.
 #[test]

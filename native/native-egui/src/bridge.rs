@@ -51,6 +51,9 @@ pub struct Bridge {
     /// Whether an input method composes in a field. It isn't always told that it's over: a field that goes, and a window that
     /// loses the keyboard, end it too.
     is_composing: bool,
+    /// Whether that ended in mid-word, with nothing said of it, and the person has written nothing since. They may think that
+    /// the input method still waits for their Enter, so the next one in a field sends nothing.
+    is_cut_off: bool,
     is_touched: bool,
     /// The fields of the last frame: each one's node, id, and what is told of it.
     fields: Vec<(NodeId, Id, Told)>,
@@ -469,6 +472,7 @@ impl Plugin for Bridge {
         let is_mac = ctx.os().is_mac();
         let mut is_typed = false;
         // Only a field composes. winit says that the input method was turned off, and egui doesn't hand that on.
+        self.is_cut_off |= self.is_composing && !self.is_typing;
         self.is_composing &= self.is_typing;
         let mut is_composed = self.is_composing;
         let mut at = ctx.input(|input| input.pointer.latest_pos());
@@ -481,19 +485,36 @@ impl Plugin for Bridge {
             }
             match &event {
                 egui::Event::PointerMoved(to) => at = Some(*to),
-                egui::Event::Text(_) | egui::Event::Paste(_) => is_typed = self.is_typing,
+                egui::Event::Text(_) | egui::Event::Paste(_) => {
+                    is_typed = self.is_typing;
+                    self.is_cut_off &= !is_typed;
+                }
                 egui::Event::Ime(ImeEvent::Preedit { text, .. }) => {
                     self.is_composing = self.is_typing && !text.is_empty();
                     is_composed |= self.is_composing;
+                    // An empty one comes also as a field has the focus again, and says nothing of what the person thinks.
+                    self.is_cut_off &= !self.is_composing;
                 }
                 egui::Event::Ime(ImeEvent::Commit(_)) => {
                     (self.is_composing, is_composed) = (false, true);
+                    self.is_cut_off = false;
                 }
                 egui::Event::WindowFocused(false) => {
+                    self.is_cut_off |= self.is_composing;
                     (self.is_composing, is_composed) = (false, false);
                 }
                 _ => {}
             }
+            let is_enter = matches!(
+                event,
+                egui::Event::Key {
+                    key: Pressed::Enter,
+                    pressed: true,
+                    ..
+                }
+            );
+            let is_for_cut_off = is_enter && self.is_typing && std::mem::take(&mut self.is_cut_off);
+            let is_composed = is_composed || is_for_cut_off;
             let were_two = self.fingers.are_two();
             let mut is_lost = matches!(event, egui::Event::WindowFocused(false));
             if self.take(&mut event, (has_meta, is_composed, is_mac)) {
