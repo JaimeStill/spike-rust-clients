@@ -10,3 +10,4 @@
   as well and came back; nothing ties a change to that, since a change isn't among what is tried again (`Service::read` alone does that).
 - **In use, a look at what became of a change waits a quarter of a second,** as any read for which an event asked. The test sets that to nothing.
 - **From issue 76's review:** `a_copy_holds_no_more_than_a_block_of_the_file` copies from a pipe whose end hasn't come, and finds the first 4 MiB written already. Without that limit it fails.
+- **`cargo mutants` on `file.rs` once more,** at d81e103d, after issue 76: 113 changes, 6 missed, and those are the ones that [its record](2026-12-28-m4-file-tests.md) names as left.
