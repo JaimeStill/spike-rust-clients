@@ -304,6 +304,7 @@ fn wherever_it_is_and_however_the_service_answers_so_it_has() {
         (Stock::Deep, Talk::Working),
         (Stock::Some, Talk::Failing),
         (Stock::Some, Talk::Asking),
+        (Stock::Some, Talk::Reaching),
         (Stock::Some, Talk::Agents),
         (Stock::Some, Talk::Strange),
         (Stock::Empty, Talk::Empty),

@@ -68,7 +68,7 @@ fn a_rename_is_taken_back_by_the_button_or_the_key_and_nothing_under_the_line_mo
             assert_eq!(said, "Renamed tour to new.");
             let told = heard(&window, &UNDO).unwrap();
             assert_eq!(told.label.as_deref(), Some("Undo"));
-            let key = Bound::Undo.binding().unwrap().key();
+            let key = Bound::Undo.binding().unwrap().working(true).unwrap();
             let about = format!("Renamed tour to new. {key}");
             assert_eq!(told.description.as_deref(), Some(&*about));
             if by_key {

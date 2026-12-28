@@ -245,6 +245,8 @@ each_state! {
     an_ingest_retried_with_no_job_before: screen(PHONE, Open::Item(Held::Ingest(Ingest::RetriedNew))), |it| it.alike > 5, |it| it.controls > 5;
     an_ingest_that_isnt_heard: screen(PHONE, Open::Item(Held::Ingest(Ingest::Lost))), |it| it.alike > 5, |it| it.controls > 5;
     an_ingest_of_which_nothing_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::Unkept))), |it| it.alike > 5, |it| it.controls > 5;
+    an_ingest_of_which_half_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::HalfKept))), |it| it.alike > 5, |it| it.controls > 5;
+    a_failed_ingest_of_which_half_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::HalfKeptFailed))), |it| it.alike > 5, |it| it.controls > 5;
     the_signals: screen(WIDE, Open::Signals(Relay::Busy)), |it| it.alike > 20, |it| it.controls > 20 && it.lists > 2;
     the_signals_on_a_phone: screen(PHONE, Open::Signals(Relay::Retried)), |it| it.alike > 5, |it| it.controls > 5 && it.lists > 2;
     signals_that_connect: screen(PHONE, Open::Signals(Relay::Unread)), |it| it.alike > 5, |it| it.controls > 5;
@@ -288,6 +290,7 @@ each_state! {
     eight_calls_that_wait: talking(PHONE, Open::Nothing, Talk::Waiting(8)), |it| it.alike > 5, |it| it.controls > 8;
     a_call_that_was_decided_elsewhere: talking(PHONE, Open::Passed, Talk::Waiting(3)), |it| it.alike > 5, |it| it.controls > 8;
     a_call_that_nobody_knows: talking(PHONE, Open::Nothing, Talk::Strange), |it| it.alike > 5, |it| it.controls > 8;
+    calls_whose_targets_lie_outside: talking(PHONE, Open::Nothing, Talk::Reaching), |it| it.alike > 5, |it| it.controls > 8;
     what_was_written_in_a_session_that_is_gone: screen(PHONE, Open::Gone), |it| it.alike > 5, |it| it.controls > 8;
     what_was_written_in_a_session_that_is_refused: screen(PHONE, Open::Barred), |it| it.alike > 5, |it| it.controls > 8;
     // Its selects are refused, and count as no click here; the arrows of the steppers they replaced did.

@@ -591,7 +591,7 @@ fn a_person_types_on_after_what_came_back_and_where_they_were_in_what_they_had_t
 fn a_dialog_that_fits_does_not_scroll() {
     let mut window = list(two);
     for (command, size) in [
-        (Command::ShowHelp, 640..650_u16),
+        (Command::ShowHelp, 670..680_u16),
         (Command::Begin(Task::CreateContext), 400..430),
     ] {
         window.app_mut().app.ask(command.clone());

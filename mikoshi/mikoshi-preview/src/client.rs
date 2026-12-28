@@ -290,7 +290,7 @@ impl Client {
             Open::Rules(ruling) => Some(ruling),
             _ if matches!(
                 options.talk,
-                Talk::Asking | Talk::Waiting(_) | Talk::Strange | Talk::Huge
+                Talk::Asking | Talk::Reaching | Talk::Waiting(_) | Talk::Strange | Talk::Huge
             ) =>
             {
                 Some(Ruling::Nothing)
@@ -668,7 +668,7 @@ impl Client {
     }
 
     /// Gives the context another name, and brings it to where this leaves it.
-    fn rename(&mut self, since: Since) {
+    pub(crate) fn rename(&mut self, since: Since) {
         self.ask(Asked::Write(Field::Name, "Harbor".to_owned()));
         self.confirm();
         self.screen.feed_mut().settle();
