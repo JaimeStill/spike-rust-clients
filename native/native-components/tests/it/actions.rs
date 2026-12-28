@@ -18,6 +18,7 @@ use std::rc::Rc;
 on_each_backend!(
     at_every_width_what_shows_keeps_the_rules,
     how_long_the_name_is_changes_no_action,
+    an_action_that_says_another_thing_moves_nothing,
     keys_do_an_action_of_the_menu_and_tab_does_none,
     a_letter_is_the_page_s_until_the_menu_is_open,
     an_action_that_can_t_be_used_says_why_and_is_not_done,
@@ -65,6 +66,8 @@ struct Bar {
     name: &'static str,
     always: usize,
     refused: Option<usize>,
+    /// What the second may come to say instead.
+    others: &'static [&'static str],
     actions: Option<Actions<Id>>,
     did: Vec<Act>,
 }
@@ -77,6 +80,7 @@ impl Bar {
             name: "Retention schedule.pdf",
             always: 1,
             refused: None,
+            others: &[],
             actions: None,
             did: Vec::new(),
         }
@@ -115,7 +119,12 @@ impl App for Bar {
             id: Id::Do(at),
             name: (*name).to_owned(),
             icon,
-            others: Vec::new(),
+            others: self
+                .others
+                .iter()
+                .filter(|_| at == 1)
+                .map(|it| (*it).to_owned())
+                .collect(),
             destroys: at == DELETE,
         });
         let all = (all.collect(), self.always);
@@ -275,6 +284,11 @@ fn at_every_width_what_shows_keeps_the_rules<D: Driver<Bar>>() {
                 let ids = (0..shown).map(Id::Do);
                 let ids = ids.chain((hidden > 0).then_some(Id::More));
                 let places: Vec<_> = ids.map(|id| place(&window, id).unwrap()).collect();
+                let is_main = places.first().is_some_and(|own| {
+                    let mut marks = window.app().marks().iter();
+                    marks.any(|it| matches!(it, Mark::Fill(at, ink) if at == own && *ink == theme.primary.solid))
+                });
+                assert_eq!(is_main, always > 0, "{when}: the main one looks so");
                 let last = places.last().unwrap();
                 assert!((last.right - width).abs() < 0.6, "{when}: {last:?}");
                 for pair in places.windows(2) {
@@ -300,14 +314,33 @@ fn at_every_width_what_shows_keeps_the_rules<D: Driver<Bar>>() {
 }
 
 fn how_long_the_name_is_changes_no_action<D: Driver<Bar>>() {
-    let long = "The minutes of the harbor's council, with all that was said on the pier, 1906.pdf";
+    let words = "The minutes of the harbor's council, with all that was said on the pier, 1906.pdf";
+    // This one has few places to break at.
+    let joined = "bill-of-lading-of-the-harborwarehouseandcustomsoffice-1900.pdf";
     for width in [320.0, 390.0, 560.0, 800.0] {
         let places = |name| {
             let window = open::<D>(width, |bar| bar.name = name);
             [0, 1, 2, 3].map(|at| place(&window, Id::Do(at)))
         };
-        assert_eq!(places("a"), places(long), "{width}");
+        for long in [words, joined] {
+            assert_eq!(places("a"), places(long), "{width}: {long}");
+        }
     }
+}
+
+/// What a download says once it is under way takes the room that it had, so that a second press meets the same action.
+fn an_action_that_says_another_thing_moves_nothing<D: Driver<Bar>>() {
+    let says = |own: &'static str, others: &'static [&'static str]| {
+        let window = open::<D>(1200.0, |bar| {
+            bar.names[1] = own;
+            bar.others = others;
+        });
+        assert!(texts(&window).iter().any(|it| it == own));
+        [0, 1, 2, 3].map(|at| place(&window, Id::Do(at)))
+    };
+    let of = says("Download", &["Stop saving"]);
+    assert_eq!(of, says("Stop saving", &["Download"]));
+    assert_ne!(of, says("Download", &[]), "it has the room of its own word");
 }
 
 /// A window so narrow that all but the main one are in the menu, which has the focus.

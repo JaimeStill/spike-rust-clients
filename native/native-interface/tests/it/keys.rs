@@ -214,6 +214,37 @@ fn a_select_sends_only_an_option_that_isn_t_chosen_already() {
     assert_eq!(choice(Some(0), vec![]).pick(0), Some(&"one"));
 }
 
+/// A menu's button leaves the letters to the page, and none of its actions is the chosen one. What is refused sends nothing.
+#[test]
+fn a_menu_is_opened_by_its_keys_and_sends_what_is_picked_unless_it_is_refused() {
+    let mut options = ["one", "two"].map(|it| SelectOption::new(it, it));
+    options[1].refused = Some("Not now.".to_owned());
+    let options = Vec::from(options);
+    let menu = Kind::Menu {
+        options: options.clone(),
+    };
+    assert_eq!(
+        [0, 1, 2].map(|it| menu.pick(it)),
+        [Some(&"one"), None, None]
+    );
+    let select = Kind::Select {
+        chosen: None,
+        options,
+    };
+    for key in [Key::Enter, Key::Space, Key::Down, Key::Up] {
+        assert!(menu.opened_by(&key.into()), "{key:?}");
+    }
+    let letter = Key::Char('t').into();
+    assert!(!menu.opened_by(&letter) && select.opened_by(&letter));
+    assert!(!Kind::Button("go").opened_by(&Key::Enter.into()));
+
+    let button = Control::new("More actions", menu);
+    let node = button.node();
+    assert!(node.opens_menu && node.role == Role::Button);
+    assert_eq!(node.expanded, Some(false));
+    assert!(node.actions.contains(&Action::Expand));
+}
+
 #[test]
 fn a_tool_is_told_what_a_control_is_and_what_it_can_do() {
     let said = Control::<C>::inert("Saved", Role::Text).node();

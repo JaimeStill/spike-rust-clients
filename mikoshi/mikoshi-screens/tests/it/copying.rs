@@ -25,7 +25,6 @@ use std::fs::File;
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
 const SIZE: u64 = 48_228_201;
 const OPEN: Id = Id::View(InView::OpenCopy);
-const CARD: Id = Id::Region(Region::Card);
 const COPIED: Id = Id::Region(Region::Copied);
 const SIZES: [(f32, f32); 3] = [(1280.0, 720.0), (390.0, 844.0), (320.0, 844.0)];
 const BEFORE: &str = "It opens in another program. Changes there don't come back to Mikoshi.";

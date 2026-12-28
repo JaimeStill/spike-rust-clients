@@ -597,6 +597,8 @@ impl<F: Feed> Screen<F> {
         let state = self.feed.state();
         let is_named = self.has_own_name();
         let is_of_context = matches!(state.view(), View::Context(_) | View::Sessions(_));
+        // As high with the actions beside the tabs as without, so that the tabs are where they were as a person goes on.
+        let (clear, high) = (theme.space.xs3, self.actions.high());
         // Until the path is read, the heading's own words stand there, or none where they say nothing of the context.
         let is_blank =
             (self.has_items() || self.has_search() || is_named) && state.path_said().is_none();
@@ -622,11 +624,12 @@ impl<F: Feed> Screen<F> {
         } else {
             Part::row()
         };
+        let row = row.min_height(high + clear);
         let tabs = row.gap(theme.space.xs).with(tabs);
         let actions = is_of_context.then(|| {
             let bar = self.lay_actions(theme, None).flex_share(1.0);
             // Clear of the line beneath the tabs.
-            bar.margin_bottom(theme.space.xs3)
+            bar.margin_bottom(clear)
         });
         // At the row's end, so that it comes and goes and moves nothing.
         let next = Part::named(NEXT_CALL).shrink(0.0);
@@ -861,8 +864,8 @@ impl<F: Feed> Screen<F> {
         self.ids(is_composer)
     }
 
-    /// The message to send, with its button beside it at the bottom, and room for the ring around what has the keyboard, as
-    /// the web's has.
+    /// The message to send, with its button beside it at the bottom, and room over and under them for the ring around what has
+    /// the keyboard. At their sides it goes past the view's edge, which they begin and end on as all else does.
     fn compose(&self, ids: Vec<Id>) -> Piece {
         let around = self.theme.focus_reach;
         let parts = ids.into_iter().map(|id| match id {
@@ -872,9 +875,7 @@ impl<F: Feed> Screen<F> {
                 .align_self(Align::Stretch),
             id => Part::named(id).shrink(0.0),
         });
-        let row = Part::row()
-            .padding(around, around)
-            .gap(self.theme.space.xs2);
+        let row = Part::row().padding(0.0, around).gap(self.theme.space.xs2);
         let row = row.align_items(Align::End).justify_end();
         row.with(parts)
     }
