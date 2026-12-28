@@ -10,14 +10,14 @@
 //! condition with a delete of a chat, and refuses it only while an answer is under way there.
 
 use mikoshi_domain::chat::answer::Ending;
-use mikoshi_domain::events::Happening;
+use mikoshi_domain::events::{Happening, Put};
 use mikoshi_domain::id::{ContextId, SessionId};
-use mikoshi_fixture::chat::{answered, asked, turn};
+use mikoshi_fixture::chat::{answered, asked, numbered, pending, turn};
 use mikoshi_fixture::sessions::Kept;
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Heard, Listen, Request, Trouble, Wait};
+use mikoshi_state::request::{Answer, Expected, Heard, Listen, Request, Trouble, Wait};
 use mikoshi_state::state::State;
 
 use crate::support::chat::{
@@ -72,14 +72,19 @@ enum Theirs {
     Speak,
     /// It waits for an answer there, or no longer does.
     Answers,
+    /// A call begins to wait for a decision there, and nothing else is seen to have happened.
+    Asks,
     Delete,
 }
+
+/// A chat's name, when it was active, and whether a call in it waits.
+type Chatted = (Option<String>, String, bool);
 
 struct Life<'a> {
     world: &'a World,
     state: State,
-    /// The chat as the last press was for it: its name and when it was active.
-    pressed: Option<(Option<String>, String)>,
+    /// The chat as the last press was for it.
+    pressed: Option<Chatted>,
     /// Whether the last answer was lost, and nothing has said yet what became of it.
     is_unknown: bool,
     is_ours: bool,
@@ -168,9 +173,10 @@ impl<'a> Life<'a> {
     }
 
     /// What the service has of the chat.
-    fn truth(&self) -> Option<(Option<String>, String)> {
+    fn truth(&self) -> Option<Chatted> {
         with(self.world, quiet(), |it| {
-            (it.name.clone(), it.active.clone())
+            let waits = !it.held.pending.is_empty();
+            (it.name.clone(), it.active.clone(), waits)
         })
     }
 
@@ -234,7 +240,7 @@ impl<'a> Life<'a> {
         }
         if self.truth().is_some() {
             use Theirs::*;
-            let theirs = [Rename, Speak, Answers, Delete].into_iter();
+            let theirs = [Rename, Speak, Answers, Asks, Delete].into_iter();
             steps.extend(theirs.flat_map(|it| [Other(it, true), Other(it, false)]));
         }
         steps
@@ -383,13 +389,22 @@ impl<'a> Life<'a> {
     }
 
     /// The chat as the open dialog has it: what its button asks for.
-    fn asks_of(&self) -> Option<(Option<String>, String)> {
+    fn asks_of(&self) -> Option<Chatted> {
         let mut copy = self.state.clone();
         Self::press(&mut copy).ok()?;
         let wait = copy.waits_for().into_iter().find(is_change)?;
         match wait.request {
-            Request::Change(_, Some(mikoshi_state::request::Expected::Chat { name, active })) => {
-                Some((name, active.to_string()))
+            Request::Change(
+                _,
+                Some(Expected::Chat {
+                    name,
+                    active,
+                    waits,
+                }),
+            ) => {
+                let said = self.state.removal().unwrap().to_string();
+                assert_eq!(said.contains("A call in it waits"), waits, "{said}");
+                Some((name, active.to_string(), waits))
             }
             other => panic!("{other:?}"),
         }
@@ -400,8 +415,14 @@ impl<'a> Life<'a> {
         let there = self.truth();
         let is_held = with(self.world, quiet(), |it| it.is_answering);
         let answer = self.world.answer(&wait.request).unwrap();
-        if there.is_some() && self.truth().is_none() {
-            assert_eq!(there, self.pressed, "{:?}", self.trail);
+        if let (Some((name, active, waits)), None) = (there, self.truth()) {
+            let (shown, was_active, told) = self.pressed.clone().unwrap();
+            assert_eq!((name, active), (shown, was_active), "{:?}", self.trail);
+            assert!(
+                told || !waits,
+                "nobody said that it waits: {:?}",
+                self.trail
+            );
             assert_eq!(is_held, Some(false), "{:?}", self.trail);
             self.is_ours = true;
         }
@@ -427,6 +448,11 @@ impl<'a> Life<'a> {
             Theirs::Answers => {
                 with(self.world, session, |it| it.is_answering ^= true);
                 Happening::Turn { context, session }
+            }
+            Theirs::Asks => {
+                let call = pending(&numbered(70), "call-9", "search", "{}");
+                self.world.keeps(session, |held| held.pending = vec![call]);
+                Happening::Asks(session)
             }
             Theirs::Delete => {
                 let id = session.to_string();
@@ -650,7 +676,7 @@ fn the_dialog_names_the_chat_and_says_what_goes() {
         (dialog.title(), dialog.action().as_deref()),
         ("Delete chat", Some("Delete"))
     );
-    let asks = "Delete Tapes? Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
+    let asks = "Delete Tapes? It is in share/psyops, and something last happened in it on Dec 28, 2026, 12:00 AM. Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
     assert_eq!(state.removal().unwrap().to_string(), asks);
     with(&world, quiet(), |it| it.name = None);
     let mut state = asking(&world);
@@ -939,4 +965,122 @@ fn a_message_on_its_way_to_a_chat_that_turns_out_deleted_is_waited_for_and_given
     world.settle(&mut state);
     let is_kept = state.draft() == SAID || state.unsent().any(|it| it.text() == SAID);
     assert!(is_kept, "{:?}", state.location());
+}
+
+/// Two chats can begin with the same words, and one may have none. Where each is and when it was used last tells them apart.
+#[test]
+fn two_chats_of_one_name_are_told_apart_in_the_dialog() {
+    let world = world();
+    for id in [quiet(), waiting()] {
+        for name in [Some("Tapes"), None] {
+            with(&world, id, |it| it.name = name.map(str::to_owned)).unwrap();
+        }
+    }
+    let mut state = world.open(&at(TOUR));
+    world.run(&mut state, SHOW);
+    let mut asked = |id| {
+        let begin = Command::Begin(Task::DeleteChat(on(), id));
+        world.run(&mut state, begin);
+        let asked = state.removal().unwrap().to_string();
+        world.run(&mut state, Command::Close);
+        asked
+    };
+    let (one, other) = (asked(quiet()), asked(waiting()));
+    assert_ne!(one, other);
+    assert!(one.contains("on Dec 28, 2026, 12:00 AM."), "{one}");
+    assert!(other.contains("on Dec 27, 2026, 12:00 AM."), "{other}");
+    let waits = "A call in it waits for a decision, and will never run.";
+    assert!(!one.contains(waits) && other.contains(waits), "{other}");
+}
+
+/// The place is known by the list where the tree and the path don't have it, and the dialog follows as it is moved.
+#[test]
+fn the_dialog_says_where_the_chat_is_as_its_context_is_moved() {
+    let world = world();
+    let mut state = asking(&world);
+    let said = |state: &State| state.removal().unwrap().to_string();
+    assert!(said(&state).contains("It is in share/psyops,"));
+    let (psyops, tour) = (on().to_string(), context(TOUR).to_string());
+    let contexts = &world.store.contexts;
+    contexts.relocate(&psyops, &tour, None).unwrap();
+    let moved = Happening::ContextPut {
+        context: on(),
+        parent: Some(context(TOUR)),
+        how: Put::Moved,
+    };
+    let events = the_events(&state);
+    hear(&mut state, &events, [happened(moved)]);
+    state.settle_with(|request| match request {
+        Request::Pause(_) => None,
+        request => world.answer(request),
+    });
+    assert!(
+        said(&state).contains("It is in tour/psyops,"),
+        "{}",
+        said(&state)
+    );
+    assert!(
+        Life::press(&mut state).is_err(),
+        "it was pressed for before"
+    );
+    let news = state.removal().unwrap().news();
+    assert_eq!(news, Some("It was in share/psyops until just now."));
+}
+
+/// What is written in it is kept, which is said before and not only after.
+#[test]
+fn the_dialog_says_that_what_was_written_there_is_kept() {
+    let world = world();
+    let kept = "What you wrote in it and haven't sent is kept.";
+    let mut state = world.open(&chat_path(quiet()));
+    let begin = Command::Begin(Task::DeleteChat(on(), quiet()));
+    for (text, is_said) in [("", false), (WROTE, true), ("", false)] {
+        let write = Command::Write(Field::Message, text.to_owned());
+        for command in [write, begin.clone()] {
+            world.run(&mut state, command);
+        }
+        let removal = state.removal().unwrap();
+        assert_eq!(removal.unsent(), is_said.then_some(kept));
+        assert_eq!(removal.to_string().contains(kept), is_said);
+        assert_eq!(removal.news(), None, "nothing has changed");
+        world.run(&mut state, Command::Close);
+    }
+}
+
+/// The list of one context's chats doesn't say which of them wait. So the look before the delete does.
+#[test]
+fn a_call_that_waits_is_told_of_before_the_chat_goes_though_no_list_said_it() {
+    let world = world();
+    let mut state = world.open(&format!("{}/chat", at(PSYOPS)));
+    let begin = Command::Begin(Task::DeleteChat(on(), waiting()));
+    world.run(&mut state, begin);
+    let waits = "A call in it waits for a decision";
+    let said = |state: &State| state.removal().unwrap().to_string();
+    assert!(!said(&state).contains(waits), "nothing knows of it yet");
+    Life::press(&mut state).unwrap();
+    world.settle(&mut state);
+    assert!(state.trouble().unwrap().starts_with(waits));
+    assert!(said(&state).contains(waits));
+    assert!(with(&world, waiting(), |_| ()).is_some(), "it is there");
+    Life::press(&mut state).unwrap();
+    world.settle(&mut state);
+    assert!(
+        with(&world, waiting(), |_| ()).is_none(),
+        "it was asked for"
+    );
+}
+
+/// Nothing has changed as a dialog opens, whatever goes with what it is about.
+#[test]
+fn the_dialog_of_a_context_with_an_unsent_message_opens_with_no_news() {
+    let world = world();
+    let mut state = world.open(&chat_path(quiet()));
+    let write = Command::Write(Field::Message, WROTE.to_owned());
+    for command in [write, Command::Open(Location::read(&at(PSYOPS)))] {
+        world.run(&mut state, command);
+    }
+    world.run(&mut state, Command::Begin(Task::DeleteContext));
+    let removal = state.removal().unwrap();
+    let goes = "A message you wrote in its chat and haven't sent goes with it.";
+    assert_eq!((removal.unsent(), removal.news()), (Some(goes), None));
 }

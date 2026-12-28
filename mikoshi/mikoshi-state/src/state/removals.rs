@@ -12,7 +12,7 @@ use crate::doubt::Aim;
 use crate::drafts::SEEN;
 use crate::focus::{Focus, InDialog};
 use crate::kit::load::Load;
-use crate::removal::{Removal, Target};
+use crate::removal::{ChatMarks, Removal, Target};
 use crate::request::{Names, Pace, Request, Trouble, Wait};
 use crate::view::View;
 
@@ -64,16 +64,15 @@ impl State {
         session: SessionId,
     ) -> Result<(), Refusal> {
         let known = self.known_session(context, session);
-        let removal = Removal::of_chat(known.ok_or(Refusal::NotThere)?);
+        let known = known.ok_or(Refusal::NotThere)?;
+        let removal = Removal::of_chat(known, self.marks_of(known));
         self.ask_removal(removal);
         Ok(())
     }
 
     /// Asks about a delete, and says at once where an earlier one of the same may have been done.
     fn ask_removal(&mut self, mut removal: Removal) {
-        if let Some(id) = removal.subject().map(|it| it.id) {
-            removal.see_unsent(self.unsent_in(id));
-        }
+        removal.begin_unsent(self.unsent_with(removal.target()));
         let doubt = self.doubts.of(&Aim::Delete(removal.target()));
         let doubt = doubt.map(|it| it.trouble().clone());
         self.ask(Dialog::Delete(removal));
@@ -145,9 +144,10 @@ impl State {
         let Some(now) = self.known_session(context, session).cloned() else {
             return;
         };
+        let marks = self.marks_of(&now);
         if self
             .removal_mut()
-            .is_some_and(|removal| removal.see_chat(&now))
+            .is_some_and(|removal| removal.see_chat(&now, marks))
         {
             self.ask_again(true);
         }
@@ -156,8 +156,7 @@ impl State {
     /// Has the open dialog say whether a message that wasn't sent goes too, as others move contexts and as they are read.
     pub(super) fn follow_unsent(&mut self) {
         let gone = self.removal().filter(|_| !self.dialog_is_over());
-        let gone = gone.and_then(Removal::subject);
-        let Some(now) = gone.map(|gone| self.unsent_in(gone.id)) else {
+        let Some(now) = gone.map(|gone| self.unsent_with(gone.target())) else {
             return;
         };
         if self
@@ -247,9 +246,20 @@ impl State {
             }),
             _ => None,
         };
+        let marks = match trouble {
+            Trouble::ChatChanged { now, waits } => {
+                let marks = self.marks_of(now);
+                let waits = marks.waits || *waits;
+                Some((now, ChatMarks { waits, ..marks }))
+            }
+            _ => None,
+        };
         let Some(removal) = self.removal_mut() else {
             return false;
         };
+        if let Some((now, marks)) = marks {
+            _ = removal.see_chat(now, marks);
+        }
         match (trouble, below, target) {
             (Trouble::Changed { .. }, Some((now, parent)), _) => {
                 _ = removal.see_context(&now, parent);
@@ -257,7 +267,6 @@ impl State {
             (Trouble::PlacedAnew { now, names }, _, Target::Item(id)) => {
                 _ = removal.see_places(id, now) || removal.see_names(names);
             }
-            (Trouble::ChatChanged { now }, ..) => _ = removal.see_chat(now),
             _ => {}
         }
         if let Some(count) = count {

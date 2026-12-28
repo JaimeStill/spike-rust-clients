@@ -2,9 +2,8 @@
 //!
 //! The service takes a delete with one condition alone, how many contexts go with one. All else that a person was shown
 //! can have changed since: another client renames the context, moves it, places the item elsewhere, or says something in the
-//! chat. So a
-//! [`Removal`] keeps what was shown, and its delete carries that as what is expected, which is
-//! looked up right before anything is sent. Where it is otherwise by then, nothing is sent, and the person is asked anew.
+//! chat. So a [`Removal`] keeps what was shown, and its delete carries that as what is expected, which is looked up right
+//! before anything is sent. Where it is otherwise by then, nothing is sent, and the person is asked anew.
 //!
 //! A change of what is shown can come between a look and a press, so whoever changes a removal holds it
 //! (`Removal::hold`) for the time in which a person can see that it did, and a press then does nothing.
@@ -24,6 +23,7 @@ use mikoshi_domain::time::Timestamp;
 
 use crate::command::{Change, Refusal};
 use crate::dialog::Subject;
+use crate::handed::shown;
 use crate::request::{Expected, Names, Outcome, Request, Trouble, is_unanswered};
 
 /// How many of the contexts that lose an item are named. An item can be in any number, and each name costs a read.
@@ -31,6 +31,9 @@ pub const NAMED: usize = 20;
 
 /// What goes with a chat, and what doesn't.
 const CHAT_COSTS: &str = "Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
+
+/// What is said where a call in it waits: whoever is to decide it learns of it here at the latest.
+const WAITS: &str = " A call in it waits for a decision, and will never run.";
 
 /// What a delete is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +82,8 @@ pub(crate) enum Unsent {
     /// None goes with it.
     #[default]
     Stays,
+    /// There is one in the chat that goes, and it is kept.
+    Kept,
     /// There is one in a context whose place isn't known here, as where its row in the tree was let go of.
     MayGo,
     /// One goes with it.
@@ -121,7 +126,20 @@ enum What {
         name: Option<String>,
         /// When something last happened in it: what came since, the person may not have seen.
         active: Timestamp,
+        marks: ChatMarks,
     },
+}
+
+/// What a person tells a chat by beside its name, which is the beginning of what was first said in it, and may be that of
+/// another too; and whether something in it waits for them.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ChatMarks {
+    /// What its context is called, by the way down to it, where that is known.
+    pub(crate) place: Option<String>,
+    /// When something last happened in it, in words.
+    pub(crate) last: String,
+    /// Whether a call in it waits for a decision, as far as is known.
+    pub(crate) waits: bool,
 }
 
 impl Removal {
@@ -146,13 +164,14 @@ impl Removal {
         })
     }
 
-    /// Of a session.
-    pub fn of_chat(session: &Session) -> Self {
+    /// Of a session, with what tells it from the others.
+    pub(crate) fn of_chat(session: &Session, marks: ChatMarks) -> Self {
         Self::of(What::Chat {
             context: session.context,
             id: session.id,
             name: session.name.clone(),
             active: session.active,
+            marks,
         })
     }
 
@@ -187,7 +206,7 @@ impl Removal {
         match &self.what {
             What::Context { subject, .. } => Some(subject.to_string()),
             What::Item { name, .. } => Some(name.clone()),
-            What::Chat { name, .. } => name.clone(),
+            What::Chat { name, .. } => name.as_deref().map(shown),
         }
     }
 
@@ -217,7 +236,17 @@ impl Removal {
                 1 => Some("It is placed in 1 context, which loses it:".to_owned()),
                 count => Some(format!("It is placed in {count} contexts, which lose it:")),
             },
-            What::Chat { .. } => Some(CHAT_COSTS.to_owned()),
+            What::Chat { marks, .. } => {
+                let ChatMarks { place, last, waits } = marks;
+                let of = match place {
+                    Some(place) => {
+                        format!("It is in {place}, and something last happened in it on {last}.")
+                    }
+                    None => format!("Something last happened in it on {last}."),
+                };
+                let waits = if *waits { WAITS } else { "" };
+                Some(format!("{of}{waits} {CHAT_COSTS}"))
+            }
         }
     }
 
@@ -242,6 +271,7 @@ impl Removal {
     pub fn unsent(&self) -> Option<&'static str> {
         match self.unsent {
             Unsent::Stays => None,
+            Unsent::Kept => Some("What you wrote in it and haven't sent is kept."),
             Unsent::MayGo => Some(
                 "You wrote a message in another chat and haven't sent it. It goes too if that chat is in here.",
             ),
@@ -333,9 +363,15 @@ impl Removal {
                     names: names.collect(),
                 })
             }
-            What::Chat { name, active, .. } => Some(Expected::Chat {
+            What::Chat {
+                name,
+                active,
+                marks,
+                ..
+            } => Some(Expected::Chat {
                 name: name.clone(),
                 active: *active,
+                waits: marks.waits,
             }),
         }
     }
@@ -419,9 +455,13 @@ impl Removal {
     }
 
     /// Takes the session as it is now. What was read before that says nothing.
-    pub(crate) fn see_chat(&mut self, now: &Session) -> bool {
+    pub(crate) fn see_chat(&mut self, now: &Session, mut seen: ChatMarks) -> bool {
         let What::Chat {
-            id, name, active, ..
+            id,
+            name,
+            active,
+            marks,
+            ..
         } = &mut self.what
         else {
             return false;
@@ -429,16 +469,31 @@ impl Removal {
         if now.id != *id || now.active < *active {
             return false;
         }
-        let is_renamed = now.name != *name;
-        let is_news = is_renamed || now.active != *active;
-        if is_news {
-            self.news = Some(match name {
-                Some(before) if is_renamed => format!("It was called {before} until just now."),
-                _ => "Something has just happened in it.".to_owned(),
-            });
-            (*name, *active) = (now.name.clone(), now.active);
-        }
-        is_news
+        let is_active = now.active != *active;
+        // What was read as early may be from before the call began to wait. Once that is decided, the answer goes on.
+        seen.waits |= marks.waits && !is_active;
+        seen.place = seen.place.or_else(|| marks.place.clone());
+        let news = match (&*name, &marks.place) {
+            (before, _) if now.name != *before => match before {
+                Some(before) => format!("It was called {} until just now.", shown(before)),
+                None => "It has a name since just now.".to_owned(),
+            },
+            _ if seen.waits && !marks.waits => "A call in it has just begun to wait.".to_owned(),
+            (_, Some(before)) if seen.place.as_ref() != Some(before) => {
+                format!("It was in {before} until just now.")
+            }
+            _ if is_active => "Something has just happened in it.".to_owned(),
+            _ if seen != *marks => "More is known of it now.".to_owned(),
+            _ => return false,
+        };
+        self.news = Some(news);
+        (*name, *active, *marks) = (now.name.clone(), now.active, seen);
+        true
+    }
+
+    /// Has it say what it does to a message that wasn't sent, as it is first asked.
+    pub(crate) fn begin_unsent(&mut self, now: Unsent) {
+        self.unsent = now;
     }
 
     /// Takes what it does to a message that wasn't sent. One that goes is still said to while its place is read again.
@@ -553,9 +608,13 @@ pub(crate) fn leaves_open(error: &Error) -> bool {
     !is_unanswered(error) && !matches!(error, Error::Unconfirmed { .. }) && !error.is_conflict()
 }
 
-/// Whether a session is called as it was shown, and nothing has happened in it since.
-pub(crate) fn is_untouched(session: &Session, name: Option<&str>, active: Timestamp) -> bool {
-    session.name.as_deref() == name && session.active == active
+/// Whether a session is called as it was shown, and nothing has happened in it since, nor `waits` a call that wasn't told of.
+pub(crate) fn is_untouched(
+    session: &Session,
+    is_waiting: bool,
+    (name, active, waits): (Option<&str>, Timestamp, bool),
+) -> bool {
+    session.name.as_deref() == name && session.active == active && (waits || !is_waiting)
 }
 
 /// Whether a context is where and as it was shown.
