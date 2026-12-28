@@ -856,13 +856,38 @@ fn nothing_is_said_or_decided_in_a_chat_that_is_being_deleted() {
         Command::Decide(waiting(), decided)
     };
     assert_eq!(state.check(&decide), Ok(()));
-    run(
+    world.run(
         &mut state,
-        [Command::Change(Change::DeleteSession(on(), waiting()))],
+        Command::Begin(Task::DeleteChat(on(), waiting())),
     );
+    Life::press(&mut state).unwrap();
+    // It goes on without its dialog.
+    run(&mut state, [Command::Close]);
     let told = say(here(waiting()), SAID);
     assert_eq!(state.check(&told), Err(Refusal::Busy));
     assert_eq!(state.check(&decide), Err(Refusal::Busy));
+}
+
+/// A chat goes only by the question that a person was asked about that very chat. A command alone, or one while another is
+/// asked about, would send it with nothing of how they were shown it, so that nobody looks before it goes.
+#[test]
+fn nothing_deletes_a_chat_but_the_question_about_that_one() {
+    let world = world();
+    let delete = |id| Command::Change(Change::DeleteSession(on(), id));
+    let mut state = world.open(&chat_path(quiet()));
+    world.run(&mut state, SHOW);
+    let refused = |state: &mut State, id, why: Refusal| {
+        assert_eq!(state.check(&delete(id)), Err(why.clone()));
+        assert_eq!(state.run(delete(id)), Err(why));
+        assert!(!state.waits_for().iter().any(is_change), "{id:?}");
+    };
+    refused(&mut state, quiet(), Refusal::NotThere);
+    let begin = Command::Begin(Task::DeleteChat(on(), waiting()));
+    world.run(&mut state, begin);
+    refused(&mut state, quiet(), Refusal::Covered);
+    assert_eq!(state.check(&delete(waiting())), Ok(()));
+    world.run(&mut state, Command::Close);
+    refused(&mut state, waiting(), Refusal::NotThere);
 }
 
 /// While the calls are read once more before the decisions go, these are as good as sent.
@@ -942,8 +967,10 @@ fn the_notices_of_a_deleted_chat_go_with_it() {
     }
     let waits = NoticeKey::Waits(waiting());
     assert!(state.notices().get(&waits).is_some());
-    let delete = Command::Change(Change::DeleteSession(on(), waiting()));
-    world.run(&mut state, delete);
+    let begin = Command::Begin(Task::DeleteChat(on(), waiting()));
+    world.run(&mut state, begin);
+    Life::press(&mut state).unwrap();
+    world.settle(&mut state);
     assert!(state.notices().is_empty());
     assert!(state.chat(waiting()).is_none());
 }

@@ -5,8 +5,8 @@ use crate::support::states::at;
 use crate::support::{PSYOPS, SHARE, TOUR, World, context, gone};
 use mikoshi_domain::id::SessionId;
 use mikoshi_state::area::Area;
-use mikoshi_state::command::{Change, Command};
-use mikoshi_state::focus::{Focus, InHeader, InPane, InView, Part};
+use mikoshi_state::command::{Command, Task};
+use mikoshi_state::focus::{Focus, InDialog, InHeader, InPane, InView, Part};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::Request;
@@ -79,8 +79,9 @@ fn no_way_leads_to_a_chat_that_was_deleted() {
     let mut state = placed(&world, &chat_path(quiet()));
     world.run(&mut state, Command::Open(Location::HOME));
     assert_eq!(state.way_to(Area::Chats), chat(quiet()));
-    let delete = Change::DeleteSession(context(PSYOPS), quiet());
-    world.run(&mut state, Command::Change(delete));
+    let begin = Task::DeleteChat(context(PSYOPS), quiet());
+    world.run(&mut state, Command::Begin(begin));
+    click(&world, &mut state, Focus::Dialog(InDialog::Confirm));
     assert_eq!(state.way_to(Area::Chats), Location::Chats);
 }
 
