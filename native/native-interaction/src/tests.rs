@@ -3,7 +3,7 @@
 use super::places::{Drawn, Part};
 use super::rooms::Room;
 use super::scroll::Stroke;
-use super::{Acting, Changed, Followed, Interaction, Next, Over, Rested, Round, ToldIn, Wrote};
+use super::{Acting, Changed, Interaction, Next, Over, Rested, Round, ToldIn, Wrote};
 use crate::{Page, Pressing};
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Press};
@@ -38,15 +38,10 @@ fn rest<'a>(
     is_covered: bool,
 ) -> Round<'a, &'static str, Rested> {
     loop {
-        let acting = match changed.follow(page(is_covered), Vec::new()) {
-            Followed::Landed((), round) => {
+        match changed.next(page(is_covered), Vec::new()) {
+            Next::Landed((), round) | Next::Command((), round) | Next::Focus(round) => {
                 changed = round;
-                continue;
             }
-            Followed::Stays(round) => round,
-        };
-        match acting.next(page(is_covered)) {
-            Next::Command((), round) | Next::Focus(round) => changed = round,
             Next::Rest(round) => break round,
         }
     }
@@ -89,10 +84,10 @@ fn frame(
         assert!(!matches!(over, Over::List(_)));
     });
     let wrote = seen.tell(page(is_covered), |_, _| panic!("no tool listens"));
-    let Wrote::Nothing(told) = wrote else {
+    let Wrote::Nothing(again) = wrote else {
         panic!("nothing was written");
     };
-    (strokes, told.end(page(is_covered)))
+    (strokes, again)
 }
 
 fn down() -> Event {
@@ -153,10 +148,10 @@ fn told(
     let (mut is_anew, mut count) = (None, 0);
     let seen = rest(own.begin(input), false).show(|lent, _| is_anew = lent.tells_anew(last));
     if !is_dropped {
-        let Wrote::Nothing(end) = seen.tell(page(false), |nodes, _| count = nodes.len()) else {
+        let Wrote::Nothing(again) = seen.tell(page(false), |nodes, _| count = nodes.len()) else {
             panic!("nothing was written");
         };
-        assert_eq!(end.end(page(false)), None, "nothing asks for another frame");
+        assert_eq!(again, None, "nothing asks for another frame");
     }
     (is_anew, count)
 }
@@ -179,10 +174,10 @@ fn a_region_that_became_a_stop_stays_one_and_the_window_rests() {
     let mut wanted = || {
         let input = Input::default();
         let seen = rest(own.begin(input), false).show(|_, scene| scene.show_end("list", 50.0));
-        let Wrote::Nothing(end) = seen.tell(page(false), |_, _| {}) else {
+        let Wrote::Nothing(again) = seen.tell(page(false), |_, _| {}) else {
             panic!("nothing was written");
         };
-        end.end(page(false))
+        again
     };
     assert_eq!(
         wanted(),

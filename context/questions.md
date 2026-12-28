@@ -57,6 +57,7 @@ principles](../docs/design-principles.md):
   A30 name, goes, and their half second stays.
 - **What the app tells:** where it happened, with nothing floating over the work. Notices are for "anything that the human should know
   about that happens in a workspace outside of what they are currently looking at".
+- **How a chat is found:** one field over the list, for names, contexts and what was said; a chosen context includes those beneath it. Both "Yes" (D31).
 - **How a sound looks as it plays:** a moving wave first, with bars, a line, a ring and a spectrogram to choose from: "We can keep them all".
 - **A50, whether a chat lasts until it is deleted:** yes. Built in the clone, at `0f778cb` (S7 in [mikoshi](mikoshi.md)).
 
