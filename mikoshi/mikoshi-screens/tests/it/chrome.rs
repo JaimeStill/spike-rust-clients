@@ -1,7 +1,7 @@
 //! The header, its keys, and the help that lists them.
 
 use crate::places::ITEM;
-use crate::support::{self, Shown, focus_on, open, press, rest, silent};
+use crate::support::{self, Answers, Shown, focus_on, open, open_at, press, rest, silent};
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::SHARE;
 use mikoshi_screens::screen::{Id, Region};
@@ -138,7 +138,8 @@ fn table(window: &Shown) -> Vec<Vec<String>> {
 fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off() {
     let web = [
         ["Keys", "Action"],
-        ["T", "Contexts"],
+        ["C", "Contexts"],
+        ["T", "Chats"],
         [&format!("Shift+H or {BACK}"), "Back"],
         [&format!("Shift+L or {FORWARD}"), "Forward"],
         [&format!("~ or {HOME}"), "Home"],
@@ -151,7 +152,12 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         [UNDO, "Undo a rename or a move"],
         ["H or J or K or L", "Left, down, up, right"],
     ];
-    let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
+    // As high as all of it needs.
+    let mut window = open_at(
+        Start::in_zone(Zone::UTC),
+        silent as Answers,
+        (1280.0, 760.0),
+    );
     let heard = window.app().app.state().shortcuts();
     press(&mut window, Key::Char('?'));
     assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Top)));
@@ -178,6 +184,7 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
     assert_eq!(
         keys,
         [
+            "C, off",
             "T, off",
             &format!("Shift+H, off or {BACK}"),
             &format!("Shift+L, off or {FORWARD}"),
@@ -192,7 +199,7 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
             "H, off or J, off or K, off or L, off",
         ]
     );
-    assert_eq!(drawn(&window, "off"), 14);
+    assert_eq!(drawn(&window, "off"), 15);
     support::whole(&window, &Id::Region(Region::Note));
 }
 

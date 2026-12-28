@@ -6,7 +6,8 @@
 //!
 //! Each concern is a module of its own: what the state's controls are called here (`names`), the page the toolkit
 //! asks for (`page`) and what it needs to keep the focus (`focus`), the state's outbox (`outbox`), the look
-//! (`look`), and the drawing of each part: the header, the side pane, the main view, the open
+//! (`look`), and the drawing of each part: the header, the ways to the areas (`areas`), the side pane with the contexts or the
+//! chats of all of them (`chats`), the main view, the open
 //! dialog, and the help in it, what else lies over them (`over`),
 //! each control (`controls`), the calls that wait for a person (`decisions`) and when a session scrolls as one with
 //! them (`whole`), the messages over the one to send (`unsent`), what scrolls as one (`body`), and what is
@@ -14,8 +15,10 @@
 //! and its frame: what the toolkit calls, in order.
 
 mod answers;
+mod areas;
 mod body;
 mod card;
+mod chats;
 mod controls;
 mod copying;
 mod decisions;
@@ -74,6 +77,7 @@ use mikoshi_domain::id::{ContextId, MessageId, RuleId};
 use mikoshi_domain::items::Item;
 use mikoshi_domain::signals::LaneKind;
 use mikoshi_domain::time::Timestamp;
+use mikoshi_state::area::Area;
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::drafts::UnsentId;
 use mikoshi_state::focus::{InDialog, InHeader, InNotices, InPane, InView, Offer};
@@ -87,7 +91,8 @@ use native_catalog::{Event, Themes};
 use native_components::layout::Breadth;
 use native_components::tokens::Scheme;
 use native_components::{
-    Body, Command as Reading, Destination, Grip, InPlayer, Lead, LeafRoom, LinkKey, Theme, Tree,
+    Body, Command as Reading, Destination, EntryList, Grip, InPlayer, Lead, LeafRoom, LinkKey,
+    Theme, Tree,
 };
 use native_frame::Effect;
 use native_surface::{Backend, Color, Files, Input, Point, Rect};
@@ -108,6 +113,8 @@ const DIALOG: f32 = 56.0;
 pub enum Id {
     /// A control of the header.
     Header(InHeader),
+    /// The way to an area, where the layout has one that always stands there.
+    Area(Area),
     /// A control of the side pane.
     Pane(InPane),
     /// A control of the main view.
@@ -151,8 +158,16 @@ pub enum Region {
     Header,
     /// The side pane, docked or as a drawer.
     Pane,
+    /// The ways to the areas, in the layouts that have them.
+    Areas,
     /// The tree of contexts in the side pane.
     Contexts,
+    /// The chats of every context, in the side pane or in a view of their own.
+    Chats,
+    /// That there are none, or that they are being read.
+    NoChats,
+    /// What to do while they are listed beside the view and none is open.
+    ChooseChat,
     /// The main view.
     View,
     /// The messages of the session shown.
@@ -449,6 +464,9 @@ pub struct Screen<F> {
     choosing: Option<Choosing>,
     /// The context whose row the tree was last asked to bring into view.
     selected_in_tree: Option<ContextId>,
+    /// The chats in the side pane, and where each goes in the list.
+    chats: EntryList<Id>,
+    chats_at: RefCell<Option<Rc<chats::Places>>>,
     /// The place that shows, and those a person may come back to.
     here: Place,
     places: Vec<Place>,
@@ -533,6 +551,8 @@ impl<F: Feed> Screen<F> {
             tree: Tree::new("contexts"),
             choosing: None,
             selected_in_tree: None,
+            chats: EntryList::new(chats::CHATS),
+            chats_at: RefCell::new(None),
             here,
             places: Vec::new(),
             shows_boxes: false,
@@ -670,6 +690,7 @@ impl<F: Feed> Screen<F> {
 
     fn settle(&mut self) {
         self.feed.settle();
+        self.tell_of_areas();
         self.follow();
         self.end_refusal();
     }
@@ -758,18 +779,20 @@ impl<F: Feed> native_frame::App for Screen<F> {
         let theme = self.theme.clone();
         ui.backend.fill(window, 0.0, theme.bg.base);
         let header = self.header(ui, window);
-        let mut view = Rect {
+        let view = Rect {
             top: header,
             ..window
         };
+        let mut view = self.areas(ui, view);
+        let left = view.left;
         let is_docked = self.feed.state().shows_contexts() && !self.feed.state().has_drawer();
         if is_docked {
             let wide = theme.em(PANE).min(window.width() * 0.45).round();
             view.left += wide;
             let pane = Rect {
-                top: header,
+                left,
                 right: view.left,
-                ..window
+                ..view
             };
             self.pane(ui, pane);
             let line = Rect::new(pane.right - 1.0, pane.top, pane.right, pane.bottom);

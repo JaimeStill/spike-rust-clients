@@ -104,6 +104,7 @@ impl State {
             | InDialog::Letters
             | InDialog::TextSize
             | InDialog::CodeLines
+            | InDialog::Layout
             | InDialog::Shortcuts
             | InDialog::Warnings => self.setting_control(dialog, control)?,
             InDialog::Choose

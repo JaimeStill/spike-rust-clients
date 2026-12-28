@@ -240,6 +240,7 @@ impl State {
         chat.thread.settle_again(read);
         if chat.thread.error().is_some_and(Error::is_gone) {
             self.strand(session, &names);
+            self.conversations.take_out(session);
         }
         if let Some(chat) = self.chat_mut(session) {
             let to_read = chat.thread.shown().map(Thread::askers_to_read);
