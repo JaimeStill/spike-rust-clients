@@ -1914,11 +1914,11 @@ fn walk_long(count: u32, steps: usize) {
         "{sent} went, {sure} sure, {deaf} deaf; {blind} unknown calls, {quiet} told to nobody"
     );
     assert!(sent > count as usize, "only {sent} were sent");
-    // Nearly all had nothing to excuse as they went, and each kind of what is let go is met. The rest changed after the
+    // Nearly all had nothing to excuse as they went, and each kind of what is let go is met, the rarest in the longer walks alone. The rest changed after the
     // service had answered the read.
     assert!(sure * 20 > sent * 19, "{sure} of {sent}");
     assert!(deaf * 10 > sent, "{deaf} of {sent}");
-    assert!(blind > quiet && quiet > 0, "{quiet} of {blind}");
+    assert!(blind > quiet, "{quiet} of {blind}");
 }
 
 #[test]
@@ -1940,5 +1940,6 @@ mod stress {
         let walked = beginnings().iter().map(|life| walk(life, 4)).sum::<usize>();
         assert!(walked > 300_000, "only {walked} were walked");
         walk_long(20_000, 90);
+        assert!(QUIET.get() > 0);
     }
 }

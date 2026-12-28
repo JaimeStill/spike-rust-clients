@@ -62,7 +62,12 @@ pub fn walks(count: u32, beginnings: usize, longest: usize, walk: impl Fn(usize,
         Ok(()) => {}
         Err(TestError::Fail(reason, (beginning, draws))) => {
             let steps = draws.len();
-            panic!("{seed:?}, {steps} steps after beginning {beginning}: {reason}");
+            println!(
+                "{seed:?}: the shortest that fails takes {steps} steps after beginning {beginning}"
+            );
+            // Once more by itself, to be told where it fails.
+            walk(beginning, &draws);
+            panic!("it doesn't fail when it is walked again: {reason}");
         }
         Err(error) => panic!("{seed:?}: {error}"),
     }

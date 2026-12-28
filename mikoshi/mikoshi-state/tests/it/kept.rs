@@ -1154,7 +1154,12 @@ impl Life {
                 continue;
             };
             let came_back = Err(Refusal::CameBack);
-            assert!(is_unseen || offer != came_back, "{:?}", self.trail);
+            // What was just taken in waits in any case, and may be the words of one that came back, and was cleared.
+            assert!(
+                is_unseen || is_held || offer != came_back,
+                "{:?}",
+                self.trail
+            );
             assert!(
                 !(is_unseen || is_held) || offer.is_err(),
                 "it goes twice: {:?}",
