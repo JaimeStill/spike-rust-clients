@@ -239,6 +239,15 @@ impl Placed {
         }
     }
 
+    /// Where what follows the path and the tabs starts: at the top, where there is neither.
+    pub(super) fn under_mast(&self, theme: &Theme) -> f32 {
+        if self.rule > 0.0 {
+            self.rule + theme.space.xs
+        } else {
+            0.0
+        }
+    }
+
     /// Where the first of its controls starts.
     pub(super) fn tops(&self) -> f32 {
         let tops = self.controls.iter().map(|(_, place)| place.top);
@@ -671,9 +680,15 @@ impl<F: Feed> Screen<F> {
         let path = path.filter(|_| !is_told).map(|path| {
             let said = if is_blank { " " } else { &path };
             let style = theme.reading(theme.ink).weighing(theme.strong);
-            let words = Part::words(Job::new(said, style));
-            named(words).align_self(Align::Start)
+            Job::new(said, style)
         });
+        // Where no tabs stand beside what can be done with the context, its path does, as the name of a file or a chat does.
+        let (name, path) = if is_of_context && tabs.is_empty() {
+            (path, None)
+        } else {
+            (None, path)
+        };
+        let path = path.map(|path| named(Part::words(path)).align_self(Align::Start));
         let tabs = tabs.into_iter();
         let tabs = tabs.map(|id| Part::named(id).shrink(0.0).align_self(Align::End));
         // The row stands for the heading then, for whoever hears it or comes to it by keyboard.
@@ -687,7 +702,7 @@ impl<F: Feed> Screen<F> {
         let row = row.min_height(high + clear);
         let tabs = row.gap(theme.space.xs).with(tabs);
         let actions = is_of_context.then(|| {
-            let bar = self.lay_actions(theme, None).flex_share(1.0);
+            let bar = self.lay_actions(theme, name).flex_share(1.0);
             // Clear of the line beneath the tabs.
             bar.margin_bottom(clear)
         });
@@ -858,7 +873,7 @@ impl<F: Feed> Screen<F> {
         let width = inside.width();
         let (mut placed, tools) = self.masthead(ui, width, tools);
         // It starts further out than the rest of the view, by the room for the ring around what has the focus.
-        let top = placed.rule + theme.space.xs - reach;
+        let top = placed.under_mast(theme) - reach;
         let least = 6.0 * theme.reading(theme.ink).line;
         let room = fit(reach, inside, inside.height() - top, least);
         let place = Rect::new(-reach, top, width + reach, top + room);
