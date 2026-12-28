@@ -51,6 +51,8 @@ ICONS = [
     ("DATA", "file-code", "What programs read."),
     ("ARCHIVE", "file-zip", "Files in one."),
     ("MAIL", "mail", "A message."),
+    ("FOLDER", "file-directory", "The files."),
+    ("CHATS", "comment-discussion", "The chats."),
 ]
 # What we add to an icon of the set, which has no page with words on it: two lines within the page of FILE, as thick and as round
 # at their ends as its edge.

@@ -12,6 +12,11 @@ use std::rc::Rc;
 pub trait Entries<I, C>: Many<I, C> {
     /// What stands in a place of it: one of the things, or why there is none.
     fn entry(&self, index: usize) -> Result<Row, String>;
+
+    /// Whether it is the one that a person chose, where what they chose stands beside the list.
+    fn is_chosen(&self, _index: usize) -> bool {
+        false
+    }
 }
 
 /// Shows the rows of a list that are in view, however many there are. They fill its place from one edge to the other, and
@@ -104,7 +109,8 @@ impl<I: Clone + PartialEq + Hash, C, E: Entries<I, C>> Painter<I> for Drawer<'_,
     fn paint(&self, ui: &mut Ui<'_, I>, index: usize, place: Rect, laid: &RowLaid) {
         let right = place.left + self.whole;
         let id = self.entries.id(index);
-        laid.show(ui, self.theme, (&id, place, right), false);
+        let is_chosen = self.entries.is_chosen(index);
+        laid.show(ui, self.theme, (&id, place, right), is_chosen);
     }
 
     fn is_whole(&self) -> bool {

@@ -23,6 +23,7 @@ fn tab(window: &mut Shown, back: bool) {
 fn named(focus: Focus) -> Option<Id> {
     Some(match focus {
         Focus::Header(control) => Id::Header(control),
+        Focus::Area(area) => Id::Area(area),
         Focus::Pane(control) => Id::Pane(control),
         Focus::View(control) => Id::View(control),
         Focus::Dialog(control) => Id::Dialog(control),
@@ -145,9 +146,9 @@ fn the_pane_that_closes_gives_its_focus_to_the_button_that_closed_it() {
             }
             continue;
         }
-        press(&mut window, Key::Char('t'));
+        press(&mut window, Key::Char('c'));
         assert_eq!(window.app().focus(), Some(&contexts), "from {from:?}");
-        press(&mut window, Key::Char('t'));
+        press(&mut window, Key::Char('c'));
         seen += 1;
     }
     assert_eq!(seen, 1, "the tree is its one stop");

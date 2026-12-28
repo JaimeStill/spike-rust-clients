@@ -80,7 +80,8 @@ impl<F: Feed> Screen<F> {
             View::Context(_) | View::Sessions(_) | View::Item(_) => 1,
             _ => 0,
         };
-        let room = self.wide - self.docked(self.wide) - 2.0 * self.margin();
+        let beside = self.beside_areas(backend) + self.docked(self.wide);
+        let room = self.wide - beside - 2.0 * self.margin();
         self.actions = Actions::fit(backend, &self.theme, (all, always), room);
     }
 

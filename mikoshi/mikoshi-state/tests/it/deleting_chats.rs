@@ -17,6 +17,7 @@ use mikoshi_fixture::sessions::Kept;
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::location::Location;
+use mikoshi_state::removal::Removal;
 use mikoshi_state::request::{Answer, Expected, Heard, Listen, Request, Trouble, Wait};
 use mikoshi_state::state::State;
 
@@ -26,7 +27,7 @@ use crate::support::chat::{
 use crate::support::states::{Dice, at, run};
 use crate::support::{Frame, PSYOPS, SHARE, TOUR, World, context, refusal, silence};
 
-const SHOW: Command = Command::ShowConversations(true);
+const SHOW: Command = Command::Open(Location::Chats);
 const WROTE: &str = "What was on the tape?";
 const SAID: &str = "Go on.";
 
@@ -74,6 +75,8 @@ enum Theirs {
     Answers,
     /// A call begins to wait for a decision there, and nothing else is seen to have happened.
     Asks,
+    /// The call that waits is decided, and nothing else is seen to have happened yet.
+    Decides,
     Delete,
 }
 
@@ -156,6 +159,8 @@ impl<'a> Life<'a> {
         is_latest(world);
         call(world, "Tapes");
         let mut state = world.open(&at(TOUR));
+        // The list stands beside a chat too, and goes on being read there.
+        world.run(&mut state, Command::SetAreas(true));
         world.run(&mut state, SHOW);
         Self {
             world,
@@ -240,7 +245,9 @@ impl<'a> Life<'a> {
         }
         if self.truth().is_some() {
             use Theirs::*;
-            let theirs = [Rename, Speak, Answers, Asks, Delete].into_iter();
+            let is_waiting = self.truth().is_some_and(|(.., waits)| waits);
+            let asks = if is_waiting { Decides } else { Asks };
+            let theirs = [Rename, Speak, Answers, asks, Delete].into_iter();
             steps.extend(theirs.flat_map(|it| [Other(it, true), Other(it, false)]));
         }
         steps
@@ -263,7 +270,7 @@ impl<'a> Life<'a> {
                 self.is_unknown = false;
             }
             Step::Close => self.state.run(Command::Close).unwrap(),
-            Step::Go => self.goes_to(&at(TOUR)),
+            Step::Go => self.goes_to("/chats"),
             Step::Come => self.goes_to(&chat_path(quiet())),
             Step::Write => {
                 let write = Command::Write(Field::Message, WROTE.to_owned());
@@ -312,7 +319,14 @@ impl<'a> Life<'a> {
             Step::Answer => {
                 let wait = self.change().unwrap();
                 let answer = self.held.take().unwrap_or_else(|| self.done(&wait));
+                let refused = match &answer {
+                    Answer::Change(Err(Trouble::ChatChanged { .. })) => self.truth(),
+                    _ => None,
+                };
                 self.state.answer(&wait, answer);
+                if let (Some(there), Some(removal)) = (refused, self.state.removal()) {
+                    self.says(removal, there);
+                }
             }
             Step::Tells => {
                 let wait = self.change().unwrap();
@@ -362,6 +376,34 @@ impl<'a> Life<'a> {
         assert!(!both, "a message and a delete are both out: {trail:?}");
         assert!(!is_begun || !was_post, "{trail:?}");
         self.check(step, was_there, before);
+    }
+
+    /// The look that refused the press has read the chat whole, so the dialog says it as the service has it.
+    fn says(&self, removal: &Removal, (name, _, waits): Chatted) {
+        let (said, trail) = (removal.to_string(), &self.trail);
+        let name = name.unwrap();
+        assert!(
+            said.starts_with(&format!("Delete {name}? ")),
+            "{said} {trail:?}"
+        );
+        let says_so = said.contains("A call in it waits");
+        assert_eq!(says_so, waits, "{said} {trail:?}");
+        let entries = self.state.conversations().unwrap().entries().iter();
+        let listed = entries.flatten().find(|it| it.session.id == quiet());
+        assert!(
+            listed.is_none_or(|it| it.needs_decision == waits),
+            "{trail:?}"
+        );
+        // Another one may be open by now, which no press of its own was refused in.
+        let pressed = trail.iter().rposition(|it| *it == Step::Press);
+        if trail[pressed.unwrap()..].contains(&Step::Close) {
+            return;
+        }
+        // The reason is the call only where the person wasn't told of that yet.
+        let was_told = self.pressed.as_ref().is_some_and(|(.., told)| *told);
+        let why = self.state.trouble().unwrap();
+        let is_the_call = why.starts_with("A call in it waits");
+        assert_eq!(is_the_call, waits && !was_told, "{why} {trail:?}");
     }
 
     fn goes_to(&mut self, path: &str) {
@@ -453,6 +495,10 @@ impl<'a> Life<'a> {
                 let call = pending(&numbered(70), "call-9", "search", "{}");
                 self.world.keeps(session, |held| held.pending = vec![call]);
                 Happening::Asks(session)
+            }
+            Theirs::Decides => {
+                self.world.keeps(session, |held| held.pending = Vec::new());
+                Happening::Turn { context, session }
             }
             Theirs::Delete => {
                 let id = session.to_string();
@@ -573,6 +619,7 @@ fn beginnings() -> Vec<Vec<Step>> {
     let not_done = Lose { done: false };
     vec![
         vec![Begin],
+        vec![Other(Theirs::Asks, true), Read, Begin, Press],
         vec![Begin, Press],
         vec![Begin, Press, lost],
         vec![Begin, Press, lost, Close],
@@ -618,22 +665,22 @@ fn walk_all(of: std::ops::Range<usize>) {
 
 #[test]
 fn no_chat_in_the_list_is_deleted_unseen_or_unasked() {
-    walk_all(0..3);
+    walk_all(0..4);
 }
 
 #[test]
 fn a_delete_whose_dialog_is_closed_is_told_of_until_it_is_known() {
-    walk_all(3..6);
+    walk_all(4..7);
 }
 
 #[test]
 fn no_word_is_lost_with_a_chat_that_shows() {
-    walk_all(6..9);
+    walk_all(7..10);
 }
 
 #[test]
 fn no_message_and_delete_are_out_at_once() {
-    walk_all(9..12);
+    walk_all(10..13);
 }
 
 #[test]

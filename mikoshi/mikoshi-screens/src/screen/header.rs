@@ -4,7 +4,7 @@ use super::controls::count;
 use super::page::NOT_UPDATING;
 use super::{Id, Region, Screen, TITLE};
 use crate::Feed;
-use mikoshi_state::focus::{BINDINGS, Binding, Bound, InHeader};
+use mikoshi_state::focus::{BINDINGS, InHeader};
 use native_components::glyph::octicons;
 use native_components::layout::Breadth;
 use native_components::{
@@ -92,8 +92,9 @@ impl<F: Feed> Screen<F> {
             }
         }
         // What stands before the app's name in the page's one order stands before it here.
-        let before = |it: &Binding| it.does != Bound::Header(InHeader::Home);
-        let (ways, actions) = all.split_at(BINDINGS.iter().take_while(|it| before(it)).count());
+        let in_header = BINDINGS.iter().filter_map(|it| it.does.in_header());
+        let before = in_header.take_while(|it| *it != InHeader::Home).count();
+        let (ways, actions) = all.split_at(before);
         let wide = actions.iter().map(|it| it.size.0).sum::<f32>();
         let wide = wide + close * actions.len().saturating_sub(1) as f32;
         let high = all.iter().map(|it| it.size.1).fold(0.0, f32::max);

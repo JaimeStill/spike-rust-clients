@@ -11,19 +11,20 @@ use crate::handed::ListedFile;
 use crate::kit::controls::{Key, Kind};
 use crate::kit::load::Load;
 use crate::location::Location;
-use crate::settings::{self, CodeLines, Scheme, SetName, Setting, TextSize};
+use crate::settings::{self, CodeLines, Layout, Scheme, SetName, Setting, TextSize};
 use crate::state::{Opens, State};
 use crate::uploads::{Stage, Upload, UploadId};
 use crate::view::{ItemView, Playback, Remainder};
 
 /// The rows of the settings, each one value of a few, in the web client's order. The size of text is this client's
 /// own, where a browser zooms.
-const ROWS: [InDialog; 6] = [
+const ROWS: [InDialog; 7] = [
     InDialog::Palette,
     InDialog::Scheme,
     InDialog::Space,
     InDialog::Letters,
     InDialog::CodeLines,
+    InDialog::Layout,
     InDialog::TextSize,
 ];
 
@@ -145,6 +146,10 @@ impl State {
                     chosen.code_lines,
                     Setting::CodeLines,
                 )
+            }
+            InDialog::Layout => {
+                let options = Layout::ALL.iter().map(|&it| (it.label(), it));
+                self.choice(control, "Layout", options, chosen.layout, Setting::Layout)
             }
             InDialog::Shortcuts => {
                 let label =

@@ -3,6 +3,7 @@
 use super::names::{field_of, name};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
+use mikoshi_state::area::Area;
 use mikoshi_state::command::{Command as Asked, Field, Task};
 use mikoshi_state::focus::{InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::tree::TreeId;
@@ -21,6 +22,11 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::Pane(InPane::Row(_)) => {
             vec![Id::Region(Region::Contexts), Id::Header(InHeader::Contexts)]
         }
+        // A chat that is gone from the list, or the way to more once all are there.
+        Id::Pane(InPane::Chat(_) | InPane::MoreChats | InPane::NewChat) => {
+            vec![Id::Pane(InPane::NewChat), Id::Area(Area::Chats)]
+        }
+        Id::Area(_) => vec![Id::Header(InHeader::Home)],
         Id::Pane(_) => vec![Id::Header(InHeader::Contexts)],
         Id::Dialog(InDialog::Row(_)) => vec![Id::Region(Region::Targets)],
         Id::View(InView::Send | InView::Stop) => vec![Id::View(InView::Message)],

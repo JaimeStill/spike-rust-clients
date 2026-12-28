@@ -10,6 +10,7 @@ use super::fresh::Topic;
 use crate::chat::Chat;
 use crate::command::{NoticeKey, Refusal};
 use crate::doubt::{Aim, Keep};
+use crate::kit::load::Load;
 use crate::location::Location;
 use crate::removal::{ChatMarks, Target};
 use crate::view::View;
@@ -51,18 +52,30 @@ impl State {
             let names: Vec<_> = names.map(|it| it.name.as_str()).collect();
             (!names.is_empty()).then(|| names.join("/"))
         });
-        // What was read before something last happened says nothing of what waits now.
-        let listed = conversation.filter(|it| it.session.active == known.active);
-        let thread = self.chat(known.id).and_then(|chat| chat.thread.shown());
-        let thread = thread.filter(|it| it.session().active == known.active);
-        let waits =
-            |it: &Thread| it.asks().next().is_some() || it.unreadable_asks().next().is_some();
         let zone = if self.lacks_zone() { " UTC" } else { "" };
         ChatMarks {
             place,
             last: known.active.local(self.zone()).in_words() + zone,
-            waits: listed.is_some_and(|it| it.needs_decision) || thread.is_some_and(waits),
+            waits: self.waits_in(known, true).unwrap_or(false),
         }
+    }
+
+    /// Whether a call in a session waits, as it is `known`, or `None` where nothing that was read says. What is being read
+    /// again, or couldn't be, `counts_old` where there is nothing better: as the question is first asked.
+    pub(super) fn waits_in(&self, known: &Session, counts_old: bool) -> Option<bool> {
+        let list = &self.conversations;
+        let listed = list.find(known.id);
+        let listed = listed.filter(|_| counts_old || list.is_up_to_date());
+        // What was read before something last happened says nothing of what waits now.
+        let listed = listed.filter(|it| it.session.active == known.active);
+        let chat = self.chat(known.id);
+        let chat = chat.filter(|it| counts_old || matches!(it.thread, Load::Ready(_)));
+        let thread = chat.and_then(|chat| chat.thread.shown());
+        let thread = thread.filter(|it| it.session().active == known.active);
+        let waits =
+            |it: &Thread| it.asks().next().is_some() || it.unreadable_asks().next().is_some();
+        let said = [listed.map(|it| it.needs_decision), thread.map(waits)];
+        said.into_iter().flatten().reduce(|one, other| one || other)
     }
 
     /// Whether nothing of this client's is under way in a session. An answer that another client waits for holds it too, and
@@ -85,9 +98,10 @@ impl State {
         (!goes).then_some(()).ok_or(Refusal::Busy)
     }
 
-    /// Takes a session as the service says that it is now, wherever it shows, and reads what has happened in it.
-    pub(super) fn chat_altered(&mut self, now: &Session) {
-        self.conversations.see(now);
+    /// Takes a session as the service says that it is now, and whether a call in it `waits`, wherever it shows, and reads what
+    /// has happened in it.
+    pub(super) fn chat_altered(&mut self, now: &Session, waits: bool) {
+        self.conversations.see(now, waits);
         if let View::Sessions(view) = &mut self.view {
             let listed = view.sessions.entries_mut().iter_mut().flatten();
             for session in listed.filter(|it| it.id == now.id) {
@@ -145,8 +159,14 @@ impl State {
             self.notices.clear(key);
         }
         if self.shows(session) {
-            self.show(Location::Sessions(context));
+            self.show(if self.has_areas {
+                Location::Chats
+            } else {
+                Location::Sessions(context)
+            });
         }
+        self.left
+            .forget(|it| matches!(it, Location::Session { session: own, .. } if *own == session));
         self.chats.retain(|chat| chat.id != session);
     }
 }
