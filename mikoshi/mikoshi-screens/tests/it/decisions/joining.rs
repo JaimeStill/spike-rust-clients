@@ -1386,6 +1386,8 @@ impl Watch {
             let mut stood = before.clone();
             stood.retain(|it| self.of_long(&before, &it.0));
             no_other_took_a_place(&stood, &drawn);
+            // Also right after the person moved it, when there is no half second to look back on.
+            the_first_stays(&stood, &drawn);
             // Nor bit by bit: of those that are still there none has made way for another.
             for (_, stood) in &self.past {
                 let mut stood = stood.clone();
