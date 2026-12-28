@@ -904,9 +904,11 @@ impl Life {
                     self.open.extend(words.cloned());
                     self.unsure.push(side);
                 }
-                let cleared = self.cleared.iter().any(|(of, ..)| *of == side);
+                // Other words than those that were cleared are another message, here as in [`write`](Self::write).
+                let mut cleared = self.cleared.iter().filter(|(of, ..)| *of == side);
+                let is_another = cleared.any(|(_, held, _)| !expected.starts_with(held.as_str()));
                 self.unseen.retain(|(of, _, own)| {
-                    *own != Some(id) && (*of != side || own.is_some() || !cleared)
+                    *own != Some(id) && (*of != side || own.is_some() || !is_another)
                 });
                 self.moves(side, Whereabouts::Apart(id), Whereabouts::Written);
                 self.is_filled();
@@ -1154,12 +1156,7 @@ impl Life {
                 continue;
             };
             let came_back = Err(Refusal::CameBack);
-            // What was just taken in waits in any case, and may be the words of one that came back, and was cleared.
-            assert!(
-                is_unseen || is_held || offer != came_back,
-                "{:?}",
-                self.trail
-            );
+            assert!(is_unseen || offer != came_back, "{:?}", self.trail);
             assert!(
                 !(is_unseen || is_held) || offer.is_err(),
                 "it goes twice: {:?}",
@@ -1692,6 +1689,25 @@ fn nothing_written_is_lost_or_sent_twice_in_any_order_of_what_happens() {
     let walked = beginnings().map(|life| walk(&life, 2));
     let count: usize = walked.iter().sum();
     assert!(count > 3_000, "only {count} were walked");
+}
+
+/// The words that were lost are written once more, come back into the draft, and are cleared there. Then the person takes
+/// the lost ones in, which are the same: these did just come back, and why is told beside them. A long walk found it.
+#[test]
+fn words_that_just_came_back_are_that_message_still_where_they_are_taken_in() {
+    use Step::*;
+    let again = Stop { arrived: false };
+    let steps = [
+        Echo, SEND, Write, LOST, Passes, Clear, Echo, SEND, again, Clear,
+    ];
+    let mut life = Life::new().after(&steps);
+    life.does(TakeIn(0));
+    life.check();
+    assert_eq!(life.state.draft(), ECHO);
+    assert_eq!(life.offer(false), Some(Err(Refusal::CameBack)));
+    assert!(life.state.returned().is_some());
+    life.does(Passes);
+    assert!(matches!(life.offer(false), Some(Ok(_))));
 }
 
 /// The same words are lost on one side and given up there, and then lost on a side again. Each may have arrived, and be
