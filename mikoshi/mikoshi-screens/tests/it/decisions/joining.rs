@@ -194,9 +194,6 @@ fn a_call_that_takes_another_s_place_stands_beneath_it_and_no_press_on_that_is_f
                 go_to(&mut window, &second);
                 window.press(Key::Space, Modifiers::NONE);
                 assert_eq!(chosen(&window, 33), Some(true), "{case}");
-                rest(&mut window);
-                window.stand();
-                assert!(!shows(&window, first), "{case}: it stays");
             }
         }
     }
@@ -1910,5 +1907,197 @@ mod stress {
         // These least counts keep the walk from passing where it does nothing, and say no more: how often it chooses is no
         // measure of the client.
         assert!(count.chose > 30 && count.for_nothing > 200, "{count:?}");
+    }
+}
+
+/// Every choice among these that shows, by its call's number, and where its top is.
+fn tops(window: &Shown, choices: &[(u32, Id)]) -> Vec<(u32, f32)> {
+    let drawn = |id: &Id| is_there(window, id) && !support::is_away(window, id);
+    let drawn = choices.iter().filter(|it| drawn(&it.1));
+    drawn
+        .map(|it| (it.0, support::extent(window, &it.1).top))
+        .collect()
+}
+
+fn has(turns: &[String], calls: &[String]) {
+    keeps(&Held {
+        turns: turns.to_vec(),
+        pending: calls.to_vec(),
+        ..Held::default()
+    });
+}
+
+/// A window on calls of so many lines, scrolled this far up from the end of the last of them, with each one's choice by its number.
+fn scrolled(
+    (turns, lines): (&[String], &[usize]),
+    size: (f32, f32, TextSize),
+    up: f32,
+) -> (Shown, Vec<(u32, Id)>, Vec<String>) {
+    let numbers = 31..31 + u32::try_from(lines.len()).unwrap();
+    let calls = numbers.clone().zip(lines);
+    let calls = calls.map(|(it, lines)| lasting(it, &format!("c{it}"), *lines));
+    let calls: Vec<String> = calls.collect();
+    has(turns, &calls);
+    let mut window = opened(size);
+    window.point(view(&window).center());
+    for points in [-9000.0, up] {
+        window.wheel(Wheel { points, lines: 0.0 });
+        rest(&mut window);
+    }
+    window.stand();
+    let choices = numbers.map(|it| (it, verdict(&window, it))).collect();
+    (window, choices, calls)
+}
+
+/// Conversations that have less over their calls than one of those is high, or far more, with the lines of each call, and which
+/// of them goes.
+fn that_go() -> [(Vec<String>, &'static [usize], usize); 6] {
+    let short = vec![fixture::turn(1, &[asked("And?"), answered("So.")])];
+    let long = super::whole::talk();
+    [
+        (short.clone(), &[12, 2], 0),
+        (short.clone(), &[2, 12], 0),
+        (short.clone(), &[2, 2, 2], 1),
+        (short, &[1, 1, 1], 0),
+        (long.clone(), &[1, 1, 1], 1),
+        (long, &[2, 8, 2], 1),
+    ]
+}
+
+/// A call goes, wherever the person had scrolled, and they click beside it and press a key. No choice of another comes to stand
+/// where its own was by that: what shows stays where it is, and a press there chooses on none, however long after.
+#[test]
+fn nothing_pressed_once_a_call_has_gone_brings_another_s_choice_there() {
+    let mut in_view = 0;
+    for (turns, lines, gone) in that_go() {
+        for size in [0, 1, 2, 5].map(|it| sizes()[it]) {
+            for up in [0.0, 240.0, 480.0, 700.0] {
+                let count = turns.len();
+                let case = format!("{count} turns, {lines:?} without {gone}, {size:?}, {up} up");
+                let (mut window, choices, mut calls) = scrolled((&turns, lines), size, up);
+                let own = choices[gone].clone();
+                let is_own = tops(&window, &choices).iter().any(|it| it.0 == own.0);
+                let at = is_own.then(|| approve(&window, own.0));
+                calls.remove(gone);
+                has(&turns, &calls);
+                let feed = window.app_mut().app.feed_mut();
+                feed.state.run(Command::Reload).unwrap();
+                window.stand();
+                let before = tops(&window, &choices);
+                window.click(Point::new(2.0, 2.0));
+                window.stand();
+                window.press(Key::Char('x'), Modifiers::NONE);
+                window.stand();
+                assert_eq!(tops(&window, &choices), before, "{case}");
+                let Some(at) = at else { continue };
+                in_view += 1;
+                window.click(at);
+                window.stand();
+                let others = choices.iter().map(|it| it.0).filter(|it| *it != own.0);
+                for other in others {
+                    assert_eq!(chosen(&window, other), None, "{case}: on {other}");
+                }
+            }
+        }
+    }
+    assert!(in_view > 20, "{in_view}");
+}
+
+/// Once none of it is in view its room goes, and the person sees nothing of that, whichever way they scrolled, at either end of the
+/// session, and where the window is made another size meanwhile.
+#[test]
+fn a_call_that_is_gone_gives_its_room_back_out_of_view_and_moves_nothing() {
+    let mut went = 0;
+    for (turns, lines, gone) in that_go() {
+        for size in sizes() {
+            for points in [60.0, -60.0] {
+                let count = turns.len();
+                let case = format!("{count} turns, {lines:?} without {gone}, {size:?}, {points}");
+                let (mut window, choices, mut calls) = scrolled((&turns, lines), size, 0.0);
+                go_to(&mut window, &choices[gone].1);
+                let own = call(&window, choices[gone].0);
+                calls.remove(gone);
+                has(&turns, &calls);
+                let feed = window.app_mut().app.feed_mut();
+                feed.state.run(Command::Reload).unwrap();
+                window.stand();
+                window.point(view(&window).center());
+                let mut before = tops(&window, &choices);
+                for step in 0..60 {
+                    window.wheel(Wheel { points, lines: 0.0 });
+                    window.frame();
+                    let by = window.app().app.transcript().scrolled();
+                    let by = by.unwrap_or_default() as f32;
+                    let now = tops(&window, &choices);
+                    for (number, was) in &before {
+                        let is = now.iter().find(|it| it.0 == *number);
+                        let is_near = is.is_none_or(|it| (it.1 - (was - by)).abs() <= 1.0);
+                        assert!(
+                            is_near,
+                            "{case}, {step}: {number} from {was} by {by} to {is:?}"
+                        );
+                    }
+                    before = now;
+                }
+                went += usize::from(!shows(&window, own));
+                // Lower and higher, narrower and wider: once it is laid out so, nothing moves any more.
+                let sizes = [
+                    (size.0, size.1 - 180.0),
+                    (size.0 - 40.0, size.1),
+                    (size.0, size.1),
+                ];
+                for (width, height) in sizes {
+                    window.resize((width, height));
+                    window.frame();
+                    window.frame();
+                    let before = tops(&window, &choices);
+                    window.stand();
+                    assert_eq!(
+                        tops(&window, &choices),
+                        before,
+                        "{case}, {width} by {height}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(went > 20, "{went}");
+}
+
+/// Also by a line at the edge of the view, as that line would go from before the person's eyes.
+#[test]
+fn a_call_that_is_gone_stays_while_a_line_of_it_shows() {
+    for size in sizes() {
+        let turns = super::whole::talk();
+        let (mut window, choices, mut calls) = scrolled((&turns, &[2, 12, 8]), size, 0.0);
+        go_to(&mut window, &choices[1].1);
+        let own = call(&window, 32);
+        let card = Id::Region(Region::Ask(own));
+        let high = |window: &Shown| {
+            let place = window.app().places().find(|it| *it.0 == card);
+            place.map_or(0.0, |it| it.1.height())
+        };
+        window.point(view(&window).center());
+        // Up, until no more than a line of it shows at the lower edge.
+        for _ in 0..200 {
+            if (1.0..20.0).contains(&high(&window)) {
+                break;
+            }
+            let points = 12.0;
+            window.wheel(Wheel { points, lines: 0.0 });
+            rest(&mut window);
+        }
+        window.stand();
+        assert!((1.0..20.0).contains(&high(&window)), "{size:?}");
+        calls.remove(1);
+        has(&turns, &calls);
+        let feed = window.app_mut().app.feed_mut();
+        feed.state.run(Command::Reload).unwrap();
+        window.stand();
+        let showed = high(&window);
+        window.press(Key::Char('x'), Modifiers::NONE);
+        window.stand();
+        assert!(shows(&window, own), "{size:?}: it went");
+        assert_eq!(high(&window), showed, "{size:?}");
     }
 }
