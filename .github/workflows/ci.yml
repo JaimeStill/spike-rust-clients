@@ -149,3 +149,8 @@ jobs:
       - run: scripts/check/stress.sh --no-fail-fast
         env:
           CHECK_WORKSPACE: ${{ matrix.workspace }}
+      # The tests on a real sound server, which leave themselves out where its programs aren't, as in a pull request.
+      - if: ${{ !cancelled() && matrix.workspace == 'native' }}
+        run: scripts/ci/apt.sh bubblewrap dbus-daemon pipewire pipewire-pulse procps pulseaudio-utils wireplumber
+      - if: ${{ !cancelled() && matrix.workspace == 'native' }}
+        run: scripts/check/sound.sh
