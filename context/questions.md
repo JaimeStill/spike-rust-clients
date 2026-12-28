@@ -11,7 +11,6 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 | A23 | What is a press for that lands on what is told over the page, such as why something couldn't be done? It lies over nothing that can be pressed where there is room; in a small window with the largest text there may be none | It is for what is told, which the person sees there: that goes, and nothing beneath it is pressed | 2026-12-25 |
 | A24 | Does the second press of a double click on Stop send the draft, where Send has come there by then? By your 120 ms alone it would from then on, until the time of a double click (A22) | No, nor does one on Send stop the answer: nobody means both by one double click, and a message can't be taken back. This is the lead's reading of your rule, for you to undo. Two clicks further apart act as they did | 2026-12-25 |
 | A26 | How large a PDF loads by itself? By your rule for texts, at or below a size it loads, and above it the person chooses | Up to 32 MB by itself, up to 64 by "Load the content", and above that the file alone, as for pictures: its bytes lie on the disk, where a text's take many times their size in memory | 2026-12-25 |
-| A27 | Where do the page's number and Download stand? Every other item has its download over what it holds | On a line beneath the pages that stays in view, since thousands of pages scroll by. In a low window it stands over the pages and all of it scrolls as one | 2026-12-25 |
 
 ## Decided in Jaime's absence, for Jaime to undo
 
@@ -21,7 +20,6 @@ for an answer.
 | # | Decision | Why | Date |
 |---|----------|-----|------|
 | A49 | Whether a person keeps a file open while asking about it: until Jaime says, the layouts are built both ways | It decides between the layouts "Places" and "Side by side" | 2026-12-28 |
-| A50 | Whether a chat lasts until it is deleted: until Jaime says, the list of chats tells when an unsaved one goes, after 30 days without use | One list of all chats that quietly loses some would be a surprise | 2026-12-28 |
 | A51 | Whether what is being processed is shown for everyone's files or a person's own: everyone's, until Jaime says | It is what the service can tell today | 2026-12-28 |
 | A52 | The monospaced font stays in headings and buttons and leaves the lists, until Jaime says | It gives the app some character, and makes long names harder to scan. It changes what row P4 of [parity](parity.md) was judged by, and the choice of type in the settings stays | 2026-12-28 |
 | A48 | The keys for going back, forward and home: Shift+H and Shift+L for back and forward, as Vimium has them, beside Alt with an arrow; `~` and Alt+Home for home. Jaime had thought of Shift+H for home | Shift+H for home would leave back and forward without a pair that is known from elsewhere. The letters work outside a field only. On many keyboards `~` is a dead key, which takes two presses, or needs AltGr, and few Mac keyboards have a Home key, so one of the two may be missing and on some Macs both are awkward. A key is one line to change | 2026-12-28 |
@@ -46,6 +44,20 @@ for an answer.
 | A47 | What a dialog or the drawer covers stays hidden from a screen reader, though that makes opening one take up to 31 ms on performance cores and 52 on efficiency cores while such a tool listens, where the limit is 8. In M6 the cause is looked for in AccessKit's adapter for Linux, with a real screen reader | Without hiding it takes 3.4 at most, by one run on performance cores, but the person can walk out of the dialog into what doesn't answer. Being lost is worse than a pause, and nobody without such a tool meets it | 2026-12-26 |
 
 ## Answered
+
+Answered by Jaime on 2026-12-28, from drawings to try; the principles they became are D19 to D27 in [the design
+principles](../docs/design-principles.md):
+
+- **A27, where a viewer's controls stand:** on a strip below the content, for every kind of file. Download is an action of the file, beside
+  its name.
+- **An item's details:** beside the content where there is space, a drawer where there isn't, and the whole screen on a phone. Closed until
+  asked for. Two tabs, Metadata and Events. Signals goes: it is drawn from the events and, for a file that this client uploaded, the time
+  of the upload, which the first step of Events then says.
+- **A chat:** a page, with the assistant's steps on one line, and one press on Approve or Deny. The button that sent them, which A28 and
+  A30 name, goes, and their half second stays.
+- **What the app tells:** where it happened, with nothing floating over the work. Notices are for "anything that the human should know
+  about that happens in a workspace outside of what they are currently looking at".
+- **A50, whether a chat lasts until it is deleted:** yes. Built in the clone, at `0f778cb` (S7 in [mikoshi](mikoshi.md)).
 
 Answered by Jaime on 2026-12-25:
 
