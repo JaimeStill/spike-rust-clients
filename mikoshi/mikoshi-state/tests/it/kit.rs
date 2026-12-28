@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::kit::bell::Bell;
-use mikoshi_state::kit::controls::{Key, Kind, Modifiers, OwnKey, Place, Press, Shortcut, route};
+use mikoshi_state::kit::controls::{Key, Kind, Modifiers, Place, Press, Shortcut, route};
 use mikoshi_state::kit::history::{History, LIMIT};
 use mikoshi_state::kit::jobs::{Ended, Jobs};
 use mikoshi_state::kit::known::Known;
@@ -85,29 +85,13 @@ fn roles() -> Vec<(Kind<Word>, Means)> {
         chosen,
         options: vec![("only".to_owned(), "only")],
     };
-    // Up is this one's own, and letters stand for it and for Left, as Right does. The last stands for Right, which stands
-    // for another, and so means nothing.
-    let steered = |chosen| Kind::Choice {
-        keys: vec![
-            (Key::Up, OwnKey::Sends("above")),
-            (Key::Char('k'), OwnKey::Is(Key::Up)),
-            (Key::Char('h'), OwnKey::Is(Key::Left)),
-            (Key::Right, OwnKey::Is(Key::Left)),
-            (Key::Char('x'), OwnKey::Is(Key::Right)),
-        ],
+    // Up is this one's own, and Right means nothing here.
+    let own = |chosen| Kind::Choice {
+        keys: vec![(Key::Up, Some("above")), (Key::Right, None)],
         chosen,
         options: options.clone(),
     };
-    let steers = |down, left| {
-        vec![
-            (Key::Up, "above"),
-            (Key::Char('k'), "above"),
-            (Key::Down, down),
-            (Key::Right, left),
-            (Key::Left, left),
-            (Key::Char('h'), left),
-        ]
-    };
+    let own_means = |down, left| vec![(Key::Up, "above"), (Key::Down, down), (Key::Left, left)];
     vec![
         (Kind::Inert, vec![]),
         (alone(Some(0)), vec![]),
@@ -117,12 +101,12 @@ fn roles() -> Vec<(Kind<Word>, Means)> {
                 .map(|key| (key, "only"))
                 .to_vec(),
         ),
-        (steered(None), {
-            let mut keys = steers("two", "three");
+        (own(None), {
+            let mut keys = own_means("two", "three");
             keys.push((Key::Space, "one"));
             keys
         }),
-        (steered(Some(1)), steers("three", "one")),
+        (own(Some(1)), own_means("three", "one")),
         (
             Kind::Button("press"),
             vec![(Key::Enter, "press"), (Key::Space, "press")],

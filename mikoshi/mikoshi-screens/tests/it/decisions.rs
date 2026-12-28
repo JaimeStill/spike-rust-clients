@@ -1078,6 +1078,7 @@ fn a_key_changes_no_decision_that_was_scrolled_out_of_view() {
     for (control, key) in [
         (InView::Always as fn(_) -> _, Key::Space),
         (InView::Verdict, Key::Down),
+        (InView::Verdict, Key::Char('j')),
     ] {
         keeps(&two());
         let mut window = at(1280.0);

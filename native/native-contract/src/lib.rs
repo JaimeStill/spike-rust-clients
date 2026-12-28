@@ -338,6 +338,8 @@ pub struct Used {
     pub sent: usize,
     /// How many clicks were compared with the key for the same, and sent the same.
     pub alike: usize,
+    /// How many presses of a letter that stands for an arrow were compared with that arrow, and came to the same.
+    pub steered: usize,
     /// How many acts were looked at again after three frames that nobody asked for, and showed no more.
     pub rested: usize,
 }
@@ -398,6 +400,7 @@ where
     used.sent += click_sends_once::<D, A>(&open);
     used.alike = covered::a_click_is_its_key::<D, A>(&open);
     letters_that_are_commands_type_nothing::<D, A>(&open);
+    used.steered = a_letter_is_its_arrow::<D, A>(&open);
     covered::nothing_reaches_what_is_covered::<D, A>(&open);
     covered::a_lost_release_ends_it::<D, A>(&open);
     used.alike += select::a_list_takes_what_is_done_on_it::<D, A>(&open);
@@ -1011,6 +1014,51 @@ fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> u
     window.key(key, Modifiers::NONE, false);
     window.frame();
     sent
+}
+
+/// At each stop where a letter [stands for an arrow](Page::steered), it comes to what the arrow does, pressed and held: two
+/// windows go on side by side, one by each. Returns how often that was compared, and that is never where letters don't steer.
+fn a_letter_is_its_arrow<D, A>(open: &Open<'_, A>) -> usize
+where
+    D: Driver<A>,
+    A: App<Id: Debug, Command: PartialEq + Debug>,
+{
+    let mut by_arrow = start::<D, A>(open);
+    let mut by_letter = start::<D, A>(open);
+    // Left opens nothing, and the last of them moves on: what one closes the next opens again.
+    let letters = ['h', 'l', 'k', 'j'].map(Key::Char);
+    let mut compared = 0;
+    for stop in stops(&by_arrow) {
+        for letter in letters {
+            let is_there = go(&mut by_arrow, &stop);
+            assert_eq!(go(&mut by_letter, &stop), is_there, "letters: {stop:?}");
+            let arrow = by_letter.used().steered(&stop, letter.into()).key;
+            if !is_there || arrow == letter {
+                continue;
+            }
+            for is_down in [true, true, false] {
+                by_arrow.key(arrow, Modifiers::NONE, is_down);
+                by_letter.key(letter, Modifiers::NONE, is_down);
+                settle(&mut by_arrow);
+                settle(&mut by_letter);
+                let what = format!("letters: {letter:?} and {arrow:?} on {stop:?}");
+                let (one, other) = (by_arrow.app(), by_letter.app());
+                assert_eq!(one.sent, other.sent, "{what} send");
+                assert_eq!(one.edits, other.edits, "{what} type");
+                let at = |it: &Watched<A>| (it.focus.clone(), it.is_marked);
+                assert_eq!(at(one), at(other), "{what} have the focus");
+                let drawn = |it: &Watched<A>| -> Vec<(A::Id, Rect)> {
+                    it.drawn
+                        .iter()
+                        .map(|it| (it.id.clone(), it.shown))
+                        .collect()
+                };
+                assert!(drawn(one) == drawn(other), "{what} show another thing");
+            }
+            compared += 1;
+        }
+    }
+    compared
 }
 
 /// A letter that means a command isn't typed as well, also where the command takes the focus to a field, and however

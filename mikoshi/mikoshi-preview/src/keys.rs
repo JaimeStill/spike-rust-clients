@@ -8,7 +8,7 @@ use mikoshi_state::focus::{BINDINGS, Binding, Bound, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings};
 use native_contract::{Driver, Mark, PAST, Watched, go_to};
-use native_interface::{Key, Modifiers, Press};
+use native_interface::{Key, Modifiers, Press, steers};
 use std::collections::HashSet;
 
 /// Of this system's own keys, as its names for them are.
@@ -232,5 +232,53 @@ fn the_app_s_name_leads_home_by_a_click_and_by_enter() {
             let state = window.app().app.state();
             assert_eq!(state.location(), Location::HOME, "{from:?}, {by_key}");
         }
+    }
+}
+
+#[test]
+fn no_letter_that_stands_for_an_arrow_is_a_command() {
+    for binding in BINDINGS {
+        let plain = binding.character.filter(|it| !it.is_uppercase());
+        assert_eq!(
+            plain.and_then(|it| steers(Key::Char(it))),
+            None,
+            "{binding:?}"
+        );
+    }
+}
+
+/// Where the conversation's text stands, by one of its words.
+fn stands(window: &Shown) -> Vec<(String, f32)> {
+    let texts = window.app().marks().iter().filter_map(|mark| match mark {
+        Mark::Text(it) => Some((it.text.clone(), it.rect.top)),
+        _ => None,
+    });
+    texts.collect()
+}
+
+/// J and K scroll the conversation from a link in it, and take the focus nowhere. In what is written they are letters,
+/// and with the characters off they are nothing at all.
+#[test]
+fn j_and_k_scroll_a_conversation_and_are_text_where_a_message_is_written() {
+    for has_shortcuts in [true, false] {
+        let mut window = open(has_shortcuts);
+        let stops = window.used().ids();
+        let is_in_it = |id: &Id| matches!(id, Id::Link(_));
+        let on = stops.into_iter().map(|it| it.1).find(is_in_it).unwrap();
+        go_to(&mut window, &on);
+        let from = stands(&window);
+        press(&mut window, &Key::Char('k').into());
+        let up = stands(&window);
+        assert_eq!(up != from, has_shortcuts, "K scrolls: {has_shortcuts}");
+        assert_eq!(window.app().focus(), Some(&on));
+        press(&mut window, &Key::Char('j').into());
+        assert_eq!(stands(&window), from, "J goes back");
+        let message = Id::View(InView::Message);
+        go_to(&mut window, &message);
+        for letter in ['j', 'k'] {
+            press(&mut window, &Key::Char(letter).into());
+        }
+        assert_eq!(window.app().focus(), Some(&message));
+        assert_eq!(window.app().app.state().draft(), "jk");
     }
 }

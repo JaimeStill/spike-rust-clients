@@ -46,14 +46,16 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             if !self.typed.take(event, self.input.time, at) {
                 continue;
             }
-            self.hush_by(event);
-            acting.before = Some(self.focus.hear(event));
-            if self.moves_on(event, page) {
+            // What a letter types goes by the letter, and what it does by the arrow that it may stand for.
+            let meant = &self.steered(event, page);
+            self.hush_by(meant);
+            acting.before = Some(self.focus.hear(meant));
+            if self.moves_on(meant, page) {
                 acting.goes();
                 // It comes into view also where that is where it is already, as End does on the last row that is scrolled away.
                 self.focus.bring();
             }
-            match self.take(event, page) {
+            match self.take(meant, page) {
                 Outcome::Nothing => {}
                 Outcome::Reveal => self.focus.bring(),
                 Outcome::Command(command) => {
@@ -117,6 +119,15 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             !self.drawn().is_hidden(id)
         } else {
             !self.last.rooms.is_cramped(&lists)
+        }
+    }
+
+    /// What a person means by an event on the control that has the focus: [an arrow](native_interface::Page::steered) by a letter
+    /// that stands for one there.
+    fn steered<C: Clone>(&self, event: &Event, page: &Used<'_, I, C>) -> Event {
+        match (event, self.focus.id()) {
+            (Event::Key(press), Some(id)) => Event::Key(page.steered(id, *press)),
+            _ => event.clone(),
         }
     }
 

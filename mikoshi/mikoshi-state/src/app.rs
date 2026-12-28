@@ -145,7 +145,12 @@ impl App {
     /// it is with each press. `None` when it means nothing there, and the toolkit may use it.
     pub fn press(&mut self, focus: &Focus, press: &Press) -> Option<Result<(), Refusal>> {
         let place = self.state.place(focus);
-        let offer = route(press, &place, &self.state.shortcuts())?;
+        let press = if self.state.settings().has_shortcuts {
+            place.kind.steered(*press)
+        } else {
+            *press
+        };
+        let offer = route(&press, &place, &self.state.shortcuts())?;
         Some(offer.and_then(|command| self.run(command)))
     }
 
