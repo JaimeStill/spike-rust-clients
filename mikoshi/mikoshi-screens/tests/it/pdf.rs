@@ -691,6 +691,11 @@ fn a_download_says_how_it_stands_beneath_its_button_which_stays() {
     let saved = support::extent(&window, &Id::Region(Region::Saved));
     let now = support::whole(&window, &SAVE);
     assert!(saved.top >= now.bottom);
+    // At the side where it was asked for, however wide the view is.
+    let ends = [Id::View(InView::Delete), Id::More].map(|id| window.app().whole(&id));
+    let ends = ends.into_iter().flatten().map(|it| it.right);
+    let end = ends.fold(0.0, f32::max);
+    assert!((saved.right - end).abs() < 1.0, "{saved:?} at {end}");
     assert_eq!((now.right, now.top), (before.right, before.top));
     let stops = window.app().page().find(&SAVE).unwrap().name;
     assert!(stops.starts_with("Stop saving"), "{stops}");

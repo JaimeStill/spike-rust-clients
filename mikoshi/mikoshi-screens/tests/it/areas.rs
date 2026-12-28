@@ -68,6 +68,30 @@ fn what_can_be_done_stands_in_one_place_for_a_context_and_a_file() {
 }
 
 /// The rows of the chats say the day, once that isn't today any more, though nothing of the chats has changed.
+/// The areas take some of the window, and what can be done has what they leave: the name keeps its room, whatever shows beside it.
+#[test]
+fn beside_the_areas_the_name_keeps_its_room_at_every_width() {
+    use crate::organize::{ITEM, PSYOPS, id, opened};
+    let file = format!("/contexts/{}/items/{}", id(PSYOPS), id(ITEM));
+    for text in [TextSize::default(), TextSize::Largest] {
+        let mut window = opened(&file, (WIDE, 720.0), text);
+        let set = settings::Command::Set(Setting::Layout(Layout::Places));
+        window.app_mut().app.ask(Command::Settings(set));
+        let mut shows = Vec::new();
+        for width in (40_u16..=128).map(|it| f32::from(it) * 10.0) {
+            window.resize((width, 720.0));
+            support::rest(&mut window);
+            let name = support::extent(&window, &Id::View(InView::Top)).width();
+            let least = window.app().app.theme().em(10.0).floor();
+            assert!(name >= least, "{text:?} at {width}: {name} of {least}");
+            let all = [InView::Save, InView::OpenCopy, InView::Delete].map(Id::View);
+            let all = all.iter().filter(|it| window.app().extent(it).is_some());
+            shows.push(all.count());
+        }
+        assert!(shows.contains(&1) && shows.contains(&3), "{shows:?}");
+    }
+}
+
 #[test]
 fn a_window_that_is_left_open_over_night_says_the_day_a_chat_was_used() {
     for width in BOTH {
@@ -82,7 +106,10 @@ fn a_window_that_is_left_open_over_night_says_the_day_a_chat_was_used() {
             let told = window.app().page().find(&own).unwrap().about.unwrap();
             assert!(told.ends_with(said), "{width}: {told}");
             let drawn = said.replace(' ', "\u{a0}");
-            assert!(support::text_with(&window, &drawn).is_some(), "{width}: {said}");
+            assert!(
+                support::text_with(&window, &drawn).is_some(),
+                "{width}: {said}"
+            );
         }
     }
 }
