@@ -2,7 +2,7 @@
 
 use crate::support::chat::{chat_path, quiet, run_all, waiting};
 use crate::support::states::at;
-use crate::support::{PSYOPS, SHARE, TOUR, World, context};
+use crate::support::{PSYOPS, SHARE, TOUR, World, context, gone};
 use mikoshi_domain::id::SessionId;
 use mikoshi_state::area::Area;
 use mikoshi_state::command::{Change, Command};
@@ -82,6 +82,23 @@ fn no_way_leads_to_a_chat_that_was_deleted() {
     let delete = Change::DeleteSession(context(PSYOPS), quiet());
     world.run(&mut state, Command::Change(delete));
     assert_eq!(state.way_to(Area::Chats), Location::Chats);
+}
+
+/// The list beside a chat that was deleted elsewhere doesn't go on to offer it, whether or not that is read again.
+#[test]
+fn a_chat_that_reads_as_gone_is_no_longer_listed() {
+    let world = World::new();
+    let mut state = placed(&world, &chat_path(waiting()));
+    let row = Focus::Pane(InPane::Chat(waiting()));
+    assert!(state.order_in(Part::Pane).contains(&row));
+    state.run(Command::Reload).unwrap();
+    let waits = state.waits_for().into_iter();
+    let mut own = waits.filter(|it| matches!(it.request, Request::Session(..)));
+    let own = own.next().unwrap();
+    state.answer(&own, own.request.failed(gone()));
+    assert!(reads_chats(&state), "the list isn't read yet");
+    assert!(!state.order_in(Part::Pane).contains(&row));
+    assert_eq!(state.location(), chat(waiting()));
 }
 
 /// One list of the chats shows at a time: beside what shows, or in its place.
