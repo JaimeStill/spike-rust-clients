@@ -1087,7 +1087,7 @@ impl<F: Feed> Screen<F> {
         let (top, bottom) = self.here.transcript.span();
         let over = bottom - top;
         let reach = theme.focus_reach;
-        let focus = ui.focus().filter(|id| !self.is_left_among_calls(id));
+        let focus = ui.focus().filter(|id| !Self::is_on_all_calls(id));
         let focus = focus.and_then(|id| decisions.place_to_read(id, reach, view.height()));
         let focus = focus.map(|it| Focused::Part(over + it.top - reach, over + it.bottom + reach));
         let came = self
@@ -1188,7 +1188,7 @@ impl<F: Feed> Screen<F> {
             true => Vec::new(),
             false => waiting(theme, under),
         };
-        let focus = ui.focus().filter(|id| !self.is_left_among_calls(id));
+        let focus = ui.focus().filter(|id| !Self::is_on_all_calls(id));
         let whole = (&TALK, (top, bottom));
         let sheet = Sheet {
             came,

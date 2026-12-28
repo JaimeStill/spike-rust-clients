@@ -217,9 +217,15 @@ fn a_call_that_is_gone_says_so_where_its_buttons_were_until_a_person_goes_on() {
             let ask = Id::Region(Region::Ask(first));
             let stood = support::extent(&window, &ask);
             // Where the buttons were, which the person was about to press, or the reason, which they were writing.
-            let note = Id::View(InView::Note(first));
             let over = match leaves % 2 {
-                1 => support::extent(&window, &note),
+                1 => {
+                    let [over, note] = [InView::Always(first), InView::Note(first)]
+                        .map(|it| support::extent(&window, &Id::View(it)));
+                    Rect {
+                        top: over.bottom,
+                        ..note
+                    }
+                }
                 _ => {
                     let [approve, deny] = own.each_ref().map(|id| support::extent(&window, id));
                     approve.join(deny)
@@ -1983,8 +1989,12 @@ mod stress {
     #[ignore = "a stress test: it takes minutes"]
     fn no_press_in_far_more_orders_approves_what_had_not_stood_there() {
         let mut count = super::Count::default();
-        (100..400).for_each(|seed| super::walk(seed, 60, &mut count));
-        println!("chose {}, for nothing {}", count.chose, count.for_nothing);
+        (100..700).for_each(|seed| {
+            let mut own = super::Count::default();
+            super::walk(seed, 60, &mut own);
+            println!("@@{seed} {own:?}");
+        });
+        println!("{count:?}");
         // These least counts keep the walk from passing where it does nothing, and say no more: how often it chooses is no
         // measure of the client.
         assert!(count.chose > 30 && count.for_nothing > 200, "{count:?}");
@@ -2049,10 +2059,13 @@ fn that_go() -> [(Vec<String>, &'static [usize], &'static [usize]); 8] {
 
 /// The calls without these, as the client hears it.
 fn go_now(window: &mut Shown, (turns, calls): (&[String], &[String]), gone: &[usize]) {
-    let left = calls.iter().enumerate();
-    let left = left.filter(|(at, _)| !gone.contains(at));
-    let left: Vec<String> = left.map(|it| it.1.clone()).collect();
-    has(turns, &left);
+    let held = Held {
+        turns: turns.to_vec(),
+        pending: calls.to_vec(),
+        ..Held::default()
+    };
+    let gone: Vec<String> = gone.iter().map(|it| format!("c{}", 31 + it)).collect();
+    super::keeps_without(&held, |it| gone.iter().any(|gone| gone == it));
     let feed = window.app_mut().app.feed_mut();
     feed.state.run(Command::Reload).unwrap();
 }
@@ -2365,24 +2378,6 @@ fn zz_346() {
 }
 
 #[test]
-fn zz_page_up() {
-    let long = super::whole::talk();
-    let (mut window, choices, calls) = scrolled((&long, &[1, 1, 1]), sizes()[0], 0.0);
-    go_to(&mut window, &choices[1].1);
-    go_now(&mut window, (&long, &calls), &[1]);
-    window.stand();
-    window.point(view(&window).center());
-    window.frame();
-    say(&window, "up before");
-    for _ in 0..4 {
-        window.press(Key::PageUp, Modifiers::NONE);
-        say(&window, "up now");
-        window.frame();
-        say(&window, "up then");
-    }
-}
-
-#[test]
 fn zz_largest() {
     for size in sizes() {
         if size.2 != TextSize::Largest {
@@ -2395,30 +2390,17 @@ fn zz_largest() {
         println!("@@{size:?} {at:?} {:?}", on_approve(&window, 31));
         say(&window, "large before");
         become_now(&mut window, &calls[..1]);
-        for _ in 0..4 {
-            window.frame();
-            println!("@@{:?}", on_approve(&window, 31));
-        }
+        pass(&mut window, 0.7);
         say(&window, "large after");
-    }
-}
-
-#[test]
-fn zz_note() {
-    keeps(&Held {
-        pending: two().pending[1..].to_vec(),
-        ..two()
-    });
-    let mut window = super::at(1280.0);
-    let add = Id::View(InView::AddNote(call(&window, 32)));
-    go_to(&mut window, &add);
-    window.rest();
-    window.click(support::shows(&window, &add).center());
-    window.frame();
-    say(&window, "note open");
-    go_to_approve(&mut window, 32);
-    for _ in 0..4 {
-        window.frame();
-        say(&window, "note to approve");
+        window.click(at);
+        for _ in 0..30 {
+            window.frame();
+            println!(
+                "@@{:?} {:?} {:?}",
+                on_approve(&window, 31),
+                chosen(&window, 31),
+                posts(&window).len()
+            );
+        }
     }
 }

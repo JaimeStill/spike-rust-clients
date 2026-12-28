@@ -90,6 +90,15 @@ fn keeps(held: &Held) {
     KEPT.with_borrow_mut(|kept| *kept = fixture::transcript(SESSION, &held));
 }
 
+/// The same once some of these calls wait no more, while they stand in the turn as before: the service takes none out of that.
+fn keeps_without(held: &Held, gone: impl Fn(&str) -> bool) {
+    keeps(held);
+    let mut kept: serde_json::Value = KEPT.with_borrow(|it| serde_json::from_str(it).unwrap());
+    let pending = kept["pending"].as_array_mut().unwrap();
+    pending.retain(|it| !gone(it["call_id"].as_str().unwrap()));
+    KEPT.with_borrow_mut(|it| *it = kept.to_string());
+}
+
 /// What the sub-agent of the session did until its call.
 fn survey() -> SubagentTranscript {
     let agent = child(&numbered(20), "c0", SHARE, "paused");
@@ -841,7 +850,7 @@ fn the_reason_opens_away_from_the_pointer_and_no_press_after_that_decides() {
         assert_eq!(posts(&window), [], "{width}");
         // A lower window has them out of view, and they come to where the person scrolls them.
         go_to_approve(&mut window, 32);
-        for _ in 0..3 {
+        while support::is_away(&window, &approve(&window, 32)) {
             window.frame();
         }
         window.click(support::shows(&window, &approve(&window, 32)).center());
@@ -1562,10 +1571,8 @@ fn a_call_that_changed_shows_what_it_is_given_now_in_the_width_there_is_now() {
     // The one that was read keeps its room while it shows, with what it was given.
     let gone = Region::AskedPart(first, AskedPart::Gone);
     assert!(support::declared(&window, gone).is_some());
-    joining::say(&window, "changed first");
     press(&mut window, Key::Left);
     window.stand();
-    joining::say(&window, "changed now");
     let before = support::declared(&window, Region::Asked(first)).unwrap();
     assert!(before.contains("\"all\""), "{before}");
     let whole = mikoshi_domain::legible::json(&given).unwrap();

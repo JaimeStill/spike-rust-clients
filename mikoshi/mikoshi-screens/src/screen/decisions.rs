@@ -725,9 +725,10 @@ impl<F: Feed> Screen<F> {
         self.here.cards.away.iter().copied().find(waits)
     }
 
-    /// Whether the focus was left on them all as one of them went, while others show: it is wherever they are.
-    pub(super) fn is_left_among_calls(&self, id: &Id) -> bool {
-        *id == Id::Region(Region::Decisions) && self.here.transcript.shows_waiting()
+    /// Whether the focus is on them all, as it is once the one that had it went: that is wherever they are, and brings nothing into
+    /// view, nor back where the person scrolls on past them.
+    pub(super) fn is_on_all_calls(id: &Id) -> bool {
+        *id == Id::Region(Region::Decisions)
     }
 
     /// Notes which of those that show are answered by what the person sent: decisions say which, and a message denies them all.
