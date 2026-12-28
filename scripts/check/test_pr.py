@@ -18,7 +18,7 @@ case "$*" in
   "run view"*) jq -r --arg id "$3" ".[] | select(.databaseId == (\$id | tonumber)) | ${*: -1}" "$RUNS" ;;
   *nameWithOwner*) echo one/two ;;
   *statusCheckRollup*) [ -f "$OPEN" ] || exit 1; jq -r "${*: -1}" "$OPEN"; [ ! -f "$OPEN.next" ] || mv "$OPEN.next" "$OPEN" ;;
-  *headRefName*) printf '7\t%s\tslice\n' "$(git rev-parse slice)" ;;
+  *headRefName*) for number in ${HEADS:-7}; do printf '%s\t%s\tslice\n' "$number" "$(git rev-parse slice)"; done ;;
   *autoMergeRequest*) echo "${AUTO:-on}" ;;
   *"--json state"*) echo MERGED ;;
   *"--json number"*) echo 7 ;;
@@ -164,13 +164,17 @@ class Pr(unittest.TestCase):
         self.assertEqual(code, 0, told)
         self.assertIn(f"pr merge 7 --auto --merge --match-head-commit {reviewed}", asked)
 
-    def test_ready_marks_nothing_for_a_commit_that_is_no_pull_request_s_head(self):
+    def test_ready_marks_nothing_for_a_commit_that_is_not_the_head_of_one_pull_request(self):
         self.write("told", "ours")
         self.git("push", "-q", "origin", "slice")
-        code, told, asked = self.pr("ready", self.git("rev-parse", "main"))
-        self.assertEqual(code, 2, told)
-        for marks in ("statuses", "pr ready", "pr merge"):
-            self.assertNotIn(marks, asked)
+        for heads, commit in (("7", self.git("rev-parse", "main")), ("7", self.git("rev-parse", "--short", "slice")),
+                              ("7 8", self.git("rev-parse", "slice"))):
+            with self.subTest(heads=heads, commit=commit):
+                self.env["HEADS"] = heads
+                code, told, asked = self.pr("ready", commit)
+                self.assertEqual(code, 2, told)
+                for marks in ("statuses", "pr ready", "pr merge"):
+                    self.assertNotIn(marks, asked)
 
     def test_ready_says_when_it_will_not_merge_by_itself(self):
         self.write("told", "ours")
@@ -206,6 +210,24 @@ class Pr(unittest.TestCase):
         self.assertEqual(code, 0, told)
         self.assertIn("stays where it is", told)
         self.assertEqual((self.work / "told").read_text(), "not committed\n")
+
+    def test_watch_leaves_a_main_folder_where_a_heavy_job_runs(self):
+        self.main_moves("other")
+        self.git("switch", "-q", "--detach", "slice")
+        (self.top / "bounded.sh").write_text("read -r _\n")
+        job = subprocess.Popen(["bash", str(self.top / "bounded.sh")], cwd=self.work, stdin=subprocess.PIPE)
+        self.addCleanup(job.wait, 20)
+        self.addCleanup(job.stdin.close)
+        self.open([(7, False, "MERGEABLE", {})], [])
+        self.assertIn("stays where it is", self.pr("watch")[1])
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.git("rev-parse", "slice"))
+
+    def test_watch_tells_a_merge_beside_a_failure(self):
+        self.main_moves("other")
+        self.git("switch", "-q", "--detach", "slice")
+        self.open([(7, False, "MERGEABLE", {}), (8, False, "MERGEABLE", {})], [(8, False, "MERGEABLE", {"test": ["FAILURE"]})])
+        self.assertEqual(self.pr("watch")[0], 1)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.git("rev-parse", "main"))
 
     def test_watch_ends_at_a_failure_or_a_conflict_and_passes_over_a_draft(self):
         draft = (6, True, "CONFLICTING", {"test": ["FAILURE"]})

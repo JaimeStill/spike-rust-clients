@@ -13,7 +13,7 @@
 #                  has to pass.
 #   pr watch       waits, 55 minutes at most, until one of the pull requests that are ready merges (exit 0), or fails or
 #                  conflicts (1), and says which. After a merge it puts the main folder at origin/main, if that is detached and
-#                  holds no change. Exit 2: none is ready, or the time ran out.
+#                  holds no change, and no heavy job runs there. Exit 2: none is ready, or the time ran out.
 # What has been reviewed is owned by the `reviewed` status of one commit, which the ruleset requires: a commit pushed
 # by any route, `git push` included, has none, so it can't merge until `pr ready` names it.
 set -euo pipefail
@@ -72,47 +72,57 @@ main_is_red() {
 ready_ones() {
   timeout 60 gh pr list --state open --limit 50 --json number,isDraft,mergeable,statusCheckRollup -q '.[] | select(.isDraft | not) |
     [.number, .mergeable, ([.statusCheckRollup | group_by([.workflowName, .name // .context])[] | max_by(.startedAt) |
-      select((.conclusion // .state) | IN("FAILURE", "TIMED_OUT", "CANCELLED", "ERROR")) | .name // .context] | join(", "))] | @tsv'
+      select((.conclusion // .state) | IN("FAILURE", "TIMED_OUT", "CANCELLED", "ERROR", "STARTUP_FAILURE", "ACTION_REQUIRED")) | .name // .context] | join(", "))] | @tsv'
+}
+
+# Puts the main folder at the main that is on GitHub, unless somebody is at work in it.
+move_main() {
+  local main
+  main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+  if git -C "$main" symbolic-ref -q HEAD >/dev/null || [ -n "$(git -C "$main" status --porcelain --untracked-files=no)" ] ||
+    ! "$(dirname "$0")/../../scripts/at-rest.sh" "$main" 2>/dev/null; then
+    echo "pr: the main folder stays where it is: it is on a branch, holds changes, or a heavy job runs there" >&2
+  elif ! { timeout 60 git -C "$main" fetch --quiet origin main && git -C "$main" checkout --quiet --detach FETCH_HEAD; }; then
+    echo "pr: the main folder couldn't be put at origin/main" >&2
+  fi
 }
 
 if [ "${1:-}" = watch ]; then
-  waited=
-  for ((turn = 0; turn < 110; turn++)); do
-    [ "$turn" = 0 ] || sleep "${PR_WATCH_EVERY:-30}"
+  waited='' ended=''
+  while [ -z "$ended" ]; do
+    if [ "$SECONDS" -ge 3300 ]; then
+      echo "pr: still open after 55 minutes: ${waited//$'\n'/ }" >&2
+      exit 2
+    fi
     # GitHub that doesn't answer isn't a merge: this turn says nothing.
-    now=$(ready_ones) || continue
-    while IFS=$'\t' read -r number mergeable failed; do
-      [ -n "$number" ] || continue
-      [ "$mergeable" != CONFLICTING ] || { echo "pr: #$number conflicts with main"; exit 1; }
-      [ -z "$failed" ] || { echo "pr: #$number failed: $failed"; exit 1; }
-    done <<<"$now"
+    now=$(ready_ones) || { sleep "${PR_WATCH_EVERY:-30}"; continue; }
     for number in $waited; do
       grep -q "^$number"$'\t' <<<"$now" && continue
       state=$(timeout 30 gh pr view "$number" --json state -q .state) || continue
       [ "$state" = MERGED ] || continue
       echo "pr: #$number merged"
-      main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-      if git -C "$main" symbolic-ref -q HEAD >/dev/null || [ -n "$(git -C "$main" status --porcelain --untracked-files=no)" ]; then
-        echo "pr: the main folder stays where it is: it is on a branch or holds changes" >&2
-      else
-        timeout 60 git -C "$main" fetch --quiet origin main && git -C "$main" checkout --quiet --detach FETCH_HEAD
-      fi
-      exit 0
+      ended=${ended:-0}
     done
+    [ -z "$ended" ] || move_main
+    while IFS=$'\t' read -r number mergeable failed; do
+      [ -n "$number" ] || continue
+      if [ "$mergeable" = CONFLICTING ]; then echo "pr: #$number conflicts with main"; ended=1; fi
+      if [ -n "$failed" ]; then echo "pr: #$number failed: $failed"; ended=1; fi
+    done <<<"$now"
     # One that becomes ready while this waits is waited for too.
     waited=$(sort -un <<<"$waited"$'\n'"$(cut -f1 <<<"$now")" | sed '/^$/d')
     [ -n "$waited" ] || { echo "pr: no pull request is ready" >&2; exit 2; }
+    [ -n "$ended" ] || sleep "${PR_WATCH_EVERY:-30}"
   done
-  echo "pr: still open after 55 minutes: ${waited//$'\n'/ }" >&2
-  exit 2
+  exit "$ended"
 fi
 
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 
 if [ "${1:-}" = ready ]; then
-  [[ $2 =~ ^[0-9a-f]{7,40}$ ]] || { echo "pr: ready takes the reviewed commit's hash, not a name: $2" >&2; exit 2; }
-  found=$(gh pr list --state open --limit 100 --json number,headRefOid,headRefName \
-    -q '.[] | [.number, .headRefOid, .headRefName] | @tsv' | awk -F'\t' -v sha="$2" 'index($2, sha) == 1')
+  [[ $2 =~ ^[0-9a-f]{40}$ ]] || { echo "pr: ready takes the reviewed commit's whole hash: $2" >&2; exit 2; }
+  found=$(gh pr list --base main --state open --limit 100 --json number,headRefOid,headRefName \
+    -q '.[] | [.number, .headRefOid, .headRefName] | @tsv' | awk -F'\t' -v sha="$2" '$2 == sha')
   [ "$(grep -c . <<<"$found")" = 1 ] || {
     echo "pr: $2 isn't the head of one open pull request; review what is, or push and review:" >&2
     echo "pr:   ${found:-none has it}" >&2

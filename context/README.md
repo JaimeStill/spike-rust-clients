@@ -37,7 +37,7 @@ ended with every stage complete, and its text was read back whole, on 2026-12-23
 - Done in M3: settings drive the theme, the app shell, the client's own screens, what the client tells a person,
   settings a person can use, and the page as a person meets it. The [journal](journal/) holds each, with its evidence;
   [parity](parity.md) holds each feature's status.
-- After each merge, put the main folder at the newest record (`git checkout --detach origin/main`): a new session is
+- After each merge the main folder goes to the newest record (`mise run pr -- watch` does it): a new session is
   shown this file from there. What a new worktree needs is in [CLAUDE.md](../CLAUDE.md), a new machine in
   [leading](leading.md).
 

@@ -7,7 +7,7 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
 
 1. Read [README](README.md). Do its next action.
 2. Give each bounded task to the profile that fits (`.claude/agents/`), with the paths to read. **Four builders at most,**
-   each in its own `mise run worktree:new`, and one heavy job at a time in each lane of `bounded.sh`.
+   each in its own `mise run worktree:new`, fewer while the build lane's wait is longer than its runs, and one heavy job at a time in each lane of `bounded.sh`.
 3. The agent that builds something never approves it, and neither does the lead what the lead built.
    `architect-reviewer` reviews the code against [STANDARDS](../STANDARDS.md); `parity-verifier` checks a screen against
    [parity](parity.md) by using it.
@@ -22,8 +22,8 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
    links to the journal. Since 2026-12-22, 27 of 46 merges of main had files resolved by hand, the matrix in 8 of them.
    Work that isn't recorded is lost at the next compaction or handoff.
 6. `main` is checked whole each night, with the stress tests, and no merge starts a run. `pr ready` says when the newest one failed: a red
-   night is the next thing mended. Before a build goes to Jaime, start one by `gh workflow run ci`. Put the main folder at `origin/main`, and end the branch's worktree by
-   `mise run worktree:done`.
+   night is the next thing mended. Before a build goes to Jaime, start one by `gh workflow run ci`. After each merge
+   `mise run pr -- watch` tells it and puts the main folder there; end the branch's worktree by `mise run worktree:done`.
 
 The lead decides what its agents propose, writes the decision records, and closes a milestone once its end conditions
 in [milestones](milestones.md) hold. At each milestone, notify Jaime in a few lines, with a contact sheet once there are
@@ -120,7 +120,8 @@ A drawing that worked had:
 
 - It is Jaime's, and in use (Jaime, 2026-12-22). Look at `free -g` before starting an agent that builds, and at what is
   left behind after it.
-- At each checkpoint's end the folders of merged branches go (`mise run worktree:done`), and `target/debug` in those that stay: on
+- At each checkpoint's end the folders of merged branches go (`mise run worktree:done`), and in those that stay
+  `rm -r target/debug`, while nothing is built there: on
   2026-12-28 twenty-three old folders stood there, and one build folder had grown to 340 GB in eight days.
 - `/tmp` is held in memory. Downloads and logs go one or two at a time, to files, not all at once.
 
