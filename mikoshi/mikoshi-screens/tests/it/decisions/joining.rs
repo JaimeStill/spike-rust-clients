@@ -57,17 +57,16 @@ fn become_now(window: &mut Shown, calls: &[String]) {
     window.frame();
 }
 
-/// Where the first option of a call's choice is.
-fn approve(window: &Shown, number: u32) -> Point {
-    let choice = support::shows(window, &verdict(window, number));
-    Point::new(choice.left + 12.0, choice.center().y)
+/// Where the button is that approves a call.
+fn on_approve(window: &Shown, number: u32) -> Point {
+    support::shows(window, &approve(window, number)).center()
 }
 
 /// Where what is a call's own stands.
 fn of_call(window: &Shown, number: u32) -> Vec<(Id, Rect)> {
-    let own = verdict(window, number);
+    let own = [approve(window, number), deny(window, number)];
     let all = places(window).into_iter();
-    all.filter(|(id, _)| *id == own).collect()
+    all.filter(|(id, _)| own.contains(id)).collect()
 }
 
 /// Whether anything shows of a call that may wait no more.
@@ -85,13 +84,13 @@ fn same(now: &[(Id, Rect)], then: &[(Id, Rect)], case: &str) {
     }
 }
 
-/// A window whose first call waits, with the pointer on its Approve and the focus on its choice.
+/// A window whose first call waits, with the pointer and the focus on its Approve.
 fn aimed(size: (f32, f32, TextSize), calls: &[String], number: u32) -> (Shown, Point) {
     with(calls);
     let mut window = opened(size);
-    go_to_verdict(&mut window, number);
+    go_to_approve(&mut window, number);
     window.rest();
-    let at = approve(&window, number);
+    let at = on_approve(&window, number);
     window.point(at);
     window.stand();
     (window, at)
@@ -123,7 +122,7 @@ fn presses(window: &mut Shown, at: Point, by: By, calls: &[String], wait: f64) {
 }
 
 #[test]
-fn a_call_that_joins_another_moves_nothing_and_is_never_chosen_on_by_a_press_on_that() {
+fn a_call_that_joins_another_moves_nothing_and_no_press_on_that_sends_or_is_for_it() {
     for size in sizes() {
         for wait in [0.05, 0.3, 1.0] {
             for by in ALL {
@@ -135,11 +134,10 @@ fn a_call_that_joins_another_moves_nothing_and_is_never_chosen_on_by_a_press_on_
                 let both = [lasting(32, "c2", 2), first];
                 presses(&mut window, at, by, &both, wait);
                 same(&of_call(&window, 31), &stood, &format!("{case}: it moved"));
-                assert_eq!(
-                    chosen(&window, 31),
-                    Some(true),
-                    "{case}: it is a press on it"
-                );
+                // It said that it sends, and is only kept now: that is another button, which has to have been seen.
+                let is_seen = wait > STOOD && by != By::Held;
+                let expected = is_seen.then_some(true);
+                assert_eq!(chosen(&window, 31), expected, "{case}");
                 assert_eq!(chosen(&window, 32), None, "{case}");
                 rest(&mut window);
                 same(&of_call(&window, 31), &stood, &format!("{case}: later"));
@@ -166,7 +164,7 @@ fn a_call_that_takes_another_s_place_stands_beneath_it_and_no_press_on_that_is_f
                 let case = format!("{size:?}, {wait}, {by:?}");
                 let (mut window, at) = aimed(size, &[lasting(31, "c1", 2)], 31);
                 let first = call(&window, 31);
-                let place = support::shows(&window, &verdict(&window, 31));
+                let place = support::shows(&window, &approve(&window, 31));
                 presses(&mut window, at, by, &[lasting(33, "c1", 2)], wait);
                 // While a second press can come, nothing shows of it.
                 pass(&mut window, native_surface::DOUBLE_CLICK + 0.1);
@@ -190,8 +188,9 @@ fn a_call_that_takes_another_s_place_stands_beneath_it_and_no_press_on_that_is_f
                 assert!(is_same, "{case}: it moved from {there:?} to {now:?}");
                 let nothing_came_up = shows(&window, first) || there.is_some();
                 assert!(nothing_came_up, "{case}");
-                let second = verdict(&window, 33);
+                let second = approve(&window, 33);
                 go_to(&mut window, &second);
+                assert_eq!(posts(&window), [], "{case}");
                 window.press(Key::Space, Modifiers::NONE);
                 assert_eq!(chosen(&window, 33), Some(true), "{case}");
             }
@@ -201,31 +200,39 @@ fn a_call_that_takes_another_s_place_stands_beneath_it_and_no_press_on_that_is_f
 
 /// What a call that is gone shows, and until when.
 #[test]
-fn a_call_that_is_gone_says_so_where_its_choice_was_until_a_person_goes_on() {
+fn a_call_that_is_gone_says_so_where_its_buttons_were_until_a_person_goes_on() {
     const WORDS: &str = "This call no longer waits.";
     // By a press, by a key, by scrolling it out of view, by an accessibility tool, and by leaving.
     for leaves in 0..5 {
         for size in sizes() {
             let case = format!("{size:?}, {leaves}");
             let (mut window, _) = aimed(size, &[lasting(31, "c1", 2)], 31);
-            // With what allows always beneath it, or the note, whose room it keeps too.
-            choose(&mut window, 31, leaves % 2 == 0);
+            // With the reason for a denial, whose room it keeps too, or without.
+            if leaves % 2 == 1 {
+                add_note(&mut window, 31);
+            }
             window.stand();
             let first = call(&window, 31);
-            let choice = verdict(&window, 31);
+            let own = [approve(&window, 31), deny(&window, 31)];
             let ask = Id::Region(Region::Ask(first));
-            let (place, stood) = (
-                support::shows(&window, &choice),
-                support::extent(&window, &ask),
-            );
+            let given = Id::Region(Region::AskedPart(first, AskedPart::Given));
+            let stood = support::extent(&window, &ask);
+            // From beneath what it was given down.
+            let place = Rect {
+                top: support::extent(&window, &given).bottom,
+                ..stood
+            };
             become_now(&mut window, &[]);
             window.stand();
             window.rest();
             assert_eq!(support::extent(&window, &ask), stood, "{case}: its room");
+            // A tool hears it with the name of the call, before all that it was given.
+            let told = support::heard(&window, &ask).unwrap().description;
+            assert_eq!(told.as_deref(), Some(WORDS), "{case}");
             let words = support::painted(&window, WORDS);
             let words = words.unwrap_or_else(|| panic!("{case}: it says nothing"));
             assert!(place.cut(&words) == words, "{case}: {words:?} in {place:?}");
-            for id in [&choice, &SEND] {
+            for id in &own {
                 assert!(!is_there(&window, id), "{case}: {id:?} is left to press");
             }
             // Not by a press on itself, or by a key where the focus was left as it went.
@@ -280,6 +287,7 @@ fn no_press_on_a_call_that_is_gone_ever_approves_another() {
                 presses(&mut window, at, by, &calls[1..], 0.0);
                 let others = [32, 33].map(|it| chosen(&window, it));
                 assert_eq!(others, [None; 2], "{case}");
+                assert_eq!(posts(&window), [], "{case}");
             }
         }
     }
@@ -334,8 +342,8 @@ fn a_session_opens_at_the_top_of_a_very_long_call_from_the_first_frame_on() {
                         assert!(all.top - view.top < 60.0, "{case}: {all:?} in {view:?}");
                         shown += 1;
                     }
-                    Id::View(InView::Verdict(_)) => {
-                        assert!(support::is_away(&window, &id), "{case}: its choice shows");
+                    Id::View(InView::Approve(_) | InView::Deny(_)) => {
+                        assert!(support::is_away(&window, &id), "{case}: its buttons show");
                     }
                     _ => {}
                 }
@@ -475,9 +483,9 @@ fn the_press_that_leads_back_to_a_side_is_for_no_call_there() {
     let back = |size| {
         with_side(&call_of);
         let mut window = opened(size);
-        go_to_verdict(&mut window, 31);
+        go_to_approve(&mut window, 31);
         window.rest();
-        let at = approve(&window, 31);
+        let at = on_approve(&window, 31);
         window.app_mut().app.ask(Command::Open(at_side(true)));
         window.stand();
         support::go_to(&mut window, &link);
@@ -510,7 +518,7 @@ fn the_press_that_leads_back_to_a_side_is_for_no_call_there() {
                 }
             }
             window.frame();
-            let own = verdict(&window, 31);
+            let own = approve(&window, 31);
             assert!(is_there(&window, &own), "{case}: it is there at once");
             assert_eq!(chosen(&window, 31), None, "{case}: that press");
             if is_by_key {
@@ -530,7 +538,7 @@ fn the_press_that_leads_back_to_a_side_is_for_no_call_there() {
                         // In a low window its lines fill the view.
                         break;
                     }
-                    window.click(approve(&window, 31));
+                    window.click(on_approve(&window, 31));
                     window.frame();
                     assert_eq!(chosen(&window, 31), None, "{case}: it just came");
                     pass(&mut window, 0.08);
@@ -538,7 +546,7 @@ fn the_press_that_leads_back_to_a_side_is_for_no_call_there() {
             }
             window.stand();
             go_to(&mut window, &own);
-            window.click(approve(&window, 31));
+            window.click(on_approve(&window, 31));
             window.frame();
             assert_eq!(chosen(&window, 31), Some(true), "{case}: it stood");
         }
@@ -550,7 +558,7 @@ fn no_session_or(request: &Request, no_session: support::Answers) -> Option<Answ
 }
 
 /// A session that is refused or gone takes its calls along, chosen on or not: nothing of them shows, no press where they stood
-/// is for anything, and nothing goes, whether *Send* was pressed before that was read, is down as it comes, or is pressed after.
+/// is for anything, and nothing goes, whether *Approve* was pressed before that was read, is down as it comes, or is pressed after.
 #[test]
 fn no_call_can_be_decided_in_a_session_that_is_refused_or_gone() {
     let services: [support::Answers; 2] = [
@@ -562,22 +570,20 @@ fn no_call_can_be_decided_in_a_session_that_is_refused_or_gone() {
             for sends in 0..3 {
                 let case = format!("{size:?}, {sends}");
                 let (mut window, at) = aimed(size, &[lasting(31, "c1", 2)], 31);
-                choose(&mut window, 31, true);
-                window.stand();
-                go_to(&mut window, &SEND);
-                let send = support::shows(&window, &SEND).center();
                 let session = SESSION.parse().unwrap();
-                let decided = window.app().app.state().shown_chat().unwrap().decisions();
-                let decide = Command::Decide(session, decided.unwrap());
-                let ids = [verdict(&window, 31), SEND];
+                let state = window.app().app.state();
+                let own = state.shown_chat().unwrap().waits_with(ask(31)).unwrap();
+                let decide = state.decides(session, own, true).unwrap();
+                assert!(matches!(decide, Command::Decide(..)));
+                let ids = [approve(&window, 31), deny(&window, 31)];
                 let first = call(&window, 31);
 
                 window.app_mut().app.feed_mut().answer = service;
                 if sends == 0 {
-                    window.click(send);
+                    window.click(at);
                 } else {
                     if sends == 1 {
-                        window.button(send, false, true);
+                        window.button(at, false, true);
                     }
                     let feed = window.app_mut().app.feed_mut();
                     feed.state.run(Command::Reload).unwrap();
@@ -586,7 +592,7 @@ fn no_call_can_be_decided_in_a_session_that_is_refused_or_gone() {
                     window.frame();
                 }
                 if sends == 1 {
-                    window.button(send, false, false);
+                    window.button(at, false, false);
                 }
                 window.stand();
                 let state = window.app().app.state();
@@ -597,11 +603,9 @@ fn no_call_can_be_decided_in_a_session_that_is_refused_or_gone() {
                 for id in &ids {
                     assert!(!is_there(&window, id), "{case}: {id:?} is left to press");
                 }
-                for place in [send, at] {
-                    window.click(place);
-                    window.press(Key::Space, Modifiers::NONE);
-                    window.press(Key::Enter, Modifiers::NONE);
-                }
+                window.click(at);
+                window.press(Key::Space, Modifiers::NONE);
+                window.press(Key::Enter, Modifiers::NONE);
                 for id in &ids {
                     window.ask(Action::Click, node_id(id));
                 }
@@ -671,10 +675,11 @@ fn a_session_that_lets_a_person_in_again_shows_no_call_under_their_press() {
 fn a_call_stays_with_its_choice_while_its_session_can_t_be_read_for_now() {
     for size in sizes() {
         let case = format!("{size:?}");
-        let (mut window, _) = aimed(size, &[lasting(31, "c1", 2)], 31);
+        let calls = [lasting(31, "c1", 2), lasting(32, "c2", 2)];
+        let (mut window, _) = aimed(size, &calls, 31);
         choose(&mut window, 31, true);
         window.stand();
-        let ids = [verdict(&window, 31), SEND];
+        let ids = [approve(&window, 31), deny(&window, 31)];
         let ask = Id::Region(Region::Ask(call(&window, 31)));
         let stood = support::extent(&window, &ask);
 
@@ -700,8 +705,6 @@ fn a_call_that_the_person_decided_goes_as_the_service_has_it() {
     for size in sizes() {
         let (mut window, _) = aimed(size, &[lasting(31, "c1", 2)], 31);
         let first = call(&window, 31);
-        choose(&mut window, 31, true);
-        go_to(&mut window, &SEND);
         press(&mut window, Key::Enter);
         let (post, _) = posts(&window).remove(0);
         with(&[]);
@@ -713,24 +716,25 @@ fn a_call_that_the_person_decided_goes_as_the_service_has_it() {
     }
 }
 
-/// What allows a call for always grants the most, and comes to the page as the call is approved: it waits as that does. Once
+/// What allows a call for always grants the most, and comes to the page with the call: it waits as what decides that does. Once
 /// a person ticked it, they correct that at once.
 #[test]
 fn what_allows_always_takes_a_press_once_it_has_stood_there() {
     let size = (1280.0, 900.0, TextSize::Regular);
-    let (mut window, at) = aimed(size, &[lasting(31, "c1", 2)], 31);
-    window.click(at);
+    with(&[]);
+    let mut window = opened(size);
+    become_now(&mut window, &[lasting(31, "c1", 2)]);
     window.frame();
     let own = Id::View(InView::Always(call(&window, 31)));
-    let on = support::shows(&window, &own).center();
-    window.click(on);
+    assert!(!support::is_away(&window, &own));
+    window.click(support::shows(&window, &own).center());
     window.frame();
-    assert_eq!(all_chosen(&window, 31), (Some(true), false), "early");
+    assert_eq!(all_chosen(&window, 31), (None, false), "early");
     window.stand();
     for is_ticked in [true, false, true] {
         window.click(support::shows(&window, &own).center());
         window.frame();
-        assert_eq!(all_chosen(&window, 31), (Some(true), is_ticked));
+        assert_eq!(all_chosen(&window, 31), (None, is_ticked));
     }
 }
 
@@ -749,7 +753,7 @@ fn a_side_that_a_person_comes_back_to_by_a_press_moves_no_call_after_that() {
             let case = format!("{size:?}, {last}, {is_by_key}");
             with_side(&calls(32));
             let mut window = opened(size);
-            go_to_verdict(&mut window, 32);
+            go_to_approve(&mut window, 32);
             window.app_mut().app.ask(Command::Open(at_side(true)));
             window.stand();
             with_side(&calls(last));
@@ -826,35 +830,45 @@ fn a_press_on_a_call_that_just_moved_approves_nothing() {
             // Its lines break otherwise in a wider window, which moves what stands under them.
             window.resize((size.0 * 1.3, size.1));
             window.frame();
-            let new = approve(&window, 31);
+            let new = on_approve(&window, 31);
             assert!((new.y - old.y).abs() > 1.0, "{case}: it moved");
             window.click(if is_at_old { old } else { new });
             window.frame();
             assert_eq!(chosen(&window, 31), None, "{case}");
             window.stand();
-            window.click(approve(&window, 31));
+            window.click(on_approve(&window, 31));
             window.frame();
             assert_eq!(chosen(&window, 31), Some(true), "{case}: it stood");
         }
     }
 }
 
-/// Somebody else decides one of two calls while the person holds the button that sends both: only the other goes out, and the
-/// one that isn't among what was sent says that it is gone.
+/// Somebody else decides one of two calls while the person holds the button that sends both: that sends nothing, since it is no
+/// more what they pressed for. The one that is gone says so, and what is left goes by a press that says that it sends that alone.
 #[test]
 fn a_call_that_somebody_else_decides_as_the_person_s_choices_go_out_says_so() {
     for size in sizes() {
         let calls = [lasting(31, "c1", 1), lasting(32, "c2", 1)];
         let (mut window, _) = aimed(size, &calls, 31);
-        choose(&mut window, 31, true);
         choose(&mut window, 32, true);
-        go_to(&mut window, &SEND);
+        window.stand();
+        let sends = approve(&window, 31);
+        assert_eq!(label(&window, &sends), "Approve and send all");
         let (own, other) = (call(&window, 31), call(&window, 32));
-        let send = support::shows(&window, &SEND).center();
+        let send = on_approve(&window, 31);
         window.button(send, false, true);
         window.frame();
         become_now(&mut window, &calls[..1]);
         window.button(send, false, false);
+        window.frame();
+        assert_eq!(posts(&window), [], "{size:?}");
+        window.stand();
+        let says = |window: &Shown, it| {
+            is_there(window, &Id::Region(Region::AskedPart(it, AskedPart::Gone)))
+        };
+        assert!(says(&window, other), "{size:?}: somebody else's");
+        assert_eq!(label(&window, &sends), "Approve", "{size:?}");
+        window.click(on_approve(&window, 31));
         window.frame();
         let [(post, decided)] = &posts(&window)[..] else {
             panic!("{size:?}: it sends");
@@ -863,8 +877,6 @@ fn a_call_that_somebody_else_decides_as_the_person_s_choices_go_out_says_so() {
         let feed = window.app_mut().app.feed_mut();
         feed.state.hear(post, Heard::Started);
         pass(&mut window, 1.0);
-        let says = |it| is_there(&window, &Id::Region(Region::AskedPart(it, AskedPart::Gone)));
-        assert!(says(other), "{size:?}: somebody else's");
         assert!(!shows(&window, own), "{size:?}: the person's own");
     }
 }
@@ -888,14 +900,13 @@ fn a_press_right_after_next_call_is_for_nothing_on_the_call_it_leads_to() {
             let Some(Id::Region(Region::Ask(led))) = window.app().focus().cloned() else {
                 panic!("{case}: it leads to a call");
             };
-            let own = Id::View(InView::Verdict(led));
+            let own = Id::View(InView::Approve(led));
             pass(&mut window, waits);
             if support::is_away(&window, &own) {
                 continue;
             }
             seen += 1;
-            let shown = support::shows(&window, &own);
-            let at = Point::new(shown.left + 12.0, shown.center().y);
+            let at = support::shows(&window, &own).center();
             window.click(at);
             window.click(at);
             window.frame();
@@ -920,7 +931,7 @@ fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
             with(&[lasting(31, "c1", 60)]);
             let mut window = opened(size);
             window.stand();
-            let own = verdict(&window, 31);
+            let own = approve(&window, 31);
             assert!(support::is_away(&window, &own), "{case}: it is out of view");
             let inside = view(&window);
             // Where the bar is, whose thumb is at its top once all of it is scrolled back.
@@ -968,7 +979,7 @@ fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
             if way == "bar" {
                 window.button(on, false, false);
             }
-            window.click(approve(&window, 31));
+            window.click(on_approve(&window, 31));
             window.frame();
             assert_eq!(chosen(&window, 31), Some(true), "{case}");
         }
@@ -992,7 +1003,7 @@ fn a_press_right_after_a_key_that_brings_a_choice_back_is_for_nothing() {
                 let case = format!("{size:?}, {by:?}, {waits:?}");
                 let calls = [lasting(31, "c1", 2), lasting(32, "c2", 40)];
                 let (mut window, _) = aimed(size, &calls, 31);
-                let own = verdict(&window, 31);
+                let own = approve(&window, 31);
                 if let Some(waits) = waits {
                     let mut steps = 0;
                     while !support::is_away(&window, &own) {
@@ -1012,7 +1023,7 @@ fn a_press_right_after_a_key_that_brings_a_choice_back_is_for_nothing() {
                         window.frame();
                     }
                 }
-                let at = approve(&window, 31);
+                let at = on_approve(&window, 31);
                 match by {
                     By::Finger => {
                         window.finger(at, true);
@@ -1070,7 +1081,7 @@ fn what_leads_to_the_next_call_leads_to_its_top() {
                 // The next key goes on from there.
                 window.tab(false);
                 window.frame();
-                let own = verdict(&window, number);
+                let own = Id::View(InView::Always(call(&window, number)));
                 assert_eq!(window.app().focus(), Some(&own), "{case}");
             }
         }
@@ -1080,12 +1091,12 @@ fn what_leads_to_the_next_call_leads_to_its_top() {
 #[test]
 fn a_call_stays_where_it_is_as_the_one_over_it_is_decided_elsewhere() {
     for size in sizes() {
-        for by in ALL {
-            let case = format!("{size:?}, {by:?}");
+        for (by, wait) in ALL.into_iter().flat_map(|by| [(by, 0.3), (by, 1.0)]) {
+            let case = format!("{size:?}, {by:?}, {wait}");
             let own = lasting(32, "c2", 2);
             let (mut window, at) = aimed(size, &[lasting(31, "c1", 1), own.clone()], 32);
             // Of a small window the first has gone from view already, and else it is wheeled there.
-            let first = verdict(&window, 31);
+            let first = approve(&window, 31);
             if !support::is_away(&window, &first) {
                 let down = support::extent(&window, &Id::Region(Region::Ask(call(&window, 31))));
                 let view = view(&window);
@@ -1096,13 +1107,16 @@ fn a_call_stays_where_it_is_as_the_one_over_it_is_decided_elsewhere() {
                 window.frame();
                 window.rest();
             }
-            let at = Point::new(at.x, approve(&window, 32).y);
+            let at = Point::new(at.x, on_approve(&window, 32).y);
             window.point(at);
             window.stand();
             let stood = of_call(&window, 32);
-            presses(&mut window, at, by, &[own], 0.3);
+            presses(&mut window, at, by, &[own], wait);
             same(&of_call(&window, 32), &stood, &format!("{case}: it moved"));
-            assert_eq!(chosen(&window, 32), Some(true), "{case}");
+            // It was one of two, and sends now: nobody pressed for that before they could see it.
+            let is_seen = wait > STOOD && by != By::Held;
+            assert_eq!(chosen(&window, 32), is_seen.then_some(true), "{case}");
+            assert_eq!(posts(&window).len(), usize::from(is_seen), "{case}");
         }
     }
 }
@@ -1181,7 +1195,7 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
     for large in [TextSize::Regular, TextSize::Largest] {
         with(&[long.clone(), lasting(32, "c2", 2)]);
         let mut window = opened((390.0, 844.0, large));
-        go_to_verdict(&mut window, 31);
+        go_to_approve(&mut window, 31);
         window.rest();
         window.wheel(native_surface::Wheel {
             points: 200.0,
@@ -1222,10 +1236,8 @@ fn what_leads_to_the_next_call_moves_nothing_as_it_comes_and_goes() {
         let is_there = |window: &Shown| window.app().page().find(&next).is_some();
         assert!(!is_there(&window), "{size:?}");
         let all = |window: &Shown| -> Vec<(Id, Rect)> {
-            // What sends them stands beneath the last of the calls.
-            let own = |id: &Id| [&next, &SEND].contains(&id);
             let all = places(window).into_iter();
-            all.filter(|(id, _)| !own(id) && !support::is_away(window, id))
+            all.filter(|(id, _)| *id != next && !support::is_away(window, id))
                 .collect()
         };
         let before = all(&window);
@@ -1286,7 +1298,7 @@ enum Step {
     /// Another by its name takes its place.
     Swaps(usize),
     Passes(f64),
-    /// The pointer goes to an option of a call that shows, or of what sends.
+    /// The pointer goes to a button or the box of a call that shows, near its left or its right.
     Aims(usize, usize),
     Presses(By),
     Tabs,
@@ -1331,7 +1343,7 @@ impl Watch {
         let is_it = |id: &Id| {
             matches!(
                 id,
-                Id::View(InView::Verdict(_) | InView::Always(_) | InView::Decide)
+                Id::View(InView::Approve(_) | InView::Deny(_) | InView::Always(_))
             )
         };
         let mut drawn: Vec<(Id, Rect)> = places(window);
@@ -1420,7 +1432,7 @@ impl Watch {
 /// No choice of a call stands where another call's did before, unless the person moved it there.
 fn no_other_took_a_place(before: &[Stood], now: &[(Id, Rect)]) {
     let call = |id: &Id| match id {
-        Id::View(InView::Verdict(call)) => Some(*call),
+        Id::View(InView::Approve(call) | InView::Deny(call)) => Some(*call),
         _ => None,
     };
     for (id, place) in now.iter().filter(|it| call(&it.0).is_some()) {
@@ -1446,7 +1458,7 @@ fn the_first_stays(before: &[Stood], now: &[(Id, Rect)]) {
 }
 
 fn is_verdict(id: &Id) -> bool {
-    matches!(id, Id::View(InView::Verdict(_)))
+    matches!(id, Id::View(InView::Approve(_) | InView::Deny(_)))
 }
 
 /// Whose side the walk's sub-agent is.
@@ -1489,6 +1501,9 @@ struct Count {
     chose: usize,
     /// How often one was for nothing, since the choice hadn't stood there.
     for_nothing: usize,
+    /// How often one sent them all, and how often that was more than one.
+    sent: usize,
+    sent_more: usize,
     /// How often the notices lay over what leads to the next call.
     covered: usize,
     /// How often the drawer of contexts did, or a dialog.
@@ -1793,6 +1808,39 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                         (By::Key(key), Some(id)) => does(id, key) && support::is_away(&window, id),
                         _ => false,
                     };
+                    // What each button says that it sends, as the person sees it.
+                    let said: Vec<_> = calls
+                        .iter()
+                        .filter(|it| is_known(&window, it.0))
+                        .flat_map(|it| [(it.0, true), (it.0, false)])
+                        .filter_map(|(number, approves)| {
+                            let id = match approves {
+                                true => approve(&window, number),
+                                false => deny(&window, number),
+                            };
+                            let name = window.app().page().find(&id)?.name.to_string();
+                            let state = window.app().app.state();
+                            let chat = state.shown_chat()?;
+                            let own = chat.waits_with(ask(number))?;
+                            match state.decides(chat.id(), own, approves).ok()? {
+                                Command::Decide(.., all) => {
+                                    let is_said = match all.len() {
+                                        1 => !name.contains(' '),
+                                        _ => name.ends_with("and send all"),
+                                    };
+                                    assert!(is_said, "{name} sends {all:?}: {}", case());
+                                    Some((id, all))
+                                }
+                                _ => {
+                                    assert!(name.ends_with("this one"), "{name}: {}", case());
+                                    None
+                                }
+                            }
+                        })
+                        .collect();
+                    // Room for the reason comes by the person's own press, and pushes the buttons down.
+                    let opens = matches!(focus, Some(Id::View(InView::AddNote(_))))
+                        && matches!(by, By::Key(_));
                     let is_region = matches!(focus, Some(Id::Region(_)));
                     let scrolls = by == By::Key(Key::Space) && is_region;
                     match by {
@@ -1802,7 +1850,7 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     }
                     // Space scrolls the region that has the focus. And the first key that does something to a control that is
                     // scrolled away brings that back. A key that does nothing there, as Enter on a choice, brings nothing.
-                    watch.frame(&mut window, scrolls || brings_back);
+                    watch.frame(&mut window, scrolls || brings_back || opens);
                     if brings_back {
                         // Or the frame would be excused for nothing.
                         let is_out = |id: &Id| {
@@ -1817,18 +1865,32 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                         By::Finger => window.finger(at, false),
                         _ => window.button(at, false, false),
                     }
-                    watch.frame(&mut window, false);
-                    let listens = window.app().app.state().listens();
-                    if listens
-                        .iter()
-                        .any(|it| matches!(it.source, Source::Decisions(..)))
-                    {
-                        assert!(is_down(&SEND) && seen(&SEND), "sent unseen: {}", case());
-                        return;
-                    }
+                    watch.frame(&mut window, opens);
                     if window.app().app.state().shown_chat().is_none() {
                         // A key led elsewhere.
                         return;
+                    }
+                    // Nothing goes without a press that said it would send all of this.
+                    if let Some((post, sent)) = posts(&window).pop() {
+                        let pressed = said.iter().find(|it| is_down(&it.0) && it.1 == sent);
+                        let Some((id, _)) = pressed else {
+                            panic!("sent {sent:?} where these say so: {said:?}: {}", case());
+                        };
+                        assert!(seen(id), "sent unseen: {}", case());
+                        count.sent += 1;
+                        count.sent_more += usize::from(sent.len() > 1);
+                        // The service has them, and goes on.
+                        calls.clear();
+                        with_side(&[]);
+                        let state = &mut window.app_mut().app.feed_mut().state;
+                        for heard in [Heard::Started, Heard::Update(Update::Ended(Ending::Done))] {
+                            state.hear(&post, heard);
+                        }
+                        watch = Watch::default();
+                        for _ in 0..3 {
+                            watch.frame(&mut window, true);
+                        }
+                        break;
                     }
                     let now_at = window.app().app.state().location();
                     if sides.last() != Some(&now_at) {
@@ -1843,7 +1905,8 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                         if now != was {
                             let id = match now.0 == was.0 {
                                 true => Id::View(InView::Always(call(&window, number))),
-                                false => verdict(&window, number),
+                                false if now.0 == Some(false) => deny(&window, number),
+                                false => approve(&window, number),
                             };
                             assert!(
                                 is_down(&id),
@@ -1893,8 +1956,14 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
         );
         count.chose += own.chose;
         count.for_nothing += own.for_nothing;
+        count.sent += own.sent;
+        count.sent_more += own.sent_more;
     }
-    assert!(count.chose > 5 && count.for_nothing > 5, "{count:?}");
+    let sent = count.sent > 5 && count.sent_more > 1;
+    assert!(
+        sent && count.chose > 5 && count.for_nothing > 5,
+        "{count:?}"
+    );
 }
 
 mod stress {
@@ -1945,7 +2014,7 @@ fn scrolled(
         rest(&mut window);
     }
     window.stand();
-    let choices = numbers.map(|it| (it, verdict(&window, it))).collect();
+    let choices = numbers.map(|it| (it, approve(&window, it))).collect();
     (window, choices, calls)
 }
 
@@ -1977,7 +2046,7 @@ fn nothing_pressed_once_a_call_has_gone_brings_another_s_choice_there() {
                 let (mut window, choices, mut calls) = scrolled((&turns, lines), size, up);
                 let own = choices[gone].clone();
                 let is_own = tops(&window, &choices).iter().any(|it| it.0 == own.0);
-                let at = is_own.then(|| approve(&window, own.0));
+                let at = is_own.then(|| on_approve(&window, own.0));
                 calls.remove(gone);
                 has(&turns, &calls);
                 let feed = window.app_mut().app.feed_mut();
@@ -2099,5 +2168,33 @@ fn a_call_that_is_gone_stays_while_a_line_of_it_shows() {
         window.stand();
         assert!(shows(&window, own), "{size:?}: it went");
         assert_eq!(high(&window), showed, "{size:?}");
+    }
+}
+
+#[test]
+fn zz_346() {
+    let short = vec![fixture::turn(1, &[asked("And?"), answered("So.")])];
+    for size in [sizes()[1], sizes()[2]] {
+        let (mut window, choices, mut calls) = scrolled((&short, &[2, 2, 2]), size, 9000.0);
+        let all = |window: &Shown| {
+            let page = window.app().page();
+            let ids: Vec<Id> = page.ids().into_iter().map(|it| it.1).collect();
+            drop(page);
+            let mut seen = std::collections::HashSet::new();
+            for id in ids {
+                if seen.insert(format!("{id:?}")) && !support::is_gone(window, &id) {
+                    println!("  {id:?} {:?}", support::extent(window, &id));
+                }
+            }
+        };
+        println!("before");
+        all(&window);
+        calls.remove(1);
+        has(&short, &calls);
+        let feed = window.app_mut().app.feed_mut();
+        feed.state.run(Command::Reload).unwrap();
+        window.stand();
+        println!("after {:?}", choices.len());
+        all(&window);
     }
 }

@@ -35,6 +35,16 @@ pub enum Again {
     AlwaysOther,
 }
 
+impl Again {
+    /// All of them, for the room that what is said of it takes.
+    pub const ALL: [Self; 4] = [
+        Self::OtherWent,
+        Self::NotSent,
+        Self::Changed,
+        Self::AlwaysOther,
+    ];
+}
+
 impl fmt::Display for Again {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

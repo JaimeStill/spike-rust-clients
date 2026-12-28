@@ -24,13 +24,19 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::Pane(_) => vec![Id::Header(InHeader::Contexts)],
         Id::Dialog(InDialog::Row(_)) => vec![Id::Region(Region::Targets)],
         Id::View(InView::Send | InView::Stop) => vec![Id::View(InView::Message)],
+        // The room for the reason stands where the button was that makes it.
+        Id::View(InView::AddNote(call)) => vec![
+            Id::View(InView::Note(*call)),
+            Id::Region(Region::Decisions),
+            Id::Region(Region::Conversation),
+        ],
         // A second Enter is to do nothing: not to choose on another call, nor to send what is written in the message.
         Id::View(
-            InView::Verdict(_)
-            | InView::Always(_)
+            InView::Always(_)
             | InView::Note(_)
-            | InView::Undecided
-            | InView::Decide,
+            | InView::Approve(_)
+            | InView::Deny(_)
+            | InView::Undecided,
         )
         | Id::Region(Region::Decisions | Region::Ask(_) | Region::NextCall) => vec![
             Id::Region(Region::Decisions),

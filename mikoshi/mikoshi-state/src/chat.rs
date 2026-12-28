@@ -303,6 +303,11 @@ impl Chat {
         self.thread.shown().map_or(0, |it| it.asks().count())
     }
 
+    /// Whether decisions wait to go until the calls were read once more.
+    pub fn is_checking(&self) -> bool {
+        self.to_send.is_some()
+    }
+
     /// Drops decisions that wait to go, as the person changes one of them: the one whose press sent them is asked again.
     pub(crate) fn take_back(&mut self) {
         if self.to_send.take().is_some() {

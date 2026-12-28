@@ -395,6 +395,8 @@ pub enum AskedPart {
     Later,
     /// Why it can't be decided at all.
     Twice,
+    /// What the buttons that decide it do, or what was chosen by them.
+    Line,
     /// That it no longer waits.
     Gone,
 }

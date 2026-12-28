@@ -26,10 +26,9 @@ fn hears(window: &mut Shown, post: &Listen, heard: impl IntoIterator<Item = Hear
     }
 }
 
-/// The choice on a call, on its first option.
-fn approve(window: &Shown, number: u32) -> Point {
-    let choice = support::shows(window, &verdict(window, number));
-    Point::new(choice.left + 12.0, choice.center().y)
+/// Where the button is that approves a call.
+fn on_approve(window: &Shown, number: u32) -> Point {
+    support::shows(window, &approve(window, number)).center()
 }
 
 /// Short ones, so that all of them can show at once.
@@ -46,14 +45,13 @@ fn shown(window: &Shown) -> usize {
 }
 
 #[test]
-fn a_double_click_on_send_is_for_nothing_else_where_its_answer_comes_within_it() {
+fn a_double_click_on_what_sends_is_for_nothing_else_where_its_answer_comes_within_it() {
     for size in sizes() {
         with(&[short(31, "c1")]);
         let mut window = opened(size);
-        choose(&mut window, 31, true);
-        go_to(&mut window, &SEND);
+        go_to_approve(&mut window, 31);
         window.rest();
-        let at = support::shows(&window, &SEND).center();
+        let at = on_approve(&window, 31);
         window.click(at);
         let [(post, _)] = &posts(&window)[..] else {
             panic!("{size:?}: the first sends");
@@ -84,14 +82,13 @@ fn a_double_click_on_send_is_for_nothing_else_where_its_answer_comes_within_it()
 }
 
 #[test]
-fn a_call_that_comes_under_a_held_send_shows_once_that_is_over() {
+fn a_call_that_comes_under_a_held_approve_shows_once_that_is_over() {
     for size in sizes() {
         with(&[short(31, "c1")]);
         let mut window = opened(size);
-        choose(&mut window, 31, true);
-        go_to(&mut window, &SEND);
+        go_to_approve(&mut window, 31);
         window.rest();
-        let at = support::shows(&window, &SEND).center();
+        let at = on_approve(&window, 31);
         window.point(at);
         window.button(at, false, true);
         window.frame();
@@ -104,6 +101,11 @@ fn a_call_that_comes_under_a_held_send_shows_once_that_is_over() {
         assert_eq!(places(&window), shows, "{size:?}: and moves nothing");
         window.button(at, false, false);
         window.frame();
+        assert_eq!(
+            chosen(&window, 31),
+            None,
+            "{size:?}: nor is it for the first"
+        );
         window.click(at);
         assert_eq!(
             posts(&window),
@@ -113,22 +115,24 @@ fn a_call_that_comes_under_a_held_send_shows_once_that_is_over() {
         assert_eq!((shown(&window), places(&window)), (1, shows), "{size:?}");
         window.rest();
         assert_eq!(shown(&window), 2, "{size:?}: then it shows");
-        assert_eq!([31, 32].map(|it| chosen(&window, it)), [Some(true), None]);
+        assert_eq!(posts(&window), [], "{size:?}");
+        assert_eq!(chosen(&window, 32), None, "{size:?}");
     }
 }
 
 #[test]
 fn a_double_click_on_approve_chooses_on_no_call_that_took_the_place_of_the_first() {
     for size in sizes() {
-        with(&[short(31, "c1")]);
+        let other = short(34, "c4");
+        with(&[short(31, "c1"), other.clone()]);
         let mut window = opened(size);
-        go_to_verdict(&mut window, 31);
+        go_to_approve(&mut window, 31);
         window.rest();
-        let at = approve(&window, 31);
+        let at = on_approve(&window, 31);
         window.click(at);
         assert_eq!(chosen(&window, 31), Some(true));
         let shows = places(&window);
-        becomes_under(&mut window, &[short(33, "c1")]);
+        becomes_under(&mut window, &[short(33, "c1"), other]);
         assert_eq!(places(&window), shows, "{size:?}: the first still stands");
         window.click(at);
         assert_eq!(chosen(&window, 33), None, "{size:?}");
@@ -136,9 +140,9 @@ fn a_double_click_on_approve_chooses_on_no_call_that_took_the_place_of_the_first
         window.rest();
         assert_eq!(chosen(&window, 33), None, "{size:?}");
         // Who has seen it chooses on it.
-        go_to_verdict(&mut window, 33);
+        go_to_approve(&mut window, 33);
         window.rest();
-        window.click(approve(&window, 33));
+        window.click(on_approve(&window, 33));
         assert_eq!(chosen(&window, 33), Some(true), "{size:?}");
     }
 }

@@ -9,12 +9,12 @@
 use super::body::Which;
 use super::card::Sign;
 use super::controls::count;
-use super::decisions::{SEEN, is_decision, waiting};
+use super::decisions::{SEEN, decides, is_decision, waiting};
 use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
 use super::view::{Banner, each_banner, focused_banner};
-use super::{Command, Id, Region, Screen, unsent};
+use super::{AskedPart, Command, Id, Region, Screen, unsent};
 use crate::Feed;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::focus::{Focus, InView};
@@ -278,13 +278,21 @@ impl Placed {
             .map(|(_, place)| *place)
     }
 
-    /// The same with what is to be read before it, in a view this high. What an approval for always adds is said between the
-    /// choice and its box, and is read before that is pressed: the box itself comes first, and of those words as much as there
-    /// is room for over it.
+    /// The same with what is to be read before it, in a view this high: what an approval for always adds stands over its box, and
+    /// what a decision does over its buttons. The control itself comes first, and of those words as much as there is room for
+    /// over it.
     fn place_to_read(&self, id: &Id, reach: f32, high: f32) -> Option<Rect> {
         let mut place = self.place(id)?;
-        if let Id::View(InView::Always(ask)) = id {
-            let words = self.place(&Id::View(InView::Verdict(*ask)))?.bottom;
+        let words = match id {
+            Id::View(InView::Always(call)) => self
+                .place(&Id::Region(Region::Asked(*call)))
+                .map(|it| it.bottom),
+            _ => decides(id).and_then(|call| {
+                let line = Region::AskedPart(call, AskedPart::Line);
+                self.place(&Id::Region(line)).map(|it| it.top)
+            }),
+        };
+        if let Some(words) = words {
             let highest = place.bottom + 2.0 * reach - high;
             place.top = words.max(highest).min(place.top);
         }
