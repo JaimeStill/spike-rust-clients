@@ -48,6 +48,8 @@ pub struct Bridge {
     /// Whether Meta was held after each change of the modifiers that the window told of since the last frame. egui tells
     /// of the same changes, in order, and not of Meta.
     metas: Vec<bool>,
+    /// Whether an input method composes in a field. It isn't always told that it's over: a field that goes, and a window that
+    /// loses the keyboard, end it too.
     is_composing: bool,
     is_touched: bool,
     /// The fields of the last frame: each one's node, id, and what is told of it.
@@ -466,6 +468,8 @@ impl Plugin for Bridge {
         let mut events = events.into_iter();
         let is_mac = ctx.os().is_mac();
         let mut is_typed = false;
+        // Only a field composes. winit says that the input method was turned off, and egui doesn't hand that on.
+        self.is_composing &= self.is_typing;
         let mut is_composed = self.is_composing;
         let mut at = ctx.input(|input| input.pointer.latest_pos());
         while let Some((mut event, has_meta)) = events.next() {
@@ -479,11 +483,14 @@ impl Plugin for Bridge {
                 egui::Event::PointerMoved(to) => at = Some(*to),
                 egui::Event::Text(_) | egui::Event::Paste(_) => is_typed = self.is_typing,
                 egui::Event::Ime(ImeEvent::Preedit { text, .. }) => {
-                    self.is_composing = !text.is_empty();
+                    self.is_composing = self.is_typing && !text.is_empty();
                     is_composed |= self.is_composing;
                 }
                 egui::Event::Ime(ImeEvent::Commit(_)) => {
                     (self.is_composing, is_composed) = (false, true);
+                }
+                egui::Event::WindowFocused(false) => {
+                    (self.is_composing, is_composed) = (false, false);
                 }
                 _ => {}
             }

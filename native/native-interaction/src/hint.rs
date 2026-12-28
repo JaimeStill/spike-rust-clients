@@ -5,9 +5,10 @@
 //! [decided](Hints::due) once all are there, so that none is forgotten, shows beneath something, or outlives its control.
 //!
 //! Escape hides it, as a browser's does, and does what it does with no hint there, such as closing a dialog. Pressing the
-//! control hides it too, since whoever presses it knows what it is. Either way it stays hidden until both the pointer and
-//! the focus have left the control, wherever the press led meanwhile, and one of them has come back. The focus counts where
-//! it is marked, as it does for showing a hint: a page opens with it on its first control, where nobody sees it.
+//! control hides it too, since whoever presses it knows what it is. Either way it stays hidden until the person asks again.
+//! The pointer that has left the control and comes back asks, though the focus is there still. The focus asks by coming back
+//! once both have left, wherever the press led meanwhile: a dialog that closes gives it back to the control by itself. It
+//! counts where it is marked, as it does for showing a hint: a page opens with it on its first control, where nobody sees it.
 
 use super::focus::Focus;
 use super::pointer::Pointer;
@@ -25,7 +26,7 @@ const DELAY: f64 = 0.5;
 /// the pointer and the focus, as each frame ends, and from the hints that the frame's components gave.
 pub struct Hints<I> {
     rested: Option<Rested<I>>,
-    /// The controls whose hints Escape or a press has hidden, until the person leaves them.
+    /// The controls whose hints Escape or a press has hidden, until the person asks for them again.
     hushed: Vec<Hushed<I>>,
 }
 
@@ -48,6 +49,8 @@ struct Hushed<I> {
     /// Where it stood then, which the pointer has to leave: a dialog that opens over the control takes the pointer from it,
     /// and it hasn't gone anywhere.
     place: Rect,
+    /// Whether the pointer has left it since, so that it asks for the hint as it comes back. The focus is there still.
+    has_left: bool,
 }
 
 impl<I> Default for Hints<I> {
@@ -78,17 +81,24 @@ impl<I: PartialEq> Hints<I> {
     /// Hides the hint of a control that stands here, whether it shows yet or not, until the person has left that.
     pub fn hush(&mut self, id: I, place: Rect) {
         self.hushed.retain(|it| it.id != id);
-        self.hushed.push(Hushed { id, place });
+        let has_left = false;
+        self.hushed.push(Hushed {
+            id,
+            place,
+            has_left,
+        });
     }
 }
 
 impl<I: Clone + PartialEq + Hash> Hints<I> {
     /// Takes in where the person is as a frame is about to be shown with no list open: a control that they have left has
-    /// its hint again.
+    /// its hint again, and one that the pointer alone has left has it for the pointer.
     pub fn follow(&mut self, pointer: &Pointer<I>, focus: &Focus<I>) {
-        self.hushed.retain(|it| {
-            let is_there = pointer.at().is_some_and(|at| it.place.contains(at));
-            is_there || pointer.on(&it.id).is_some() || focus.marks(&it.id)
+        self.hushed.retain_mut(|it| {
+            let is_in = pointer.at().is_some_and(|at| it.place.contains(at));
+            let is_there = is_in || pointer.on(&it.id).is_some();
+            it.has_left |= !is_there;
+            is_there || focus.marks(&it.id)
         });
     }
 
@@ -107,7 +117,8 @@ impl<I: Clone + PartialEq + Hash> Hints<I> {
         let pointed = all.clone().find(|(_, (id, _))| pointer.on(id).is_some());
         let found = pointed.or_else(|| all.find(|(_, (id, _))| focus.marks(id)));
         let (place, (id, waits)) = found?;
-        if self.hushed.iter().any(|it| it.id == *id) {
+        let is_asked = |it: &Hushed<I>| it.has_left && pointer.on(id).is_some();
+        if self.hushed.iter().any(|it| it.id == *id && !is_asked(it)) {
             return None;
         }
         let rested = self.rested.as_ref();

@@ -258,11 +258,48 @@ fn each_system_s_own_keys_go_back_and_forward() {
     }
 }
 
-/// A key that is pressed while an input method composes is the input method's.
+/// The same with a field that has the focus, or without one.
+struct Written {
+    ways: Vec<bool>,
+    has_field: bool,
+}
+
+impl App for Written {
+    type Id = u8;
+    type Command = bool;
+
+    fn page(&self) -> Page<'_, u8, bool> {
+        let mut page = Page::default();
+        if self.has_field {
+            page.add(0, Control::new("Search", Kind::Field { submit: true }));
+        }
+        (page.back, page.forward) = (Some(true), Some(false));
+        page
+    }
+
+    fn run(&mut self, back: bool, _backend: &mut dyn Backend) {
+        self.ways.push(back);
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        if self.has_field {
+            let field = Field {
+                text: &mut String::new(),
+                rect: ui.window(),
+                style: WORDS,
+                marks: (WORDS.color, WORDS.color),
+                lines: false,
+                is_short: false,
+            };
+            ui.edit(&0, field);
+        }
+    }
+}
+
+/// A key that is pressed while an input method composes is the input method's. What was composed can end with nothing said of
+/// it: its field goes, or the window loses the keyboard, and the keys are the page's again.
 #[test]
-fn a_key_of_an_input_method_goes_nowhere() {
-    let mut window = open((200.0, 100.0), Ways::default());
-    window.ctx.set_os(egui::os::OperatingSystem::Nix);
+fn a_key_of_an_input_method_goes_nowhere_until_that_is_over() {
     let left = |pressed| egui::Event::Key {
         key: egui::Key::ArrowLeft,
         physical_key: None,
@@ -276,14 +313,117 @@ fn a_key_of_an_input_method_goes_nowhere() {
             active_range_chars: None,
         })
     };
-    for (events, went) in [
-        (vec![composed("a"), left(true), left(false)], 0),
-        (vec![composed("")], 0),
-        (vec![left(true), left(false)], 1),
+    let lost = [false, true].map(egui::Event::WindowFocused);
+    for (ends, has_field, went) in [
+        (vec![], true, 0),
+        (vec![composed("")], true, 1),
+        (vec![], false, 1),
+        (lost.to_vec(), true, 1),
     ] {
-        window.input_mut().events.extend(events);
+        let page = Written {
+            ways: Vec::new(),
+            has_field: true,
+        };
+        let mut window = open((200.0, 100.0), page);
+        window.ctx.set_os(egui::os::OperatingSystem::Nix);
+        window.run_steps(3);
+        assert_eq!(window.program().focus(), Some(&0));
+        let mut step = |events: Vec<egui::Event>, has_field| {
+            window.app().has_field = has_field;
+            window.input_mut().events.extend(events);
+            window.step();
+            window.app().ways.len()
+        };
+        let press = || vec![left(true), left(false)];
+        assert_eq!(step([vec![composed("a")], press()].concat(), true), 0);
+        let case = format!("{ends:?}, with a field: {has_field}");
+        assert_eq!(step(ends, has_field), 0, "{case}");
+        assert_eq!(step(press(), has_field), went, "{case}");
+    }
+}
+
+/// What a window hears of the keyboard besides the key itself: whatever came before, in whatever order a desktop sends it, an
+/// arrow that is pressed with Alt alone goes back.
+#[test]
+fn nothing_that_came_before_keeps_alt_and_an_arrow_from_going_back() {
+    use winit::event::WindowEvent;
+    use winit::keyboard::ModifiersState;
+    // Each as egui-winit hands it on.
+    type Heard = fn(&egui::Context, &mut Vec<egui::Event>);
+    fn held(ctx: &egui::Context, events: &mut Vec<egui::Event>, state: ModifiersState) {
+        native_egui::note_meta(ctx, &WindowEvent::ModifiersChanged(state.into()));
+        let ctrl = state.control_key();
+        events.push(egui::Event::ModifiersChanged(Held {
+            alt: state.alt_key(),
+            ctrl,
+            shift: state.shift_key(),
+            mac_cmd: false,
+            command: ctrl,
+        }));
+    }
+    fn arrow(events: &mut Vec<egui::Event>, pressed: bool, modifiers: Held) {
+        events.push(egui::Event::Key {
+            key: egui::Key::ArrowLeft,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        });
+    }
+    fn composes(events: &mut Vec<egui::Event>, text: &str) {
+        events.push(egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: text.to_owned(),
+            active_range_chars: None,
+        }));
+    }
+    let heard: [(&str, Heard); 9] = [
+        ("gains", |_, to| to.push(egui::Event::WindowFocused(true))),
+        ("loses", |ctx, to| {
+            // As winit has it on Wayland.
+            held(ctx, to, ModifiersState::empty());
+            to.push(egui::Event::WindowFocused(false));
+        }),
+        ("loses alone", |_, to| {
+            to.push(egui::Event::WindowFocused(false));
+        }),
+        ("Super", |ctx, to| held(ctx, to, ModifiersState::SUPER)),
+        ("Super and Alt", |ctx, to| {
+            held(ctx, to, ModifiersState::SUPER | ModifiersState::ALT);
+        }),
+        ("Super and an arrow", |ctx, to| {
+            held(ctx, to, ModifiersState::SUPER);
+            arrow(to, true, Held::NONE);
+            arrow(to, false, Held::NONE);
+        }),
+        ("an arrow let go of", |_, to| arrow(to, false, Held::NONE)),
+        ("composes", |_, to| composes(to, "a")),
+        ("nothing", |_, _| ()),
+    ];
+    let mut histories: Vec<Vec<usize>> = vec![vec![]];
+    for length in 0..3 {
+        let longer = histories.iter().filter(|it| it.len() == length);
+        let longer = longer.flat_map(|it| (0..heard.len()).map(|next| [&it[..], &[next]].concat()));
+        histories.extend(longer.collect::<Vec<_>>());
+    }
+    for (history, is_one_frame) in histories.iter().flat_map(|it| [(it, true), (it, false)]) {
+        let mut window = open((200.0, 100.0), Ways::default());
+        window.ctx.set_os(egui::os::OperatingSystem::Nix);
         window.step();
-        assert_eq!(window.app().0.len(), went);
+        let mut events = Vec::new();
+        for next in history {
+            heard[*next].1(&window.ctx, &mut events);
+            if !is_one_frame {
+                window.input_mut().events.append(&mut events);
+                window.step();
+            }
+        }
+        held(&window.ctx, &mut events, ModifiersState::ALT);
+        arrow(&mut events, true, Held::ALT);
+        window.input_mut().events.append(&mut events);
+        window.step();
+        let names: Vec<_> = history.iter().map(|it| heard[*it].0).collect();
+        let went = &window.app().0;
+        assert_eq!(*went, [true], "after {names:?}, in one frame: {is_one_frame}");
     }
 }
 
