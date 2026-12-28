@@ -1,5 +1,6 @@
 //! A list read a page at a time that grows as a person asks for more.
 
+use std::collections::BTreeSet;
 use std::num::NonZeroU16;
 
 use native_core::error::Error as ServiceError;
@@ -103,6 +104,14 @@ impl<T, E: From<ServiceError>> Growing<T, E> {
     pub fn restart(&mut self, page: PageRequest) {
         self.anew = Some(Vec::new());
         self.rest = Rest::Reading(page);
+    }
+
+    /// Leaves out each entry whose `key` one before it has. Nothing of it can be told apart from that one, by which a person
+    /// chooses it or a control is named. One without a key stays.
+    pub fn keep_first<K: Ord>(&mut self, key: impl Fn(&T) -> Option<K>) {
+        let mut seen = BTreeSet::new();
+        self.entries
+            .retain(|entry| key(entry).is_none_or(|key| seen.insert(key)));
     }
 
     /// Takes `page`, when it is the one being read.

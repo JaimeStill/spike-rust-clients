@@ -118,6 +118,9 @@ impl State {
             thread.set_saved(is_saved);
         }
         self.view.read_again();
+        // No event tells of it.
+        let all = self.topic_of_conversations();
+        self.touch(all.as_slice());
     }
 
     /// Takes a session as it is, for a change in doubt that was to save or unsave it.

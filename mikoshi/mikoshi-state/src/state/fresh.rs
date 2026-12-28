@@ -35,6 +35,8 @@ pub(super) enum Topic {
     View,
     /// A session.
     Chat(SessionId),
+    /// The list of every context's chats.
+    Conversations,
     /// The rules of a context: the open dialog's, or those a change in doubt is of.
     Rules(ContextId),
     /// What became of something that was to be kept of a chat.
@@ -154,6 +156,7 @@ impl State {
             }
             Topic::View => self.view.read_again(),
             Topic::Chat(session) => self.read_chat_again(session),
+            Topic::Conversations => self.conversations.read_again(),
             Topic::Rules(context) => {
                 self.read_rules_of(context);
                 self.doubts.look_at_rules(context);
@@ -212,6 +215,7 @@ impl State {
                     || topic == Topic::Kept(Keep::Session(*context, *session))
             }
             Request::Subagent(_, session, _) => topic == Topic::Chat(*session),
+            Request::Conversations(_) => topic == Topic::Conversations,
             Request::SavedAs(context, session, seq) => {
                 topic == Topic::Kept(Keep::Answer(*context, *session, *seq))
             }
@@ -317,6 +321,8 @@ impl State {
         }
         let chats = self.chats.iter().filter(|chat| self.concerns_anyone(chat));
         topics.extend(chats.map(|chat| Topic::Chat(chat.id)));
+        let shows_all = self.conversations.is_shown();
+        topics.extend(shows_all.then_some(Topic::Conversations));
         topics
     }
 
@@ -386,6 +392,8 @@ impl State {
                     .chain(self.always.mentioning(*context))
                     .collect();
                 topics.extend(ruled.into_iter().map(Topic::Rules));
+                let names = *how != Put::Made && self.conversations.may_name(*context);
+                topics.extend(names.then_some(Topic::Conversations));
                 topics
             }
             Happening::ContextDeleted(context) => {
@@ -401,6 +409,8 @@ impl State {
                 let ruled = doubts.chain(shows).chain(self.always.mentioning(*context));
                 let ruled: BTreeSet<ContextId> = ruled.collect();
                 topics.extend(ruled.into_iter().map(Topic::Rules));
+                let names = self.conversations.may_name(*context);
+                topics.extend(names.then_some(Topic::Conversations));
                 topics
             }
             Happening::Placed { item, .. } | Happening::ItemDeleted(item) => {
@@ -412,9 +422,17 @@ impl State {
             | Happening::SessionPut { context, session }
             | Happening::SessionDeleted { context, session } => {
                 let lists = matches!(self.view, View::Sessions(_)) && self.selected == *context;
-                view(lists).into_iter().chain(chat(*session)).collect()
+                let all = self.topic_of_conversations();
+                view(lists)
+                    .into_iter()
+                    .chain(chat(*session))
+                    .chain(all)
+                    .collect()
             }
-            Happening::Asks(session) => chat(*session).into_iter().collect(),
+            Happening::Asks(session) => {
+                let all = self.topic_of_conversations();
+                chat(*session).into_iter().chain(all).collect()
+            }
             Happening::Decided { session, rules } => {
                 // No other event tells of the rules it added, nor on which contexts these are.
                 let ruled = self.doubts.ruled().chain(self.rules_open());
@@ -422,7 +440,8 @@ impl State {
                 let ruled: BTreeSet<ContextId> = ruled.chain(self.ruled_reads()).collect();
                 let ruled = ruled.into_iter().filter(|_| !rules.is_empty());
                 let ruled = ruled.map(Topic::Rules);
-                chat(*session).into_iter().chain(ruled).collect()
+                let all = self.topic_of_conversations();
+                chat(*session).into_iter().chain(ruled).chain(all).collect()
             }
             Happening::Rules(context) => {
                 let shown = self.rules_open().filter(|_| self.is_on_path(*context));

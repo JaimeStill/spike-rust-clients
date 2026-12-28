@@ -96,6 +96,10 @@ pub enum Command {
     EditRule(RuleEdit),
     /// Show more of the sessions.
     ReadOlder,
+    /// The list of every context's chats shows, or no longer does. The UI tells it when that changes, as it does the width.
+    ShowConversations(bool),
+    /// Show more of them.
+    ReadMoreConversations,
     /// Send a message, and listen to its answer. It isn't a [`Change`], since an answer can take minutes, and
     /// changes wait for each other.
     Say(Address, NewMessage),
@@ -254,6 +258,8 @@ impl Command {
             | Self::Write(Field::Search | Field::Page | Field::Condition(_), _)
             | Self::EditFilter(_)
             | Self::ReadOlder
+            | Self::ShowConversations(_)
+            | Self::ReadMoreConversations
             | Self::Pick(Pick::Place(_))
             | Self::LeaveOut(_)
             | Self::LeaveAllOut
@@ -302,6 +308,7 @@ impl Command {
             | Self::ShowTypedPage
             | Self::Close
             | Self::ReadOlder
+            | Self::ReadMoreConversations
             | Self::HoldDraft
             | Self::LeaveAllOut
             | Self::ClearRefused
@@ -340,7 +347,9 @@ impl Command {
             Self::TryPage(page) => node_id(&(kind, page)),
             Self::Recording(playing) => node_id(&(kind, std::mem::discriminant(playing))),
             // The stages open by themselves too.
-            Self::SetWide(way) | Self::ShowStages(way) => node_id(&(kind, way)),
+            Self::SetWide(way) | Self::ShowConversations(way) | Self::ShowStages(way) => {
+                node_id(&(kind, way))
+            }
             Self::Expand(tree, context)
             | Self::Collapse(tree, context)
             | Self::ReadMore(tree, context) => node_id(&(kind, tree, context)),
@@ -440,6 +449,8 @@ impl Command {
             | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
+            | Self::ShowConversations(_)
+            | Self::ReadMoreConversations
             | Self::Clear(_)
             | Self::Fetch
             | Self::SeePages(..)
@@ -462,6 +473,7 @@ impl Command {
         match self {
             Self::Reload
             | Self::ReadOlder
+            | Self::ReadMoreConversations
             | Self::Say(..)
             | Self::SendAgain(_)
             | Self::SendAnew(_)
@@ -525,6 +537,7 @@ impl Command {
             | Self::Close
             | Self::Leave(_)
             | Self::EditFilter(_)
+            | Self::ShowConversations(_)
             | Self::Clear(_)
             | Self::SeePages(..)
             | Self::ShowStages(_)
@@ -599,6 +612,8 @@ impl Command {
             | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
+            | Self::ShowConversations(_)
+            | Self::ReadMoreConversations
             | Self::Cancel(_)
             | Self::Clear(_)
             | Self::Fetch

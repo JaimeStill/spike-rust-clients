@@ -148,6 +148,8 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::EditFilter(FilterEdit::Add), false),
         (Command::EditRule(RuleEdit::Tool("relay".to_owned())), true),
         (Command::ReadOlder, false),
+        (Command::ShowConversations(true), false),
+        (Command::ReadMoreConversations, false),
         (say(here(quiet()), "hello"), true),
         (Command::SendAgain(unsent), true),
         (Command::EditUnsent(unsent), true),
@@ -233,6 +235,8 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::EditFilter(_)
             | Command::EditRule(_)
             | Command::ReadOlder
+            | Command::ShowConversations(_)
+            | Command::ReadMoreConversations
             | Command::Say(..)
             | Command::SendAgain(_)
             | Command::EditUnsent(_)
@@ -333,6 +337,7 @@ fn every_command_says_whether_it_starts_what_goes_on_by_itself() {
     let [
         Command::Reload,
         Command::ReadOlder,
+        Command::ReadMoreConversations,
         Command::Say(..),
         Command::SendAgain(_),
         Command::SendAnew(_),

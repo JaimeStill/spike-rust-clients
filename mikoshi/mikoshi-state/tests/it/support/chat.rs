@@ -99,6 +99,13 @@ pub fn say(address: Address, text: &str) -> Command {
     Command::Say(address, message(text))
 }
 
+/// Runs each of these, and answers everything it leads to.
+pub fn run_all(world: &World, state: &mut State, commands: impl IntoIterator<Item = Command>) {
+    for command in commands {
+        world.run(state, command);
+    }
+}
+
 pub struct Chats {
     /// The store's.
     pub sessions: Arc<Mutex<Sessions>>,

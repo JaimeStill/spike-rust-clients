@@ -192,6 +192,10 @@ impl State {
     ) {
         if let View::Sessions(view) = &mut self.view {
             view.sessions.settle(page, sessions);
+            view.sessions.keep_first(|entry| match entry {
+                Ok(session) => Some(session.id),
+                Err(unreadable) => unreadable.id,
+            });
         }
     }
 
