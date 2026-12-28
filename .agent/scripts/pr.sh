@@ -34,12 +34,13 @@ merges() {
   return 1
 }
 
-# Says so when main's newest finished run of `ci` failed: the stress tests run only there, and no pull request waits for them.
+# Says so when main's newest finished run of `ci` failed: main is checked whole once a night, and no pull
+# request waits for that.
 # A run that a newer push replaced while it waited has no jobs, and is passed over. One that was cancelled and has jobs ran out
-# of its time, since on main no push ends a run that began.
+# of its time, since on main nothing ends a run that began.
 main_is_red() {
   local runs id conclusion commit url jobs
-  runs=$(timeout 30 gh run list --branch main --event push --workflow ci --status completed --limit 40 \
+  runs=$(timeout 30 gh run list --branch main --workflow ci --status completed --limit 40 \
     --json databaseId,conclusion,headSha,url -q '.[] | [.databaseId, .conclusion, .headSha[0:8], .url] | @tsv') || runs=
   while IFS=$'\t' read -r id conclusion commit url; do
     [ -n "$id" ] || break

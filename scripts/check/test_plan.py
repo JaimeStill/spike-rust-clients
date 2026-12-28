@@ -95,9 +95,9 @@ class Plan(unittest.TestCase):
         shutil.copytree(self.base, repo, dirs_exist_ok=True)
         return repo
 
-    def plan(self, repo, event="pull_request", script=PLAN):
+    def plan(self, repo, event="pull_request", script=PLAN, **said):
         """What plan.sh writes, by name, or None where it fails."""
-        env = dict(os.environ, GITHUB_EVENT_NAME=event)
+        env = dict(os.environ, GITHUB_EVENT_NAME=event) | said
         run = subprocess.run(["bash", script], cwd=repo, env=env, capture_output=True, text=True, check=False)
         if run.returncode != 0:
             return None
@@ -169,10 +169,19 @@ class Plan(unittest.TestCase):
                   "bakeoff/fixture/answer.md", "native/stray.rs", "new/thing.txt")
         self.check(lambda repo: git(repo, "rm", "-rq", "native/native-alone"), EVERYTHING)
 
-    def test_a_push_checks_everything(self):
-        outputs = self.plan(self.repo(), event="push")
-        self.assertEqual(outputs.pop("plan"), EVERYTHING)
-        self.assertEqual(set(outputs.values()), {"true"})
+    def test_a_night_checks_everything_unless_this_commit_passed(self):
+        gh = tempfile.mkdtemp(dir=self.dir)
+        # Finds a run that passed for the commit `old` alone. For `lost` GitHub doesn't answer.
+        append("gh", '#!/usr/bin/env bash\ncase "$*" in *"--commit old --status success"*) echo a-run ;;'
+                     ' *"--commit lost"*) echo a-run; exit 1 ;; esac\n')(gh)
+        os.chmod(os.path.join(gh, "gh"), 0o755)
+        path = f"{gh}:{os.environ['PATH']}"
+        for event, commit, runs in (("schedule", "new", True), ("schedule", "lost", True), ("schedule", "old", False),
+                                    ("workflow_dispatch", "old", True)):
+            with self.subTest(event=event, commit=commit):
+                outputs = self.plan(self.repo(), event=event, GITHUB_SHA=commit, PATH=path)
+                self.assertEqual([line for line in outputs.pop("plan") if line], EVERYTHING if runs else [])
+                self.assertEqual(set(outputs.values()), {"true" if runs else "false"})
 
     def test_a_plan_that_fails_or_cant_be_read_fails_the_step(self):
         for text in ("import sys; sys.exit(1)", "print('sample egui')"):

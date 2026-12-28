@@ -115,7 +115,7 @@ class Pr(unittest.TestCase):
             self.assertIn(marks, asked)
         if "run list" in asked:
             self.assertLess(asked.index("run list"), asked.index("statuses"))
-            self.assertIn("--branch main --event push --workflow ci --status completed", asked)
+            self.assertIn("--branch main --workflow ci --status completed", asked)
         return told
 
     def test_ready_names_the_job_that_failed_on_main_and_marks_all_the_same(self):
