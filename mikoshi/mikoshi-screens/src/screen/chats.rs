@@ -25,8 +25,9 @@ pub(super) const CHATS: &str = "chats";
 /// What is said while the first of them are read, and where there are none.
 const READING: &str = "Reading the chats\u{2026}";
 const NONE: &str = "No chats yet.";
-/// What is said beside the list while none of it is open.
-pub(super) const CHOOSE: &str = "Choose a chat from the list, or start a new one.";
+/// What is said beside the list while none of it is open, and beside one with nothing in it.
+const CHOOSE: &str = "Choose a chat from the list, or start a new one.";
+const BEGIN: &str = "Start a new chat to ask about what a context holds.";
 /// What sets one apart that waits for a decision, and how a tool is told it.
 const WAITS: &str = "waiting for you";
 
@@ -222,6 +223,15 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// What to do is said beside the list, while none of it is open.
+    pub(super) fn chats_ask(&self) -> &'static str {
+        if self.chats_said() == NONE {
+            BEGIN
+        } else {
+            CHOOSE
+        }
+    }
+
     /// Declares the list: where a new chat begins, and the rows, in a region of their own.
     pub(super) fn declare_chats<'a>(
         &'a self,
@@ -338,14 +348,19 @@ impl<F: Feed> Screen<F> {
             placed.controls.push((new, Rect::sized(at, wide, high)));
         }
         let mut top = row + space.xs;
-        for region in [Region::ChooseChat, Region::NoChats] {
-            if let Some(words) = self.quietly(ui, theme, region, width) {
-                let at = Point::new(0.0, top);
-                top += words.height + space.xs;
-                placed.says(ui, region, at, words);
-            }
+        // One place alone says that there is none.
+        let has_list = !self.feed.state().lists_chats_beside();
+        let region = if has_list {
+            Region::NoChats
+        } else {
+            Region::ChooseChat
+        };
+        if let Some(words) = self.quietly(ui, theme, region, width) {
+            let at = Point::new(0.0, top);
+            top += words.height + space.xs;
+            placed.says(ui, region, at, words);
         }
-        if !self.feed.state().lists_chats_beside() {
+        if has_list {
             let free = inside.height() - top;
             let room = self.room_of_rows(theme, inside, free);
             let places = self.chat_places();
