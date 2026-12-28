@@ -20,7 +20,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Gone, Heard, Names, Outcome, Request, Source, Trouble};
 use mikoshi_state::settings::TextSize;
 use mikoshi_state::view::Lead;
-use native_contract::{Driver, Mark};
+use native_contract::Driver;
 use native_core::error::Error as ServiceError;
 use native_frame::App;
 use native_interface::{Key, Kind as Means};
@@ -240,7 +240,7 @@ fn a_doubled_press_saves_an_answer_once() {
         for text in [TextSize::default(), largest()] {
             let mut window = listing(size, text);
             let at = support::whole(&window, &SAVE(1));
-            let next = support::whole(&window, &Id::Region(Region::Answer(2)));
+            let next = support::extent(&window, &Id::Region(Region::Answer(2)));
             for _ in 0..3 {
                 window.click(at.corner().moved(12.0, at.height() / 2.0));
                 rest(&mut window);
@@ -249,7 +249,7 @@ fn a_doubled_press_saves_an_answer_once() {
             let now = support::whole(&window, &SAVE(1));
             assert_eq!(now.corner(), at.corner(), "{size:?} {text:?}");
             assert_eq!(
-                support::whole(&window, &Id::Region(Region::Answer(2))),
+                support::extent(&window, &Id::Region(Region::Answer(2))),
                 next
             );
             let why = support::heard(&window, &SAVE(1)).unwrap().description;
@@ -266,13 +266,14 @@ fn every_row_fits_its_place() {
         for text in [TextSize::default(), largest()] {
             let mut window = listing(size, text);
             let told = |what: &str| format!("{size:?} {text:?}: {what}");
-            let begins = window.app().marks().iter().find_map(|mark| match mark {
-                Mark::Text(text) if text.text.starts_with("Turn 1 ") => Some(text),
-                _ => None,
-            });
-            let begins = begins.unwrap();
+            let row = support::extent(&window, &Id::Region(Region::Answer(1)));
+            let begins = support::texts(&window)
+                .find(|it| it.text.ends_with('\u{2026}') && row.contains(it.rect.center()))
+                .unwrap();
             assert_eq!(begins.lines.len(), 2, "{}", told("two lines"));
-            assert!(begins.text.ends_with('\u{2026}') && !begins.text.contains("**"));
+            let row = Id::Region(Region::Answer(1));
+            assert_eq!(support::icons_in(&window, &row), 0);
+            assert!(!begins.text.contains("**"));
             let write = Command::Write(Field::AnswerName(1), LONG_NAME.to_owned());
             window.app_mut().app.ask(write);
             rest(&mut window);

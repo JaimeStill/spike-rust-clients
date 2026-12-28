@@ -13,8 +13,10 @@ use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::handed::{Handed, Listed, ListedFile, ListedId, NotTaken};
 use mikoshi_state::uploads::{Stage, Upload, UploadId};
 use mikoshi_state::view::Playback;
-use native_components::{flow, glyph_button_size, label_size, link_size, progress_height};
-use native_surface::{Event, FileList, Files, Input, NoFiles, Point, Rect, Style, Wheel};
+use native_components::{
+    Asks, Marked, Row, flow, glyph_button_size, label_size, progress_height, width_beside,
+};
+use native_surface::{Event, FileList, Files, Input, NoFiles, Point, Rect, Wheel};
 use native_view::{Page, Ui};
 use std::path::PathBuf;
 
@@ -181,7 +183,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// How an upload stands, with where it goes where that is another context than the one chosen now.
-    fn standing_of(&self, upload: &Upload) -> String {
+    fn standing_of(&self, upload: &Upload) -> Vec<String> {
         let mut said = vec![upload.to_string()];
         if upload.is_over() {
             said.extend(upload.length().map(size_in_words));
@@ -189,14 +191,14 @@ impl<F: Feed> Screen<F> {
             said.push(format!("{} of {}", size_in_words(sent), size_in_words(all)));
         }
         said.extend(self.feed.state().goes_into(upload));
-        said.join(" \u{b7} ")
+        said
     }
 
     /// What a tool is told of an upload: its file, all of its name, and how it stands.
     pub(super) fn upload_said(&self, id: UploadId) -> String {
         let upload = self.feed.state().upload(id);
         upload.map_or(String::new(), |it| {
-            format!("{}: {}", it.said(), self.standing_of(it))
+            format!("{}: {}", it.said(), self.standing_of(it).join(" \u{b7} "))
         })
     }
 
@@ -472,35 +474,27 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// The folder a file is in, beneath its name, where another is called the same.
-    fn folder(&self, ui: &mut Ui<'_, Id>, inside: &mut Inside, folder: Option<&str>, width: f32) {
-        if let Some(folder) = folder {
-            let style = self.theme.small(self.theme.muted);
-            let words = self.lines(ui, &format!("in {folder}"), style, width);
-            let at = Point::new(0.0, inside.next(0.0));
-            let place = Rect::sized(at, words.width.ceil(), words.height);
-            inside.add(place, Part::Said(words));
+    /// A file's row: its name, whole on as many lines as it needs, since a name that is cut hides its end, and with it what kind
+    /// of file it is. Where another is called the same, the folder it is in is beneath that.
+    fn file_row(name: &str, folder: Option<&str>) -> Row {
+        Row {
+            more: folder
+                .map(|folder| format!("in {folder}").into())
+                .into_iter()
+                .collect(),
+            ..Row::new(name)
         }
     }
 
-    /// A file that waits for the person's word, and the button that takes it off the list. Its name shows whole, on as many
-    /// lines as it needs: a name that is cut hides its end, and with it what kind of file it is.
+    /// A file that waits for the person's word, and the button that takes it off the list.
     fn waiting(&self, ui: &mut Ui<'_, Id>, inside: &mut Inside, file: &ListedFile, width: f32) {
         let theme = &self.theme;
-        let style = theme.reading(theme.ink);
-        let line = style.line;
-        let (wide, high) = glyph_button_size(ui, theme, None);
-        let top = inside.next(theme.space.xs3);
-        let first = high.max(line);
-        let across = (width - wide - theme.space.xs).max(1.0);
-        let words = self.lines(ui, file.name(), style, across);
-        let at = Point::new(0.0, top + ((first - line) / 2.0).round());
-        let place = Rect::sized(at, words.width.ceil(), words.height);
-        inside.add(place, Part::Words(Region::Waiting(file.id()), words));
-        self.folder(ui, inside, file.folder(), across);
-        let at = Point::new(width - wide, top + ((first - high) / 2.0).round());
-        let id = Id::Dialog(InDialog::LeaveOut(file.id()));
-        inside.put(id, Rect::sized(at, wide, high));
+        let row = Self::file_row(file.name(), file.folder());
+        let id = Id::Region(Region::Waiting(file.id()));
+        let size = glyph_button_size(ui, theme, None);
+        let button = (Id::Dialog(InDialog::LeaveOut(file.id())), size);
+        inside.put_row(ui, theme, (id, &row, None), width, vec![button]);
+        inside.end_row(theme, width, 0.0);
     }
 
     /// An upload: its file's name, whole too, what can be done with it beside that or beneath, how far it is, and how it stands.
@@ -519,86 +513,43 @@ impl<F: Feed> Screen<F> {
                 buttons.push((button, label_size(ui, theme, said)));
             }
         }
-        let wide: f32 = buttons.iter().map(|(_, size)| size.0 + gap).sum();
-        let high = buttons.iter().map(|(_, size)| size.1).fold(0.0, f32::max);
-        let is_beside = width - wide >= theme.em(NAME);
-        let across = if is_beside { width - wide } else { width }.max(1.0);
-
-        let top = inside.next(theme.space.s);
+        let sizes: Vec<_> = buttons.iter().map(|it| it.1).collect();
+        let is_beside = width_beside(theme, width, &sizes) >= theme.em(NAME);
+        let under = if is_beside {
+            Vec::new()
+        } else {
+            std::mem::take(&mut buttons)
+        };
         let link = of(InDialog::Uploaded(id));
         let is_link = ui.control(&link).is_some();
-        let line = theme.reading(theme.ink).line;
-        let name = self.lines(ui, upload.name(), theme.reading(theme.ink), across);
-        let named = if is_link {
-            link_size(ui, theme, &link, across)
-        } else {
-            (name.width.ceil(), name.height)
+        let own = if is_link { link } else { Id::Region(region) };
+        let mut row = Self::file_row(upload.name(), upload.folder());
+        row.mark = match upload.stage() {
+            Stage::Failed(_) | Stage::Homeless(_) => Some(("failed".to_owned(), Asks::Action)),
+            Stage::Paused => Some(("paused".to_owned(), Asks::Nothing)),
+            _ => None,
         };
-        let row = if is_beside {
-            named.1.max(high)
-        } else {
-            named.1
-        };
-        // Beside a name of several lines the buttons stand at its first.
-        let down = if is_beside {
-            ((high.max(line) - line) / 2.0).round()
-        } else {
-            0.0
-        };
-        let place = Rect::sized(Point::new(0.0, top + down), named.0, named.1);
-        if is_link {
-            inside.put(link, place);
-        } else {
-            inside.add(place, Part::Words(region, name));
-        }
-        inside.grow(top + row);
-        if is_beside {
-            let mut left = width - wide + gap;
-            for (button, (wide, high)) in &buttons {
-                inside.put(
-                    button.clone(),
-                    Rect::sized(Point::new(left, top), *wide, *high),
-                );
-                left += wide + gap;
-            }
-        }
-        self.folder(ui, inside, upload.folder(), across);
+        // The mark says that it's paused.
+        let skipped = usize::from(*upload.stage() == Stage::Paused);
+        let standing = self.standing_of(upload).into_iter().skip(skipped);
+        row.more.extend(standing.map(Marked::from));
+        let told = is_link.then_some(region);
+        inside.put_row(ui, theme, (own, &row, told), width, buttons);
         if let Some((sent, all)) = upload.sent().filter(|_| !upload.is_over()) {
-            let at = Point::new(0.0, inside.next(theme.space.xs3));
+            let at = Point::new(0.0, inside.next(0.0));
             let bar = Rect::sized(at, width, progress_height(theme));
             inside.add(bar, Part::Progress(sent, all));
+            inside.grow(inside.next(theme.space.xs));
         }
-        let words = self.lines(
-            ui,
-            &self.standing_of(upload),
-            self.standing_style(upload),
-            width,
-        );
-        let at = Point::new(0.0, inside.next(theme.space.xs3));
-        let place = Rect::sized(at, words.width.ceil(), words.height);
-        let part = if is_link {
-            Part::Words(region, words)
-        } else {
-            // The row's line has the region, which a tool is told with this in it.
-            Part::Said(words)
-        };
-        inside.add(place, part);
-        if !is_beside {
+        if !under.is_empty() {
             let start = inside.next(theme.space.xs3);
             let body = Rect::new(0.0, start, width, start);
-            let (places, _) = flow(body, (gap, gap), buttons.iter().map(|it| it.1));
-            for ((button, _), place) in buttons.into_iter().zip(places) {
+            let (places, _) = flow(body, (gap, gap), under.iter().map(|it| it.1));
+            for ((button, _), place) in under.into_iter().zip(places) {
                 inside.put(button, place);
             }
+            inside.grow(inside.next(theme.space.xs));
         }
-    }
-
-    fn standing_style(&self, upload: &Upload) -> Style {
-        let theme = &self.theme;
-        theme.small(match upload.stage() {
-            Stage::Failed(_) | Stage::Homeless(_) => theme.danger.ink,
-            Stage::Done { .. } => theme.success.ink,
-            _ => theme.muted,
-        })
+        inside.end_row(theme, width, 0.0);
     }
 }

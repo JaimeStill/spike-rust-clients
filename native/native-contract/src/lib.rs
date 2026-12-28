@@ -938,7 +938,19 @@ pub fn go_to<A: App<Id: Debug>>(window: &mut impl Driver<A>, to: &A::Id) {
 fn start_at<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, stop: &A::Id) -> D {
     let mut window = start::<D, A>(open);
     assert!(go(&mut window, stop), "focus: never comes to {stop:?}");
+    if !shows(&window, stop) {
+        // What came as the page opened scrolled it away, and a key there only brings it back.
+        window.tab(false);
+        settle(&mut window);
+        assert!(go(&mut window, stop), "focus: never back at {stop:?}");
+    }
     window
+}
+
+/// Whether any of a control shows.
+fn shows<A: App>(window: &impl Driver<A>, id: &A::Id) -> bool {
+    let mut drawn = window.app().drawn.iter();
+    drawn.any(|it| it.id == *id && it.shown.height() > 0.0)
 }
 
 /// At each stop, each key sends what [`key_sends_once`] says. Returns how often one did.
@@ -950,9 +962,8 @@ fn keys_send_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usize 
         for key in KEYS {
             // The same window goes on while the page has the same stops, and the focus can go back to this one.
             // A key that isn't its own may have scrolled it away, as Space does, and the next would only bring it back.
-            let is_there = |it: &Seen<A::Id>| it.id == *stop && it.shown.height() > 0.0;
             let is_same = window.app().focus.as_ref() == Some(stop) || go(&mut window, stop);
-            if !is_same || !window.app().drawn.iter().any(is_there) || stops(&window) != all {
+            if !is_same || !shows(&window, stop) || stops(&window) != all {
                 window = start_at(open, stop);
             }
             sent += key_sends_once(&mut window, key);

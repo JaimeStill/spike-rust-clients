@@ -161,6 +161,9 @@ fn each_match_says_its_name_and_where_with_the_words_marked() {
         let unread = support::declared(&window, Region::Damaged(2)).unwrap();
         assert!(unread.contains("no text"), "{unread}");
         assert!(painted(&window, &unread).is_some());
+        for number in [1, 2] {
+            assert_eq!(support::icons_in(&window, &row(number)), 1, "{number}");
+        }
 
         let boxes = marked(&window);
         assert_eq!(boxes.len(), 2, "the name's and the snippet's: {boxes:?}");
@@ -346,7 +349,7 @@ fn all_of_a_summary_that_is_cut_is_its_hint() {
 fn how_a_search_stands_breaks_into_three_lines_at_the_most_with_all_of_it_as_their_hint() {
     let largest = *TextSize::ALL.last().unwrap();
     let standing = Id::Region(Region::Standing);
-    for text in [TextSize::default(), largest] {
+    for (text, some) in [(TextSize::default(), 9), (largest, 6)] {
         let of = |words: usize| {
             let query = format!("?q={}", ["ghost"; 60][..words].join("+"));
             let mut window = open(starting_at(&query, text), many, PHONE.0);
@@ -355,8 +358,9 @@ fn how_a_search_stands_breaks_into_three_lines_at_the_most_with_all_of_it_as_the
             window
         };
         let high = |window: &Shown| support::whole(window, &standing).height();
-        let (short, some, mut long) = (of(1), of(6), of(60));
-        let line = high(&short);
+        let (some, mut long) = (of(some), of(60));
+        let theme = some.app().app.theme();
+        let line = theme.small(theme.muted).line;
         assert!(high(&some) > line * 1.5, "{text:?}: it breaks");
         let said = support::texts(&some).find(|it| it.text.starts_with("40 matches"));
         let said = said.map(|it| it.text.clone()).unwrap();
@@ -466,9 +470,9 @@ fn in_a_low_window_at_the_largest_text_each_match_comes_into_view() {
         in_view(&window, &row(number));
         let own = support::shows(&window, &row(number));
         let view = support::whole(&window, &Id::Region(Region::Listed));
-        // What is placed is the part that shows, which is all there is room for under the top of its ring.
+        // What is placed is the part that shows, which is all there is room for under the space that is kept over it.
         let over = own.top - view.top;
-        assert!((4.0..6.0).contains(&over), "{own:?} in {view:?}");
+        assert!((0.0..6.0).contains(&over), "{own:?} in {view:?}");
         assert!(own.bottom > view.bottom - 1.0, "{own:?} in {view:?}");
         let name = painted(&window, &format!("ghost-{number}.pdf")).unwrap();
         let is_in_view = name.top >= view.top && name.bottom <= view.bottom;

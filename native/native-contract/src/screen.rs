@@ -477,30 +477,51 @@ fn named(text: &Painted, name: &str) -> Vec<Rect> {
     places
 }
 
+/// Where a text's letters stand, as much of it as shows: each of its lines, where there are several, since another text may
+/// follow the last word of a short one.
+fn lines_of(text: &Painted) -> Vec<Rect> {
+    if text.lines.len() < 2 {
+        return vec![text.rect.cut(&text.clip)];
+    }
+    let lines = text.lines.iter().filter_map(|line| {
+        let across = line.stops.iter().map(|(_, x)| *x);
+        let left = across.clone().reduce(f32::min)?;
+        let right = across.reduce(f32::max)?;
+        let place = Rect::new(left, line.top, right, line.bottom);
+        Some(place.moved(text.rect.left, text.rect.top).cut(&text.clip))
+    });
+    lines.collect()
+}
+
 /// Two texts that are painted over each other, where nothing lies between them.
 pub(super) fn crossed(marks: &[Mark]) -> Option<(String, String)> {
-    let mut seen: Vec<(usize, &Painted, Rect)> = Vec::new();
+    let mut seen: Vec<(usize, &Painted, Vec<Rect>)> = Vec::new();
     let mut fills: Vec<(usize, &Rect)> = Vec::new();
     for (place, mark) in marks.iter().enumerate() {
         match mark {
             Mark::Fill(rect, color) if color.parts()[3] == 255 => fills.push((place, rect)),
             Mark::Text(text) => {
-                let own = text.rect.cut(&text.clip);
-                let crosses = |(before, other, rect): &&(usize, &Painted, Rect)| {
-                    let shared = own.cut(rect);
-                    let is_between = |(fill, over): &(usize, &Rect)| {
-                        fill > before && over.cut(&shared) == shared
-                    };
+                let own = lines_of(text);
+                let crosses = |(before, other, lines): &&(usize, &Painted, Vec<Rect>)| {
                     // What is selected is painted again, in its place.
-                    (other.text != text.text || other.rect != text.rect)
-                        && shared.width() > 2.0
-                        && shared.height() > 4.0
-                        && !fills.iter().any(is_between)
+                    if other.text == text.text && other.rect == text.rect {
+                        return false;
+                    }
+                    let shared = own
+                        .iter()
+                        .flat_map(|own| lines.iter().map(|it| own.cut(it)));
+                    let mut shared = shared.filter(|it| it.width() > 2.0 && it.height() > 4.0);
+                    shared.any(|shared| {
+                        let is_between = |(fill, over): &(usize, &Rect)| {
+                            fill > before && over.cut(&shared) == shared
+                        };
+                        !fills.iter().any(is_between)
+                    })
                 };
                 if let Some((_, other, _)) = seen.iter().find(crosses) {
                     return Some((other.text.clone(), text.text.clone()));
                 }
-                if is_there(&own) {
+                if own.iter().any(is_there) {
                     seen.push((place, text, own));
                 }
             }
@@ -517,9 +538,49 @@ fn is_round(fill: &Rect) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Area, Ink, Out, is_round, placed};
-    use crate::Mark;
-    use native_surface::{Color, FillRule, Paint, Path, Point, Rect};
+    use super::{Area, Ink, Out, crossed, is_round, placed};
+    use crate::{Mark, Painted};
+    use native_surface::{Color, FillRule, Line, Paint, Path, Point, Rect};
+
+    /// A text with these lines, each as wide as this.
+    fn text(said: &str, at: Point, lines: &[f32]) -> Mark {
+        let wide = lines.iter().copied().fold(0.0, f32::max);
+        let high = 20.0 * lines.len() as f32;
+        let line = |(index, wide): (usize, &f32)| {
+            let top = 20.0 * index as f32;
+            Line {
+                top,
+                bottom: top + 20.0,
+                stops: vec![(0, 0.0), (1, *wide)],
+                hard: false,
+            }
+        };
+        Mark::Text(Painted {
+            text: said.to_owned(),
+            rect: Rect::sized(at, wide, high),
+            clip: Rect::new(0.0, 0.0, 400.0, 400.0),
+            lines: lines.iter().enumerate().map(line).collect(),
+            color: None,
+            styles: Vec::new(),
+            inks: Vec::new(),
+        })
+    }
+
+    /// A word may follow the last word of a text that goes on over several lines, and stand over none of them.
+    #[test]
+    fn a_text_is_as_wide_on_each_line_as_its_letters_are() {
+        let name = || text("a long name", Point::new(10.0, 10.0), &[200.0, 60.0]);
+        for (left, top, is_over) in [
+            (80.0, 30.0, false),
+            (60.0, 30.0, true),
+            (80.0, 10.0, true),
+            (80.0, 50.0, false),
+        ] {
+            let status = text("Failed", Point::new(left, top), &[40.0]);
+            let found = crossed(&[name(), status]);
+            assert_eq!(found.is_some(), is_over, "at {left}, {top}");
+        }
+    }
 
     /// Two shapes scrolled away but for a sliver, and one of them left out, which a backend may do. What is drawn between
     /// them is found still.
