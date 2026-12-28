@@ -26,5 +26,5 @@ good, as in issue 313. Bazel and Buck keep results so, by a hash of what a test 
 **What can't be taken over** is Blood's checking of one definition at a time: Rust compiles a crate at a time. Small closed
 crates are our way to the same end.
 
-One old log, which isn't kept, is why 3 is worth a trial: in a whole check on the laptop during M3, compiling the tests took 34 seconds, and
+One old log, which isn't in the repository, is why 3 is worth a trial: in a whole check on the laptop during M3, compiling the tests took 34 seconds, and
 running them 289. The build of the tests has changed since.
