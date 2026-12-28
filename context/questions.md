@@ -45,7 +45,7 @@ for an answer.
 
 ## Answered
 
-Answered by Jaime on 2026-12-28, from drawings to try; the principles they became are D19 to D27 in [the design
+Answered by Jaime on 2026-12-28, from drawings to try; the principles they became are D19 to D28 in [the design
 principles](../docs/design-principles.md):
 
 - **A27, where a viewer's controls stand:** on a strip below the content, for every kind of file. Download is an action of the file, beside
@@ -57,6 +57,7 @@ principles](../docs/design-principles.md):
   A30 name, goes, and their half second stays.
 - **What the app tells:** where it happened, with nothing floating over the work. Notices are for "anything that the human should know
   about that happens in a workspace outside of what they are currently looking at".
+- **How a sound looks as it plays:** a moving wave first, with bars, a line, a ring and a spectrogram to choose from: "We can keep them all".
 - **A50, whether a chat lasts until it is deleted:** yes. Built in the clone, at `0f778cb` (S7 in [mikoshi](mikoshi.md)).
 
 Answered by Jaime on 2026-12-25:
