@@ -7,6 +7,9 @@ on:
   # Every pull request, so that its gate, the job named bakeoff, always reports and can be required; the sample
   # builds only when the plan, scripts/check/plan.sh, says the pull request touches it.
   pull_request:
+  # And each night, on what main then is: what it stands on changed without it.
+  schedule:
+    - cron: '37 7 * * *'
   workflow_dispatch:
 
 permissions:
@@ -19,13 +22,16 @@ defaults:
 
 concurrency:
   group: bakeoff-${{ github.ref }}
-  # A pull request's newer push replaces its run; each push to main is checked whole, to its end.
+  # A pull request's newer push replaces its run.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # For how the earlier runs of this commit ended.
     outputs:
       run: ${{ steps.plan.outputs.bakeoff }}
     steps:
@@ -34,6 +40,8 @@ jobs:
           fetch-depth: 2
       - id: plan
         run: scripts/check/plan.sh >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   build:
     needs: plan

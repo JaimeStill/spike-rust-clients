@@ -21,8 +21,8 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
    alone sets README and the parity matrix, on the records' branch, after the tester's look; a row says how it stands and
    links to the journal. Since 2026-12-22, 27 of 46 merges of main had files resolved by hand, the matrix in 8 of them.
    Work that isn't recorded is lost at the next compaction or handoff.
-6. After a merge, see that `main`'s own run is green, the stress tests above all, which no pull request waits for: a
-   red one is the next thing mended. Put the main folder at `origin/main`, and end the branch's worktree by
+6. `main` is checked whole each night, with the stress tests, and no merge starts a run. `pr ready` says when the newest one failed: a red
+   night is the next thing mended. Before a build goes to Jaime, start one by `gh workflow run ci`. Put the main folder at `origin/main`, and end the branch's worktree by
    `mise run worktree:done`.
 
 The lead decides what its agents propose, writes the decision records, and closes a milestone once its end conditions
