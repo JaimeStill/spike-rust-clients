@@ -210,7 +210,13 @@ fn the_hints_of_the_ways_name_the_keys_that_work() {
 #[test]
 fn the_app_s_name_leads_home_by_a_click_and_by_enter() {
     let home = Id::Header(InHeader::Home);
-    for from in [Options::default().location, items(), Location::Signals] {
+    let item = crate::item::Held::location().unwrap();
+    for from in [
+        Options::default().location,
+        items(),
+        item,
+        Location::Signals,
+    ] {
         for by_key in [false, true] {
             let mut window = open(true);
             window.app_mut().app.ask(Command::Open(from.clone()));
