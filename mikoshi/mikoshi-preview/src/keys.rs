@@ -261,7 +261,13 @@ fn stands(window: &Shown) -> Vec<(String, f32)> {
 #[test]
 fn j_and_k_scroll_a_conversation_and_are_text_where_a_message_is_written() {
     for has_shortcuts in [true, false] {
-        let mut window = open(has_shortcuts);
+        let options = Options {
+            settings: Settings::default().with(Setting::Shortcuts(has_shortcuts)),
+            ..Options::default()
+        };
+        let client = Client::new(options, shipped(), "none");
+        let mut window = Shown::open((1280.0, 800.0), Watched::new(client));
+        window.rest();
         let stops = window.used().ids();
         let is_in_it = |id: &Id| matches!(id, Id::Link(_));
         let on = stops.into_iter().map(|it| it.1).find(is_in_it).unwrap();

@@ -1030,10 +1030,17 @@ where
     let mut compared = 0;
     for stop in stops(&by_arrow) {
         for letter in letters {
-            let is_there = go(&mut by_arrow, &stop);
-            assert_eq!(go(&mut by_letter, &stop), is_there, "letters: {stop:?}");
+            // One may be gone or refused by what the letters before did, in both alike.
+            let is_there = stops(&by_arrow).contains(&stop);
+            assert_eq!(stops(&by_letter).contains(&stop), is_there, "{stop:?}");
+            if !is_there {
+                continue;
+            }
+            // A person goes there, not the program: what they typed in a field that a letter led to is over then.
+            go_to(&mut by_arrow, &stop);
+            go_to(&mut by_letter, &stop);
             let arrow = by_letter.used().steered(&stop, letter.into()).key;
-            if !is_there || arrow == letter {
+            if arrow == letter {
                 continue;
             }
             for is_down in [true, true, false] {
