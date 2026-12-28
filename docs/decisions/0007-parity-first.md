@@ -10,7 +10,7 @@ captures.
 The native client's first layout and its interface elements match the web client's: placement, order, sizes, glyphs,
 controls, defaults, and keys. The accessibility idioms (WAI-ARIA APG, C16) go underneath, as the web client's own do:
 its settings rows look like "◄ zen ►" and are radio groups underneath. Where [interface](../interface.md) proposes a
-difference (its "Differs:" rows, 26 decided), the proposal waits: M5's review tries it as one of the variants Jaime
+difference (its "Differs:" rows, 26 decided), the proposal waits: M4 (M5's review, until 0018) tries it as one of the variants Jaime
 uses, against the parity build, and only what Jaime accepts replaces the web client's way.
 
 ## Why

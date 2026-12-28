@@ -383,7 +383,7 @@ Jaime's review of M3 (2026-12-28) found a sound core under screens that don't ag
 |---|---|---|
 | 1 | Choose a direction | Two or three working layouts of the whole app to switch between, and Jaime's choice of what to keep from each |
 | 2 | One way to use it | One style of list and one set of keys for each kind of control, on every screen; the frame around them settled |
-| 3 | An item | One bar of actions for every kind, the content apart from the details, and stages, signals and events together in the details. Video fills the window or the screen |
+| 3 | An item | One bar of actions for every kind, the content apart from the details, and stages, signals and events together in the details. Video fills the window or the screen, and its controls use its width |
 | 4 | Chat | A place of its own that gathers every conversation, each still held in its context |
 | 5 | The rest, and the whole | Search, dialogs, uploads and narrow windows follow, and every screen is looked at beside the others |
 
@@ -451,7 +451,7 @@ the review asks whether owning the interface layer pays, against one web present
 into the browser through WebAssembly are not the candidate: a canvas, by our reading and not yet measured, loses the
 browser's accessibility, selection, find and input methods. The candidate is the web client's own presentation, its Lit
 components unchanged, inside a native shell (Tauri-style: the system's webview), so that one presentation serves both.
-It is a separate program, kept out of the variant switcher below and removed with the variants.
+It is a separate program, apart from M4's variants, and removed at the end of M5.
 
 1. **What it takes and what it adds.** How much of the web client's presentation and TypeScript state it uses
    unchanged; what the shell must add for the native client's duties (keys and commands, files, settings, the network
@@ -461,8 +461,8 @@ It is a separate program, kept out of the variant switcher below and removed wit
    doesn't build for WebAssembly today, and what a browser transport would take.
 2. **The same measures as the egui client:** what keeping parity costs, by the device in item 1 of the review above
    (fresh agents add the same small feature to each, and their time, the files touched and the build time are
-   counted); accessibility; start time; memory; program size; Android and iOS; and Jaime's experience of each in the
-   user test. WebView2 and WKWebView run only on CI's runners (0001), so their differences are test results, not feel.
+   counted); accessibility; start time; memory; program size; Android and iOS; and Jaime's experience of each when they
+   test the whole (item 2 of the interface's evaluation above). WebView2 and WKWebView run only on CI's runners (0001), so their differences are test results, not feel.
 3. **Licences first.** The crates are checked by `deny.toml`; WebKitGTK, a system library under the LGPL, is not seen by
    it and is read against [0003](../docs/decisions/0003-licenses.md), with any unmaintained-crate advisories. If the
    shell can't pass, it is dropped, and that is the finding.

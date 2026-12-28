@@ -1,5 +1,8 @@
 # The web client's interface, assessed
 
+**Since 2026-12-28 a screen is no longer built to the web client's look** ([0018](decisions/0018-one-design.md)). What this page found still stands as evidence, and its
+"Keep" and "Differs" are where M4 starts from. What we design by is in [the design principles](design-principles.md).
+
 What the web client at `capstone-mikoshi` `ce3a365` does well and badly, screen by screen, so that the native client
 keeps what a person can do and not the web's weak spots. Written 2026-12-20 for M3's first slice. Colors, contrast, and
 spacing values belong to [tokens](tokens.md); they get one line here when they hurt a screen.

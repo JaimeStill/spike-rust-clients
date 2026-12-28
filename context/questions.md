@@ -20,7 +20,7 @@ for an answer.
 
 | # | Decision | Why | Date |
 |---|----------|-----|------|
-| A48 | The keys for going back, forward and home: Shift+H and Shift+L for back and forward, as Vimium has them, beside Alt with an arrow; `~` and Alt+Home for home. Jaime had thought of Shift+H for home | Shift+H for home would leave back and forward without a pair that is known from elsewhere. A key is one line to change | 2026-12-28 |
+| A48 | The keys for going back, forward and home: Shift+H and Shift+L for back and forward, as Vimium has them, beside Alt with an arrow; `~` and Alt+Home for home. Jaime had thought of Shift+H for home | Shift+H for home would leave back and forward without a pair that is known from elsewhere. The letters work outside a field only. On some keyboards `~` takes two presses, and Alt+Home is there for them. A key is one line to change | 2026-12-28 |
 | A29 | A call that is gone keeps its place, with "This call no longer waits.", and the one that comes next stands beneath it. A press on the gone card itself does nothing; it goes by "Next call", by scrolling, or by a press or a key elsewhere | Another call that slid into its place could be approved by a press meant for the first | 2026-12-26 |
 | A30 | The half second in which a button takes no press (A28) holds for Approve, Deny, their Send, and "Always allow"; not for what can be taken back | None of these can be taken back once sent. Deleting can't either, but asks in a dialog of its own first | 2026-12-25 |
 | A31 | A list, a conversation or a page that couldn't be read again keeps what it showed, and "Not updating" stands where its title does. What a person was writing stays in every case | Old words with a sign are worth more than an empty page | 2026-12-26 |

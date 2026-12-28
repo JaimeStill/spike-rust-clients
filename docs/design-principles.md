@@ -16,20 +16,20 @@ fails when it's broken.
 |---|---|---|---|---|
 | D1 | **One screen is never judged alone.** A screen is held against the others in the app before it is held against anything else | M3 compared each screen with the web client's, and never with its neighbors. The result was several ways to do one thing | Each review looks at all the screens that hold the same kind of thing, side by side | New |
 | D2 | **The same action looks the same and stands in the same place everywhere** | Download was a button under a PDF, a link above a picture, and a button within a video | One component draws an item's actions, and no viewer draws one of them itself | New |
-| D3 | **The space around a thing is for that thing's own controls.** What applies to every kind of item stays outside it | Download and "Open a copy" sat among a video's controls | A viewer declares only what it alone needs, such as pages, zoom or play | New |
+| D3 | **The space around a thing is for that thing's own controls** | A video's frame held Download and "Open a copy", and beneath it stood "Show the stages", while its own controls took half the width of the picture | What stands in or against a viewer's frame acts on what it shows, such as pages, zoom or play, and has the frame's width to use | New |
 | D4 | **A list is one component with one row style,** whatever it lists. What is selected or focused is marked from edge to edge | The tree, the items and the search results differed in font, frame and spacing, and the tree's selection stopped short of its edge | Lists are made from one component, and a capture shows them side by side | New |
 | D5 | **Say a thing once.** Where one part of the window shows it, another doesn't repeat it | The current context stood in the tree, above the tree, and above the content | On each screen, count the places that show the same fact | New |
-| D6 | **Show the exception, not the rule.** A mark that nearly every row carries tells nobody anything | "explicit" stood on nearly every context, and "completed" on every item | A mark that most rows carry is left out, and a tool can still be told of it | New |
-| D7 | **What people come to do is a place of its own.** It isn't a tab inside something else | Chat was a tab within a context, so a person had to remember where a conversation was held | Each main task is one press from anywhere | New |
+| D6 | **Show the exception, not the rule.** A mark that nearly every row carries tells nobody anything | "explicit" stood on nearly every context, and "completed" on every item (the lead's own finding, in Jaime's captures) | A mark that most rows carry is left out, and a tool can still be told of it | New |
+| D7 | **What people come to do is a place of its own.** It isn't a tab inside something else | Chat was a tab within a context, so a person had to remember where a conversation was held | Each main task has a place that is reached by one press from anywhere, and that shows all of its kind without a context being chosen first | New |
 
 ## Keys and the pointer
 
 | # | Principle | What taught it | How we would notice | Status |
 |---|---|---|---|---|
 | D8 | **Keys belong to the kind of control, not to the screen.** Every list, tree, row of tabs, toolbar and document is used with the same keys wherever it stands | The settings felt right because they had their own keys, H, J, K and L among them. No other screen had them | The keys of a kind are declared once, and a test walks every screen with them | New |
-| D9 | **A key that is shown works, as a person presses it.** A test of a shortcut presses the key itself, through the window | The hints name Alt with an arrow. Jaime found it dead, and later working. Our screens' tests skipped the key and called what it does | Each shortcut that is shown is pressed in a real window by a test | New |
+| D9 | **A key that is shown works, as a person presses it.** A test of a shortcut presses the key itself, through the window | The hints name Alt with an arrow. Jaime found it dead, and later working. Our screens' tests skipped the key and called what it does | Each shortcut that is shown is pressed by a test as a real key. That alone wouldn't have caught this fault, whose cause isn't known yet: the backend had such a test | New |
 | D10 | **Hiding something lasts until the person asks again.** A new act, such as coming back with the pointer, asks again | Escape hid a hint, and hovering didn't bring it back while the control had the focus | A test hides a hint by Escape, leaves with the pointer, and comes back | New |
-| D11 | **The app's name leads home** | A click on it did nothing | A test | New |
+| D11 | **The app's name leads home** | A click on it did nothing | A test clicks it from an item and from a chat, and arrives at the root | New |
 
 ## What is told about work
 
