@@ -19,6 +19,8 @@
 //! - another service: a client is opened with the address of one and keeps it to its end, so a delete and what isn't known
 //!   of it never meet a second.
 
+use std::cell::RefCell;
+
 use mikoshi_domain::contexts::Move;
 use mikoshi_domain::events::{Happening, Put};
 use mikoshi_domain::id::ContextId;
