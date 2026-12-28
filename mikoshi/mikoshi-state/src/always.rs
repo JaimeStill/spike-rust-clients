@@ -110,6 +110,27 @@ impl fmt::Display for Called {
     }
 }
 
+/// Where the context lies that a call names as its target, seen from the context of the session it waits in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reach {
+    /// It is that context, or beneath it.
+    Within(Called),
+    /// It is neither, so what is approved works where the session doesn't.
+    Outside {
+        /// What the target is called.
+        target: Called,
+        /// What the session's context is called.
+        session: Called,
+    },
+    /// Which of the two isn't known.
+    Unknown {
+        /// What the target is called, or `None` where what the call names is no context's id.
+        target: Option<Called>,
+        /// What the session's context is called.
+        session: Called,
+    },
+}
+
 /// The rules that were read to say it, for as long as a call shows that it is said of, and what the contexts are called that
 /// the session which shows names.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -210,6 +231,28 @@ impl Always {
             Some((Some(way), _)) => Called::Path(shown(&path_label(way))),
             Some((None, Some(_))) => Called::Unread,
             _ => Called::Reading,
+        }
+    }
+
+    /// Where a target lies, seen from the context `session`. Only its way from the root says that, read as it is now: names
+    /// can begin alike, and one that couldn't be read again may have moved.
+    pub(crate) fn reach(&self, target: Option<ContextId>, session: ContextId) -> Reach {
+        let way = target.and_then(|it| self.ways.get(&it)?.current());
+        let is_within = match (target, way) {
+            (Some(target), _) if target == session => Some(true),
+            (_, way) => way.map(|way| way.passes(session)),
+        };
+        let target = target.map(|it| self.named(it));
+        match (is_within, target) {
+            (Some(true), Some(target)) => Reach::Within(target),
+            (Some(false), Some(target)) => Reach::Outside {
+                target,
+                session: self.named(session),
+            },
+            (_, target) => Reach::Unknown {
+                target,
+                session: self.named(session),
+            },
         }
     }
 

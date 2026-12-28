@@ -10,21 +10,22 @@ use crate::support::chat::{
     parse, paused, plain, posts, text, the_events, took, waiting,
 };
 use crate::support::states::run;
-use crate::support::{PSYOPS, SHARE, TOUR, World, context, refusal, silence};
+use crate::support::{PSYOPS, ROOT, SHARE, TAPES, TOUR, World, context, held, refusal, silence};
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::{Decided, Decision, Pending};
 use mikoshi_domain::events::{self, Happening, Put};
-use mikoshi_domain::id::InteractionId;
+use mikoshi_domain::id::{ContextId, InteractionId};
 use mikoshi_domain::rules::{Effect, NewRule, TARGET};
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::chat::{asked, called, launched, numbered, pending, returned, turn};
+use mikoshi_state::always::{Called, Reach};
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Choice, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::decisions::Chosen;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Calls, Heard, Listen, Request, Source, Trouble};
+use mikoshi_state::request::{Answer, Calls, Heard, Listen, Request, Source, Trouble, Wait};
 use mikoshi_state::state::{Start, State};
 
 fn approve(call: InteractionId) -> Command {
@@ -1769,4 +1770,117 @@ fn a_read_that_was_under_way_as_decisions_were_sent_does_not_count() {
     assert_eq!(posts(&state), []);
     world.settle(&mut state);
     assert_eq!(posts(&state).len(), 1);
+}
+
+/// How a target lies, in a word, and what it and the session's context are called.
+fn lies(reach: Option<Reach>) -> (&'static str, String, String) {
+    let say = |it: Option<Called>| it.map(|it| it.to_string()).unwrap_or_default();
+    match reach {
+        None => ("none", String::new(), String::new()),
+        Some(Reach::Within(target)) => ("within", say(Some(target)), String::new()),
+        Some(Reach::Outside { target, session }) => {
+            ("outside", say(Some(target)), session.to_string())
+        }
+        Some(Reach::Unknown { target, session }) => ("unknown", say(target), session.to_string()),
+    }
+}
+
+/// An approval can't be taken back, so whoever gives it is to know that it reaches beyond where they work. What isn't
+/// known is never said to be within. The session is of share/psyops, and its sub-agent works over tour, which is outside.
+#[test]
+fn a_target_is_within_only_where_its_way_leads_through_the_context_of_the_session() {
+    const ALIKE: u32 = 40;
+    const NOBODY: u32 = 41;
+    const HERE: &str = "share/psyops";
+    let unread = "a context that is gone, or whose name can't be read";
+    let of = |id: ContextId| format!(r#"{{"target":"{id}"}}"#);
+    let named = |id: u32| of(context(id));
+    let cases = [
+        ("the context itself", named(PSYOPS), ("within", HERE, "")),
+        (
+            "one beneath it",
+            named(TAPES),
+            ("within", "share/psyops/tapes", ""),
+        ),
+        ("its parent", named(SHARE), ("outside", "share", HERE)),
+        ("the root", of(ROOT), ("outside", "root", HERE)),
+        ("another", named(TOUR), ("outside", "tour", HERE)),
+        (
+            "one named alike",
+            named(ALIKE),
+            ("outside", "share/psyops2", HERE),
+        ),
+        ("one that is gone", named(NOBODY), ("unknown", unread, HERE)),
+        (
+            "a path",
+            r#"{"target":"share/psyops"}"#.to_owned(),
+            ("unknown", "", HERE),
+        ),
+        (
+            "a number",
+            r#"{"target":7}"#.to_owned(),
+            ("unknown", "", HERE),
+        ),
+        ("nothing", "{}".to_owned(), ("none", "", "")),
+    ];
+    // Either's call waits alone: the main agent's, and the sub-agent's.
+    let askers = [(31, "call-6"), (32, "call-5/c1")];
+    for (what, arguments, (lie, target, session)) in cases {
+        for ((id, call), own) in askers.into_iter().zip(calls()) {
+            let world = World::new();
+            let alike = held(context(ALIKE), context(SHARE), "psyops2");
+            world.store.contexts.put(alike);
+            world.keeps(waiting(), |held| {
+                let waits = pending(&numbered(id), call, "start_subagent", &arguments);
+                held.pending = vec![waits];
+            });
+            let state = world.open(&chat_path(waiting()));
+            let found = lies(state.reach(&now(&state, own)));
+            let expected = (lie, target.to_owned(), session.to_owned());
+            assert_eq!(found, expected, "{what}, of {call}");
+        }
+    }
+}
+
+/// The target's way is all that says it: while that is read, once it can't be read again, and after it was moved.
+#[test]
+fn where_a_target_lies_is_known_only_while_its_way_is() {
+    let world = World::new();
+    let place = |state: &State| lies(state.reach(&now(state, calls()[0]))).0;
+    let is_its = |it: &Wait| it.request == Request::Path(context(TOUR));
+    world.keeps(waiting(), |held| {
+        let arguments = format!(r#"{{"target":"{}"}}"#, context(TOUR));
+        held.pending[0] = pending(&numbered(31), "call-6", "start_subagent", &arguments);
+    });
+    let mut state = State::new(Start {
+        location: Location::read(&chat_path(waiting())),
+        ..Start::in_zone(Zone::UTC)
+    });
+    state.settle_with(|request| match request {
+        Request::Path(id) if *id == context(TOUR) => None,
+        request => world.answer(request),
+    });
+    assert_eq!(place(&state), "unknown", "it is being read");
+    world.settle(&mut state);
+    assert_eq!(place(&state), "outside");
+
+    let contexts = &world.store.contexts;
+    let (id, to) = (context(TOUR).to_string(), context(PSYOPS).to_string());
+    contexts.relocate(&id, &to, None).unwrap();
+    let moved = Happening::ContextPut {
+        context: context(TOUR),
+        parent: Some(context(PSYOPS)),
+        how: Put::Moved,
+    };
+    let events = the_events(&state);
+    hear(&mut state, &events, [happened(moved)]);
+    assert!(state.waits_for().iter().any(is_its), "it is read again");
+    world.settle(&mut state);
+    assert_eq!(place(&state), "within");
+
+    contexts.remove(&id);
+    let gone = Heard::Events(events::Heard::Connected { missed: true });
+    hear(&mut state, &events, [gone]);
+    world.settle(&mut state);
+    assert_eq!(place(&state), "unknown");
 }

@@ -14,7 +14,7 @@
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `not-updating`,
 //! what shows as the service goes away, or `refused-session`, one that is refused since a message was begun in it, or `kept`, a
 //! new context whose place is, or `no-answer`, an answer that ended without a word, or calls that wait for a decision (`asking`, `chosen`, `doubted`, `asking-side`,
-//! `strange` and `huge`), or sub-agents (`agents`, `eight-agents`, `eight-agents-long` with a long name's side,
+//! `strange`, `reaching` and `huge`), or sub-agents (`agents`, `eight-agents`, `eight-agents-long` with a long name's side,
 //! `eight-agents-summer` and `eight-agents-winter` with those of two called alike but for a word, `agent-ended`,
 //! `agent-unread`, `agent-lost` and `agent-nobody`), or the answers to save (`answers`, `saving-answer`, `saved-answers`, `six-saved`,
 //! `refused-answer` and `lost-answer`), or an analysis by where it came from (`analysis`, `extraction`, `bound`, `gone-origin` and
@@ -312,6 +312,7 @@ fn options() -> Result<Options, String> {
         "agent-nobody" => (options.talk, options.open) = (Talk::Agents, Open::Agent(Shown::Nobody)),
         "no-answer" => options.talk = Talk::Unanswered,
         "strange" => options.talk = Talk::Strange,
+        "reaching" => options.talk = Talk::Reaching,
         "huge" => options.talk = Talk::Huge,
         "empty" => (options.stock, options.talk) = (Stock::Empty, Talk::Empty),
         "loading" => (options.stock, options.talk) = (Stock::Silent, Talk::Silent),
