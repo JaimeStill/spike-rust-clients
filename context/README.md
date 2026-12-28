@@ -14,8 +14,6 @@ principles](../docs/design-principles.md), which every change to a screen adds t
 
 - **For Jaime to judge in use:** a press on Stop within a double click's time of Send does nothing (A24); and a dialog opens slowly while a screen
   reader listens (A47).
-- **The agents' profiles in `.claude/agents/` still compare each screen with the web client's alone.** Until Jaime allows the change, a brief for a
-  screen names the design principles itself.
 - **What the lead decided alone since 2026-12-25 is A29 to A48** in [questions](questions.md).
 
 A screen begins at "To add a view", the page of `mikoshi-screens`. Heavy jobs one at a time in each of two lanes, by
