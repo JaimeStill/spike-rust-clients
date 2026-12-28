@@ -9,6 +9,8 @@
 //! What it leaves out: what comes between the client's look at the chat and the delete after it. The service takes no
 //! condition with a delete of a chat, and refuses it only while an answer is under way there.
 
+use std::cell::RefCell;
+
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::events::{Happening, Put};
 use mikoshi_domain::id::{ContextId, SessionId};
@@ -24,7 +26,8 @@ use mikoshi_state::state::State;
 use crate::support::chat::{
     chat_path, ended, happened, hear, here, message, plain, posts, quiet, say, the_events, waiting,
 };
-use crate::support::states::{Dice, at, run};
+use crate::support::states::{at, run};
+use crate::support::walk::walks;
 use crate::support::{Frame, PSYOPS, SHARE, TOUR, World, context, refusal, silence};
 
 const SHOW: Command = Command::Open(Location::Chats);
@@ -683,25 +686,58 @@ fn no_message_and_delete_are_out_at_once() {
     walk_all(10..13);
 }
 
+/// Every step there is.
+fn all() -> Vec<Step> {
+    use Step::*;
+    use Theirs::*;
+    let mut all = vec![
+        Read,
+        Passes,
+        Begin,
+        Press,
+        Close,
+        Go,
+        Come,
+        Write,
+        Say,
+        Take,
+        End,
+        Cut,
+        Miss,
+        Answer,
+        Refuse,
+        Tells,
+        Lose { done: true },
+        Lose { done: false },
+    ];
+    let theirs = [Rename, Speak, Answers, Asks, Decides];
+    all.extend(
+        theirs
+            .into_iter()
+            .flat_map(|it| [Other(it, true), Other(it, false)]),
+    );
+    // A walk is of little use once what it is about is gone.
+    let mut all = all.repeat(10);
+    all.extend([Other(Delete, true), Other(Delete, false)]);
+    all
+}
+
 #[test]
 fn no_chat_is_deleted_unseen_and_no_word_lost_in_a_long_walk() {
-    let mut world = World::new();
-    let beginnings = beginnings();
-    for (seed, steps) in (1..=300).zip(beginnings.iter().cycle()) {
-        let mut dice = Dice(seed);
+    let world = RefCell::new(World::new());
+    walks(300, &beginnings(), all(), 320, |beginning, steps| {
+        let mut world = world.borrow_mut();
         let mut life = Life::new(&mut world);
-        for step in steps {
+        for step in beginning {
             life.does(*step);
         }
-        for _ in 0..40 {
-            let mut steps = life.steps();
-            if dice.roll(6) > 0 {
-                steps.retain(|step| !matches!(step, Step::Other(Theirs::Delete, _)));
+        for step in steps {
+            if life.steps().contains(step) {
+                life.does(*step);
             }
-            life.does(steps[dice.roll(steps.len())]);
         }
         life.end();
-    }
+    });
 }
 
 /// A state that shows the list of all chats, with the dialog open about the quiet one.

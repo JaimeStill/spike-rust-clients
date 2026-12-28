@@ -21,6 +21,7 @@ mikoshi-domain = { workspace = true, features = ["testing"] }
 mikoshi-fixture.workspace = true
 native-fixture.workspace = true
 native-markdown.workspace = true
+proptest.workspace = true
 serde_json.workspace = true
 
 [lints]
