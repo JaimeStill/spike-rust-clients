@@ -121,8 +121,10 @@ type OnEgui = native_egui::testing::Contract<Client>;
 
 /// Makes the tests of each state: what is drawn and told of it, and its page's rules, all on egui, which is what ships.
 ///
-/// The page's rules are about kinds of control, keys and widths, and cost most. The suite keeps them of the first few states, which
-/// hold each two kinds that any state has at once, and the stress tests of the rest.
+/// The page's rules are about kinds of control, keys and widths, and cost most. The suite keeps them of the first few states, and the
+/// stress tests of the rest. The few are chosen by kind of control, so that they hold each two kinds that any state has at once, and
+/// by layer: the page, the drawer, a dialog, the notices. To count again, print the `Kind` of each control
+/// that a state's page has, and look for two that only the rest have together.
 ///
 /// `$used` and `$told` say what has to have been found, so that a state that shows nothing doesn't pass. In each some
 /// act has to have been followed until the window rested, and some letter compared with the arrow that it stands for.
@@ -195,23 +197,23 @@ each_state! {
     a_sub_agent_that_ended_as_it_was_written_to: talking(PHONE, Open::Agent(Shown::Ended), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
     a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;
+    notices_over_it: screen(WIDE, Open::Notices), |it| it.alike > 20, |it| it.controls > 20;
+    a_context_to_rename: screen(PHONE, Open::Rename), |it| it.sent > 0, |it| it.controls > 0;
+    a_context_to_move: screen(WIDE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
+    a_context_to_delete: screen(PHONE, Open::Delete), |it| it.sent > 0, |it| it.controls > 0;
+    the_settings: screen(WIDE, Open::Settings), |it| it.alike > 10, |it| it.controls > 10;
 }
 {
     a_tree_that_is_empty: tree(Stock::Empty), |it| it.sent > 0, |it| it.controls > 0;
     a_tree_that_is_loading: tree(Stock::Silent), |it| it.sent > 0, |it| it.controls > 0;
     a_tree_that_failed: tree(Stock::Broken), |it| it.sent > 0, |it| it.controls > 0;
-    notices_over_it: screen(WIDE, Open::Notices), |it| it.alike > 20, |it| it.controls > 20;
     a_dialog_over_it: screen(WIDE, Open::Dialog), |it| it.alike > 1, |it| it.controls > 1;
     a_dialog_with_a_filter: screen(WIDE, Open::Query), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
-    a_context_to_rename: screen(PHONE, Open::Rename), |it| it.sent > 0, |it| it.controls > 0;
     a_context_that_was_renamed: screen(WIDE, Open::Renamed(Since::Nothing)), |it| it.alike > 20, |it| it.controls > 20;
     a_context_that_was_renamed_on_a_phone: screen(PHONE, Open::Renamed(Since::Nothing)), |it| it.alike > 5, |it| it.controls > 5;
     a_rename_that_was_undone: screen(PHONE, Open::Renamed(Since::Undone)), |it| it.alike > 5, |it| it.controls > 5;
     a_rename_that_was_overtaken: screen(PHONE, Open::Renamed(Since::Overtaken)), |it| it.alike > 5, |it| it.controls > 5;
-    a_context_to_move: screen(WIDE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
     a_context_to_move_on_a_phone: screen(PHONE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
-    a_context_to_delete: screen(PHONE, Open::Delete), |it| it.sent > 0, |it| it.controls > 0;
-    the_settings: screen(WIDE, Open::Settings), |it| it.alike > 10, |it| it.controls > 10;
     the_settings_on_a_phone: screen(PHONE, Open::Settings), |it| it.alike > 5, |it| it.controls > 5;
     the_help: screen(WIDE, Open::Help), |it| it.sent > 0, |it| it.controls > 20;
     an_item: screen(WIDE, Open::Item(Held::Markdown)), |it| it.alike > 20, |it| it.controls > 20;
