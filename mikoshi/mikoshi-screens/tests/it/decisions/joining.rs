@@ -1938,8 +1938,14 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                         })
                         .collect();
                     // Room for the reason comes by the person's own press, and pushes the buttons down.
-                    let opens = matches!(focus, Some(Id::View(InView::AddNote(_))))
-                        && matches!(by, By::Key(_));
+                    let is_note = |id: &Id| matches!(id, Id::View(InView::AddNote(_)));
+                    let opens = match by {
+                        By::Key(_) => focus.as_ref().is_some_and(is_note),
+                        _ => {
+                            let mut all = places(&window).into_iter();
+                            all.any(|it| it.1.contains(at) && is_note(&it.0))
+                        }
+                    };
                     let is_region = matches!(focus, Some(Id::Region(_)));
                     let scrolls = by == By::Key(Key::Space) && is_region;
                     match by {
