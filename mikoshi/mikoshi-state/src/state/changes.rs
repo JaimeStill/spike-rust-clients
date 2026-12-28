@@ -333,7 +333,7 @@ impl State {
         if let Trouble::Changed { now } = trouble {
             self.context_altered(now);
         }
-        if let Trouble::ChatChanged { now } = trouble {
+        if let Trouble::ChatChanged { now, .. } = trouble {
             self.chat_altered(now);
         }
         if let Change::AddRule(context, _) | Change::RemoveRule(context, _) = change {

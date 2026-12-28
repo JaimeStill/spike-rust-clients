@@ -60,11 +60,10 @@ impl Conversations {
         list.awaited().is_some() || list.entries().iter().any(is_in)
     }
 
-    /// The session `id`, as the list has it.
-    pub(crate) fn session(&self, id: SessionId) -> Option<&Session> {
+    /// The session `id`, as the list has it, whether it shows or not.
+    pub(crate) fn find(&self, id: SessionId) -> Option<&Conversation> {
         let entries = self.list.iter().flat_map(|list| list.entries());
-        let mut sessions = entries.flatten().map(|it| &it.session);
-        sessions.find(|it| it.id == id)
+        entries.flatten().find(|it| it.session.id == id)
     }
 
     /// Takes a session as it is now.

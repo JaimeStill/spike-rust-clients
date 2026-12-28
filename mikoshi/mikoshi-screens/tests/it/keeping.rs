@@ -418,7 +418,8 @@ fn a_chat_is_deleted_after_what_goes_with_it_is_said() {
         assert_eq!(subject, "Delete the chat?");
         let costs = support::words(&window, Region::Costs).unwrap();
         let goes = "Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
-        assert_eq!(costs, goes);
+        let last = "something last happened in it on Dec 19, 2026, 4:03 PM";
+        assert!(costs.contains(last) && costs.ends_with(goes), "{costs}");
         in_view(&window, &confirm);
         go_to(&mut window, &confirm);
         press(&mut window, Key::Enter);

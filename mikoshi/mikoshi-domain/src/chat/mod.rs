@@ -54,6 +54,14 @@ pub struct Transcript {
     pub subagents: Vec<Entry<Subagent, SubagentId>>,
 }
 
+impl Transcript {
+    /// Whether a call in it waits for a person's decision, its own or a sub-agent's. One that can't be read may.
+    pub fn waits(&self) -> bool {
+        let mut calls = self.pending.iter();
+        calls.any(|it| it.as_ref().map_or(true, |it| it.decided.is_none()))
+    }
+}
+
 /// A message that waits to be taken.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Queued {
