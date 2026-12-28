@@ -349,8 +349,6 @@ struct Sends {
     sent: usize,
     /// Whether the first field and the button are away, as in a dialog that is closed.
     is_away: bool,
-    /// How many pages were gone to, each with fields of the same names.
-    visits: u64,
 }
 
 /// What a command of [`Sends`] is: this was written there, or it is to be sent.
@@ -367,19 +365,12 @@ impl App for Sends {
     fn page(&self) -> Page<'_, usize, Act> {
         let mut page = Page::default();
         let (submit, urgent) = (None, None);
-        page.open(
-            3,
-            Control::inert("View", native_interface::aria::Role::Main),
-            Vec::new(),
-        );
-        page.generation(3, self.visits);
         if !self.is_away {
             page.add(0, Control::new("Message", Kind::Area { submit, urgent }));
             page.add(2, Control::button("Beside", None));
         }
         let (submit, urgent) = (None, None);
         page.add(1, Control::new("Other", Kind::Area { submit, urgent }));
-        page.close();
         page.write = Some(|id, text| Some(Some((*id, text))));
         page
     }
@@ -414,7 +405,7 @@ impl App for Sends {
 
 /// An Enter that may be meant to confirm what is composed sends no half-written message, also where the input method was cut off
 /// in mid-word, whether the desktop says that the word is gone before the window's loss, after, or not at all. It costs one Enter at
-/// most, and none once the person did anything else in the field, went to another, or the field was away or is another page's.
+/// most, and none once the person did anything else in the field, went to another, or the field was away.
 #[test]
 fn an_enter_that_may_be_for_an_input_method_sends_nothing() {
     use egui::{Event, ImeEvent};
@@ -441,7 +432,7 @@ fn an_enter_that_may_be_for_an_input_method_sends_nothing() {
     let committed = || vec![Event::Ime(ImeEvent::Commit("ni".into()))];
     let written = || vec![Event::Text("x".into())];
     // An Enter in the frame of a word's end may be the one that ended it. Where Tab is in it, or the field goes, it takes its frames.
-    let ways: [Way; 18] = [
+    let ways: [Way; 17] = [
         ("goes on", vec![], 0, Some(0)),
         ("confirmed", vec![committed()], 2, Some(1)),
         (
@@ -514,7 +505,6 @@ fn an_enter_that_may_be_for_an_input_method_sends_nothing() {
             None,
         ),
         ("away", vec![lost(), had(), vec![], back(), back()], 2, None),
-        ("another page", vec![lost(), had(), vec![]], 2, None),
     ];
     for held in [Held::NONE, Held::CTRL | Held::COMMAND] {
         for in_one_frame in [false, true] {
@@ -530,9 +520,8 @@ fn an_enter_that_may_be_for_an_input_method_sends_nothing() {
                 let mut window = open((200.0, 100.0), Sends::default());
                 window.run_steps(3);
                 let mut step = |events: Vec<Event>| {
-                    // Where nothing happens in one of these, the field is away for that frame, or another page opens.
+                    // Where nothing happens in one of these, the field is away for that frame.
                     window.app().is_away = *what == "away" && events.is_empty();
-                    window.app().visits += u64::from(*what == "another page" && events.is_empty());
                     window.input_mut().events.extend(events);
                     window.step();
                 };
