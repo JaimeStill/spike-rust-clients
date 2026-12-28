@@ -57,4 +57,4 @@ on Linux.
 
 **A trap.** `rodio`'s default features turn AAC on. `cargo deny` reads crates' own licenses, and not those of the C
 libraries they link or the data they embed. `hayro` embeds the Foxit fonts of PDFium, BSD-3, and a CGATS color
-profile: M4's notices name both.
+profile: M6's notices name both.

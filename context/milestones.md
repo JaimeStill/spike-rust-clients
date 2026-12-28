@@ -5,7 +5,7 @@ build native clients, and what Rust standards should all our development follow,
 Mikoshi is the subject because it's complex enough to exercise every answer.
 
 **The full Mikoshi client is the evidence** (Jaime, 2026-12-19). Samples can't show how a client
-strategy scales or how well it can be maintained; a whole client can. M2 to M4 build it to
+strategy scales or how well it can be maintained; a whole client can. M2 and M3 built it to
 [parity](parity.md), and the report judges the strategy's strengths and weaknesses from it. The
 foundation grows only as a slice of the client needs it.
 
@@ -222,7 +222,7 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   call `note_request` (N6), and `Program` keeps to the safe area. `move_end` and `ends` move out of the transcript
   when a second thing selects text; until then they, `place_handle`, and `Drag::Began::finger` are in the one-user
   table. Only one touch selection is alive on a screen at a time.
-- **From check 6, for M4 before any iOS screen:** text composition on iOS (`UITextInput` of ours, or winit 0.31);
+- **From check 6, for M6 before any iOS screen:** text composition on iOS (`UITextInput` of ours, or winit 0.31);
   egui-wgpu asks for WebGPU's default limits, which the simulator's Metal doesn't meet (`bakeoff/egui-ios/src/screen.rs`
   asks for the adapter's); the clipboard and system fonts are off on iOS, since arboard builds Wayland's code there, so
   a bundled CJK fallback font is needed; the on-screen keyboard covers the lower half, with no insets from winit 0.30.
@@ -241,7 +241,7 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   disabled buttons look disabled in everforest dark (F6); the main region and the window named, tree rows with
   expanded state and level, a dialog hiding the page beneath it from the tree (F10, F11).
 - **The emulator check fails on its own** (3 of its last 5 runs, two branches, none touching Android): typed keys arrive
-  empty (`[plain] FAIL Gboard keys h, i`). Found and mended in the harness before M4 leans on it.
+  empty (`[plain] FAIL Gboard keys h, i`). Found and mended in the harness before M6 leans on it.
 - **After a merge of main, the full check runs before the push:** PR 24 failed on every platform when the upload fix's
   new test met the shell's new `App::new`.
 - **From the acceptance test of telling** (`.agent/review/telling-use.md`): the read-only status told to a screen reader at
@@ -297,7 +297,7 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
 - **A control may declare that it settles** (Jaime, 2026-12-20): for a time after it appears or changes what it
   does, it takes no input, by pointer, key, or accessibility tool alike, as Stop does after it takes Send's place. The
   toolkit enforces it the same way everywhere, and nothing settles that doesn't declare it. The time is a motion token,
-  `--duration-s`'s 120 ms to start with, which Jaime tunes in M5. The control shows it by fading in, and doesn't look
+  `--duration-s`'s 120 ms to start with, which Jaime tunes in M4. The control shows it by fading in, and doesn't look
   disabled for so short a time. A test covers each kind of input.
 - Answers to save are kept in a dialog, as the web client does, and not as a button each in the toolbar.
 - The demonstration prints a trace of each frame and each command, when asked to by its environment. Checks patched
@@ -364,17 +364,55 @@ late. Record what each touched.
 Ends when every row of [parity](parity.md) is Pass, or Differs with a reason Jaime accepts
 ([0009](../docs/decisions/0009-tighten-then-screens.md)).
 
-## M4. Platforms
+## M4. One design
 
-Desktop packages, then Android, then the iOS simulator, with narrow layouts. Each package carries a
-generated third-party notices file ([0003](../docs/decisions/0003-licenses.md)). A throwaway mobile
-build runs in CI from M1, so a blocker surfaces early.
+Jaime's review of M3 (2026-12-28) found a sound core under screens that don't agree with each other, and moved the design ahead of the devices
+([0018](../docs/decisions/0018-one-design.md)). Records older than that day call the devices M4 and the standard M6.
+
+**First, a small group that needs no design:**
+
+1. Faults that the review found: the hint that doesn't come back, stages that never end, the app's name that doesn't lead home, and Alt with an
+   arrow, which failed at times and whose cause isn't known.
+2. The process that reads PDFs is locked up (issue 315), and an approval says when its target lies outside the context (issue 314).
+3. The first three things [from Blood](from-blood.md), in their order.
+4. A day's trial of typing on a phone, so that the largest unknown among the devices isn't met last.
+
+**Then the design,** which grows [the design principles](../docs/design-principles.md) as it goes:
+
+| | Checkpoint | What a person sees at its end |
+|---|---|---|
+| 1 | Choose a direction | Two or three working layouts of the whole app to switch between, and Jaime's choice of what to keep from each |
+| 2 | One way to use it | One style of list and one set of keys for each kind of control, on every screen; the frame around them settled |
+| 3 | An item | One bar of actions for every kind, the content apart from the details, and stages, signals and events together in the details. Video fills the window or the screen, and its controls use its width |
+| 4 | Chat | A place of its own that gathers every conversation, each still held in its context |
+| 5 | The rest, and the whole | Search, dialogs, uploads and narrow windows follow, and every screen is looked at beside the others |
+
+**The service** gets what these need, in the clone under `.agent/repos/`: every conversation in one list, a name for each, and what happened to an
+item kept for as long as the item is.
+
+**The user test.** Jaime is the user, and the building waits for the first round.
+
+- **About three variants of the working application,** not mockups, each a different answer to a question that the
+  assessments left open, such as how the tree, the content, and the chat share the window. Each says in a line what it
+  bets on. They share everything beneath the views, and what a variant has to change there is a finding about the
+  layers.
+- **One program that switches between them while it runs,** keeping the person's place, on the experiment's own Mikoshi
+  with demo data. It runs on Jaime's laptop, with a one-page guide: how to start it, the tasks to try, and nothing that
+  steers the answer. The web client is open beside it for the same tasks.
+- **Round one:** Jaime uses all of them, in an order that isn't the order we prefer, and says what feels right, in any
+  combination, and what doesn't. Feedback is recorded in their own words before it is interpreted.
+- **Round two and on:** the preferred parts are combined into one, Jaime uses it again, and it is refined until Jaime
+  accepts it. The variants' code is then removed.
+- Each preference that holds beyond this application becomes a guideline, with the variant that lost beside it.
+
+Ends when Jaime accepts the design in use, every row of [parity](parity.md) still passes or differs with a reason that Jaime accepted, and
+each principle says whether the app follows it.
 
 ## M5. The whole, reviewed
 
 **The crate factory** (Jaime, 2026-12-20). Infrastructure born in the toolkit or an app graduates as a fully conceived
 crate, and the crates fit clean, hierarchical boundaries ([layers](../docs/layers.md)). The review graduates what is ready, by
-the criteria there, settles each layer's boundary, and checks that every edge points down. M6 writes the layers and
+the criteria there, settles each layer's boundary, and checks that every edge points down. M7 writes the layers and
 the graduation into the standard.
 
 The finished client is reviewed as one thing, and its code is laid out the way the standard should teach (Jaime,
@@ -402,7 +440,7 @@ file, approve a tool, recover from an error.
 1. **Measure what can be measured:** steps and keys for each task, what is reachable without a mouse, contrast, target
    sizes, what a person is told while waiting and after a failure, and whether the same thing looks and acts the same
    everywhere.
-2. **Jaime tests it as its user** (asked for by Jaime, 2026-12-20), as below. An agent's judgment is labeled as that, and
+2. **Jaime tests the whole as its user** (asked for by Jaime, 2026-12-20), once more after M4's rounds. An agent's judgment is labeled as that, and
    what Jaime reports counts for more.
 3. **Revise the principles and guidelines.** For each rule in the existing standards: keep, change, drop, or add, with
    the screen that shows why. Separate what holds for any client from what belongs to the web or to native alone.
@@ -413,7 +451,7 @@ the review asks whether owning the interface layer pays, against one web present
 into the browser through WebAssembly are not the candidate: a canvas, by our reading and not yet measured, loses the
 browser's accessibility, selection, find and input methods. The candidate is the web client's own presentation, its Lit
 components unchanged, inside a native shell (Tauri-style: the system's webview), so that one presentation serves both.
-It is a separate program, kept out of the variant switcher below and removed with the variants.
+It is a separate program, apart from M4's variants, and removed at the end of M5.
 
 1. **What it takes and what it adds.** How much of the web client's presentation and TypeScript state it uses
    unchanged; what the shell must add for the native client's duties (keys and commands, files, settings, the network
@@ -423,8 +461,8 @@ It is a separate program, kept out of the variant switcher below and removed wit
    doesn't build for WebAssembly today, and what a browser transport would take.
 2. **The same measures as the egui client:** what keeping parity costs, by the device in item 1 of the review above
    (fresh agents add the same small feature to each, and their time, the files touched and the build time are
-   counted); accessibility; start time; memory; program size; Android and iOS; and Jaime's experience of each in the
-   user test. WebView2 and WKWebView run only on CI's runners (0001), so their differences are test results, not feel.
+   counted); accessibility; start time; memory; program size; Android and iOS; and Jaime's experience of each when they
+   test the whole (item 2 of the interface's evaluation above). WebView2 and WKWebView run only on CI's runners (0001), so their differences are test results, not feel.
 3. **Licences first.** The crates are checked by `deny.toml`; WebKitGTK, a system library under the LGPL, is not seen by
    it and is read against [0003](../docs/decisions/0003-licenses.md), with any unmaintained-crate advisories. If the
    shell can't pass, it is dropped, and that is the finding.
@@ -432,31 +470,23 @@ It is a separate program, kept out of the variant switcher below and removed wit
 [0001](../docs/decisions/0001-scope-and-licensing.md) keeps webview shells out of the client; this variant is a
 measurement for the report, recorded there. The report's part on the client answers the question with these numbers.
 
-**The user test.** Jaime is the user, and M5 waits for these sessions.
+The interface's design is settled in M4, before the code's layout is, since what is learned there may move it.
 
-- **About three variants of the working application,** not mockups, each a different answer to a question that the
-  assessments left open, such as how the tree, the content, and the chat share the window. Each says in a line what it
-  bets on. They share everything beneath the views, and what a variant has to change there is a finding about the
-  layers.
-- **One program that switches between them while it runs,** keeping the person's place, on the experiment's own Mikoshi
-  with demo data. It runs on Jaime's laptop, with a one-page guide: how to start it, the tasks to try, and nothing that
-  steers the answer. The web client is open beside it for the same tasks.
-- **Round one:** Jaime uses all of them, in an order that isn't the order we prefer, and says what feels right, in any
-  combination, and what doesn't. Feedback is recorded in their own words before it is interpreted.
-- **Round two and on:** the preferred parts are combined into one, Jaime uses it again, and it is refined until Jaime
-  accepts it. The variants' code is then removed.
-- Each preference that holds beyond this application becomes a guideline, with the variant that lost beside it.
-
-This comes before the code's layout is settled, since what is learned here may move it.
-
-The web client, the capstone, and `~/architecture` are read-only here, so changes to them are written as proposals.
+The web client and `~/architecture` are read-only here, so changes to them are written as proposals. The service's are built in
+its clone ([0018](../docs/decisions/0018-one-design.md)).
 
 Ends when Jaime accepts the refined client, it follows the layout it recommends, parity still holds, the interface's findings are fixed or
 recorded, each convention and guideline has its evidence, and the interface stack's measures are recorded for both
 stacks, or the shell's failure to pass its licences is. What it
 finds too large to change is written down for the report, with its cost.
 
-## M6. The standard and the report
+## M6. Devices and releases
+
+Desktop packages, then Android, then the iOS simulator, with narrow layouts. Each package carries a
+generated third-party notices file ([0003](../docs/decisions/0003-licenses.md)). A throwaway mobile
+build runs in CI from M1, so a blocker surfaces early.
+
+## M7. The standard and the report
 
 Both draw on what M5 proved in the code, and the standard recommends nothing that the client doesn't do.
 
@@ -467,3 +497,8 @@ proposed to the web standard and the capstone. Two principles go up to the archi
 the standard, and the factory that built them ([factory](factory.md)), with what another effort would need to work this
 way.
 Adopting either is Jaime's decision.
+
+## After the spike: the web client follows
+
+Once the Rust app is complete, the web client is brought into line with it (Jaime, 2026-12-28), from [the design principles](../docs/design-principles.md)
+and the differences listed in issue 110. What only makes sense on one of the two is marked so there.

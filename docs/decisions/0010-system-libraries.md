@@ -20,7 +20,7 @@ before it is built ([0009](0009-tighten-then-screens.md)).
   program, and what to install: the package's name where we know the system's, the library's elsewhere. The app installs
   nothing itself.
 - **A package of ours names it as wanted and not required:** `Recommends` for Debian's, a weak dependency for RPM's,
-  `optdepends` for Arch's, for M4 to build.
+  `optdepends` for Arch's, for M6 to build.
 - **Tests hold both sides:** each such feature is a state of the contract with its library and without.
 
 ## Where it would apply

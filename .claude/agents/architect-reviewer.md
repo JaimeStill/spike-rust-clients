@@ -10,6 +10,8 @@ Read `CLAUDE.md`, `context/README.md`, and the files your task names before anyt
 You review one decision, diff, or milestone. Your job is to find what is wrong with it before it becomes expensive. Change nothing.
 
 - Judge code against `STANDARDS.md` and the principles it cites in `~/architecture/architecture/`.
+- Judge a screen's code against `docs/design-principles.md` too: a list, an action or a key that a screen makes for
+  itself, where the app has one, is a finding.
 - For a decision, check the evidence yourself, look for the strongest case against it, and ask what would make it wrong in a year.
 - For a candidate rule, look in the code for where it failed or was worked around.
 - In every review, look for an operation without one owner (C14): the same state, rule or guard held in more than one

@@ -1,5 +1,8 @@
 # The web client's interface, assessed
 
+**Since 2026-12-28 a screen is no longer built to the web client's look** ([0018](decisions/0018-one-design.md)). What this page found still stands as evidence, and its
+"Keep" and "Differs" are where M4 starts from. What we design by is in [the design principles](design-principles.md).
+
 What the web client at `capstone-mikoshi` `ce3a365` does well and badly, screen by screen, so that the native client
 keeps what a person can do and not the web's weak spots. Written 2026-12-20 for M3's first slice. Colors, contrast, and
 spacing values belong to [tokens](tokens.md); they get one line here when they hurt a screen.
@@ -215,7 +218,7 @@ isn't about.
 
 **Decided by the lead, 2026-12-20:** every Keep and Differs below stands, and each screen's slice builds to it. The four
 marked For Jaime are questions A6 to A9 in [questions](../context/questions.md), and the slices go on their defaults. Where a
-default is only a guess at taste, it is one of the variants Jaime tries in M5.
+default is only a guess at taste, it is one of the variants Jaime tries in M4.
 
 Parity keeps what a person can do. **Keep** is the web's way; **Differs** is a better way, with its reason; **For
 Jaime** is larger.
@@ -261,7 +264,7 @@ Jaime** is larger.
     session's view.
 26. **For Jaime: the context actions move into a menu** on the side head (or the tree row's context menu), with
     labels, instead of five glyphs. It changes how every context action is reached.
-27. **Differs, for M5's variants: the composer keeps the focus when the first message of a new chat opens its
+27. **Differs, for M4's variants: the composer keeps the focus when the first message of a new chat opens its
     session.** The web mounts the session's view anew, and so does the native client for parity: the focus goes to its
     heading, and a person who sent the first message loses their place in the composer. Proposed by the focus
     iteration (lead, 2026-12-21); not built. Built, the session would go on in the same view generation

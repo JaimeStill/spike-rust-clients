@@ -1,0 +1,29 @@
+# 0018: One design, then devices
+
+Settled on 2026-12-28, from Jaime's review of the finished M3 client. It replaces the order of what is left, and ends the
+part of [0007](0007-parity-first.md) that has the native client look like the web client.
+
+## What the review found
+
+The core is sound, and the app does what the web client does. But it looks and behaves like nine checkpoints built one after the other. Each was
+held against the web client's screen of the same name, and nobody held them against each other. The tree and the lists
+are drawn in two styles. Download is a button beneath a PDF, a link above a picture, and a button inside a video's frame. The settings can be used by keys in
+the way of Vim, and nothing else can.
+
+## The decision
+
+- **The design is settled before the app goes to more devices.** M4 is now one design for the whole app, M5 the review of the
+  whole, M6 devices and installable releases, and M7 the standard ([milestones](../../context/milestones.md)).
+- **Parity is of what a person can do, not of how it looks.** Every row of [parity](../../context/parity.md) must still pass, or differ with a reason that
+  Jaime accepted. Layout, placement and keys are now ours to design.
+- **What Mikoshi's service lacks may be built in this project** (Jaime: "Any adjustments that would be beneficial for the Mikoshi service itself
+  can be executed as part of this spike"). The work is done in the clone under `.agent/repos/`, on a branch, with the service's own tests, and runs on this project's own Mikoshi.
+  Bringing it into Mikoshi's own repository is asked of Jaime each time.
+- **The web client is brought into line with the Rust app once that is complete.** So each design choice is written down as it is
+  made, in words that hold for both, in [the design principles](../design-principles.md).
+
+## What it costs
+
+- The two clients look different until the web client follows.
+- Devices come later, so a surprise there could undo design work. Against that, narrow windows, macOS and Windows stay in every check, and
+  typing on a phone, the least known part, gets a day's trial early in M4.

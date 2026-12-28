@@ -28,7 +28,7 @@ applies or narrows the page.
 These don't apply here:
 
 - [Service tiers](https://github.com/standards-lab/architecture/blob/main/principles/service-tiers.md): no crate here presents an infrastructure technology as a service.
-- [Repository topology](https://github.com/standards-lab/architecture/blob/main/principles/repository-topology.md): this is an experiment, not a member of a standard. M6 places the
+- [Repository topology](https://github.com/standards-lab/architecture/blob/main/principles/repository-topology.md): this is an experiment, not a member of a standard. M7 places the
   standard's repositories.
 - [Data becomes immutable once an association uses it](https://github.com/standards-lab/architecture/blob/main/principles/association-immutability.md): the client stores nothing
   that another record associates with; the service enforces it.

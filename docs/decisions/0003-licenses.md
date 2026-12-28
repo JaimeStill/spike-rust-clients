@@ -28,7 +28,7 @@ A crate that offers a choice passes on its allowed option.
 - `deny.toml` allows MPL-2.0 everywhere. OFL-1.1 is never in its general list: each crate that
   bundles a font gets its own exception there.
 - Each package carries a generated third-party notices file, which says where to get the source of
-  every MPL-2.0 crate, changed or not. Milestone M4 builds it.
+  every MPL-2.0 crate, changed or not. Milestone M6 builds it.
 - If we change an MPL-2.0 file, that file stays under MPL-2.0 and its source is published.
 
 ## Why it changed

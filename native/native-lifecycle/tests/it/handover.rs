@@ -2,7 +2,7 @@
 //! only as far as it is what a launch says.
 //!
 //! The handover speaks over a Unix socket, so these run on Unix alone. Off Unix the lock still keeps one copy, but a
-//! later launch can't hand over: a named pipe for Windows is M4's, with these tests run there.
+//! later launch can't hand over: a named pipe for Windows is M6's, with these tests run there.
 #![cfg(unix)]
 
 use std::fs;

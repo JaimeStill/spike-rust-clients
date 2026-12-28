@@ -48,7 +48,7 @@ this record's first order, eleven slices of about ten rows, on 2026-12-22. Each 
 ## What it changes
 
 - **What is left of [0008](0008-foundation-corrections.md)'s step 5 waits,** since no coming screen needs it: the typed
-  composition root for M4; the page as plain data (issue 68) and egui's types (issue 69) for M5.
+  composition root for M6; the page as plain data (issue 68) and egui's types (issue 69) for M5.
 - **A file egui can't show may be downloaded instead** (Jaime): rows I3 to I5 may be **Differs** if the probe finds no
   way under the licenses. How the screen shows a file that can only be downloaded is worked out with Jaime before it is
   built.
