@@ -122,6 +122,12 @@ impl Cards {
         self.brought = Some(call);
     }
 
+    /// Whether anything of this one was in view in the last frame, be it a line at the edge.
+    fn shows_any(&self, call: CallNumber) -> bool {
+        let own = self.places.iter().find(|it| it.0 == call);
+        own.is_some_and(|it| it.1.height() > 0.0)
+    }
+
     /// Whether they were just led to a call, which isn't brought into view yet.
     pub(super) fn is_led(&self) -> bool {
         self.brought.is_some() && self.has_arrived
@@ -303,7 +309,7 @@ struct Shown {
     always: String,
     /// Whether what the person sent answers it, so that they know why it goes.
     is_answered: bool,
-    /// Whether they have pressed something else since it says that it is gone.
+    /// Whether they have pressed something else since it says that it is gone, by which it goes where none waits.
     is_left: bool,
 }
 
@@ -558,19 +564,12 @@ impl<F: Feed> Screen<F> {
         let live = |call: CallNumber| cards.iter().find(|it| it.0 == call);
         let stand = |(call, ask): &(CallNumber, &'_ Pending)| (*call, self.stands(ask, is_open));
         let mut all = Vec::new();
-        for (at, own) in shown.iter().enumerate() {
+        for own in shown {
             if let Some(it) = live(own.call) {
                 let (call, stands) = stand(it);
                 all.push((call, Some(it.1), stands));
-            } else {
-                // What stands beneath it, or comes there.
-                let mut beneath = shown[at + 1..].iter().map(|it| it.call);
-                let next = beneath.find(|it| live(*it).is_some());
-                let comes = cards.iter().map(|it| it.0);
-                let mut comes = comes.filter(|it| self.here.turned.asks.shown(*it).is_none());
-                if self.keeps_gone(own, next.or_else(|| comes.next())) {
-                    all.push((own.call, None, Stands::Gone));
-                }
+            } else if self.keeps_gone(own, !cards.is_empty()) {
+                all.push((own.call, None, Stands::Gone));
             }
         }
         let is_new = |it: &&(CallNumber, &Pending)| self.here.turned.asks.shown(it.0).is_none();
@@ -581,14 +580,14 @@ impl<F: Feed> Screen<F> {
         all
     }
 
-    /// Whether a call that waits no more keeps its room, and says so where its choice was: while any of it is in view, so that no
-    /// other comes to stand where its choice did as a person looks there. Once they have pressed something else it goes where nothing
-    /// comes up by that: where the `next` that waits is in view too, which holds its place, or none waits.
+    /// Whether a call that waits no more keeps its room, and says so where its choice was: while any of it is in view and another
+    /// `waits`, whatever a person presses, so that no other choice comes to stand where its own did. Out of view the list has all of
+    /// its height to give back, and what shows stays where it is. Where none waits it goes once they have pressed something else.
     ///
     /// Not where they [answered it](Self::note_answers) themselves.
-    fn keeps_gone(&self, own: &Shown, next: Option<CallNumber>) -> bool {
-        let is_seen = |call: CallNumber| self.here.cards.seen.contains(&call);
-        !own.is_answered && is_seen(own.call) && !(own.is_left && next.is_none_or(is_seen))
+    fn keeps_gone(&self, own: &Shown, waits: bool) -> bool {
+        let shows = self.here.cards.shows_any(own.call);
+        !own.is_answered && shows && (waits || !own.is_left)
     }
 
     /// How one of the [cards](Self::cards) stands, where they are open or not.
