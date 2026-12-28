@@ -288,3 +288,47 @@ fn j_and_k_scroll_a_conversation_and_are_text_where_a_message_is_written() {
         assert_eq!(window.app().app.state().draft(), "jk");
     }
 }
+
+/// The setting that turns the characters off turns these off too, wherever Tab stops.
+#[test]
+fn with_the_characters_off_no_letter_does_what_an_arrow_does() {
+    let letters = ['h', 'j', 'k', 'l'].map(Key::Char);
+    for (asks, what) in [
+        (None, "the items"),
+        (Some(Command::ShowSettings), "the settings"),
+    ] {
+        let mut window = open(false);
+        if let Some(command) = asks {
+            window.app_mut().app.ask(command);
+            window.frame();
+            window.rest();
+        }
+        let page = window.used();
+        let stops: Vec<Id> = (0..page.stops()).filter_map(|it| page.stop(it)).collect();
+        drop(page);
+        let is_typed = |window: &Shown, id: &Id| {
+            let page = window.used();
+            page.find(id).is_some_and(|it| it.kind.takes_text())
+        };
+        let mut tried = 0;
+        for stop in stops {
+            if is_typed(&window, &stop) {
+                continue;
+            }
+            go_to(&mut window, &stop);
+            // Any key hides the hint, and one that means nothing does no more.
+            press(&mut window, &Key::Char('x').into());
+            let before = (found(&window), stands(&window));
+            let settings = window.app().app.state().settings().clone();
+            for letter in letters {
+                press(&mut window, &letter.into());
+                assert_eq!(window.app().focus(), Some(&stop), "{what}: {letter:?}");
+                let now = (found(&window), stands(&window));
+                assert_eq!(now, before, "{what}: {letter:?} on {stop:?}");
+                assert_eq!(window.app().app.state().settings(), &settings);
+            }
+            tried += 1;
+        }
+        assert!(tried > 5, "{what}: {tried}");
+    }
+}
