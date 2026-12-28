@@ -2377,6 +2377,10 @@ fn nothing_once_a_call_has_gone_brings_another_s_button_there() {
     let (wrong, in_view) = sweep(5, &few_sizes(), &[0.0, 240.0, 700.0]);
     assert!(wrong.is_empty(), "{} are wrong: {wrong:#?}", wrong.len());
     assert!(in_view > 40, "{in_view}");
+    // Where a card went that a phone's keyboard cut off, and another call's button came to stand in its place.
+    let (turns, lines, gone) = &that_go()[1];
+    let went = goes((turns, lines, gone), (sizes()[0], 360.0), Since::Lowered);
+    assert_eq!(went, Ok(true));
 }
 
 /// How a person scrolls a call out of view.

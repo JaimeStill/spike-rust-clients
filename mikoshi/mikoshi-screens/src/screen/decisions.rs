@@ -453,7 +453,7 @@ impl Asks {
 
     /// Takes in what a person does, which ends the stay of what says that it is gone. Not a press on that itself, nor a key
     /// while the `focus` is there: who tries a choice again that takes nothing any more would have another call's under the next
-    /// press. The focus of what has gone is on them all. While another `waits` nothing that they press ends it, then nor later.
+    /// press. The focus of what has gone is on them all. While another `waits`, on whichever side, nothing that they press ends it, then nor later.
     pub(super) fn see(
         &mut self,
         input: &Input,
@@ -687,15 +687,12 @@ impl<F: Feed> Screen<F> {
         let shown = &self.here.turned.asks.calls;
         let live = |call: CallNumber| cards.iter().find(|it| it.0 == call);
         let stand = |(call, ask): &(CallNumber, &'_ Pending)| (*call, self.stands(ask, is_open));
-        // Those of another agent that wait are sent with these, so they count here too.
-        let chat = self.feed.state().shown_chat();
-        let waits = chat.is_some_and(|it| it.count_waiting() > 0);
         let mut all = Vec::new();
         for own in shown {
             if let Some(it) = live(own.call) {
                 let (call, stands) = stand(it);
                 all.push((call, Some(it.1), stands));
-            } else if self.keeps_gone(own, waits) {
+            } else if self.keeps_gone(own) {
                 all.push((own.call, None, Stands::Gone));
             }
         }
@@ -707,14 +704,13 @@ impl<F: Feed> Screen<F> {
         all
     }
 
-    /// Whether a call that waits no more keeps its room, and says so where its buttons were: while any of it is in view and another
-    /// `waits`, on whichever side, whatever a person presses, so that no other's come to stand where its own did. Out of view the list has all of
-    /// its height to give back, and what shows stays where it is. Where none waits it goes once they have pressed something else.
+    /// Whether a call that waits no more keeps its room, and says so where its buttons were: while any of it is in view, until
+    /// the person has pressed something else where [no other waits](Asks::see), so that no other's come to stand where its own
+    /// did. Out of view the list has all of its height to give back, and what shows stays where it is.
     ///
     /// Not where they [answered it](Self::note_answers) themselves.
-    fn keeps_gone(&self, own: &Shown, waits: bool) -> bool {
-        let shows = self.here.cards.shows_any(own.call);
-        !own.is_answered && shows && (waits || !own.is_left)
+    fn keeps_gone(&self, own: &Shown) -> bool {
+        !own.is_answered && !own.is_left && self.here.cards.shows_any(own.call)
     }
 
     /// How one of the [cards](Self::cards) stands, where they are open or not.

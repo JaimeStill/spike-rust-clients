@@ -478,7 +478,7 @@ fn cases() -> Vec<Case> {
         let begins = [Said::Ask(ask), Said::Asked(ask)].map(said);
         let mut ids: Vec<Id> = begins.into_iter().collect();
         ids.extend([InView::Always(ask), then(ask)].map(view));
-        ids.push(said(Said::AskedPart(ask, AskedPart::Line)));
+        ids.push(said(Said::AskedPart(ask, mikoshi_screens::screen::AskedPart::Line)));
         ids.extend([InView::Approve(ask), InView::Deny(ask)].map(view));
         ids
     };
