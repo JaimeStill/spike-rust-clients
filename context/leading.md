@@ -6,12 +6,12 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
 ## The loop
 
 1. Read [README](README.md). Do its next action.
-2. Give each bounded task to the profile that fits (`.claude/agents/`), with the paths to read. **One or two agents at
-   once,** which `mise run worktree:new` holds, and one heavy job at a time in each lane of `bounded.sh`.
+2. Give each bounded task to the profile that fits (`.claude/agents/`), with the paths to read. **Four builders at most,**
+   each in its own `mise run worktree:new`, and one heavy job at a time in each lane of `bounded.sh`.
 3. The agent that builds something never approves it, and neither does the lead what the lead built.
    `architect-reviewer` reviews the code against [STANDARDS](../STANDARDS.md); `parity-verifier` checks a screen against
    [parity](parity.md) by using it.
-4. CI runs beside the review, on a draft. When both accept a commit, `mise run pr -- ready SHA` marks that commit
+4. CI runs beside the review, on a draft. When both accept a commit, `mise run pr -- ready SHA`, from any folder, marks that commit
    `reviewed`, which the ruleset requires, and GitHub merges it once CI passes. No person approves a pull request.
    Read each run's result when the next report comes: a failure on one system alone shows nowhere else.
    Close the last round by name; what comes after is an issue, unless it loses a person's work or place.
@@ -28,6 +28,30 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
 The lead decides what its agents propose, writes the decision records, and closes a milestone once its end conditions
 in [milestones](milestones.md) hold. At each milestone, notify Jaime in a few lines, with a contact sheet once there are
 screens.
+
+## Each friction ends where it was met
+
+**Every exchange is looked at for what could be better, by the lead first** (Jaime, 2026-12-28): "evaluate every interaction with the Japanese
+perspective of Kaizen. If you notice any friction points, imperfections, or otherwise opportunities for improvement, take the time to address
+them so that they are not encountered again." An exchange is any of them: with Jaime, with an agent, with a tool, with GitHub.
+
+1. **Notice.** At the end of each, ask what was slow, done twice, done by hand, told wrongly, or had to be explained again.
+2. **Find where it comes from.** Not who: which step let it happen.
+3. **Mend it there and then, in its smallest form.** A step that goes wrong or is typed a second time becomes a command. A question asked
+   twice gets its answer written where it was looked for. A wrong word to Jaime is put right in the next message, and its cause with it.
+4. **Take out before adding.** The best mend removes a step. What is added has a cost of its own, each time it runs.
+5. **See that it is gone,** the next time the same thing comes by.
+
+What can't be mended at once is an issue with an owner, and never only a line in the lead's notes. It bounds itself: a mend answers a friction that
+was met, and what follows on the factory, that it serves the client, holds for these too.
+
+Three of the first day, each met more than once:
+
+| Friction | Where it came from | Mend |
+|---|---|---|
+| Five commands by hand to mark a pull request ready, which once failed without a word | `pr ready` found it by the local branch, which lay behind | It finds it by the commit, from anywhere, and sees that auto-merge is on |
+| A loop written anew for each wait on GitHub, and the main folder moved by hand after it | No command waited | `mise run pr -- watch` |
+| Jaime was told that seven pull requests waited, where six did | The lead counted from memory | **A number told to Jaime is read from its source in the same turn** |
 
 ## Drawing before building
 
