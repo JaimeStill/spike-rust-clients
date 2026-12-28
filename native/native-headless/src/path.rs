@@ -148,3 +148,46 @@ fn stroke_of(outlines: &[Outline], width: f32) -> Vec<[Point; 3]> {
     }
     triangles
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn corner(at: f32) -> Path {
+        Path::default()
+            .move_to(Point::new(at, at))
+            .line_to(Point::new(at + 10.0, at))
+            .line_to(Point::new(at, at + 10.0))
+            .close()
+    }
+
+    const WINDOW: Rect = Rect {
+        left: 0.0,
+        top: 0.0,
+        right: 100.0,
+        bottom: 100.0,
+    };
+
+    #[test]
+    fn a_path_in_another_color_is_another() {
+        let mut kept = Kept::default();
+        for color in [Color::new(1, 2, 3), Color::new(4, 5, 6)] {
+            let painted = Paint::fill(color, FillRule::NonZero);
+            let inks = kept.paint(&corner(0.0), painted, &WINDOW);
+            assert_eq!(inks, paint(&corner(0.0), painted, &WINDOW));
+        }
+    }
+
+    #[test]
+    fn a_path_that_a_frame_leaves_out_is_forgotten() {
+        let mut kept = Kept::default();
+        let painted = Paint::fill(Color::new(1, 2, 3), FillRule::NonZero);
+        for frame in 0..5_u8 {
+            kept.start_frame();
+            kept.paint(&corner(f32::from(frame)), painted, &WINDOW);
+            kept.paint(&corner(50.0), painted, &WINDOW);
+        }
+        kept.start_frame();
+        assert_eq!(kept.0.len(), 2, "those of the last frame");
+    }
+}
