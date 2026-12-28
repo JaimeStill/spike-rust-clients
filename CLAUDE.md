@@ -16,9 +16,10 @@ The lead session also reads [`context/leading.md`](context/leading.md): how work
 - **What is small goes by `bounded.sh --light`,** a lane of its own that doesn't queue behind builds: one crate's tests,
   Clippy or docs, within the two minutes and the memory that its usage names. A run that is ended there belongs in the
   other. What measures time takes `--alone`.
-- **A whole check, or a long run of tests, goes by `.agent/scripts/remote.sh COMMAND`** to another machine, on the pushed
+- **A long run of tests goes by `.agent/scripts/remote.sh COMMAND`** to another machine, on the pushed
   commit, two at once. Without that machine's name it says so, and the build lane takes it.
-- `mise run check` runs every gate CI runs, by the step scripts in `scripts/check/`. It runs once, before a push.
+- `mise run check` runs every gate CI runs, by the step scripts in `scripts/check/`. CI is where it runs: a pull request's
+  draft starts it. Run it yourself only where CI can't answer.
 - `mise run check:fast` is the check while working: what the diff against `origin/main` touches; `--own` leaves out the
   crates that depend on it.
 - `mise run mutants` mutation-tests the changed lines, at a slice's end. `mise run plant` injects one fault.
@@ -57,8 +58,9 @@ build into `target/` at the top. A crate's page is the top of its `src/lib.rs`; 
   another agent may be working there.
 - **Only the lead marks a pull request ready.** An author may open a draft with `mise run pr`, never `pr ready` nor the
   `reviewed` status.
-- **The author runs the whole check once,** by `remote.sh mise run check`, or by `bounded.sh` where that machine can't be
-  reached, on the commit that it hands back.
+- **One whole check, and it is CI's.** Before handing back, the author runs `mise run check:fast -- --own`,
+  and the tests that the change could break in other crates; then pushes, opens the draft, and names the commit. What CI
+  finds comes back to the author. Nobody runs a second whole check beside it.
 - **End the report with what slowed the work,** in a line or two.
 
 ## Local pieces
