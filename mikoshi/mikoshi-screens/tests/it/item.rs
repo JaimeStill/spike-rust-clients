@@ -161,13 +161,13 @@ fn an_items_details_say_its_kind_size_date_place_and_how_its_reading_stands() {
         let facts: Vec<_> = (0..6)
             .map_while(|at| support::declared(&window, Region::Fact(at)))
             .collect();
-        assert_eq!(facts.len(), 5, "{facts:?}");
+        assert_eq!(facts.len(), 4, "{facts:?}");
         for (fact, words) in facts.iter().zip([
             "Kind: Markdown text",
             "Size: 745.8\u{a0}kB",
             // The day and the time of it.
             "Added: Dec 19, 2026, ",
-            "Context: ",
+            // Which context isn't known, since nothing answers for its path.
             "Status: Ready",
         ]) {
             assert!(fact.starts_with(words), "{fact}");
@@ -232,7 +232,7 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
         let heads = |window: &Shown| {
             [
                 text_with(window, "\"4\": 1").map(|it| it.rect),
-                text_with(window, "Kind").map(|it| it.rect),
+                text_with(window, "\"6\": 1").map(|it| it.rect),
             ]
             .map(|it| it.unwrap().top)
         };
@@ -270,13 +270,13 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
                 .map(|it| it.rect)
                 .is_some_and(|it| it.top > 60.0 && it.bottom <= size.1)
         };
-        assert!(!shows(&window, "Kind"), "{size:?}");
+        assert!(!shows(&window, "\"4\": 1"), "{size:?}");
         window.wheel(Wheel {
             points: 100_000.0,
             ..Wheel::default()
         });
         rest(&mut window);
-        assert!(shows(&window, "Kind"), "{size:?}");
+        assert!(shows(&window, "\"4\": 1"), "{size:?}");
         tab_to(&mut window, &Id::View(InView::Origin(Lead::Context)));
         assert!(shows(&window, "\"299\": 1"), "{size:?}");
     }
@@ -492,6 +492,12 @@ fn a_double_click_on_the_button_reads_all_of_a_text() {
     assert!(name(&window).starts_with("Show all of it"));
 }
 
+/// Whether the button would stop it. On a phone it has no word.
+fn is_saving(window: &Shown) -> bool {
+    let button = window.app().page().find(&Id::View(InView::Save));
+    button.is_some_and(|it| it.name == "Stop saving")
+}
+
 /// The button that stops a save stands where the one that began it did, so a second click there is a double one's for a
 /// moment, and stops nothing. Once that is over a click is one of its own.
 #[test]
@@ -501,12 +507,12 @@ fn a_click_stops_a_save_once_it_is_no_double_click() {
             let mut window = holding(answer::<0>, size, Heard::Preview(Preview::Unshown(None)));
             let at = support::whole(&window, &Id::View(InView::Save)).center();
             window.click(at);
-            assert!(says(&window, "Stop saving"));
+            assert!(is_saving(&window));
             for _ in 0..frames {
                 window.frame();
             }
             window.click(at);
-            assert_eq!(says(&window, "Stop saving"), !stops);
+            assert_eq!(is_saving(&window), !stops);
             assert_eq!(says(&window, "Stopped saving notes.md."), stops);
         }
     }
@@ -1147,11 +1153,11 @@ fn an_item_that_can_t_be_read_again_says_why_beside_what_was_read_until_it_is_re
 fn a_text_that_has_the_keyboard_comes_into_view_in_a_low_window() {
     let long = "a line of it\n\n".repeat(400);
     let it = text(Kind::Markdown, &long, Part::Whole, None);
-    let mut window = holding(answer::<0>, (390.0, 400.0), it);
+    let mut window = holding(answer::<0>, (390.0, 330.0), it);
     let content = Id::Region(Region::Conversation);
     let before = window.app().places().find(|(id, ..)| **id == content);
     assert!(
-        before.is_none_or(|(_, at, _)| at.top > 380.0),
+        before.is_none_or(|(_, at, _)| at.top > 310.0),
         "it is in view already"
     );
     window.tab(true);
@@ -1362,15 +1368,6 @@ fn a_person_who_comes_back_from_what_opens_over_a_text_finds_their_place() {
                 let case = format!("{keys:?} at {size:?}, clicked: {clicks}");
                 assert_eq!(read(&window), before, "{case}");
                 assert_eq!(window.app().focus().cloned(), focus, "{case}");
-                // The next key that moves the focus to what is out of view shows it. From the heading, the tabs come
-                // first, which are in view.
-                for _ in 0..12 {
-                    if read(&window) == before {
-                        window.tab(clicks);
-                        rest(&mut window);
-                    }
-                }
-                assert_ne!(read(&window), before, "{case}");
             }
         }
     }

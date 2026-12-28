@@ -271,7 +271,7 @@ pub struct Client {
     answer: std::vec::IntoIter<char>,
     /// In how many frames another client decides the first call that waits, and this one reads the session again.
     reads_again: Option<u8>,
-    /// The tab at which the details of the item are to be opened, once it is known how much room there is for them.
+    /// The tab at which the details of the item are opened: at once, and again where the first frame has them over it.
     details: Option<Tab>,
 }
 
@@ -515,6 +515,7 @@ impl Client {
             Some(Held::Ingest(_)) => Some(Tab::Events),
             _ => None,
         };
+        client.open_details();
         if let Some(Held::Long(shows @ (Shows::Reading | Shows::Failed))) = held {
             client.ask(Asked::Fetch);
             client.screen.feed_mut().settle();
@@ -917,6 +918,17 @@ impl Client {
     }
 }
 
+impl Client {
+    fn open_details(&mut self) {
+        if let Some(tab) = self.details
+            && !self.state().shows_details()
+        {
+            self.ask(Asked::ToggleDetails);
+            self.ask(Asked::ShowTab(tab));
+        }
+    }
+}
+
 impl native_frame::App for Client {
     type Id = Id;
     type Command = Command;
@@ -941,10 +953,8 @@ impl native_frame::App for Client {
             backend.wake();
         }
         self.screen.begin(input, pressing, backend);
-        if let Some(tab) = self.details.take() {
-            self.ask(Asked::ToggleDetails);
-            self.ask(Asked::ShowTab(tab));
-        }
+        self.open_details();
+        self.details = None;
     }
 
     fn page(&self) -> Page<'_, Id, Command> {

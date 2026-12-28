@@ -101,8 +101,8 @@ mod tests {
             details.toggle();
             assert!(details.is_open());
             assert!(details.close_over() && !details.is_open(), "{fit:?}");
-            details.toggle();
         }
+        details.toggle();
         details.take_room(Fit::Drawer);
         assert!(details.is_open(), "over a part of it as over all");
         details.take_room(Fit::Beside);

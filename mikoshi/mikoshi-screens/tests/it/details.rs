@@ -95,10 +95,10 @@ fn they_open_where_there_is_room_and_what_was_read_stays() {
             if by == CLOSE {
                 window.click(support::whole(&window, &CLOSE).center());
                 rest(&mut window);
-            } else if by == DETAILS && fit != Fit::Beside {
+            } else if fit != Fit::Beside {
+                // As from what lies over everything. The button is under them there, and its key isn't heard.
                 press(&mut window, Key::Escape);
             } else {
-                // The button that opened them, or its key where they lie over that.
                 press(&mut window, Key::Char('i'));
             }
             assert!(!state(&window).shows_details(), "{case}");

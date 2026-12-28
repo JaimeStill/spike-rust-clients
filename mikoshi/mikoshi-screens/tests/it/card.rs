@@ -379,7 +379,7 @@ fn a_reading_that_isn_t_whole_says_what_a_search_may_miss() {
         let told = support::declared(&window, Region::Unwhole);
         let whole = "Mikoshi has read all of this file.";
         assert_eq!(told.as_deref(), said.or(Some(whole)));
-        assert_eq!(support::is_gone(&window, &UNWHOLE), said.is_none());
+        assert_eq!(window.app().extent(&UNWHOLE).is_none(), said.is_none());
         assert!(!says(&window, whole));
         assert!(said.is_none_or(|said| says(&window, said)));
     }

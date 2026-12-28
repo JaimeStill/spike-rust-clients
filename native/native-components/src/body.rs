@@ -36,6 +36,9 @@ pub struct Scrolled<'a, I> {
     /// Says each piece of it, by its name and its edges. By these the first that shows stays where it is, or what the person
     /// has just pressed, as something above it changes.
     pub pieces: &'a Each<'a, I>,
+    /// What the page has in the region and doesn't scroll in it, since it stands at an edge of the view: whoever shows the body
+    /// shows it there.
+    pub apart: &'a [I],
 }
 
 impl<'a, I> Scrolled<'a, I> {
@@ -47,6 +50,7 @@ impl<'a, I> Scrolled<'a, I> {
             came: None,
             find: &|_| None,
             pieces,
+            apart: &[],
         }
     }
 }
@@ -101,7 +105,8 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
     ///
     /// # Panics
     ///
-    /// In a debug build, where the page has something in that region that is no [piece](Scrolled::pieces), nor in one.
+    /// In a debug build, where the page has something in that region that is no [piece](Scrolled::pieces), nor in one, nor
+    /// [apart](Scrolled::apart).
     pub fn show(
         &mut self,
         ui: &mut Ui<'_, I>,
@@ -113,6 +118,7 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
             came,
             find,
             pieces,
+            apart,
         }: Scrolled<'_, I>,
         paint: impl FnOnce(&mut Ui<'_, I>, f32),
     ) where
@@ -130,7 +136,7 @@ impl<I: Clone + PartialEq + Hash> Body<I> {
         } = self;
         let went = |ui: &Ui<'_, I>, seen: &Seen| held.follow(ui, (seen, false), pieces);
         list.show_one(ui, view, &look, (height, focus), (came, went), paint);
-        let page = ui.inside(id);
+        let page = ui.inside(id).filter(|(id, _)| !apart.contains(id));
         self.pieces.hold_to(self.list.name(), ui, page);
         if ui.is_marked(id) {
             ring(ui, theme, view.inset(inside.0, inside.1));

@@ -978,17 +978,13 @@ fn the_details_stay_beside_the_content_and_leave_with_the_item_that_they_lie_ove
         );
         world.run(&mut state, Command::ToggleDetails);
         assert!(state.shows_details() && state.has_modal(), "{fit:?}");
-        go_back_from(&world, &mut state);
+        let at = state.location();
+        world.run(&mut state, Command::Back);
         assert!(!state.shows_details() && !state.has_modal(), "{fit:?}");
+        assert_eq!(state.location(), at, "{fit:?}: back to the item");
     }
     world.run(&mut state, Command::FitDetails(Fit::Beside));
     assert!(state.shows_details(), "as they were left there");
-}
-
-/// Goes back and forward again, which closes what lies over the view.
-fn go_back_from(world: &World, state: &mut State) {
-    world.run(state, Command::Back);
-    world.run(state, Command::Forward);
 }
 
 /// While they lie over the item nothing under them can be used, and what closes them does.

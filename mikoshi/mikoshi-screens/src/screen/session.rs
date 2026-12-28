@@ -239,6 +239,16 @@ impl Placed {
         }
     }
 
+    /// All that the page has of it, with what is in that.
+    fn holds(&self, ui: &Ui<'_, Id>) -> Vec<Id> {
+        let mut all = Vec::new();
+        self.each(0.0, &mut |id, _| all.push(id.clone()));
+        let inside = all.iter().flat_map(|id| ui.inside(id));
+        let inside: Vec<_> = inside.map(|(id, _)| id.clone()).collect();
+        all.extend(inside);
+        all
+    }
+
     /// Where what follows the path and the tabs starts: at the top, where there is neither.
     pub(super) fn under_mast(&self, theme: &Theme) -> f32 {
         if self.rule > 0.0 {
@@ -558,7 +568,11 @@ impl<F: Feed> Screen<F> {
             each_banner(banners, reach, each);
             placed.each(over + reach, each);
         };
-        let scrolled = Scrolled::still(height, focus, &pieces);
+        let apart = strip.as_ref().map(|(_, strip)| strip.holds(ui));
+        let scrolled = Scrolled {
+            apart: apart.as_deref().unwrap_or_default(),
+            ..Scrolled::still(height, focus, &pieces)
+        };
         let place = (&main, shown, reach);
         let mut details = None;
         self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {

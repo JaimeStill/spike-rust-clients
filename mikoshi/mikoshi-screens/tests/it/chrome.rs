@@ -149,6 +149,7 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         ["F", "Signals"],
         ["?", "Help"],
         ["S", "Settings"],
+        ["I", "Details of a file"],
         [UNDO, "Undo a rename or a move"],
         ["H or J or K or L", "Left, down, up, right"],
     ];
@@ -156,7 +157,7 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
     let mut window = open_at(
         Start::in_zone(Zone::UTC),
         silent as Answers,
-        (1280.0, 760.0),
+        (1280.0, 800.0),
     );
     let heard = window.app().app.state().shortcuts();
     press(&mut window, Key::Char('?'));
@@ -324,8 +325,8 @@ fn stops(window: &mut Shown) -> Vec<Id> {
 fn the_keyboard_reaches_the_end_of_the_help_where_it_doesn_t_fit_its_window() {
     let body = Id::Region(Region::Body);
     let mut window = open(Start::in_zone(Zone::UTC), silent, 390.0);
-    // A phone's.
-    window.resize((390.0, 844.0));
+    // A high phone's.
+    window.resize((390.0, 900.0));
     press(&mut window, Key::Char('?'));
     let close = Id::Dialog(InDialog::Close);
     assert_eq!(

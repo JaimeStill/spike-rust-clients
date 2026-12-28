@@ -388,6 +388,7 @@ impl<F: Feed> Screen<F> {
                 Some((place.top, place.bottom))
             },
             pieces: &|each| beside.each(0.0, each),
+            apart: &[],
         };
         let place = (&region, view, 0.0);
         self.show_body(Which::Beside, ui, theme, place, scrolled, |it, ui, top| {
