@@ -4,13 +4,12 @@
 set -eu
 api=$1 apks=$2 out=$3
 image="system-images;android-$api;google_apis;x86_64"
-tools=$ANDROID_HOME/cmdline-tools/latest/bin
 mkdir -p "$out"
 ANDROID_AVD_HOME=$(mktemp -d)
 export ANDROID_AVD_HOME
 
-yes 2> /dev/null | "$tools/sdkmanager" --install emulator platform-tools "$image" > "$out/sdkmanager.txt"
-echo no | "$tools/avdmanager" create avd --force --name check --package "$image" --device pixel_6
+"$(dirname "$0")/sdk.sh" "$out/sdkmanager.txt" emulator platform-tools "$image"
+echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name check --package "$image" --device pixel_6
 "$ANDROID_HOME/emulator/emulator" -avd check -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -memory 4096 -cores 4 > "$out/emulator.txt" 2>&1 &
 emulator=$!
