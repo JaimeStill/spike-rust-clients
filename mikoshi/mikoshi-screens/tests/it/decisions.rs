@@ -1562,18 +1562,10 @@ fn a_call_that_changed_shows_what_it_is_given_now_in_the_width_there_is_now() {
     // The one that was read keeps its room while it shows, with what it was given.
     let gone = Region::AskedPart(first, AskedPart::Gone);
     assert!(support::declared(&window, gone).is_some());
-    let e = |w: &Shown| {
-        println!(
-            "{:?} {:?}",
-            w.app().extent(&Id::Region(Region::Ask(first))),
-            w.app().extent(&Id::Region(Region::Conversation))
-        )
-    };
-    e(&window);
+    joining::say(&window, "changed first");
     press(&mut window, Key::Left);
-    e(&window);
     window.stand();
-    e(&window);
+    joining::say(&window, "changed now");
     let before = support::declared(&window, Region::Asked(first)).unwrap();
     assert!(before.contains("\"all\""), "{before}");
     let whole = mikoshi_domain::legible::json(&given).unwrap();

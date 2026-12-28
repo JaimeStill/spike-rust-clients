@@ -111,6 +111,11 @@ pub(super) struct Cards {
     away: Vec<CallNumber>,
     /// The strip of the view that each showed in.
     places: Vec<(CallNumber, Rect)>,
+    /// Those of which nothing shows since the view got smaller, each with the size that it was last seen in: a phone's keyboard comes and
+    /// goes, and nobody has scrolled past them.
+    cut: Vec<(CallNumber, (f32, f32))>,
+    /// How large the view was in the last frame.
+    size: (f32, f32),
     /// Those that were in view. One that has just come is among neither until it has its place.
     seen: Vec<CallNumber>,
     /// The first whose top showed in the last frame, with enough of it to be [in view](SEEN).
@@ -135,10 +140,23 @@ impl Cards {
         self.brought = Some(call);
     }
 
-    /// Whether anything of this one was in view in the last frame, be it a line at the edge.
+    /// Whether anything of this one was in view in the last frame, be it a line at the edge, or would be were the view as large as it was.
     fn shows_any(&self, call: CallNumber) -> bool {
-        let own = self.places.iter().find(|it| it.0 == call);
-        own.is_some_and(|it| it.1.height() > 0.0)
+        let is_cut = self.cut.iter().any(|it| it.0 == call);
+        is_cut || self.showing().any(|it| it == call)
+    }
+
+    fn showing(&self) -> impl Iterator<Item = CallNumber> {
+        let shows = self.places.iter().filter(|it| it.1.height() > 0.0);
+        shows.map(|it| it.0)
+    }
+
+    /// Notes which were cut off, where they stand by now and were `seen_in` a view of these sizes.
+    fn note_cut(&mut self, mut seen_in: Vec<(CallNumber, (f32, f32))>, now: (f32, f32)) {
+        let shows: Vec<CallNumber> = self.showing().collect();
+        let is_smaller = |was: (f32, f32)| now.0 < was.0 || now.1 < was.1;
+        seen_in.retain(|(call, was)| is_smaller(*was) && !shows.contains(call));
+        (self.cut, self.size) = (seen_in, now);
     }
 
     /// Whether they were just led to a call, which isn't brought into view yet.
@@ -215,6 +233,8 @@ impl Cards {
     ) {
         let (mut before, mut after) = (Vec::new(), Vec::new());
         let mut seen = Vec::new();
+        let mut seen_in = std::mem::take(&mut self.cut);
+        seen_in.extend(self.showing().map(|it| (it, self.size)));
         self.places.clear();
         let mut begins = None;
         for (call, place) in placed.calls() {
@@ -239,6 +259,7 @@ impl Cards {
                 before.push(call);
             }
         }
+        self.note_cut(seen_in, (view.width(), view.height()));
         after.extend(before);
         (self.seen, self.begins) = (seen, begins);
         if after != self.away {
@@ -1292,14 +1313,23 @@ impl<F: Feed> Screen<F> {
             .wrap()
             .gap(gap)
             .with(buttons.into_iter().flatten());
-        let over = Part::column()
-            .with([adds, options])
-            .with(part(InView::Note).map(|it| it.margin_top(gap)))
-            .with([line.margin_top(gap)]);
-        // Where the person looks who was about to press.
+        // Where the person looks who was about to press, or writes the reason.
         let is_gone = gone.is_some();
-        let buttons = Part::stack().with([buttons.hidden(is_gone)].into_iter().chain(gone));
-        Part::column().with([over.hidden(is_gone), buttons.margin_top(theme.space.xs3)])
+        let note = part(InView::Note);
+        let (over_note, over_buttons) = if note.is_some() {
+            (gone, None)
+        } else {
+            (None, gone)
+        };
+        let with = |part: Part<Id>, words: Option<Part<Id>>| {
+            let part = part.hidden(is_gone);
+            Part::stack().with([part].into_iter().chain(words))
+        };
+        Part::column()
+            .with([adds, options].map(|it| it.hidden(is_gone)))
+            .with(note.map(|it| with(it, over_note).margin_top(gap)))
+            .with([line.hidden(is_gone).margin_top(gap)])
+            .with([with(buttons, over_buttons).margin_top(theme.space.xs3)])
     }
 
     /// Finds the place of what stands under them all: how many are chosen on, and what leads to the agent whose calls are still

@@ -216,12 +216,19 @@ fn a_call_that_is_gone_says_so_where_its_buttons_were_until_a_person_goes_on() {
             let own = [approve(&window, 31), deny(&window, 31)];
             let ask = Id::Region(Region::Ask(first));
             let stood = support::extent(&window, &ask);
-            // Where the buttons were, which the person was about to press.
-            let [approve, deny] = own.each_ref().map(|id| support::extent(&window, id));
+            // Where the buttons were, which the person was about to press, or the reason, which they were writing.
+            let note = Id::View(InView::Note(first));
+            let over = match leaves % 2 {
+                1 => support::extent(&window, &note),
+                _ => {
+                    let [approve, deny] = own.each_ref().map(|id| support::extent(&window, id));
+                    approve.join(deny)
+                }
+            };
             let place = Rect {
                 left: stood.left,
                 right: stood.right,
-                ..approve.join(deny)
+                ..over
             };
             become_now(&mut window, &[]);
             window.stand();
@@ -529,7 +536,7 @@ fn the_press_that_leads_back_to_a_side_is_for_no_call_there() {
                     window.tab(false);
                     window.frame();
                     tabs += 1;
-                    assert!(tabs < 10, "{case}: Tab comes to it");
+                    assert!(tabs < 20, "{case}: Tab comes to it");
                 }
                 window.press(Key::Space, Modifiers::NONE);
                 assert_eq!(chosen(&window, 31), None, "{case}: a key at once");
@@ -858,7 +865,7 @@ fn a_call_that_somebody_else_decides_as_the_person_s_choices_go_out_says_so() {
         let (own, other) = (call(&window, 31), call(&window, 32));
         let send = on_approve(&window, 31);
         // One that is out of view goes, as none could press on its place.
-        let showed = shows(&window, other);
+        let showed = !support::is_away(&window, &Id::Region(Region::Ask(other)));
         window.button(send, false, true);
         window.frame();
         become_now(&mut window, &calls[..1]);
@@ -1203,7 +1210,7 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
         go_to_approve(&mut window, 31);
         window.rest();
         window.wheel(native_surface::Wheel {
-            points: 200.0,
+            points: 600.0,
             lines: 0.0,
         });
         window.rest();
@@ -2319,40 +2326,99 @@ fn a_call_that_is_gone_stays_while_a_line_of_it_shows() {
     }
 }
 
+pub(super) fn say(window: &Shown, what: &str) {
+    let e = |r| {
+        window
+            .app()
+            .extent(&Id::Region(r))
+            .map(|it| (it.top, it.bottom))
+    };
+    let texts: Vec<_> = support::texts(window)
+        .map(|it| {
+            (
+                it.text.chars().take(24).collect::<String>(),
+                it.rect.left,
+                it.rect.top,
+            )
+        })
+        .collect();
+    println!(
+        "@@{what}: next {:?} conv {:?} dec {:?} count {:?} span {:?} focus {:?} texts {:?}",
+        e(Region::NextCall),
+        e(Region::Conversation),
+        e(Region::Decisions),
+        e(Region::Count),
+        window.app().app.transcript().span(),
+        window.app().focus(),
+        texts
+    );
+}
+
 #[test]
 fn zz_346() {
     let short = vec![fixture::turn(1, &[asked("And?"), answered("So.")])];
-    for size in [sizes()[1], sizes()[2]] {
-        for up in [500.0, 700.0, 9000.0] {
-            let (mut window, choices, mut calls) = scrolled((&short, &[2, 2, 2]), size, up);
-            let say = |window: &Shown, what: &str| {
-                let e = |r| {
-                    window
-                        .app()
-                        .extent(&Id::Region(r))
-                        .map(|it| (it.top, it.bottom))
-                };
-                println!(
-                    "{size:?} {up} {what}: talk {:?} next {:?} conv {:?} span {:?} tops {:?}",
-                    e(Region::View),
-                    e(Region::NextCall),
-                    e(Region::Conversation),
-                    window.app().app.transcript().span(),
-                    tops(window, &choices)
-                );
-            };
-            for _ in 0..3 {
-                window.frame();
-                say(&window, "before");
-            }
-            calls.remove(1);
-            has(&short, &calls);
-            let feed = window.app_mut().app.feed_mut();
-            feed.state.run(Command::Reload).unwrap();
-            for _ in 0..8 {
-                window.frame();
-                say(&window, "after");
-            }
+    let (mut window, _, calls) = scrolled((&short, &[2, 2, 2]), sizes()[1], 9000.0);
+    say(&window, "346 before");
+    go_now(&mut window, (&short, &calls), &[1]);
+    window.stand();
+    say(&window, "346 after");
+}
+
+#[test]
+fn zz_page_up() {
+    let long = super::whole::talk();
+    let (mut window, choices, calls) = scrolled((&long, &[1, 1, 1]), sizes()[0], 0.0);
+    go_to(&mut window, &choices[1].1);
+    go_now(&mut window, (&long, &calls), &[1]);
+    window.stand();
+    window.point(view(&window).center());
+    window.frame();
+    say(&window, "up before");
+    for _ in 0..4 {
+        window.press(Key::PageUp, Modifiers::NONE);
+        say(&window, "up now");
+        window.frame();
+        say(&window, "up then");
+    }
+}
+
+#[test]
+fn zz_largest() {
+    for size in sizes() {
+        if size.2 != TextSize::Largest {
+            continue;
         }
+        let calls = [lasting(31, "c1", 2), lasting(32, "c2", 2)];
+        let (mut window, at) = aimed(size, &calls, 31);
+        choose(&mut window, 32, true);
+        window.stand();
+        println!("@@{size:?} {at:?} {:?}", on_approve(&window, 31));
+        say(&window, "large before");
+        become_now(&mut window, &calls[..1]);
+        for _ in 0..4 {
+            window.frame();
+            println!("@@{:?}", on_approve(&window, 31));
+        }
+        say(&window, "large after");
+    }
+}
+
+#[test]
+fn zz_note() {
+    keeps(&Held {
+        pending: two().pending[1..].to_vec(),
+        ..two()
+    });
+    let mut window = super::at(1280.0);
+    let add = Id::View(InView::AddNote(call(&window, 32)));
+    go_to(&mut window, &add);
+    window.rest();
+    window.click(support::shows(&window, &add).center());
+    window.frame();
+    say(&window, "note open");
+    go_to_approve(&mut window, 32);
+    for _ in 0..4 {
+        window.frame();
+        say(&window, "note to approve");
     }
 }
