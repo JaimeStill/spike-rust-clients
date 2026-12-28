@@ -266,7 +266,7 @@ fn fifty_drags_in_a_narrow_window<D: Driver<Window>>() {
 mod stress {
     use super::{Driver, Window, drags};
 
-    crate::on_egui!(
+    on_egui!(
         five_hundred_drags_in_a_wide_window,
         five_hundred_drags_in_a_middling_window,
         five_hundred_drags_in_a_narrow_window,
