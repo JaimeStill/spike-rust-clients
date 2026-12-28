@@ -82,7 +82,7 @@ fn a_window_that_is_left_open_over_night_says_the_day_a_chat_was_used() {
             let told = window.app().page().find(&own).unwrap().about.unwrap();
             assert!(told.ends_with(said), "{width}: {told}");
             let drawn = said.replace(' ', "\u{a0}");
-            assert!(painted(&window, &drawn).is_some(), "{width}: {said}");
+            assert!(support::text_with(&window, &drawn).is_some(), "{width}: {said}");
         }
     }
 }
