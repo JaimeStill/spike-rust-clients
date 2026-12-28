@@ -121,7 +121,7 @@ pub struct Doing<'a> {
     /// follows the pointer itself must not. It says nothing of the keyboard: a field that is [typed](Self::typed) in takes
     /// every key, wherever the pointer rests.
     pub is_under: bool,
-    /// Whether the last frame didn't show it. It starts with the caret at its end then, and keeps nothing of what
+    /// Whether the last frame didn't show it, or showed one of its name on another page. It starts with the caret at its end then, and keeps nothing of what
     /// was shown under its name before.
     pub is_new: bool,
     /// Whether all of its text is to be selected before what was typed, and after what the pointer did.

@@ -260,6 +260,7 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         let is_there = own.pointer.at().is_some_and(|at| shown.contains(at));
         let mut controls = own.controls.iter();
         let is_covered = controls.any(|it| it.id == *id && it.is_covered);
+        let is_other = own.controls.iter().any(|it| it.id == *id && it.is_other);
         let control = self.control(id);
         let sends_nothing = control.is_some_and(|it| matches!(it.kind, Kind::Lines));
         // A backend's field leaves Enter alone to the program, which here has the line that it begins as text.
@@ -276,7 +277,7 @@ impl<'a, I: Clone + PartialEq + Hash> Lent<'a, I> {
         InField {
             node: control.map_or_else(|| Node::new(Role::Textbox), Control::node),
             is_under: is_covered || is_there && self.pointer_on(id).is_none(),
-            is_new: !own.last.fields.has(node_id(id)),
+            is_new: is_other || !own.last.fields.has(node_id(id)),
             is_whole: has_focus
                 && !has_lines
                 && (own.focus.is_tabbed()
