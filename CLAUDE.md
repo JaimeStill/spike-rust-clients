@@ -22,7 +22,7 @@ The lead session also reads [`context/leading.md`](context/leading.md): how work
   draft starts it.
 - `mise run check:fast` is the check while working: what the diff against `origin/main` touches; `--own` leaves out the
   crates that depend on it.
-- `mise run mutants` mutation-tests the changed lines, at a slice's end. `mise run plant` injects one fault.
+- `mise run plant` injects one fault. `mise run mutants` mutation-tests changed lines: once a week, on the critical bases' files.
 - `.agent/scripts/copy-work.sh DEST` copies the work to build it elsewhere, under `.agent/`, with its own
   `CARGO_TARGET_DIR`.
 - `mise run look` captures a screen; `look:places` and `look:frames` compare places and frame times with an earlier
@@ -50,7 +50,9 @@ build into `target/` at the top. A crate's page is the top of its `src/lib.rs`; 
 - **Look for the faults reviews keep finding** before handing back: a test, a comment or a record that claims more than the code holds; safety that
   rests on the order of calls; a read, a walk, or a wait without a stated limit; a test that depends on the machine (its
   fonts, paths, clock, or speed); an operation with more than one owner (C14); a record left stale.
-- **Inject one fault for each new or changed test, once,** running only the tests that should see it.
+- **Test a behaviour once, where it is decided** (C10): not again on each screen, size, backend and system. See each new or changed
+  test fail once, by a planted fault, several to a build. What can cost a person their work is in
+  [`docs/critical-bases.md`](docs/critical-bases.md).
 - **Match the depth to the stakes.** What sends, deletes, or stores a person's work is checked exhaustively.
 - **Record evidence, not claims:** a test's name, a capture's path, a measurement with its command; failures too.
 - **Clean up:** a scratch copy, a build folder, or a process you started goes when your task ends.
