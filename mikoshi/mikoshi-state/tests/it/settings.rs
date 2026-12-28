@@ -376,19 +376,14 @@ fn the_keys_of_a_settings_row_choose_round_and_go_to_its_neighbours_and_stop_at_
         let after = Some(Command::GoToSetting(
             ROWS[(at + 1).min(ROWS.len() - 1)].clone(),
         ));
-        for key in [Key::Up, Key::Char('k')] {
-            assert_eq!(press(&state, row.clone(), key), before, "{row:?} {key:?}");
-        }
-        for key in [Key::Down, Key::Char('j')] {
-            assert_eq!(press(&state, row.clone(), key), after, "{row:?} {key:?}");
-        }
-        // The letters choose as the arrows do, all the way round, from each option.
+        assert_eq!(press(&state, row.clone(), Key::Up), before, "{row:?}");
+        assert_eq!(press(&state, row.clone(), Key::Down), after, "{row:?}");
+        // The arrows choose, all the way round, from each option.
         let count = options(&state, row.clone()).0.len();
         assert!(count > 0, "{row:?}");
         for _ in 0..count {
             let [left, right] = [Key::Left, Key::Right].map(|key| press(&state, row.clone(), key));
-            assert_eq!(press(&state, row.clone(), Key::Char('h')), left, "{row:?}");
-            assert_eq!(press(&state, row.clone(), Key::Char('l')), right, "{row:?}");
+            assert!(left.is_some() && right.is_some(), "{row:?}");
             run(&mut state, right);
         }
     }

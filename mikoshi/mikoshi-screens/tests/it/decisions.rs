@@ -1112,6 +1112,35 @@ fn a_key_changes_no_decision_that_was_scrolled_out_of_view() {
     }
 }
 
+/// Who has chosen may think that they are in the message by then, and type on. An arrow chooses there, and no letter does.
+#[test]
+fn what_is_typed_on_a_verdict_changes_nothing() {
+    keeps(&two());
+    for is_approved in [true, false] {
+        let mut window = at(1280.0);
+        choose(&mut window, 31, is_approved);
+        let id = verdict(&window, 31);
+        go_to(&mut window, &id);
+        for _ in 0..native_contract::PAST {
+            window.frame();
+        }
+        for typed in "hello all ok, just finish this? HJKL".chars() {
+            let key = if typed == ' ' {
+                Key::Space
+            } else {
+                Key::Char(typed)
+            };
+            window.press(key, Modifiers::NONE);
+            window.frame();
+            assert_eq!(chosen(&window, 31), Some(is_approved), "{typed:?}");
+            assert_eq!(window.app().focus(), Some(&id), "{typed:?}");
+        }
+        window.press(Key::Down, Modifiers::NONE);
+        window.rest();
+        assert_eq!(chosen(&window, 31), Some(!is_approved), "an arrow does");
+    }
+}
+
 #[test]
 fn a_sub_agent_s_calls_are_led_to_and_name_it() {
     let agent = numbered(20);

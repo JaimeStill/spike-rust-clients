@@ -19,7 +19,7 @@ const PLACE: Rect = Rect {
 };
 const AT: Point = Point { x: 10.0, y: 10.0 };
 
-/// A list with a button in it, which something may cover.
+/// A list with a button in it and one after it, which something may cover. Letters stand for arrows.
 fn page<'a>(is_covered: bool) -> Page<'a, &'static str, ()> {
     let mut page = Page::default();
     page.cover(is_covered.then(|| "covered".to_owned()));
@@ -27,6 +27,8 @@ fn page<'a>(is_covered: bool) -> Page<'a, &'static str, ()> {
     page.scrolls("list");
     page.add("button", Control::button("Button", ()));
     page.close();
+    page.add("after", Control::button("After", ()));
+    page.steers = true;
     page
 }
 
@@ -296,4 +298,35 @@ fn no_second_press_comes_once_a_person_gets_about_by_the_keyboard() {
     // They let go in the frame of the Tab, or in the next: it is the end of a press either way.
     let let_go = vec![tab(), Event::Up(AT)];
     assert!(pressing(&mut own, (1.2, false), let_go).is_on(), "let go");
+}
+
+/// Whoever gets about by a letter that stands for an arrow has left the pointer as well.
+#[test]
+fn no_second_press_comes_once_a_letter_stood_for_an_arrow() {
+    let is_on = |key| {
+        let mut own = Interaction::default();
+        frame(&mut own, (0.0, Vec::new()), (false, false));
+        pressing(&mut own, (1.0, false), vec![down(), Event::Up(AT)]);
+        pressing(&mut own, (1.1, false), vec![Event::Key(Press::from(key))]).is_on()
+    };
+    assert!(!is_on(Key::Down));
+    assert!(!is_on(Key::Char('j')));
+    assert!(is_on(Key::Char('a')));
+}
+
+/// The first Tab stays where the focus was put, for nobody has seen it there yet, and an arrow before it changes nothing in that.
+/// Neither does a letter that stands for one, though its key types it.
+#[test]
+fn a_letter_that_stood_for_an_arrow_types_nothing() {
+    let key = |key| Event::Key(Press::from(key));
+    let after = |mut events: Vec<Event>| {
+        let mut own = Interaction::default();
+        events.push(Event::Tab { back: false });
+        frame(&mut own, (0.0, events), (false, false));
+        own.focus().copied()
+    };
+    assert_eq!(after(vec![key(Key::Down)]), Some("button"));
+    let letter = |letter: char| vec![key(Key::Char(letter)), Event::Text(letter.to_string())];
+    assert_eq!(after(letter('j')), Some("button"));
+    assert_eq!(after(letter('a')), Some("after"));
 }
