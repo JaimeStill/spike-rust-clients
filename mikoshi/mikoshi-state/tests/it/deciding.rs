@@ -2025,7 +2025,6 @@ fn beginnings() -> Vec<Life> {
             press(0, Approve),
             Step::Go(Place::Side),
             press(0, Approve),
-            Step::Read,
             Step::Theirs(Theirs::Ask { same: true }),
         ]),
     ]
