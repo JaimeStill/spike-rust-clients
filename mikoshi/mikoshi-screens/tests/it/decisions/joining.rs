@@ -1393,6 +1393,8 @@ struct Watch {
     /// The call that showed first and still does, by which it is known how far the person's hand moved them all in a frame in
     /// which the calls changed as well: nothing that comes moves that one.
     is_mixed: bool,
+    /// The side of the session that showed last. Where a person went from it and came back, a call may stand elsewhere.
+    side: Option<Location>,
     /// What had stood in each frame of the last half second, since the person last moved anything.
     past: Vec<(f64, Vec<Stood>)>,
 }
@@ -1432,7 +1434,9 @@ impl Watch {
             Some(now.top - was.top)
         });
         let by = by.unwrap_or_default();
-        if !is_by_hand && !is_mixed {
+        let side = window.app().app.state().location();
+        let has_left = self.side.replace(side.clone()).is_some_and(|it| it != side);
+        if !is_by_hand && !is_mixed && !has_left {
             // Calls that come where none was are led to in their second frame, which is no time to look.
             let mut stood = before.clone();
             stood.retain(|it| self.of_long(&before, &it.0));
@@ -2048,7 +2052,7 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
         (78, "the notices lie over the way to the next call", |it| {
             it.covered
         }),
-        (217, "the drawer lies over it", |it| it.in_drawer),
+        (313, "the drawer lies over it", |it| it.in_drawer),
         (348, "a larger window brings a choice into view", |it| {
             it.larger
         }),
