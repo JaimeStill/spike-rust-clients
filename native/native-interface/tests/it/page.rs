@@ -612,6 +612,40 @@ fn a_letter_is_an_arrow_only_where_the_page_says_so() {
     assert_eq!(steers(false, 'j'), Key::Char('j'));
 }
 
+/// Who has chosen, and types on, would choose another by an arrow's letter, or be led away by a shortcut's.
+#[test]
+fn a_final_choice_hears_no_letter_and_another_choice_hears_all() {
+    for is_final in [false, true] {
+        let kind = Kind::Choice {
+            options: vec![("Approve".into(), "yes"), ("Deny".into(), "no")],
+            chosen: Some(0),
+            keys: Vec::new(),
+        };
+        let mut page = Page::default();
+        page.add(
+            "verdict",
+            Control {
+                is_final,
+                ..Control::new("Verdict", kind)
+            },
+        );
+        page.steers = true;
+        page.shortcuts.push(Shortcut {
+            character: 's',
+            command: "settings",
+        });
+        let page = page.used(&[]);
+        let does = |key: Key| page.pressed(&"verdict", &page.steered(&"verdict", key.into()));
+        assert_eq!(does(Key::Down), Some("no"));
+        let by_letters = [does(Key::Char('j')), does(Key::Char('s'))];
+        let expected = match is_final {
+            true => [None, None],
+            false => [Some("no"), Some("settings")],
+        };
+        assert_eq!(by_letters, expected, "final: {is_final}");
+    }
+}
+
 #[test]
 #[cfg_attr(
     debug_assertions,

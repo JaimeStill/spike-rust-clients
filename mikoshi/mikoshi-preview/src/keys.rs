@@ -4,11 +4,11 @@
 
 use crate::client::{Client, Id, Options, Since, shipped};
 use mikoshi_state::command::{Command, Task};
-use mikoshi_state::focus::{BINDINGS, Binding, Bound, InHeader, InView};
+use mikoshi_state::focus::{BINDINGS, Binding, Bound, InHeader, InPane, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings};
 use native_contract::{Driver, Mark, PAST, Watched, go_to};
-use native_interface::{Key, Modifiers, Press, steers};
+use native_interface::{Key, Modifiers, Press, STEERS, steers};
 use std::collections::HashSet;
 
 /// Of this system's own keys, as its names for them are.
@@ -330,5 +330,33 @@ fn with_the_characters_off_no_letter_does_what_an_arrow_does() {
             tried += 1;
         }
         assert!(tried > 5, "{what}: {tried}");
+    }
+}
+
+/// The help lists them, so each is pressed as the page's own keys are: on a closed row of the tree with one above it and one below, where each
+/// arrow does something else.
+#[test]
+fn each_letter_that_the_help_lists_does_what_its_arrow_does() {
+    let mut did = HashSet::new();
+    for (letter, arrow) in STEERS {
+        let [by_letter, by_arrow] = [Key::Char(letter), arrow].map(|key| {
+            let mut window = open(true);
+            let is_row = |id: &Id| matches!(id, Id::Pane(InPane::Row(_)));
+            let page = window.used();
+            let stops: Vec<Id> = (0..page.stops()).filter_map(|it| page.stop(it)).collect();
+            drop(page);
+            go_to(&mut window, stops.iter().find(|it| is_row(it)).unwrap());
+            press(&mut window, &Key::Down.into());
+            let before = (window.app().focus().cloned(), stands(&window));
+            press(&mut window, &key.into());
+            let now = (window.app().focus().cloned(), stands(&window));
+            assert_ne!(now, before, "{key:?} does nothing");
+            now
+        });
+        assert_eq!(by_letter, by_arrow, "{letter}");
+        assert!(
+            did.insert(format!("{by_letter:?}")),
+            "{letter} does what another does"
+        );
     }
 }

@@ -235,8 +235,13 @@ fn a_shortcut_is_heard_where_letters_aren_t_typed_and_with_nothing_held() {
         assert_eq!(means(&button, Key::Char(typed).into()), None);
     }
     let field = Kind::Field { submit: "go" };
-    for kind in [field, Kind::Lines, choice(None, vec![])] {
-        assert_eq!(means(&kind, Key::Char('n').into()), None, "{kind:?}");
+    let one_of_three = choice(None, vec![]);
+    for (kind, new) in [
+        (field, None),
+        (Kind::Lines, None),
+        (one_of_three, Some("new")),
+    ] {
+        assert_eq!(means(&kind, Key::Char('n').into()), new, "{kind:?}");
         assert_eq!(means(&kind, Key::Escape.into()), Some("leave"), "{kind:?}");
     }
     let place = Place {

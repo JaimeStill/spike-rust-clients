@@ -236,8 +236,7 @@ fn every_key_in_every_place_means_one_thing_or_nothing() {
                             shift: false,
                             ..modifiers
                         } == Modifiers::NONE;
-                        let takes_letters =
-                            role.takes_text() || matches!(role, Kind::Choice { .. });
+                        let takes_letters = role.takes_text();
                         let anywhere = match key {
                             Key::Escape if is_plain => leave,
                             Key::Char('t' | 'T') if is_plain => Some("tree"),

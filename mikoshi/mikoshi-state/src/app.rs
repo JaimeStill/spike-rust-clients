@@ -142,15 +142,11 @@ impl App {
     }
 
     /// Does what `press` means on the control `focus` names, which has the focus: the UI owns it, and says where
-    /// it is with each press. `None` when it means nothing there, and the toolkit may use it.
+    /// it is with each press. `None` when it means nothing there, and the toolkit may use it. A letter that stands for an arrow is
+    /// given as that arrow: the page says where one does ([`Page::steered`](native_interface::Page::steered)).
     pub fn press(&mut self, focus: &Focus, press: &Press) -> Option<Result<(), Refusal>> {
         let place = self.state.place(focus);
-        let press = if self.state.settings().has_shortcuts {
-            place.kind.steered(*press)
-        } else {
-            *press
-        };
-        let offer = route(&press, &place, &self.state.shortcuts())?;
+        let offer = route(press, &place, &self.state.shortcuts())?;
         Some(offer.and_then(|command| self.run(command)))
     }
 

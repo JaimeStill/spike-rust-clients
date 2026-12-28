@@ -236,8 +236,8 @@ impl<C> Kind<C> {
     /// It is the one place that says so. [`Page::steered`](crate::Page::steered) asks it, before anything asks what a press means.
     #[must_use]
     pub fn steered(&self, press: Press) -> Press {
-        let is_typed = self.takes_text() || matches!(self, Self::Select { .. });
-        let arrow = steers(press.key).filter(|_| !is_typed && press.modifiers == Modifiers::NONE);
+        let arrow = steers(press.key);
+        let arrow = arrow.filter(|_| !self.takes_letters() && press.modifiers == Modifiers::NONE);
         Press {
             key: arrow.unwrap_or(press.key),
             ..press
@@ -249,8 +249,9 @@ impl<C> Kind<C> {
         matches!(self, Self::Row { moves, .. } if keyed(moves, key).is_some())
     }
 
+    /// Whether letters are typed there, or find an option.
     pub(crate) fn takes_letters(&self) -> bool {
-        self.takes_text() || matches!(self, Self::Choice { .. } | Self::Select { .. })
+        self.takes_text() || matches!(self, Self::Select { .. })
     }
 }
 
@@ -259,16 +260,20 @@ fn keyed<C>(commands: &[(Key, C)], key: Key) -> Option<&C> {
     found.map(|(_, command)| command)
 }
 
+/// The letters that stand for arrows, each with its own, for what tells a person of them too.
+pub const STEERS: [(char, Key); 4] = [
+    ('h', Key::Left),
+    ('j', Key::Down),
+    ('k', Key::Up),
+    ('l', Key::Right),
+];
+
 /// The arrow that a letter stands for where letters aren't typed.
 pub fn steers(key: Key) -> Option<Key> {
     let Key::Char(letter) = key else {
         return None;
     };
-    Some(match letter.to_ascii_lowercase() {
-        'h' => Key::Left,
-        'j' => Key::Down,
-        'k' => Key::Up,
-        'l' => Key::Right,
-        _ => return None,
-    })
+    let letter = letter.to_ascii_lowercase();
+    let found = STEERS.into_iter().find(|it| it.0 == letter);
+    found.map(|(_, arrow)| arrow)
 }

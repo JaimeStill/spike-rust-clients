@@ -80,7 +80,7 @@ mod text;
 
 pub use control::{Branch, Control, Stop};
 pub use key::{Key, Modifiers, Press};
-pub use kind::{Kind, steers};
+pub use kind::{Kind, STEERS, steers};
 pub use many::Many;
 pub use page::{
     Entry, Fallback, Layer, OnFocus, Page, Slide, Take, Used, Which, Write, focus_node, node_id,
