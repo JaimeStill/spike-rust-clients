@@ -933,7 +933,7 @@ fn a_message_on_its_way_to_a_chat_that_turns_out_deleted_is_waited_for_and_given
     let gone = Happening::SessionDeleted { context, session };
     hear(&mut state, &events, [happened(gone)]);
     assert_eq!(state.sent_to(here(quiet())), Some(&message(SAID)));
-    assert_eq!(posts(&state), [post.clone()]);
+    assert_eq!(posts(&state), std::slice::from_ref(&post));
     let none = Trouble::Failed(refusal(404, "there is no such session"));
     hear(&mut state, &post, [Heard::Refused(none)]);
     world.settle(&mut state);
