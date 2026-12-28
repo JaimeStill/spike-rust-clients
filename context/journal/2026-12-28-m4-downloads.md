@@ -21,4 +21,13 @@ leave a broken archive. Six faults were planted, and each failed its test. In CI
 reverted (run 52347038056): apt, cut off after 1 s with 83 of 116 MB still to get, was finished by the second try from Ubuntu's own server in
 23 s; `sdkmanager`, cut off after 20 s, was installed whole by the second in 35 s.
 
-**Left:** an archive that is broken hasn't been seen in CI since, so that the second try mends it there is shown only by the stand-in.
+**What the tests didn't hold** was found by the review (issue 354), and has a test each now: the number of tries, the limit of each call by its
+number, a list that hangs, and that no other script or workflow names `apt-get` or `sdkmanager`. Nine faults were planted, among them the review's
+six tries and no limit on the lists, and each failed a test. apt's message said that a package came too late also where there is no such package; it
+says only that the try failed.
+
+**`sdkmanager` does fail on a broken archive,** which the remedy rests on. The log of the job that was lost shows it: the script then ran
+`yes | sdkmanager --install …` under `set -e`, and ended with 1 a tenth of a second after the warning "Error on ZipFile unknown archive", without a
+word of `avdmanager`, which comes next.
+
+**Left:** no archive has come broken in CI since, so that the second try mends it there is shown only by the stand-in.
