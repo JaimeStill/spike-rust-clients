@@ -44,8 +44,8 @@ fn the_arrows_beside_a_value_go_back_and_on_as_a_letter_that_stands_for_one_does
         window.frame();
         assert_eq!(value(&window), expected);
     }
-    // A click left the keyboard there, and X stands for the right arrow.
-    for (key, expected) in [(Key::Char('x'), "quick"), (Key::Left, "steady")] {
+    // A click left the keyboard there, and L stands for the right arrow.
+    for (key, expected) in [(Key::Char('l'), "quick"), (Key::Left, "steady")] {
         window.press(key, Modifiers::NONE);
         window.frame();
         assert_eq!(value(&window), expected, "{key:?}");

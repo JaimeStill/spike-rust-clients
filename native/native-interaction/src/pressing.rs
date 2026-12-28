@@ -1,6 +1,7 @@
 //! Whether a person presses, anywhere in the window, and for how long what they press has to stay where it is.
 
 use crate::focus::gets_about;
+use native_interface::{Kind, Press};
 use native_surface::{DOUBLE_CLICK, Event, Input};
 use std::time::Duration;
 
@@ -9,7 +10,8 @@ use std::time::Duration;
 /// It is the one owner of how long a press lasts: as long as the button or the finger is down, and after that for as long as
 /// the second press of a double click can come. Whatever would move something under it waits for the end of that, and asks
 /// here. A press ends where the pointer lets go, in the window or out of it, and where that can't be known any more. No second one
-/// comes once the person gets about by the keyboard: they have left the pointer. A key that they held all along says no such thing.
+/// comes once the person gets about by the keyboard, by a letter that stands for an arrow too: they have left the pointer. A key
+/// that they held all along says no such thing.
 ///
 /// It doesn't know what is pressed.
 #[derive(Clone, Copy, Debug, Default)]
@@ -21,8 +23,13 @@ pub struct Pressing {
 }
 
 impl Pressing {
-    /// Takes in what happened since the last frame.
-    pub(crate) fn note(&mut self, input: &Input) {
+    /// Takes in what happened since the last frame, on whose page letters stood [for arrows](Kind::steered) or didn't, where
+    /// the focus was.
+    pub(crate) fn note(&mut self, input: &Input, steers: bool) {
+        let leaves = |press: &Press| {
+            let arrow = Kind::<()>::Inert.steered(*press);
+            !press.repeated && gets_about(if steers { &arrow } else { press })
+        };
         self.now = input.time;
         if self.is_down {
             self.last = Some(input.time);
@@ -32,7 +39,7 @@ impl Pressing {
                 Event::Down { .. } => (self.is_down, self.last) = (true, Some(input.time)),
                 Event::Up(_) | Event::Lost => self.is_down = false,
                 Event::Tab { .. } if !self.is_down => self.last = None,
-                Event::Key(press) if !self.is_down && !press.repeated && gets_about(press) => {
+                Event::Key(press) if !self.is_down && leaves(press) => {
                     self.last = None;
                 }
                 _ => {}

@@ -3,7 +3,7 @@
 
 use crate::aria::{NodeId, Role};
 use crate::many::stops_of;
-use crate::{Control, Key, Kind, Many, Place, Press, Shortcut, Stop, Text, route};
+use crate::{Control, Key, Kind, Many, Place, Press, Shortcut, Stop, Text, route, steers};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Deref;
 use std::rc::Rc;
@@ -37,8 +37,12 @@ pub struct Page<'a, I, C, F> {
     keys: Vec<(Press, C)>,
     /// Keys heard in a region where nothing else hears them.
     last: Vec<(I, Press, C)>,
-    /// Letters that mean a command.
+    /// Letters that mean a command. While letters [steer](Self::steers), none of these may be H, J, K or L without Shift.
     pub shortcuts: Vec<Shortcut<C>>,
+    /// Whether H, J, K and L stand for the arrows wherever [a control's kind](Kind::steered) lets them, under a layer too. A
+    /// program that has this has a setting for it, since who speaks to their machine may press letters without meaning to (WCAG
+    /// 2.1.4).
+    pub steers: bool,
     /// What Escape does.
     pub leave: Option<C>,
     /// What the system's own ways to go back do, wherever the focus is, a field too: Alt
@@ -75,6 +79,8 @@ pub struct Page<'a, I, C, F> {
 /// What a debug build ends with.
 const NO_SLIDE: &str =
     "a slider that can be used sends nothing: `Page::slide` has no command for it";
+
+const NOT_FREE: &str = "a letter that stands for an arrow is a shortcut too: see `Page::steers`";
 
 /// A [`Page`] as a person uses it: what is declared, and a stop at each region that scrolls and whose end no other stop
 /// reaches. [`Page::used`] makes one, and nothing changes it after. What a page is asked of the order of Tab tells a person's
@@ -134,6 +140,7 @@ impl<I, C, F> Default for Page<'_, I, C, F> {
             keys: Vec::new(),
             last: Vec::new(),
             shortcuts: Vec::new(),
+            steers: false,
             leave: None,
             back: None,
             forward: None,
@@ -233,7 +240,14 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
             }
         }
         debug_assert!(self.sliders_answer(), "{NO_SLIDE}");
+        debug_assert!(self.letters_are_free(), "{NOT_FREE}");
         Used(self)
+    }
+
+    /// Whether no letter that stands for an arrow is a shortcut too, which would be heard on some controls and not on others.
+    fn letters_are_free(&self) -> bool {
+        let mut letters = self.shortcuts.iter().map(|it| it.character);
+        !self.steers || !letters.any(|it| it.is_lowercase() && steers(Key::Char(it)).is_some())
     }
 
     /// Whether each slider that can be used sends something. Those in a list's rows aren't asked, since that would
@@ -795,13 +809,30 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         {
             return Some(command);
         }
+        let hears_shortcuts = !is_final_choice(&control);
         let place = Place {
             kind: control.kind,
             leave: self.leave.clone(),
-            hears_shortcuts: true,
+            hears_shortcuts,
         };
         let last = || self.heard_last(id, press).filter(|_| !press.composed);
         route(press, &place, &self.shortcuts).or_else(last)
+    }
+
+    /// The press that this one stands for on a control: an arrow for a letter that [steers](Self::steers) there, and any other
+    /// as it is. What takes a person's keys asks it first, and goes on with what it gives, so that the letter is that arrow
+    /// in all that comes of it.
+    ///
+    /// On a choice that is [final](Control::is_final) none does. A person who has chosen, and types on in the belief that a
+    /// field has the focus, would choose another by any of those letters, and send that.
+    #[must_use]
+    pub fn steered(&self, id: &I, press: Press) -> Press {
+        match self.find(id) {
+            Some(control) if self.steers && !is_final_choice(&control) => {
+                control.kind.steered(press)
+            }
+            _ => press,
+        }
     }
 
     /// What a click on a control means, where it can be used.
@@ -864,6 +895,11 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         let found = around.find_map(|keys| keys.iter().find(is_it));
         found.map(|(_, command)| command.clone())
     }
+}
+
+/// Whether what a person chooses there can't be undone once it is sent. No letter does anything on such a choice.
+fn is_final_choice<C>(control: &Control<C>) -> bool {
+    control.is_final && matches!(control.kind, Kind::Choice { .. })
 }
 
 /// Whether a press means what it meant before. While there is nothing to press for, that is no other.

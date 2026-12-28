@@ -585,12 +585,20 @@ impl Service {
                 Ok(Outcome::ItemDeleted)
             }
             Change::DeleteSession(context, session) => {
-                if let Some(Expected::Chat { name, active }) = expected {
+                if let Some(Expected::Chat {
+                    name,
+                    active,
+                    waits,
+                }) = expected
+                {
                     let now = self.read(|| self.sessions.find(*context, *session)).await;
-                    let now = now.map_err(Trouble::NotSent)?.session;
-                    if !is_untouched(&now, name.as_deref(), *active) {
-                        let now = Box::new(now);
-                        return Err(Trouble::ChatChanged { now });
+                    let now = now.map_err(Trouble::NotSent)?;
+                    let is_waiting = now.waits();
+                    let shown = (name.as_deref(), *active, *waits);
+                    if !is_untouched(&now.session, is_waiting, shown) {
+                        let now = Box::new(now.session);
+                        let waits = is_waiting;
+                        return Err(Trouble::ChatChanged { now, waits });
                     }
                 }
                 self.sessions.delete(*context, *session, &write).await?;
