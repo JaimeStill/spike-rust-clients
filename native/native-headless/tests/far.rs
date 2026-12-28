@@ -162,3 +162,29 @@ impl App for Word {
         ui.backend.text(Point::new(self.0, 50.0), &laid, None);
     }
 }
+
+/// A path that stays as it is isn't cut into triangles again, and one that is anywhere else, or whose window shows other parts of
+/// it, looks as it does in a new window.
+#[test]
+fn a_path_is_cut_once_while_it_stays() {
+    let at = |top: f32| Rect::sized(Point::new(20.0, top), 16.0, 60.0);
+    let mut window: Window<_> = Window::open(SIZE, Watched::new(Far(at(20.0))));
+    let mut frame = |top: f32, size: (f32, f32)| {
+        window.app_mut().app.0 = at(top);
+        window.resize(size);
+        window.frame();
+        window.screen()
+    };
+    let triangles = |shown: &[native_contract::Out]| match &shown[0].what {
+        Ink::Path(area) => area.triangles.clone(),
+        other => panic!("no path, but {other:?}"),
+    };
+    let first = frame(20.0, SIZE);
+    let again = frame(20.0, SIZE);
+    assert!(std::rc::Rc::ptr_eq(&triangles(&first), &triangles(&again)));
+    for (top, size) in [(21.0, SIZE), (21.0, (300.0, 50.0)), (20.0, SIZE)] {
+        let mut anew: Window<_> = Window::open(size, Watched::new(Far(at(top))));
+        anew.frame();
+        assert_eq!(frame(top, size), anew.screen(), "{top}, {size:?}");
+    }
+}

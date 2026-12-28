@@ -54,7 +54,7 @@ pub fn open<A: App + 'static>(size: (f32, f32), app: A) -> Window<A> {
     };
     let mut window = Harness::builder()
         .with_size(Vec2::from(size))
-        .with_step_dt(0.016)
+        .with_step_dt(native_contract::FRAME_TIME.as_secs_f32())
         .with_max_steps(5000)
         .allow_missing_glyphs()
         .build_ui_state(show, None);
@@ -208,6 +208,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
 
     fn frame(&mut self) {
         self.window.step();
+        self.window.input_mut().time = None;
         match bridge::with(&self.window.ctx, |bridge| bridge.door.picking.due()) {
             Some(Ask::Open(dialog, ask)) => {
                 self.asks.push(ask);
@@ -226,6 +227,15 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         }
         let root = output.viewport_output.get(&ViewportId::ROOT);
         self.is_closed |= root.is_some_and(|root| root.commands.contains(&ViewportCommand::Close));
+    }
+
+    fn idle(&mut self, time: Duration) {
+        // Until the next frame, which forgets it: egui counts on from there by itself.
+        let input = self.window.input();
+        let next = input.time.unwrap_or_else(|| {
+            self.window.ctx.input(|now| now.time) + native_contract::FRAME_TIME.as_secs_f64()
+        });
+        self.window.input_mut().time = Some(next + time.as_secs_f64());
     }
 
     fn resize(&mut self, size: (f32, f32)) {
