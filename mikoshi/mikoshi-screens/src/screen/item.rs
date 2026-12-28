@@ -502,8 +502,7 @@ impl<F: Feed> Screen<F> {
         placed.append(head, mast);
         // How a download went comes and goes over what a person reads, which stays where it is meanwhile.
         let here = &mut self.here;
-        let began = here.began.replace((width, top));
-        if began.is_some_and(|it| it.0 == width && it.1 != top) {
+        if here.began.replace(top).is_some_and(|it| it != top) {
             here.transcript.outstay();
             here.leaves.outstay();
             here.listed.outstay();

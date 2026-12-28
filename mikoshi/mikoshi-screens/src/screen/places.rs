@@ -77,8 +77,8 @@ pub(super) struct Place {
     pub(super) last_beside: Option<Id>,
     /// The items of a context, or the matches of a search.
     pub(super) items: EntryList<Id>,
-    /// How wide an item's view was, and where what scrolls in it began beneath its name.
-    pub(super) began: Option<(f32, f32)>,
+    /// Where what scrolls in it began beneath its name.
+    pub(super) began: Option<f32>,
     /// What the items are: others start at their top.
     shows: Option<Shows>,
     /// The control of the view that has the focus, or had it as the place was left; none while the focus is elsewhere,
