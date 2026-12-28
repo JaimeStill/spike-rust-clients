@@ -10,6 +10,9 @@ use std::fmt::Debug;
 /// How long what can't be taken back stands before a press is for it, in seconds, counted here on its own.
 const WAITS: f64 = 0.5;
 
+/// So high that all of a page shows, however it is laid out, so that each decision on it is followed.
+const HEIGHT: f32 = 3000.0;
+
 /// How many frames a page has until it shows what it opens with.
 const COMES: usize = 8;
 
@@ -21,10 +24,9 @@ const COMES: usize = 8;
 /// It is followed from the frame that the window opens with, since nothing else has moved it by then.
 pub fn what_cant_be_taken_back_waits<D: Driver<A>, A: App<Id: Debug>>(
     open: &Open<'_, A>,
-    height: f32,
 ) -> Vec<A::Id> {
     let app = Watched::new((open.app)(Look::default()));
-    let mut window: D = D::open((open.width, height), app);
+    let mut window: D = D::open((open.width, HEIGHT), app);
     // Those of the last frame, each with where it is, and since when.
     let mut stand: Vec<(A::Id, Rect, f64)> = Vec::new();
     let mut still: Option<Vec<(String, Rect)>> = None;
