@@ -466,8 +466,7 @@ fn subsets(run: &[Told]) -> impl Iterator<Item = Vec<Told>> + '_ {
     })
 }
 
-/// The service keeps its own events for a week, and Bunrei's for longer. The read says how it ended, and none of the events
-/// that are left says otherwise. What is missing is said to be, and not counted.
+/// The read says how it ended, and none of the events that are left says otherwise.
 #[test]
 fn whichever_events_are_left_of_an_ingest_that_is_over_no_stage_waits_or_goes_on() {
     use Told::{
@@ -513,21 +512,6 @@ fn whichever_events_are_left_of_an_ingest_that_is_over_no_stage_waits_or_goes_on
                 fails || !letters.contains('f'),
                 "nothing says which failed: {what}"
             );
-            // Nothing is left out without a word.
-            let is_whole = is_left(|it| matches!(it, Created));
-            for stage in &each {
-                let is_silent = stage.ended.is_none() && stage.note.is_none();
-                let is_told = stage.began.is_some() || stage.attempt.is_some();
-                assert!(
-                    !is_silent || is_told || is_whole || stage.is_unkept,
-                    "{what}: {stage:?}"
-                );
-            }
-            let count = each[3].note.as_deref().unwrap_or_default();
-            assert!(
-                is_whole || !count.starts_with(['N', '1', '2']),
-                "{what}: {count}"
-            );
             assert_ne!(each[2].note.as_deref(), Some("No replica yet"), "{what}");
         }
     }
@@ -560,19 +544,201 @@ fn whichever_events_are_left_of_an_ingest_that_runs_it_is_not_said_to_be_over() 
                 letters.ends_with('p') && !letters.contains(['f', 'u']),
                 "{what}"
             );
-            let is_whole = matches!(left.first(), Some(Created | Retried));
-            let count = left.iter().filter(|it| matches!(it, Batch(..))).count();
-            let is_going = left.iter().any(|it| matches!(it, Started(..)));
-            let expected = match (count, is_whole) {
-                (0, false) if is_going => None,
-                (0, _) => Some("No batches committed"),
-                (1, true) => Some("1 batch committed"),
-                (_, true) => Some("2 batches committed"),
-                (1, false) => Some("At least 1 batch committed"),
-                (_, false) => Some("At least 2 batches committed"),
-            };
-            assert_eq!(each[3].note.as_deref(), expected, "{what}");
-            assert_eq!(each[3].is_unkept, expected.is_none(), "{what}");
         }
     }
+}
+
+/// What can be left of a run: each of the two streams keeps its last events, and lets go of the first. They keep them for
+/// times of their own.
+fn kept(run: &[Told]) -> impl Iterator<Item = Vec<Told>> + '_ {
+    let is_own = |told: &Told| {
+        use Told::{Batch, Created, Ended, Ingested, Retried};
+        matches!(
+            told,
+            Created | Batch(..) | Ingested(_) | Ended(..) | Retried
+        )
+    };
+    let cuts = (0..=run.len()).flat_map(|own| (0..=run.len()).map(move |theirs| (own, theirs)));
+    cuts.map(move |(own, theirs)| {
+        let all = run.iter().enumerate();
+        let left = all.filter(|(at, told)| *at >= if is_own(told) { own } else { theirs });
+        left.map(|(_, told)| *told).collect()
+    })
+}
+
+/// Ingests as they went, from the first event on, with how many batches the last job of each committed in all.
+fn ingests() -> Vec<(IngestState, Vec<Told>, usize)> {
+    use IngestState::{Completed as Complete, Failed as Lost};
+    use Told::{Batch, Completed, Created, Ended, Failed, Ingested, Queued, Retried, Started};
+    let failed = |job| Ended(Some(job), "failed", Some("no space"));
+    let refused = Ended(None, "failed", Some("too large"));
+    let begun = [Queued(J1), Started(J1, 1), Batch(J1, 4), Batch(J1, 7)];
+    let ended = [Completed(J1), Ingested(J1)];
+    let again = [
+        Created,
+        Queued(J1),
+        Started(J1, 1),
+        Batch(J1, 4),
+        failed(J1),
+        Retried,
+    ];
+    vec![
+        (Complete, [&[Created], &begun[..], &ended].concat(), 2),
+        // The item was made over content that was there, after its ingest or while that ran.
+        (Complete, [&begun[..], &ended, &[Created]].concat(), 2),
+        (
+            Complete,
+            [&begun[..3], &[Created], &begun[3..], &ended].concat(),
+            2,
+        ),
+        // The same job goes on after a retry, and what it committed before it stays.
+        (Complete, [&again[..], &[Batch(J1, 7)], &ended].concat(), 2),
+        (Complete, [&again[..], &ended].concat(), 1),
+        (
+            Complete,
+            [
+                &again[..],
+                &[Batch(J1, 7), failed(J1), Retried, Batch(J1, 9)],
+                &ended,
+            ]
+            .concat(),
+            3,
+        ),
+        // Another job commits all of them again.
+        (
+            Complete,
+            [
+                &again[..],
+                &[Queued(J2), Started(J2, 1), Batch(J2, 4), Batch(J2, 7)],
+                &[Completed(J2), Ingested(J2)],
+            ]
+            .concat(),
+            2,
+        ),
+        (
+            Lost,
+            [
+                &again[..],
+                &[Queued(J2), Failed(J2, "no model"), failed(J2)],
+            ]
+            .concat(),
+            0,
+        ),
+        (
+            Lost,
+            vec![
+                Created,
+                Queued(J1),
+                Started(J1, 1),
+                Failed(J1, "no model"),
+                failed(J1),
+            ],
+            0,
+        ),
+        (
+            Lost,
+            vec![Queued(J1), Failed(J1, "no model"), failed(J1), Created],
+            0,
+        ),
+        (Lost, vec![Created, refused], 0),
+        (Lost, vec![Created, refused, Retried, refused], 0),
+    ]
+}
+
+/// The service keeps its own events for a week, and Bunrei's of the job for longer. What is said of the batches is held
+/// against what the whole ingest did, and never against what the events that are left seem to say.
+#[test]
+fn whatever_is_left_the_batches_are_never_told_as_fewer_than_there_were() {
+    for (read, run, batches) in ingests() {
+        let whole = taken(&run).each(&read)[3].note.clone();
+        // Nothing can have gone before the item's making where that is the first of all.
+        if matches!(run[0], Told::Created) {
+            let words = whole.as_deref().unwrap_or_default().split(' ').next();
+            let expected = [batches.to_string(), "No".to_owned()];
+            assert_eq!(
+                words,
+                Some(&*expected[usize::from(batches == 0)]),
+                "{run:?}"
+            );
+        }
+        for left in kept(&run) {
+            let each = taken(&left).each(&read);
+            let what = format!(
+                "{batches} in {run:?}, of which {left:?} is left: {:?}",
+                each[3]
+            );
+            let is_end_left = left
+                .iter()
+                .any(|it| matches!(it, Told::Ingested(_) | Told::Ended(..)));
+            let words: Vec<&str> = each[3]
+                .note
+                .as_deref()
+                .unwrap_or_default()
+                .split(' ')
+                .collect();
+            match words[..] {
+                [""] => assert!(each[3].is_unkept, "it is silent: {what}"),
+                ["No", ..] => assert!(batches == 0 && is_end_left, "{what}"),
+                ["At", "least", count, ..] => {
+                    let count: usize = count.parse().unwrap();
+                    assert!(count > 0 && count <= batches, "{what}");
+                }
+                [count, ..] => assert_eq!(count, batches.to_string(), "{what}"),
+                [] => unreachable!(),
+            }
+            // Nothing that is gone is left out without a word. One that was refused has no job, and lacks none.
+            let is_all =
+                left.len() == run.len() || matches!(run.last(), Some(Told::Ended(None, ..)));
+            for stage in &each {
+                let is_told = stage.ended.or(stage.began).is_some() || stage.note.is_some();
+                assert!(is_told || stage.is_unkept || is_all, "{what}: {stage:?}");
+            }
+        }
+    }
+}
+
+/// While it runs, nobody says that there are none, and a count says that there may have been more unless it is of all.
+#[test]
+fn the_batches_of_an_ingest_that_runs_are_counted_as_the_whole_only_where_it_is() {
+    for (_, run, _) in ingests() {
+        for ends in 0..run.len() {
+            let so_far = &run[..ends];
+            let done = |job| {
+                let own = so_far
+                    .iter()
+                    .filter(|it| matches!(it, Told::Batch(own, _) if *own == job));
+                own.count()
+            };
+            let batches = if so_far.iter().any(|it| matches!(it, Told::Queued(J2))) {
+                done(J2)
+            } else {
+                done(J1)
+            };
+            for left in kept(so_far) {
+                let stage = &going(&taken(&left))[3];
+                let what = format!("{batches} in {so_far:?}, of which {left:?} is left: {stage:?}");
+                let Some(note) = &stage.note else { continue };
+                let is_end_left = left
+                    .iter()
+                    .any(|it| matches!(it, Told::Ingested(_) | Told::Ended(..)));
+                match note.split(' ').collect::<Vec<_>>()[..] {
+                    ["No", ..] => assert!(batches == 0 && is_end_left, "{what}"),
+                    ["At", "least", count, ..] => {
+                        assert!(count.parse::<usize>().unwrap() <= batches, "{what}");
+                    }
+                    [count, ..] => assert_eq!(count, batches.to_string(), "{what}"),
+                    [] => unreachable!(),
+                }
+            }
+        }
+    }
+}
+
+/// An item that was made this week over content that was ingested long ago: Bunrei's events of the job, and its own making.
+#[test]
+fn an_item_over_content_that_was_ingested_long_ago_is_not_said_to_have_no_batches() {
+    use Told::{Completed, Created, Queued, Started};
+    let left = [Queued(J1), Started(J1, 1), Completed(J1), Created];
+    let [.., batches, _] = after(&left).each(&IngestState::Completed);
+    assert_eq!((batches.note.as_deref(), batches.is_unkept), (None, true));
 }
