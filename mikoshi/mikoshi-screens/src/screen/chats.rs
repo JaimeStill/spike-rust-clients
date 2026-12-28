@@ -19,6 +19,7 @@ use native_interface::{Control, Many};
 use native_surface::{Job, Point, Rect};
 use native_view::{Page, Ui};
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 /// The list in the side pane, by the name that it scrolls under.
@@ -160,7 +161,11 @@ impl Many<Id, Command> for Rows<'_> {
     }
 
     fn version(&self) -> u64 {
-        self.state.conversations_edition()
+        // A row says the time of today alone, so each day has another.
+        let today = self.now.local(self.state.zone()).date_in_words();
+        let mut both = std::hash::DefaultHasher::new();
+        (self.state.conversations_edition(), today).hash(&mut both);
+        both.finish()
     }
 
     fn stop(&self) -> Option<usize> {
@@ -187,7 +192,8 @@ impl Entries<Id, Command> for Rows<'_> {
         };
         let listed = self.state.chat_listed(id).ok_or_else(String::new)?;
         let place = Some(listed.place).filter(|it| !it.is_empty());
-        let active = last_used(self.state, listed.active, self.now);
+        // It goes to the next line whole.
+        let active = last_used(self.state, listed.active, self.now).replace(' ', "\u{a0}");
         Ok(Row {
             mark: listed.waits.then(|| (WAITS.to_owned(), Asks::Action)),
             more: place.into_iter().chain([active]).map(Into::into).collect(),

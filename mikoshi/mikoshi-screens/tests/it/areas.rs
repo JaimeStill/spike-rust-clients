@@ -31,6 +31,26 @@ fn placed(path: &str, service: Answers, width: f32) -> Shown {
     open(start, service, width)
 }
 
+/// The rows of the chats say the day, once that isn't today any more, though nothing of the chats has changed.
+#[test]
+fn a_window_that_is_left_open_over_night_says_the_day_a_chat_was_used() {
+    for width in BOTH {
+        let mut window = placed("/chats", three, width);
+        for (now, said) in [
+            ("2026-12-19T23:59:00Z", "active 4:03 PM"),
+            ("2026-12-20T00:00:00Z", "active Dec 19, 2026"),
+        ] {
+            window.app_mut().app.feed_mut().now = now.parse().unwrap();
+            window.frame();
+            let own = row(width == WIDE, SESSION);
+            let told = window.app().page().find(&own).unwrap().about.unwrap();
+            assert!(told.ends_with(said), "{width}: {told}");
+            let drawn = said.replace(' ', "\u{a0}");
+            assert!(painted(&window, &drawn).is_some(), "{width}: {said}");
+        }
+    }
+}
+
 /// Three chats, of which the first waits and the second can't be read, and the third, [`SESSION`], itself.
 fn three(request: &Request) -> Option<Answer> {
     let root = ContextId::ROOT.to_string();
@@ -246,7 +266,7 @@ fn a_row_says_which_chat_it_is_where_and_what_waits_and_one_that_cant_be_read_sa
         assert_eq!(first.name, "Harbors");
         assert_eq!(
             first.about.as_deref(),
-            Some("waiting for you, in share, active Dec 19, 2026")
+            Some("waiting for you, in share, active 4:03 PM")
         );
         let about = of(SESSION).about.unwrap();
         assert!(!about.contains("waiting"), "{about}");
