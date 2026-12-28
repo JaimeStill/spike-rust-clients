@@ -223,6 +223,20 @@ enum Fate {
     MadeUnheard,
 }
 
+impl Fate {
+    /// What the person is told of it.
+    fn is_told(self) -> Option<&'static str> {
+        match self {
+            Self::Made => None,
+            Self::Refused => Some("T: busy."),
+            Self::Lost => Some("LOST"),
+            Self::MadeUnheard => Some(
+                "Creating one: No answer came, but there is a context called one there now. It may be the one just made.",
+            ),
+        }
+    }
+}
+
 const FATES: [Fate; 4] = [Fate::Made, Fate::Refused, Fate::Lost, Fate::MadeUnheard];
 
 /// The service of `store` behind `gate`, where this becomes of the first create.
@@ -325,10 +339,11 @@ fn no_work_is_done_twice_in_any_order_of_its_answer_a_read_s_and_the_next_act() 
         let ones = usize::from(is_made || names[1..].contains(&"one"));
         let others = usize::from(names.contains(&"another"));
         assert_eq!(made(&store), [ones, others], "{what}");
-        if fate == Fate::Lost && names.len() == 1 {
-            // Nobody knows, and the person is told so until they do something about it.
+        if names.len() == 1 {
+            // It stays until the person does something about it, whatever was read or done since.
             let key = NoticeKey::Failed(create("one"));
-            assert!(app.app.state().notices().get(&key).is_some(), "{what}");
+            let notice = app.app.state().notices().get(&key);
+            assert_eq!(notice.map(|it| it.text.as_str()), fate.is_told(), "{what}");
         }
         assert_eq!(gate.slipped(), [0, 0], "{what}");
         let (done, asked) = app.done();
