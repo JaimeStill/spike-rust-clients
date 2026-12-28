@@ -2063,3 +2063,41 @@ fn a_call_that_is_gone_gives_its_room_back_out_of_view_and_moves_nothing() {
     }
     assert!(went > 20, "{went}");
 }
+
+/// Also by a line at the edge of the view, as that line would go from before the person's eyes.
+#[test]
+fn a_call_that_is_gone_stays_while_a_line_of_it_shows() {
+    for size in sizes() {
+        let turns = super::whole::talk();
+        let (mut window, choices, mut calls) = scrolled((&turns, &[2, 12, 8]), size, 0.0);
+        go_to(&mut window, &choices[1].1);
+        let own = call(&window, 32);
+        let card = Id::Region(Region::Ask(own));
+        let high = |window: &Shown| {
+            let place = window.app().places().find(|it| *it.0 == card);
+            place.map_or(0.0, |it| it.1.height())
+        };
+        window.point(view(&window).center());
+        // Up, until no more than a line of it shows at the lower edge.
+        for _ in 0..200 {
+            if (1.0..20.0).contains(&high(&window)) {
+                break;
+            }
+            let points = 12.0;
+            window.wheel(Wheel { points, lines: 0.0 });
+            rest(&mut window);
+        }
+        window.stand();
+        assert!((1.0..20.0).contains(&high(&window)), "{size:?}");
+        calls.remove(1);
+        has(&turns, &calls);
+        let feed = window.app_mut().app.feed_mut();
+        feed.state.run(Command::Reload).unwrap();
+        window.stand();
+        let showed = high(&window);
+        window.press(Key::Char('x'), Modifiers::NONE);
+        window.stand();
+        assert!(shows(&window, own), "{size:?}: it went");
+        assert_eq!(high(&window), showed, "{size:?}");
+    }
+}
