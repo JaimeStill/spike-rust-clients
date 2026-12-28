@@ -1,5 +1,6 @@
 //! The header, its keys, and the help that lists them.
 
+use crate::places::ITEM;
 use crate::support::{self, Shown, focus_on, open, press, rest, silent};
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::SHARE;
@@ -15,7 +16,7 @@ use native_interface::{Key, Modifiers};
 use native_surface::Wheel;
 
 /// What a person finds after using a control: where they are, what is open, and what has the keyboard.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Found {
     location: Location,
     dialog: Option<&'static str>,
@@ -47,11 +48,13 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
         // With a place to go back to, and one forward.
         let start = || {
             let mut window = open(Start::in_zone(Zone::UTC), silent, width);
-            let share = Location::Context(SHARE.parse().unwrap());
+            let share = format!("/contexts/{SHARE}");
+            let sessions = Location::read(&format!("{share}/chat"));
+            let item = Location::read(&format!("{share}/items/{ITEM}"));
             for command in [
-                Command::Open(Location::Signals),
-                Command::Open(share),
-                Command::Open(Location::Signals),
+                Command::Open(item),
+                Command::Open(Location::read(&share)),
+                Command::Open(sessions),
                 Command::Back,
             ] {
                 window.app_mut().app.ask(command);
@@ -60,6 +63,7 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
             window
         };
         let before = found(&start());
+        let mut did = Vec::new();
         for binding in BINDINGS {
             let (Some(character), Some(control)) = (binding.character, binding.does.in_header())
             else {
@@ -83,6 +87,8 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
             clicked.rest();
             let expected = found(&clicked);
             assert_ne!(expected, before, "{binding:?} at {width}");
+            assert!(!did.contains(&expected), "{binding:?} as another");
+            did.push(expected.clone());
             for from in [InHeader::Contexts, InHeader::Settings] {
                 let mut pressed = start();
                 focus_on(&mut pressed, &Id::Header(from));

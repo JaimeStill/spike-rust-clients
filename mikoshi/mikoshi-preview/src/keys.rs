@@ -9,6 +9,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings};
 use native_contract::{Driver, Mark, PAST, Watched, go_to};
 use native_interface::{Key, Modifiers, Press};
+use std::collections::HashSet;
 
 /// Of this system's own keys, as its names for them are.
 type Shown = native_egui::testing::Contract<Client, MAC>;
@@ -25,9 +26,8 @@ fn open(has_shortcuts: bool) -> Shown {
     let mut window = Shown::open((1280.0, 800.0), Watched::new(client));
     window.rest();
     for command in [
-        Command::Open(Location::Signals),
         Command::Open(items()),
-        Command::Open(Location::Signals),
+        Command::Open(sessions()),
         Command::Back,
     ] {
         window.app_mut().app.ask(command);
@@ -43,6 +43,12 @@ fn open(has_shortcuts: bool) -> Shown {
     }
     assert!(window.app().app.state().altered().is_some());
     window
+}
+
+/// The sessions of the conversation's context, where nothing else leads.
+fn sessions() -> Location {
+    let context = Options::default().location.context().unwrap();
+    Location::Sessions(context)
 }
 
 /// The items of the conversation's context.
@@ -92,6 +98,7 @@ fn keys(binding: Binding) -> Vec<(String, Press)> {
 #[test]
 fn each_key_that_is_shown_does_what_it_says() {
     let mut pressed = 0;
+    let mut did = HashSet::new();
     for binding in BINDINGS {
         // What it says is what its control does.
         let mut expected = open(true);
@@ -107,6 +114,10 @@ fn each_key_that_is_shown_does_what_it_says() {
         }
         let expected = found(&expected);
         assert_ne!(expected, before, "{binding:?}");
+        assert!(
+            did.insert(expected.clone()),
+            "{binding:?} does what another does"
+        );
         for (name, key) in keys(binding) {
             for from in [Id::View(InView::Chat), Id::Header(InHeader::Contexts)] {
                 let mut window = open(true);
