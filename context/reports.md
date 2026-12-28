@@ -18,7 +18,7 @@ Each milestone ends with a progress report for general readers, a Claude artifac
 ## Drawings
 
 What Jaime chose from, before it was built ([leading](leading.md)). All were made on 2026-12-28, and Jaime can open them. The last
-four and the one of the shortcuts show what was settled. The others still show what was offered, and what became of it is in the principles.
+five and the one of the shortcuts show what was settled. The others still show what was offered, and what became of it is in the principles.
 
 | Drawing | Link | What it became |
 |---|---|---|
@@ -31,6 +31,7 @@ four and the one of the shortcuts show what was settled. The others still show w
 | A chat, turn by turn | [5dSZeWkzjzqa1W45qrKt3S](https://claude.ai/artifact/5dSZeWkzjzqa1W45qrKt3S) | D21 to D23 |
 | Progress, problems and empty places | [JNRrGEPXiLyw57DASQa46a](https://claude.ai/artifact/JNRrGEPXiLyw57DASQa46a) | D24 to D27 |
 | Seeing a sound play | [BvDW1ncMuSRQHjnQ8JCyw1](https://claude.ai/artifact/BvDW1ncMuSRQHjnQ8JCyw1) | D28 |
+| Finding a chat | [BbwD56S72zGcVYBycPiZTN](https://claude.ai/artifact/BbwD56S72zGcVYBycPiZTN) | D31 |
 
 ## Rules Jaime set
 

@@ -379,7 +379,7 @@ fn a_chat_is_deleted_after_what_goes_with_it_is_said() {
         window.app_mut().app.ask(begin);
         rest(&mut window);
         let subject = support::words(&window, Region::Subject).unwrap();
-        assert_eq!(subject, "Delete the chat?");
+        assert_eq!(subject, "Delete Chat of Dec 19, 2026, 4:03 PM?");
         let costs = support::words(&window, Region::Costs).unwrap();
         let goes = "Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
         // This service gives no way to its context, so nothing is said of where it is.

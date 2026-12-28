@@ -269,7 +269,7 @@ impl State {
             _ => Target::of(change)?,
         };
         if let Some(removal) = self.removal().filter(|it| it.target() == target) {
-            return removal.own_name();
+            return Some(removal.name());
         }
         match (target, &self.view) {
             (Target::Context(id), _) => {
@@ -281,7 +281,8 @@ impl State {
             }
             (Target::Item(_), _) => None,
             (Target::Chat(context, session), _) => {
-                self.known_session(context, session)?.name.clone()
+                let known = self.known_session(context, session)?;
+                Some(known.called(self.zone()))
             }
         }
     }

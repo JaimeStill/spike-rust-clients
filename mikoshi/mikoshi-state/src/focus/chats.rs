@@ -1,6 +1,5 @@
 //! The list of every context's chats, the same controls wherever it stands: in the side pane beside a chat, or as a view.
 
-use mikoshi_domain::chat::Session;
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::time::Timestamp;
 use native_core::page::At;
@@ -29,7 +28,7 @@ pub(super) enum OfChats {
 /// What a row of the list says of a chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
-    /// What it is called, or when it began where nothing names it.
+    /// What it is [called](mikoshi_domain::chat::Session::called).
     pub name: String,
     /// The path of its context.
     pub place: String,
@@ -87,15 +86,6 @@ impl State {
         })
     }
 
-    /// What a chat is called where each has its name: that, or by the day it was made, where it has none.
-    pub(super) fn called_chat(&self, session: &Session) -> String {
-        let name = session.name.as_deref().map(handed::shown);
-        name.unwrap_or_else(|| {
-            let made = session.created.local(self.zone());
-            format!("Chat of {}", made.date_in_words())
-        })
-    }
-
     /// What the list says of one of its chats.
     pub fn chat_listed(&self, id: SessionId) -> Option<Listed> {
         let list = self.conversations()?;
@@ -107,7 +97,7 @@ impl State {
         let place = own.path.iter().skip(below);
         let place: Vec<_> = place.map(|it| handed::shown(&it.name)).collect();
         Some(Listed {
-            name: self.called_chat(session),
+            name: session.called(self.zone()),
             place: place.join("/"),
             active: session.active,
             waits: own.needs_decision,

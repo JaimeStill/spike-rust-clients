@@ -20,7 +20,7 @@ use mikoshi_state::command::{Address, Command, Field};
 use mikoshi_state::focus::{Act, Focus, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble};
-use mikoshi_state::settings::{Setting, Settings, TextSize};
+use mikoshi_state::settings::{Layout, Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_contract::Driver;
 use native_core::error::Error as ServiceError;
@@ -1033,6 +1033,47 @@ fn an_answer_goes_on_while_another_view_shows() {
     hear(&mut window, &post, [says(" so.")]);
     assert_eq!(titles(&window), ["User", "Assistant Streaming"]);
     assert_eq!(said(&window)[1].2, "Because it is so.");
+}
+
+/// A person tries the other layout, and goes back, with an answer under way and a question half written.
+#[test]
+fn an_answer_goes_on_and_a_question_stays_as_the_layout_changes() {
+    for width in [1280.0, 390.0] {
+        keeps(&Held::default());
+        let mut window = at(width);
+        let post = send(&mut window, "Why?");
+        let begins = [Heard::Started, takes("Why?"), says("Because")];
+        hear(&mut window, &post, begins);
+        go_to(&mut window, &Id::View(InView::Message));
+        window.text("And");
+        let place = state(&window).location();
+        let (mut answer, mut draft) = ("Because".to_owned(), "And".to_owned());
+        for (layout, more, typed) in [
+            (Layout::Places, " it", " then"),
+            (Layout::One, " is so.", " what?"),
+        ] {
+            support::lay_out(&mut window, layout);
+            rest(&mut window);
+            assert_eq!(
+                support::declared(&window, Region::Areas).is_some(),
+                layout == Layout::Places
+            );
+            assert!(state(&window).listens().contains(&post), "{layout:?}");
+            // Each goes on where it was: the answer in its message, the person in the field.
+            hear(&mut window, &post, [says(more)]);
+            window.text(typed);
+            rest(&mut window);
+            answer.push_str(more);
+            draft.push_str(typed);
+            assert_eq!(said(&window)[1].2, answer, "{layout:?}");
+            assert_eq!(state(&window).draft(), draft, "{layout:?}");
+            assert_eq!(state(&window).location(), place);
+            support::whole(&window, &Id::View(InView::Stop));
+        }
+        let posts = state(&window).listens().into_iter();
+        let posts = posts.filter(|it| matches!(it.source, Source::Message(..)));
+        assert_eq!(posts.collect::<Vec<_>>(), [post], "nothing else was sent");
+    }
 }
 
 /// Presses a button of a message that wasn't sent.

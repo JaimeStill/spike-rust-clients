@@ -15,7 +15,7 @@ use mikoshi_domain::id::{ContextId, SessionId};
 use mikoshi_fixture::chat::{answered, asked, numbered, pending, turn};
 use mikoshi_fixture::sessions::Kept;
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
-use mikoshi_state::focus::{Focus, InDialog};
+use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::removal::Removal;
 use mikoshi_state::request::{Answer, Expected, Heard, Listen, Request, Trouble, Wait};
@@ -728,11 +728,39 @@ fn the_dialog_names_the_chat_and_says_what_goes() {
     with(&world, quiet(), |it| it.name = None);
     let mut state = asking(&world);
     let asked = state.removal().unwrap().to_string();
-    assert!(asked.starts_with("Delete the chat? "), "{asked}");
+    assert!(
+        asked.starts_with("Delete Chat of Dec 19, 2026, 4:03 PM? "),
+        "{asked}"
+    );
     Life::press(&mut state).unwrap();
     world.settle(&mut state);
-    assert_eq!(state.told(), ["Deleted the chat."]);
+    assert_eq!(state.told(), ["Deleted Chat of Dec 19, 2026, 4:03 PM."]);
     assert!(!listed(&state).contains(&quiet()));
+}
+
+/// A chat is called the same in the list of all, in that of its context, and where a person is asked about it.
+#[test]
+fn a_chat_is_called_the_same_wherever_it_shows() {
+    let world = world();
+    for name in [None, Some("Tapes")] {
+        with(&world, quiet(), |it| it.name = name.map(str::to_owned)).unwrap();
+        let all = world.open("/chats");
+        let mut own = world.open(&format!("{}/chat", at(PSYOPS)));
+        world.run(&mut own, Command::ReadOlder);
+        let row = Focus::View(InView::Session(quiet()));
+        let called = all.chat_listed(quiet()).unwrap().name;
+        for said in [
+            all.control(&row).unwrap().label,
+            own.control(&row).unwrap().label,
+            asking(&world).removal().unwrap().name(),
+        ] {
+            assert_eq!(said, called);
+        }
+        match name {
+            Some(name) => assert_eq!(called, name),
+            None => assert!(called.starts_with("Chat of "), "{called}"),
+        }
+    }
 }
 
 #[test]
@@ -856,13 +884,38 @@ fn nothing_is_said_or_decided_in_a_chat_that_is_being_deleted() {
         Command::Decide(waiting(), decided)
     };
     assert_eq!(state.check(&decide), Ok(()));
-    run(
+    world.run(
         &mut state,
-        [Command::Change(Change::DeleteSession(on(), waiting()))],
+        Command::Begin(Task::DeleteChat(on(), waiting())),
     );
+    Life::press(&mut state).unwrap();
+    // It goes on without its dialog.
+    run(&mut state, [Command::Close]);
     let told = say(here(waiting()), SAID);
     assert_eq!(state.check(&told), Err(Refusal::Busy));
     assert_eq!(state.check(&decide), Err(Refusal::Busy));
+}
+
+/// A chat goes only by the question that a person was asked about that very chat. A command alone, or one while another is
+/// asked about, would send it with nothing of how they were shown it, so that nobody looks before it goes.
+#[test]
+fn nothing_deletes_a_chat_but_the_question_about_that_one() {
+    let world = world();
+    let delete = |id| Command::Change(Change::DeleteSession(on(), id));
+    let mut state = world.open(&chat_path(quiet()));
+    world.run(&mut state, SHOW);
+    let refused = |state: &mut State, id, why: Refusal| {
+        assert_eq!(state.check(&delete(id)), Err(why.clone()));
+        assert_eq!(state.run(delete(id)), Err(why));
+        assert!(!state.waits_for().iter().any(is_change), "{id:?}");
+    };
+    refused(&mut state, quiet(), Refusal::NotThere);
+    let begin = Command::Begin(Task::DeleteChat(on(), waiting()));
+    world.run(&mut state, begin);
+    refused(&mut state, quiet(), Refusal::Covered);
+    assert_eq!(state.check(&delete(waiting())), Ok(()));
+    world.run(&mut state, Command::Close);
+    refused(&mut state, waiting(), Refusal::NotThere);
 }
 
 /// While the calls are read once more before the decisions go, these are as good as sent.
@@ -942,8 +995,10 @@ fn the_notices_of_a_deleted_chat_go_with_it() {
     }
     let waits = NoticeKey::Waits(waiting());
     assert!(state.notices().get(&waits).is_some());
-    let delete = Command::Change(Change::DeleteSession(on(), waiting()));
-    world.run(&mut state, delete);
+    let begin = Command::Begin(Task::DeleteChat(on(), waiting()));
+    world.run(&mut state, begin);
+    Life::press(&mut state).unwrap();
+    world.settle(&mut state);
     assert!(state.notices().is_empty());
     assert!(state.chat(waiting()).is_none());
 }
