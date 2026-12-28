@@ -108,7 +108,10 @@ impl<F: Feed> Screen<F> {
             page,
             [
                 (Region::Empty, self.is_nowhere()),
-                (Region::Path, is_in_a_context && state.path_said().is_some()),
+                (
+                    Region::Path,
+                    is_in_a_context && !self.has_path_under() && state.path_said().is_some(),
+                ),
             ],
         );
         match state.view() {

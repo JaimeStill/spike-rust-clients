@@ -75,6 +75,10 @@ impl State {
 
     /// What a session is called: its own name, or by when it was made, where it has none.
     fn called_session(&self, session: &Session) -> String {
+        // The list of all of them stands beside it, or is one press away, and calls it the same.
+        if self.has_areas() {
+            return self.called_chat(session);
+        }
         let made = || session.created.local(self.zone()).in_words();
         let name = session.name.clone();
         name.unwrap_or_else(|| format!("Session of {}", made()))

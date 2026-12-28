@@ -3,9 +3,10 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::support::{self, Answers, Shown, declared, go_to, open, painted, press, start};
+use mikoshi_domain::contexts::Path;
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::id::ContextId;
-use mikoshi_fixture::answers::SHARE;
+use mikoshi_fixture::answers::{SHARE, context, root};
 use mikoshi_fixture::chat::{Held, SESSION, conversation, numbered, session, transcript};
 use mikoshi_screens::arrangement::{Arrangement, Way};
 use mikoshi_screens::screen::{Id, Region};
@@ -58,6 +59,13 @@ fn what_can_be_done_stands_in_one_place_for_a_context_and_a_file() {
             } else {
                 assert_eq!((width, name), (WIDE, "share/psyops"), "it isn't named");
             }
+            // Under the file's own name is the context, where no tree beside it says that.
+            if name == "tape.pdf" && width == NARROW {
+                let own = painted(&window, name).unwrap();
+                let path = painted(&window, "share/psyops").unwrap();
+                assert_eq!(path.left, own.left);
+                assert!((0.0..4.0).contains(&(path.top - own.bottom)), "{path:?}");
+            }
             stands.push(main);
         }
         if width == WIDE {
@@ -83,12 +91,70 @@ fn beside_the_areas_the_name_keeps_its_room_at_every_width() {
             support::rest(&mut window);
             let name = support::extent(&window, &Id::View(InView::Top)).width();
             let least = window.app().app.theme().em(10.0).floor();
-            assert!(name >= least, "{text:?} at {width}: {name} of {least}");
             let all = [InView::Save, InView::OpenCopy, InView::Delete].map(Id::View);
             let all = all.iter().filter(|it| window.app().extent(it).is_some());
-            shows.push(all.count());
+            let count = all.count();
+            // With no more than the main one and the menu there is nothing left that could make room.
+            assert!(
+                name >= least || count == 1,
+                "{text:?} at {width}: {name} of {least}"
+            );
+            shows.push(count);
         }
         assert!(shows.contains(&1) && shows.contains(&3), "{shows:?}");
+    }
+}
+
+/// The same, where the context's path can be read.
+fn found(request: &Request) -> Option<Answer> {
+    match request {
+        Request::Path(_) => {
+            let way = [
+                root(),
+                context(SHARE, &ContextId::ROOT.to_string(), "share"),
+            ];
+            let way = way.map(|it| serde_json::from_str(&it).unwrap());
+            Some(Answer::Path(Ok(Path::try_from(way.to_vec()).unwrap())))
+        }
+        _ => three(request),
+    }
+}
+
+/// A chat's own name is its heading, as the list beside it has it, and the context a quiet line right under that. Where tabs
+/// stand over both, the context is said with those, and once.
+#[test]
+fn a_chat_is_headed_by_its_name_and_says_its_context_once() {
+    for (layout, width) in [
+        (Layout::Places, WIDE),
+        (Layout::Places, NARROW),
+        (Layout::One, NARROW),
+    ] {
+        let mut start = start(chat(), TextSize::default());
+        start.left.settings = start.left.settings.with(Setting::Layout(layout));
+        let window = open(start, found, width);
+        let case = format!("{layout:?} at {width}");
+        let heading = Id::View(InView::Top);
+        let name = window.app().page().find(&heading).unwrap().name;
+        let says = "Dec 19, 2026";
+        assert!(name.contains(says), "{case}: {name}");
+        assert_eq!(name.starts_with("Chat of"), layout == Layout::Places);
+        let named = support::text_with(&window, says).unwrap();
+        assert_eq!(named.text, name.as_ref(), "{case}");
+        let path = support::state(&window).path_said().unwrap();
+        let paths = support::texts(&window).filter(|it| it.text == path);
+        let paths: Vec<_> = paths.map(|it| it.rect).collect();
+        let [path] = paths[..] else {
+            panic!("{case}: {path} is said {} times", paths.len());
+        };
+        let bar = support::whole(&window, &Id::View(InView::Delete));
+        if layout == Layout::Places {
+            assert_eq!(path.left, named.rect.left, "{case}");
+            let gap = path.top - named.rect.bottom;
+            assert!((0.0..4.0).contains(&gap), "{case}: {gap}");
+            assert!(path.right < bar.left, "{case}");
+        } else {
+            assert!(path.bottom < named.rect.top, "{case}");
+        }
     }
 }
 
@@ -333,7 +399,10 @@ fn a_row_says_which_chat_it_is_where_and_what_waits_and_one_that_cant_be_read_sa
         );
         let about = of(SESSION).about.unwrap();
         assert!(!about.contains("waiting"), "{about}");
-        assert!(painted(&window, "Waiting for you").is_some());
+        // As what asks for care, and not as what failed.
+        let waits = support::text_with(&window, "Waiting for you").unwrap();
+        let theme = window.app().app.theme();
+        assert!(waits.has_ink(theme.warning.ink) && !waits.has_ink(theme.danger.ink));
         let damaged = declared(&window, Region::Damaged(1)).unwrap();
         assert!(damaged.contains("it has no context"), "{damaged}");
     }

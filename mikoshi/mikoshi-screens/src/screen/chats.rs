@@ -196,7 +196,7 @@ impl Entries<Id, Command> for Rows<'_> {
         // It goes to the next line whole.
         let active = last_used(self.state, listed.active, self.now).replace(' ', "\u{a0}");
         Ok(Row {
-            mark: listed.waits.then(|| (WAITS.to_owned(), Asks::Action)),
+            mark: listed.waits.then(|| (WAITS.to_owned(), Asks::Care)),
             more: place.into_iter().chain([active]).map(Into::into).collect(),
             ..Row::new(listed.name)
         })

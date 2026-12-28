@@ -1771,6 +1771,13 @@ pub struct Painted {
 }
 
 impl Painted {
+    /// Whether any of it is in this color.
+    pub fn has_ink(&self, color: Color) -> bool {
+        self.inks.iter().any(|(ink, _)| *ink == color)
+    }
+}
+
+impl Painted {
     /// Each color that its letters were painted in.
     pub fn inks(&self) -> impl Iterator<Item = Color> {
         self.inks.iter().map(|(ink, _)| *ink)

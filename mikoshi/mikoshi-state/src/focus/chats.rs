@@ -1,5 +1,6 @@
 //! The list of every context's chats, the same controls wherever it stands: in the side pane beside a chat, or as a view.
 
+use mikoshi_domain::chat::Session;
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::time::Timestamp;
 use native_core::page::At;
@@ -86,20 +87,27 @@ impl State {
         })
     }
 
+    /// What a chat is called where each has its name: that, or by the day it was made, where it has none.
+    pub(super) fn called_chat(&self, session: &Session) -> String {
+        let name = session.name.as_deref().map(handed::shown);
+        name.unwrap_or_else(|| {
+            let made = session.created.local(self.zone());
+            format!("Chat of {}", made.date_in_words())
+        })
+    }
+
     /// What the list says of one of its chats.
     pub fn chat_listed(&self, id: SessionId) -> Option<Listed> {
         let list = self.conversations()?;
         let mut entries = list.entries().iter().flatten();
         let own = entries.find(|it| it.session.id == id)?;
         let session = &own.session;
-        let date = |at: mikoshi_domain::time::Timestamp| at.local(self.zone()).date_in_words();
-        let name = session.name.as_deref().map(handed::shown);
         // The root's own name says nothing, but where it is all there is.
         let below = if own.path.len() > 1 { 1 } else { 0 };
         let place = own.path.iter().skip(below);
         let place: Vec<_> = place.map(|it| handed::shown(&it.name)).collect();
         Some(Listed {
-            name: name.unwrap_or_else(|| format!("Chat of {}", date(session.created))),
+            name: self.called_chat(session),
             place: place.join("/"),
             active: session.active,
             waits: own.needs_decision,

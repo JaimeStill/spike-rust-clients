@@ -179,6 +179,7 @@ impl<F: Feed> Screen<F> {
         });
         self.declare_controls(page, tabs, leave);
         self.declare_controls(page, name, leave);
+        self.declare_path_under(page);
         self.declare_actions(page, actions, leave);
         let is_told = self.copying_said(Far::Exact).is_some();
         let is_saved = self.saving_said().is_some();
