@@ -138,7 +138,8 @@ fn table(window: &Shown) -> Vec<Vec<String>> {
 fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off() {
     let web = [
         ["Keys", "Action"],
-        ["T", "Contexts"],
+        ["C", "Contexts"],
+        ["T", "Chats"],
         [&format!("Shift+H or {BACK}"), "Back"],
         [&format!("Shift+L or {FORWARD}"), "Forward"],
         [&format!("~ or {HOME}"), "Home"],

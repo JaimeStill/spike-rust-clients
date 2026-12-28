@@ -117,8 +117,6 @@ pub enum InHeader {
     Forward,
     /// The app's name, which leads home: to the root context.
     Home,
-    /// The link to the chats of every context, where no other way there always stands.
-    Chats,
     /// The search field.
     Search,
     /// The button that shows the notices.
@@ -138,6 +136,8 @@ pub enum InHeader {
 pub enum Bound {
     /// What a control of the header does.
     Header(InHeader),
+    /// Goes to the chats of every context, by a way that stands elsewhere in each layout.
+    Chats,
     /// Takes the last rename or move back, as [`InView::Undo`] does, and only while that shows.
     Undo,
 }
@@ -154,7 +154,7 @@ pub struct Binding {
     pub does: Bound,
 }
 
-/// Every key of the page, those of the header first and in its order: the one list that the page hears, the header shows
+/// Every key of the page, those of the header in its order: the one list that the page hears, the header shows
 /// beside each control, and the help lists. Which keys go home, back and forward is to be confirmed (A48), and is said here
 /// alone, but for the system's own back and forward, which a window hears by itself.
 pub const BINDINGS: [Binding; 12] = {
@@ -188,11 +188,15 @@ pub const BINDINGS: [Binding; 12] = {
     let forward = if MAC { Key::Char(']') } else { Key::Right };
     [
         on('c', InHeader::Contexts),
+        Binding {
+            character: Some('t'),
+            own: None,
+            does: Bound::Chats,
+        },
         way('H', with(MAC, back), InHeader::Back),
         way('L', with(MAC, forward), InHeader::Forward),
         way('~', with(false, Key::Home), InHeader::Home),
         on('/', InHeader::Search),
-        on('t', InHeader::Chats),
         on('u', InHeader::Upload),
         on('n', InHeader::Notices),
         on('f', InHeader::Signals),
@@ -276,7 +280,7 @@ impl Bound {
     pub fn in_header(self) -> Option<InHeader> {
         match self {
             Self::Header(control) => Some(control),
-            Self::Undo => None,
+            Self::Chats | Self::Undo => None,
         }
     }
 
@@ -284,6 +288,7 @@ impl Bound {
     pub fn name(self) -> &'static str {
         match self {
             Self::Header(control) => control.name(),
+            Self::Chats => "Chats",
             Self::Undo => "Undo a rename or a move",
         }
     }
@@ -291,6 +296,7 @@ impl Bound {
     fn does(self) -> Command {
         match self {
             Self::Header(control) => control.opens(),
+            Self::Chats => Command::Open(Location::Chats),
             Self::Undo => Command::Undo,
         }
     }
@@ -304,7 +310,6 @@ impl InHeader {
             Self::Back => "Back",
             Self::Forward => "Forward",
             Self::Home => "Home",
-            Self::Chats => "Chats",
             Self::Search => "Search",
             Self::Notices => "Notices",
             Self::Signals => "Signals",
@@ -324,7 +329,6 @@ impl InHeader {
             Self::Search => Command::EditSearch,
             Self::Notices => Command::ToggleNotices,
             Self::Signals => Command::Open(Location::Signals),
-            Self::Chats => Command::Open(Location::Chats),
             Self::Help => Command::ShowHelp,
             Self::Upload => Command::Begin(Task::Upload),
             Self::Settings => Command::ShowSettings,
@@ -358,6 +362,8 @@ pub enum InView {
     Undo,
     /// The link to where a new chat begins, in the list of every chat.
     NewChat,
+    /// The link from the chats of one context to those of every one, where the layout has no other way there.
+    Chats,
     /// The link to the context's items.
     Context,
     /// The button that reads again what couldn't be read.
@@ -627,8 +633,6 @@ impl State {
             Focus::Elsewhere => None,
             // In its place stands that nothing updates.
             Focus::Header(InHeader::Home) if self.unreachable().is_some() => None,
-            // The ways to the areas have it.
-            Focus::Header(InHeader::Chats) if self.has_areas() => None,
             Focus::Header(control) => Some(self.header_control(*control)),
             Focus::Area(area) => self.has_areas().then(|| self.area_control(*area)),
             Focus::Pane(control) if self.shows_contexts() => self.pane_control(*control),
@@ -753,7 +757,11 @@ impl State {
             return Vec::new();
         }
         let shortcuts = BINDINGS.into_iter().filter_map(|binding| {
-            let command = binding.does.does();
+            let command = match binding.does {
+                // As the way there that stands in the layout does.
+                Bound::Chats if self.has_areas() => Command::Open(self.way_to(Area::Chats)),
+                does => does.does(),
+            };
             Some(Shortcut {
                 character: binding.character?,
                 command: self.check(&command).map(|()| command),
@@ -851,7 +859,6 @@ impl State {
                 };
             }
             InHeader::Signals => return self.link(name, Location::Signals),
-            InHeader::Chats => return self.link(name, Location::Chats),
             // Its name has what is drawn in it, which who speaks to the computer says.
             InHeader::Home => return self.link(HOME_NAME, Location::HOME),
             InHeader::Notices => match self.notices().len() {

@@ -296,7 +296,6 @@ impl<F: Feed> Screen<F> {
 
     /// Shows them in the main view.
     pub(super) fn show_chats(&mut self, ui: &mut Ui<'_, Id>, theme: &Theme, place: Rect) {
-        ui.place(&Id::Region(Region::Chats), place);
         let margin = self.margin();
         let places = self.chat_places();
         if let Some(rows) = places.and_then(|it| Rows::new(self.feed.state(), it, false)) {
@@ -318,7 +317,13 @@ impl<F: Feed> Screen<F> {
         let new = Id::View(InView::NewChat);
         let name = ui.control(&heading).map_or("", |it| it.name.as_str());
         let mut job = Job::new(name, theme.title(theme.size.l));
-        let (wide, high) = self.size(ui, &new, width);
+        // Beside the list it stands over that.
+        let is_here = ui.control(&new).is_some();
+        let (wide, high) = if is_here {
+            self.size(ui, &new, width)
+        } else {
+            (0.0, 0.0)
+        };
         job.width = (width - wide - space.xs).max(1.0);
         let words = ui.backend.lay(job);
         let row = high.max(words.height);
@@ -329,7 +334,9 @@ impl<F: Feed> Screen<F> {
             .push((heading, Rect::sized(at, words.width.ceil(), words.height)));
         placed.said.push((at, words));
         let at = Point::new((width - wide).max(0.0), down(high));
-        placed.controls.push((new, Rect::sized(at, wide, high)));
+        if is_here {
+            placed.controls.push((new, Rect::sized(at, wide, high)));
+        }
         let mut top = row + space.xs;
         for region in [Region::ChooseChat, Region::NoChats] {
             if let Some(words) = self.quietly(ui, theme, region, width) {
@@ -346,6 +353,7 @@ impl<F: Feed> Screen<F> {
                 let high = self.here.items.fit(ui, theme, room, &rows);
                 let place = Rect::sized(Point::new(-room.2, top), room.0, high);
                 top = place.bottom;
+                placed.stands(ui, Region::Chats, place);
                 placed.items = Some(place);
             }
         }

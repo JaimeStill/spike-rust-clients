@@ -28,7 +28,7 @@ impl<F: Feed> Screen<F> {
         leave: Leave<'_>,
     ) {
         let state = self.feed.state();
-        let is_again = |id: &Id| *id == Id::View(InView::Reload);
+        let is_again = |id: &Id| matches!(id, Id::View(InView::Reload | InView::Chats));
         let (tools, rest) = self.before(controls, |id| is_again(id) || is_row(id));
         let (heading, tools) = self.before(tools, is_below);
         let (beside, tools) = self.before(tools, |id| !is_beside(id));
@@ -107,7 +107,23 @@ impl<F: Feed> Screen<F> {
         let (wide, height) = (words.width, words.height);
         placed.says(ui, Region::Sessions, Point::new(0.0, top), words);
         let title = Rect::sized(Point::new(0.0, top), wide, height);
-        top += height + space.xs;
+        // At the end of the heading's line, or under it where that has no room.
+        let all = Id::View(InView::Chats);
+        let (own, high) = self.size(ui, &all, width);
+        let is_beside = title.right + space.xs + own <= width;
+        let down = ((height - high) / 2.0).round();
+        let at = match is_beside {
+            true => Point::new(width - own, top + down),
+            false => Point::new(0.0, top + height + space.xs2),
+        };
+        let all_at = Rect::sized(at, own, high);
+        placed.controls.push((all.clone(), all_at));
+        top = title.bottom.max(all_at.bottom) + space.xs;
+        let end = if is_beside {
+            all_at.left - space.xs
+        } else {
+            width
+        };
         let quiet = theme.reading(theme.muted);
         let line = quiet.line;
         // Why they can't be listed shows instead of how that stands.
@@ -120,7 +136,7 @@ impl<F: Feed> Screen<F> {
             if tools.iter().any(is_row) {
                 // Beside the heading, so that the list stays where it is while it is read again.
                 let from = title.right + space.xs;
-                let (words, _) = in_lines(ui, &said, (quiet, (width - from).max(1.0)), 1);
+                let (words, _) = in_lines(ui, &said, (quiet, (end - from).max(1.0)), 1);
                 let down = title.top + ((title.height() - words.height) / 2.0).round();
                 placed.says(ui, Region::Standing, Point::new(from, down), words);
             } else {
@@ -133,7 +149,10 @@ impl<F: Feed> Screen<F> {
             }
         }
         let (rows, tools): (Vec<_>, Vec<_>) = tools.into_iter().partition(is_row);
-        for id in tools.into_iter().filter(|id| *id != Id::View(InView::Top)) {
+        for id in tools
+            .into_iter()
+            .filter(|id| *id != Id::View(InView::Top) && *id != all)
+        {
             top = self.put_under(ui, theme, id, (top, width), &mut placed);
         }
         if !rows.is_empty() {

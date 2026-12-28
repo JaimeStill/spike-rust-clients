@@ -151,13 +151,42 @@ fn the_ways_between_the_areas_take_the_place_of_the_tabs() {
         let mut state = world.open(&path);
         assert_eq!(tabs(&state), [true, true], "{path}");
         assert_eq!(state.order_in(Part::Areas), [], "{path}");
-        let header = state.order_in(Part::Header);
-        assert!(header.contains(&Focus::Header(InHeader::Chats)), "{path}");
         world.run(&mut state, Command::SetAreas(true));
         assert_eq!(tabs(&state), [false, false], "{path}");
         assert_eq!(state.order_in(Part::Areas), ways, "{path}");
-        let header = state.order_in(Part::Header);
-        assert!(!header.contains(&Focus::Header(InHeader::Chats)), "{path}");
+    }
+}
+
+/// Where no way to the chats always stands, one stands over those of a context. The key leads there from anywhere, in either
+/// layout.
+#[test]
+fn the_chats_of_every_context_are_reached_in_every_layout() {
+    let world = World::new();
+    let all = Focus::View(InView::Chats);
+    let mut state = world.open(&format!("{}/chat", at(SHARE)));
+    let mut in_areas = state.clone();
+    world.run(&mut in_areas, Command::SetAreas(true));
+    assert!(!in_areas.order_in(Part::View).contains(&all));
+    click(&world, &mut state, all);
+    assert_eq!(state.location(), Location::Chats);
+    let key = |state: &State| {
+        let mut keys = state.shortcuts().into_iter();
+        let own = keys.find(|it| it.character == 't').unwrap();
+        own.command.unwrap()
+    };
+    for has_areas in [false, true] {
+        let mut state = world.open(&at(TOUR));
+        world.run(&mut state, Command::SetAreas(has_areas));
+        world.run(&mut state, Command::Open(chat(quiet())));
+        world.run(&mut state, Command::Open(Location::HOME));
+        let leads = key(&state);
+        // With areas it does what the way there does, which leads back.
+        let to = if has_areas {
+            state.way_to(Area::Chats)
+        } else {
+            Location::Chats
+        };
+        assert_eq!(leads, Command::Open(to), "{has_areas}");
     }
 }
 

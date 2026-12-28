@@ -25,6 +25,7 @@ use mikoshi_state::focus::{Act, Focus, InDialog, InPane, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::{Answer, Covered, Request};
+use mikoshi_state::settings::{Layout, Setting};
 use mikoshi_state::state::State;
 use mikoshi_state::view::{Lead, View};
 use native_core::error::Error as ServiceError;
@@ -197,9 +198,14 @@ fn hold_all(options: &[Options]) {
     assert_eq!(stale, None, "it has a case, and is no exemption");
 }
 
-fn on_both_widths(options: Options) -> [Options; 2] {
-    [true, false].map(|is_wide| Options {
+/// The same in every layout, as wide and as narrow as a window can be.
+fn everywhere(options: Options) -> impl Iterator<Item = Options> {
+    let layouts = Layout::ALL
+        .iter()
+        .flat_map(|it| [(*it, true), (*it, false)]);
+    layouts.map(move |(layout, is_wide)| Options {
         is_wide,
+        settings: options.settings.clone().with(Setting::Layout(layout)),
         ..options.clone()
     })
 }
@@ -287,7 +293,7 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         open,
         ..Options::default()
     });
-    hold_all(&options.flat_map(on_both_widths).collect::<Vec<_>>());
+    hold_all(&options.flat_map(everywhere).collect::<Vec<_>>());
 }
 
 #[test]
@@ -302,6 +308,7 @@ fn wherever_it_is_and_however_the_service_answers_so_it_has() {
         // The service never says what it is.
         Held::location(),
         Some(Location::Signals),
+        Some(Location::Chats),
         Some(Location::read("/nowhere/at/all")),
     ];
     let services = [
@@ -324,7 +331,7 @@ fn wherever_it_is_and_however_the_service_answers_so_it_has() {
             ..Options::default()
         })
     });
-    hold_all(&options.flat_map(on_both_widths).collect::<Vec<_>>());
+    hold_all(&options.flat_map(everywhere).collect::<Vec<_>>());
 }
 
 /// What a person hears in a part of the page, in order, by id: every region in it, which is all that is only said, and of

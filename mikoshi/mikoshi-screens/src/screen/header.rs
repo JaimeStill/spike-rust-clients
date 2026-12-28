@@ -21,7 +21,6 @@ fn icon(control: InHeader) -> Option<&'static [Segment]> {
         InHeader::Back => octicons::ARROW_LEFT,
         InHeader::Forward => octicons::ARROW_RIGHT,
         InHeader::Search | InHeader::Home => return None,
-        InHeader::Chats => octicons::CHATS,
         InHeader::Upload => octicons::UPLOAD,
         InHeader::Notices => octicons::BELL,
         InHeader::Signals => octicons::PULSE,
@@ -81,8 +80,7 @@ impl<F: Feed> Screen<F> {
             let Some(control) = binding.does.in_header() else {
                 continue;
             };
-            let is_there = ui.control(&Id::Header(control)).is_some();
-            if let Some(icon) = icon(control).filter(|_| is_there) {
+            if let Some(icon) = icon(control) {
                 let key = binding.mark();
                 let size = glyph_button_size(ui, &theme, key.as_deref());
                 all.push(Button {

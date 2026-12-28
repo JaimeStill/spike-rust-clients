@@ -594,7 +594,9 @@ impl<F: Feed> Screen<F> {
                 .first()
                 .map(|(at, words)| Rect::sized(*at, words.width.max(1.0).ceil(), words.height));
             let line = Rect::sized(Point::default(), width, theme.reading(theme.ink).line);
-            placed.controls.push((heading, words.unwrap_or(line)));
+            let place = words.unwrap_or(line);
+            placed.controls.push((heading, place));
+            placed.stands(ui, Region::Path, place);
         }
         placed
     }
