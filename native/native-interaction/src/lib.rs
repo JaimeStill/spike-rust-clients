@@ -155,7 +155,7 @@ pub struct Round<'a, I, Step> {
     step: Step,
 }
 
-/// The program may have changed the page, so the focus [follows](Round::follow) it before anything else.
+/// The program may have changed the page, so the focus follows it before anything else.
 pub struct Changed<Then> {
     /// How often the program may still be told where the focus landed.
     left: usize,
