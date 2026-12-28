@@ -6,7 +6,8 @@ all day, while each pull request passed.
 
 **Now** a pull request walks twenty states, on egui. The other 117 are walked there among the stress tests, and the headless backend walks none; its
 own contract is proved by `native-components`. On egui all 137 were green before this, with the key mended (360): the stress run on 367ece28 passed 158 of 158 in
-1003 s. The rule for the keys of a Mac (e9ac31e7) wasn't in that run; it comes with 355.
+1003 s. The rule for the keys of a Mac (e9ac31e7) came with 355, and ten states of places. Main's run 52400089712
+on 93824a48, with both, walked all 147 green: 168 of 168 in 1,564 s.
 
 **Egui costs less than twice as much.** `calls_that_wait` took 32 s on egui and 17.8 on headless, and `calls_that_are_chosen_on` 26 and 13.6, in the suite's
 own build on the development laptop, one at a time.
