@@ -46,7 +46,10 @@ case "$step" in
 esac
 if [ "$step" = test ]; then
   begin_left_out
-  for crate in ${CHECK_EXCLUDE:-}; do plan=$(awk -v crate="$crate" '$3 != crate' <<<"$plan"); done
+  for crate in ${CHECK_EXCLUDE:-}; do
+    ! grep -q " $crate$" <<<"$plan" || echo "== not tested here, on this system: $crate" >&2
+    plan=$(awk -v crate="$crate" '$3 != crate' <<<"$plan")
+  done
 fi
 # As workspaces.sh does: a failure in native/ doesn't keep mikoshi/ from its turn.
 failed=
