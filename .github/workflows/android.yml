@@ -22,28 +22,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  probe:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: a download that is cut off, and one that is kept broken
-        run: |
-          mkdir early
-          # The first time that something is downloaded has a short time, and whatever comes after has what it asks for.
-          printf '%s\n' '#!/bin/bash' 'shift' 'time=$1; shift' 'if [[ "$*" == *--download-only* || "$*" == *sdkmanager* ]] && [ ! -e "$HOME/once" ]; then touch "$HOME/once"; time=$SHORT; fi' '/usr/bin/timeout --kill-after=10 "$time" "$@"; code=$?' 'echo "probe: $code after at most $time s: ${*:1:3}" >&2; sudo find "$ANDROID_HOME/.downloadIntermediates" "$ANDROID_HOME/.temp" /var/cache/apt/archives -maxdepth 2 -size +100k -printf "probe: %p %s\n" 2>/dev/null | tail -8 >&2' 'exit $code' >early/timeout
-          printf '%s\n' '#!/bin/bash' 'exec /usr/bin/sudo --preserve-env=HOME,SHORT,ANDROID_HOME env "PATH=$PATH" "$@"' >early/sudo
-          chmod +x early/*
-          export PATH=$PWD/early:$PATH
-          cat /etc/apt/apt-mirrors.txt
-          SHORT=1 scripts/ci/linux.sh | grep -E "Fetched|Need to get|^Get:[1-6] "
-          cat /etc/apt/apt-mirrors.txt
-          rm -f "$HOME/once"
-          SHORT=20 bakeoff/egui-android/ci/sdk.sh log "system-images;android-36;google_apis;x86_64"
-          ls "$ANDROID_HOME/system-images/android-36/google_apis/x86_64"
-          tr '\r' '\n' <log | grep -iE "warn|error|unzip" | tail -5 || true
-
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -58,7 +36,7 @@ jobs:
 
   apk:
     needs: plan
-    if: needs.plan.outputs.run == 'true' && github.event_name != 'workflow_dispatch'
+    if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
