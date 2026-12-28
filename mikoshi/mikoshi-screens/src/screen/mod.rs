@@ -6,7 +6,8 @@
 //!
 //! Each concern is a module of its own: what the state's controls are called here (`names`), the page the toolkit
 //! asks for (`page`) and what it needs to keep the focus (`focus`), the state's outbox (`outbox`), the look
-//! (`look`), and the drawing of each part: the header, the side pane, the main view, the open
+//! (`look`), and the drawing of each part: the header, the ways to the areas (`areas`), the side pane with the contexts or the
+//! chats of all of them (`chats`), the main view, the open
 //! dialog, and the help in it, what else lies over them (`over`),
 //! each control (`controls`), the calls that wait for a person (`decisions`) and when a session scrolls as one with
 //! them (`whole`), the messages over the one to send (`unsent`), what scrolls as one (`body`), and what is

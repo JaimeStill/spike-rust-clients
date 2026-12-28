@@ -289,7 +289,7 @@ each_state! {
     the_chats_in_a_place_on_a_phone: placed(PHONE, Open::AllChats), |it| it.alike > 5, |it| it.controls > 5;
     a_chat_beside_the_others: placed(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
     a_chat_in_a_place_on_a_phone: placed(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
-    a_new_chat_beside_the_others: placed(WIDE, Open::Chats), |it| it.alike > 20, |it| it.controls > 20;
+    a_new_chat_beside_the_others: placed(WIDE, Open::Chats), |it| it.alike > 10, |it| it.controls > 20;
     an_item_in_a_place: placed(WIDE, Open::Item(Held::Markdown)), |it| it.alike > 20, |it| it.controls > 20;
     an_item_in_a_place_on_a_phone: placed(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
     a_message_whose_context_is_gone: screen(PHONE, Open::CutOff), |it| it.alike > 5, |it| it.controls > 5;

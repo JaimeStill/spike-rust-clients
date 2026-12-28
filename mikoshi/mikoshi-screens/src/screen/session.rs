@@ -583,19 +583,20 @@ impl<F: Feed> Screen<F> {
         });
     }
 
-    /// The same with a place for the heading, where nothing on the screen stands for it, since the list beside has it marked and
-    /// named: the first line there is.
+    /// The same with a place for the heading and for the context's path, where nothing on the screen stands for them, since the
+    /// tree or the list beside has them marked and named: the first line there is.
     fn with_heading(&self, ui: &Ui<'_, Id>, theme: &Theme, mut placed: Placed) -> Placed {
         let heading = Id::View(InView::Top);
+        let first = placed.said.first();
+        let words =
+            first.map(|(at, words)| Rect::sized(*at, words.width.max(1.0).ceil(), words.height));
+        let line = theme.reading(theme.ink).line;
+        let line = Rect::sized(Point::default(), ui.window().width(), line);
+        let place = words.unwrap_or(line);
         if ui.control(&heading).is_some() && placed.part(&heading).is_none() {
-            let width = ui.window().width();
-            let words = placed
-                .said
-                .first()
-                .map(|(at, words)| Rect::sized(*at, words.width.max(1.0).ceil(), words.height));
-            let line = Rect::sized(Point::default(), width, theme.reading(theme.ink).line);
-            let place = words.unwrap_or(line);
             placed.controls.push((heading, place));
+        }
+        if placed.part(&Id::Region(Region::Path)).is_none() {
             placed.stands(ui, Region::Path, place);
         }
         placed

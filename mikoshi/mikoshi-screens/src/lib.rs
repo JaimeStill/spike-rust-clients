@@ -48,6 +48,12 @@
 //!   Escape, the next press, or until something else is asked for, a node of its own each time, so the same refusal twice is heard twice. What is told is marked as heard when the next frame
 //!   begins, never by a page, which is a Query the toolkit asks for before each key.
 //!
+//! # Where the parts stand
+//!
+//! A person chooses a layout in the settings, from a short list. [`arrangement`] is the one table of which part stands where in each,
+//! as wide as the window is. The screen draws by it, and tells the state what follows from it (`Command::SetWide`, `SetAreas`); the
+//! state then says what each part holds. A layout moves whole parts, and nothing within one: a view is written once for all.
+//!
 //! # To add a view
 //!
 //! In this order, each step with its test. The signal flow (`screen/signals.rs`) is one to read beside it, whole. The older
