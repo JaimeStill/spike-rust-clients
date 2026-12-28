@@ -848,13 +848,14 @@ fn the_reason_opens_away_from_the_pointer_and_no_press_after_that_decides() {
         let moved = support::extent(&window, &over).top - stood.top;
         assert!(by - moved > 20.0, "{width}: {was:?} to {now:?}, by {moved}");
         assert_eq!(posts(&window), [], "{width}");
-        // A lower window has them out of view, and they come to where the person goes on to.
+        let own = approve(&window, 32);
+        if !support::is_away(&window, &own) {
+            window.click(support::shows(&window, &own).center());
+            window.frame();
+            assert_eq!(posts(&window), [], "{width}: it just came there");
+        }
         window.stand();
-        go_to_approve(&mut window, 32);
-        window.frame();
-        window.click(support::shows(&window, &approve(&window, 32)).center());
-        window.frame();
-        assert_eq!(posts(&window), [], "{width}: it just came there");
+        go_to(&mut window, &own);
         window.stand();
         window.click(support::shows(&window, &approve(&window, 32)).center());
         rest(&mut window);

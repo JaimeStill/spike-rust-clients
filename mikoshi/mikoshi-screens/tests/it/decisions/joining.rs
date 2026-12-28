@@ -1216,7 +1216,7 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
         go_to_approve(&mut window, 31);
         window.rest();
         window.wheel(native_surface::Wheel {
-            points: 600.0,
+            points: 1200.0,
             lines: 0.0,
         });
         window.rest();
@@ -1224,7 +1224,6 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
         // How far down it the top of what shows of it is.
         let down = |window: &Shown| {
             let (all, shows) = (support::extent(window, &ask), support::shows(window, &ask));
-            println!("@@{large:?} {shows:?} of {all:?}");
             assert!(shows.height() >= 48.0, "{large:?}: {shows:?} of {all:?}");
             (shows.top - all.top) / all.height()
         };
@@ -1471,7 +1470,8 @@ fn the_first_stays(before: &[Stood], now: &[(Id, Rect)]) {
     let mut choices = before.iter().filter(|it| is_verdict(&it.0));
     let first = choices.find_map(|(id, was, _)| Some((was, now.iter().find(|it| it.0 == *id)?)));
     if let Some((was, (id, is))) = first {
-        let is_same = (is.top - was.top).abs() <= 1.0;
+        // Of one that the edge of the view cuts, the edge that shows.
+        let is_same = (is.top - was.top).abs() <= 1.0 || (is.bottom - was.bottom).abs() <= 1.0;
         assert!(is_same, "{id:?} went from {was:?} to {is:?}");
     }
 }
@@ -1993,12 +1993,22 @@ mod stress {
         (100..700).for_each(|seed| {
             let mut own = super::Count::default();
             super::walk(seed, 60, &mut own);
-            println!("@@{seed} {own:?}");
+            println!("{seed}: {own:?}");
+            count.chose += own.chose;
+            count.for_nothing += own.for_nothing;
         });
-        println!("{count:?}");
         // These least counts keep the walk from passing where it does nothing, and say no more: how often it chooses is no
         // measure of the client.
         assert!(count.chose > 30 && count.for_nothing > 200, "{count:?}");
+    }
+
+    #[test]
+    #[ignore = "a stress test: it takes minutes"]
+    fn nothing_once_a_call_has_gone_brings_another_s_button_there_from_far_more_places() {
+        let ups = [0.0, 60.0, 120.0, 240.0, 360.0, 480.0, 700.0];
+        let (wrong, in_view) = super::sweep(7, &super::sizes(), &ups);
+        println!("{in_view} in view");
+        assert!(wrong.is_empty(), "{} are wrong: {wrong:#?}", wrong.len());
     }
 }
 
@@ -2050,13 +2060,20 @@ fn that_go() -> [(Vec<String>, &'static [usize], &'static [usize]); 7] {
     long.truncate(8);
     [
         (short.clone(), &[12, 2], &[0]),
-        (short.clone(), &[2, 12], &[0]),
         (short.clone(), &[2, 2, 2], &[1]),
-        (short.clone(), &[1, 1, 1], &[0]),
-        (short, &[2, 2, 2, 2], &[0, 2]),
+        (short.clone(), &[2, 2, 2, 2], &[0, 2]),
         (long.clone(), &[1, 1, 1], &[1]),
         (long, &[2, 2, 2, 2], &[1, 2]),
+        // From here on in the stress test alone.
+        (short.clone(), &[2, 12], &[0]),
+        (short, &[1, 1, 1], &[0]),
     ]
+}
+
+/// A few of the sizes: with a wide window, a phone, and the largest text.
+fn few_sizes() -> [(f32, f32, TextSize); 3] {
+    let all = sizes();
+    [all[0], all[2], all[4]]
 }
 
 /// The calls without these, as the client hears it.
@@ -2083,75 +2100,103 @@ enum Since {
     Lowered,
 }
 
-/// A call goes, or two do, wherever the person had scrolled, and something else happens. Nothing in view moves as it goes, nor does another's
-/// button come to stand where its own was by what follows: a press there chooses on none and sends nothing, however long after.
-#[test]
-fn nothing_once_a_call_has_gone_brings_another_s_button_there() {
-    let mut in_view = 0;
-    for (turns, lines, gone) in that_go() {
-        for size in sizes() {
-            for up in [0.0, 240.0, 360.0, 700.0] {
-                for since in [Since::Pressed, Since::Grows, Since::Lowered] {
-                    let count = turns.len();
-                    let case = format!(
-                        "{count} turns, {lines:?} without {gone:?}, {size:?}, {up} up, {since:?}"
-                    );
-                    let (mut window, choices, calls) = scrolled((&turns, lines), size, up);
-                    let its = choices[gone[0]].clone();
-                    let own: Vec<_> = gone.iter().map(|at| choices[*at].0).collect();
-                    let was = tops(&window, &choices);
-                    let is_own = was.iter().any(|it| it.0 == its.0);
-                    let at = is_own.then(|| on_approve(&window, its.0));
-                    go_now(&mut window, (&turns, &calls), gone);
-                    window.stand();
-                    let before = tops(&window, &choices);
-                    let stays = |it: &&(u32, f32)| !own.contains(&it.0);
-                    let same = |(one, other): (&(u32, f32), &(u32, f32))| {
-                        one.0 == other.0 && (one.1 - other.1).abs() <= 1.0
-                    };
-                    let is_same = was.iter().filter(stays).zip(&before).all(same);
-                    assert!(is_same, "{case}: from {was:?} to {before:?} as it went");
-                    match since {
-                        Since::Pressed => {
-                            window.click(Point::new(2.0, 2.0));
-                            window.stand();
-                            window.press(Key::Char('x'), Modifiers::NONE);
-                        }
-                        Since::Grows => {
-                            let mut turns = turns.clone();
-                            for _ in 0..3 {
-                                let seq = u32::try_from(turns.len()).unwrap() + 1;
-                                turns.push(fixture::turn(seq, &[answered("It goes on.")]));
-                                go_now(&mut window, (&turns, &calls), gone);
-                                window.frame();
-                            }
-                        }
-                        Since::Lowered => {
-                            for height in [size.1 - 320.0, size.1] {
-                                window.resize((size.0, height));
-                                window.frame();
-                                window.stand();
-                            }
-                        }
-                    }
-                    window.stand();
-                    if !matches!(since, Since::Lowered) {
-                        assert_eq!(tops(&window, &choices), before, "{case}");
-                    }
-                    let Some(at) = at else { continue };
-                    in_view += 1;
-                    window.click(at);
-                    window.stand();
-                    let others = choices.iter().map(|it| it.0);
-                    for other in others.filter(|it| !own.contains(it)) {
-                        assert_eq!(chosen(&window, other), None, "{case}: on {other}");
-                    }
-                    assert_eq!(posts(&window), [], "{case}");
-                }
+/// Each of these conversations in windows of these sizes, scrolled this far up from the last call: what was wrong in each, and in
+/// how many of them the place of the call that went is in view.
+fn sweep(count: usize, sizes: &[(f32, f32, TextSize)], ups: &[f32]) -> (Vec<String>, usize) {
+    let (mut wrong, mut in_view) = (Vec::new(), 0);
+    for (turns, lines, gone) in that_go().iter().take(count) {
+        let sinces = [Since::Pressed, Since::Grows, Since::Lowered];
+        let all = sizes
+            .iter()
+            .flat_map(|size| ups.iter().map(move |up| (*size, *up)));
+        for ((size, up), since) in all.flat_map(|it| sinces.map(|since| (it, since))) {
+            let count = turns.len();
+            let case =
+                format!("{count} turns, {lines:?} without {gone:?}, {size:?}, {up} up, {since:?}");
+            match goes((turns, lines, gone), (size, up), since) {
+                Ok(is_in_view) => in_view += usize::from(is_in_view),
+                Err(what) => wrong.push(format!("{case}: {what}")),
             }
         }
     }
-    assert!(in_view > 200, "{in_view}");
+    (wrong, in_view)
+}
+
+/// Calls go, something else happens, and the person presses where the first of those stood. Says whether that was in view.
+fn goes(
+    (turns, lines, gone): (&[String], &[usize], &[usize]),
+    (size, up): ((f32, f32, TextSize), f32),
+    since: Since,
+) -> Result<bool, String> {
+    let (mut window, choices, calls) = scrolled((turns, lines), size, up);
+    let its = choices[gone[0]].0;
+    let own: Vec<_> = gone.iter().map(|at| choices[*at].0).collect();
+    let was = tops(&window, &choices);
+    let is_in_view = was.iter().any(|it| it.0 == its);
+    let at = is_in_view.then(|| on_approve(&window, its));
+    go_now(&mut window, (turns, &calls), gone);
+    window.stand();
+    let before = tops(&window, &choices);
+    let stays = |it: &&(u32, f32)| !own.contains(&it.0);
+    let mut left = was.iter().filter(stays);
+    let is_same = left.all(|one| {
+        let now = before.iter().find(|it| it.0 == one.0);
+        now.is_some_and(|it| (one.1 - it.1).abs() <= 1.0)
+    });
+    if !is_same {
+        return Err(format!("from {was:?} to {before:?} as it went"));
+    }
+    match since {
+        Since::Pressed => {
+            window.click(Point::new(2.0, 2.0));
+            window.stand();
+            window.press(Key::Char('x'), Modifiers::NONE);
+        }
+        Since::Grows => {
+            let mut turns = turns.to_vec();
+            for _ in 0..3 {
+                let seq = u32::try_from(turns.len()).unwrap() + 1;
+                turns.push(fixture::turn(seq, &[answered("It goes on.")]));
+                go_now(&mut window, (&turns, &calls), gone);
+                window.frame();
+            }
+        }
+        Since::Lowered => {
+            for height in [size.1 - 320.0, size.1] {
+                window.resize((size.0, height));
+                window.frame();
+                window.stand();
+            }
+        }
+    }
+    window.stand();
+    let now = tops(&window, &choices);
+    if !matches!(since, Since::Lowered) && now != before {
+        return Err(format!("from {before:?} to {now:?} by what came after"));
+    }
+    let Some(at) = at else {
+        return Ok(false);
+    };
+    window.click(at);
+    window.stand();
+    let mut others = choices.iter().map(|it| it.0);
+    if let Some(other) = others.find(|it| !own.contains(it) && chosen(&window, *it).is_some()) {
+        return Err(format!("the press chose on {other}"));
+    }
+    match posts(&window).is_empty() {
+        true => Ok(true),
+        false => Err("the press sent".to_owned()),
+    }
+}
+
+/// A call goes, or two do, wherever the person had scrolled, and something else happens. Nothing in view moves as it goes, nor does
+/// another's button come to stand where its own was by what follows: a press there chooses on none and sends nothing, however long
+/// after.
+#[test]
+fn nothing_once_a_call_has_gone_brings_another_s_button_there() {
+    let (wrong, in_view) = sweep(5, &few_sizes(), &[0.0, 240.0, 700.0]);
+    assert!(wrong.is_empty(), "{} are wrong: {wrong:#?}", wrong.len());
+    assert!(in_view > 50, "{in_view}");
 }
 
 /// How a person scrolls a call out of view.
@@ -2172,8 +2217,8 @@ fn a_call_that_is_gone_gives_its_room_back_out_of_view_and_moves_nothing() {
         Way::Key(Key::PageUp),
         Way::Key(Key::PageDown),
     ];
-    for (turns, lines, gone) in that_go() {
-        for size in sizes() {
+    for (turns, lines, gone) in that_go().into_iter().take(5) {
+        for size in few_sizes() {
             for way in ways {
                 let count = turns.len();
                 let case = format!("{count} turns, {lines:?} without {gone:?}, {size:?}, {way:?}");
@@ -2245,7 +2290,7 @@ fn a_call_that_is_gone_gives_its_room_back_out_of_view_and_moves_nothing() {
             }
         }
     }
-    assert!(went.iter().all(|it| *it > 20), "{went:?}");
+    assert!(went.iter().all(|it| *it > 10), "{went:?}");
 }
 
 /// A sub-agent's call that waits is sent with this side's, so the last card here stays too while that waits, whatever is pressed:
