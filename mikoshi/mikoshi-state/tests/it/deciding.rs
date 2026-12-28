@@ -3,8 +3,8 @@
 //!
 //! A made-up service holds a session with two calls that wait, one of them a sub-agent's. Every order of three steps from
 //! each of ten beginnings is walked, and 1,500 walks of 60 steps go on from those at random, each of which ends with the
-//! person deciding once more. The stress tests go a step deeper, and walk 20,000 of 90. A walk that fails names its seed and
-//! its steps.
+//! person deciding once more. The stress tests go a step deeper, and walk 20,000 of 90. A walk that fails is walked
+//! again with fewer steps, and the shortest one names its steps.
 //!
 //! The steps are what a person does (choose, write a note, send, say something, stop, dismiss, read again, go elsewhere and
 //! back, start the client anew), what becomes of what they sent (it arrives, is refused, or gets no answer, whether it
@@ -74,7 +74,7 @@ use crate::support::chat::{
     agent, chat_path, ended, happened, hear, here, message, parse, paused, plain, posts,
     the_events, took, waiting, waits,
 };
-use crate::support::states::Dice;
+use crate::support::walk::{Draw, walks};
 use crate::support::{Frame, PSYOPS, SHARE, TOUR, World, context, gave_up, refusal, silence};
 
 /// Whether it is for the end of the time that decisions are held for.
@@ -335,14 +335,15 @@ struct Life {
     /// Whether something had changed as they went that the client couldn't know of.
     was_untold: bool,
     next: u32,
-    seed: u64,
+    /// Which of the [`ENDINGS`] it comes to: with an even one the client hears, and from the third on the way is slow.
+    ending: usize,
     trail: Vec<Step>,
 }
 
 /// Fails the walk, with the way there.
 macro_rules! hold {
     ($life:expr, $holds:expr, $($said:tt)+) => {
-        assert!($holds, "{}: seed {}, {:?}", format!($($said)+), $life.seed, $life.trail)
+        assert!($holds, "{}: ending {}, {:?}", format!($($said)+), $life.ending, $life.trail)
     };
 }
 
@@ -526,7 +527,7 @@ impl Life {
             sent: 0,
             was_untold: false,
             next: 100,
-            seed: 0,
+            ending: 0,
             trail: Vec::new(),
         };
         life.settle();
@@ -836,9 +837,9 @@ impl Life {
     }
 
     /// Whatever happened, the person comes to know where they are, and can go on: by deciding, or where two calls share a
-    /// name, by a message that denies them. In every other walk the client hears nothing meanwhile.
+    /// name, by a message that denies them. In every other ending the client hears nothing meanwhile.
     fn ends_well(&mut self) {
-        let is_deaf = self.seed % 2 == 1;
+        let is_deaf = self.ending % 2 == 1;
         if is_deaf && self.hears() {
             self.does(Step::Cut);
         }
@@ -937,7 +938,7 @@ impl Life {
         }
         self.does(Step::Send);
         // Where the way is slow, every read takes longer than the decisions wait for it.
-        if self.seed % 4 > 1 && self.on_its_way().is_none() {
+        if self.ending > 1 && self.on_its_way().is_none() {
             for _ in 0..2 {
                 self.does(Step::Late);
                 self.does(Step::Send);
@@ -1873,15 +1874,17 @@ fn beginnings() -> Vec<Life> {
     ]
 }
 
-/// Walks on at random, and ends it.
-fn walk_on(life: &Life, seed: u64, steps: usize) -> Life {
-    let mut dice = Dice(seed);
+/// How many ways there are to end a walk.
+const ENDINGS: usize = 4;
+
+/// Walks on as it is drawn, and ends it.
+fn walk_on(life: &Life, ending: usize, draws: &[Draw]) {
     let mut life = life.clone();
-    life.seed = seed;
-    for _ in 0..steps {
+    life.ending = ending;
+    for draw in draws {
         let mut next = life.steps();
         // These begin all of it anew, or are much of what can happen and least of what matters.
-        if dice.roll(6) > 0 {
+        if !draw.is_one_in(6, "anew") {
             next.retain(|step| {
                 !matches!(
                     step,
@@ -1889,26 +1892,28 @@ fn walk_on(life: &Life, seed: u64, steps: usize) -> Life {
                 )
             });
         }
-        if dice.roll(3) > 0 && next.iter().any(|it| matches!(it, Step::Send | Step::Read)) {
-            next.retain(|step| matches!(step, Step::Send | Step::Read | Step::Press(..)));
+        let is_forward = |it: &Step| matches!(it, Step::Send | Step::Read);
+        if !draw.is_one_in(3, "about") && next.iter().any(is_forward) {
+            next.retain(|step| is_forward(step) || matches!(step, Step::Press(..)));
         }
-        life.does(next[dice.roll(next.len())]);
+        life.does(draw.pick(&next));
     }
     life.ends_well();
-    life
 }
 
-/// `count` walks of `steps` steps, from each beginning in turn.
-fn walk_long(count: u64, steps: usize) {
-    for (seed, life) in (1..=count).zip(beginnings().iter().cycle()) {
-        walk_on(life, seed, steps);
-    }
+/// `count` walks of `steps` steps on the average, from each beginning to each ending.
+fn walk_long(count: u32, steps: usize) {
+    let beginnings = beginnings();
+    let ways = beginnings.len() * ENDINGS;
+    walks(count, ways, 2 * steps, |way, draws| {
+        walk_on(&beginnings[way / ENDINGS], way % ENDINGS, draws);
+    });
     let (sent, sure, deaf) = (SENT.get(), SURE.get(), DEAF.get());
     let (blind, quiet) = (BLIND.get(), QUIET.get());
     println!(
         "{sent} went, {sure} sure, {deaf} deaf; {blind} unknown calls, {quiet} told to nobody"
     );
-    assert!(sent as u64 > count, "only {sent} were sent");
+    assert!(sent > count as usize, "only {sent} were sent");
     // Nearly all had nothing to excuse as they went, and each kind of what is let go is met. The rest changed after the
     // service had answered the read.
     assert!(sure * 20 > sent * 19, "{sure} of {sent}");

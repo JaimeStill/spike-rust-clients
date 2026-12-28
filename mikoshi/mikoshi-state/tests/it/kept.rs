@@ -49,7 +49,8 @@ use mikoshi_state::view::View;
 use crate::support::chat::{
     chat_path, ended, happened, hear, parse, paused, plain, posts, quiet, said, the_events, waits,
 };
-use crate::support::states::{Dice, at};
+use crate::support::states::at;
+use crate::support::walk::walks;
 use crate::support::{PSYOPS, TOUR, World, context, gave_up, gone, refusal, silence};
 
 /// The main agent, or the sub-agent.
@@ -1758,31 +1759,30 @@ fn orders<'a>(ways: &[&'a [Step]], forgets: &[&'a [Step]]) -> Vec<Order<'a>> {
     orders
 }
 
-/// Longer ones than can all be walked. 6,000 of them passed on 2026-12-23, in two minutes.
+/// Longer ones than can all be walked. 6,000 of 50 steps passed on 2026-12-23, in two minutes.
 #[test]
 fn nothing_written_is_lost_or_sent_twice_in_a_long_walk() {
     let beginnings = beginnings();
-    for (seed, life) in (1..=600).zip(beginnings.iter().cycle()) {
-        let mut dice = Dice(seed);
-        let mut life = life.clone();
-        for _ in 0..50 {
+    walks(600, beginnings.len(), 100, |beginning, draws| {
+        let mut life = beginnings[beginning].clone();
+        for draw in draws {
             let mut steps = life.steps();
             // Going about is much of what can happen, and least of what matters, and a session goes seldom.
-            if dice.roll(4) > 0 {
+            if !draw.is_one_in(4, "goes") {
                 steps.retain(|step| {
                     !matches!(step, Step::Go(_) | Step::Back | Step::Forward)
                         || life.here().is_none()
                 });
             }
-            if dice.roll(8) > 0 {
+            if !draw.is_one_in(8, "vanishes") {
                 steps.retain(|step| !matches!(step, Step::Vanish(_)));
             }
             if steps.is_empty() {
                 continue;
             }
-            life.does(steps[dice.roll(steps.len())]);
+            life.does(draw.pick(&steps));
             life.check();
         }
         life.end();
-    }
+    });
 }

@@ -31,7 +31,8 @@ use mikoshi_state::request::{Answer, Request, Wait};
 use mikoshi_state::state::{Start, State};
 
 use crate::support::chat::{happened, hear, the_events};
-use crate::support::states::{Dice, at};
+use crate::support::states::at;
+use crate::support::walk::walks;
 use crate::support::{
     Frame, PLAIN, PSYOPS, SHARE, TAPES, TOUR, World, ZULU, context, held, item, name, refusal,
     silence,
@@ -748,24 +749,25 @@ fn no_item_is_deleted_unseen_or_unasked() {
 
 #[test]
 fn nothing_is_deleted_unseen_or_unasked_in_a_long_walk() {
-    let mut world = World::new();
+    let world = RefCell::new(World::new());
     let beginnings = beginnings();
-    for (seed, (of, steps)) in (1..=400).zip(beginnings.iter().cycle()) {
-        let mut dice = Dice(seed);
+    walks(400, beginnings.len(), 80, |beginning, draws| {
+        let mut world = world.borrow_mut();
+        let (of, steps) = &beginnings[beginning];
         let mut life = Life::new(&mut world, *of);
         for step in steps {
             life.does(*step);
         }
-        for _ in 0..40 {
+        for draw in draws {
             let mut steps = life.steps();
             // A walk is of little use once what it is about is gone.
-            if dice.roll(6) > 0 {
+            if !draw.is_one_in(6, "gone") {
                 steps.retain(|step| !matches!(step, Step::Other(Theirs::Delete, _)));
             }
-            life.does(steps[dice.roll(steps.len())]);
+            life.does(draw.pick(&steps));
         }
         life.end();
-    }
+    });
 }
 
 /// Where the way down to a chat was let go of, nobody here can say whether what was written in it and not sent goes with
