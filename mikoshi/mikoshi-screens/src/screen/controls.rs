@@ -243,7 +243,7 @@ impl<F: Feed> Screen<F> {
                 let goes_on = *id == Id::Dialog(InDialog::Confirm)
                     && !self.goes_to_missing(&Focus::Dialog(InDialog::Confirm));
                 if decides(id).is_some() {
-                    return self.show_deciding(ui, &theme, (id, &control), rect);
+                    return self.show_deciding(ui, &theme, (id, control), rect);
                 }
                 let kind = if self.destroys(id) {
                     Kind::Danger

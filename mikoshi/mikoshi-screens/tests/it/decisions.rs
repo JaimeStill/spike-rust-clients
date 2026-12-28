@@ -707,7 +707,7 @@ fn what_is_half_chosen_on_a_call_stays_as_the_one_beside_it_goes_or_they_change_
                 let chosen = chat.chosen(call(&window, 31));
                 // The last that is left is asked again, and all that belongs to its decision stays.
                 let is_alone = after.len() == 1;
-                assert_eq!(chosen.approves, Some(approves).filter(|_| !is_alone));
+                assert_eq!(chosen.approves, (!is_alone).then_some(approves));
                 assert_eq!(chosen.always, approves);
                 assert_eq!(chosen.note, if approves { "" } else { "not now" });
             }

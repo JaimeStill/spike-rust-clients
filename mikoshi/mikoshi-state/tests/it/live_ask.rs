@@ -127,7 +127,7 @@ fn what_the_service_answers_to_decisions() {
     assert!(adds.starts_with("Adds a rule to mikoshi-state-ask-"));
     let nothing = "It changes nothing while \u{201c}ask list\u{201d} is there.";
     assert!(adds.ends_with(nothing), "{adds}");
-    let approve = app.state().decides(session, &asked, true).unwrap();
+    let approve = app.state().decides(session, asked, true).unwrap();
     let Command::Decide(.., decided) = &approve else {
         panic!("{approve:?}");
     };

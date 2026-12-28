@@ -308,7 +308,7 @@ impl State {
             };
             let checked = self.check_chosen(chat, None, &held.decided);
             let checked = checked.and_then(|()| self.check_ticks(chat, None));
-            let kept_back = kept_back.or_else(|| match checked {
+            let kept_back = kept_back.or(match checked {
                 Err(why) => Some(Trouble::Withheld(why)),
                 Ok(()) if is_old => Some(Trouble::Withheld(Refusal::CallsOld)),
                 Ok(()) if !is_its => Some(Trouble::Withheld(Refusal::OtherAgent)),
