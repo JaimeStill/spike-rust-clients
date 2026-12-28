@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use crate::support::saving::{CONTENT, names, promise, saved, whole};
 use crate::support::uploading::{MIB, bytes};
-use crate::support::{Script, Service, eventually, folder, runtime};
+use crate::support::{Script, Service, folder, runtime};
 use native_core::error::Error;
 use native_core::request::Access;
 use native_fixture::server::{wait_for_close, write};
@@ -242,7 +242,9 @@ fn a_copy_holds_no_more_than_a_block_of_the_file() {
         let mut pipe = fs::File::options().write(true).open(&from).unwrap();
         std::io::Write::write_all(&mut pipe, &bytes).unwrap();
         let written = |name: &String| fs::metadata(folder.join(name)).map_or(0, |it| it.len());
-        eventually(|| names(&folder).iter().map(written).sum::<u64>() == bytes.len() as u64);
+        support::eventually(|| {
+            names(&folder).iter().map(written).sum::<u64>() == bytes.len() as u64
+        });
         assert!(!to.exists());
         drop(pipe);
         assert_eq!(copies.join().unwrap(), Ok(()));
