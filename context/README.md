@@ -12,6 +12,8 @@ probably Monday the 28th). **Work pauses until then:** nothing of M4 begins, and
 93 of 94 rows pass and one differs with its reason, which Jaime accepted ([parity](parity.md)). What is in flight is the list of
 [open pull requests](https://github.com/JaimeStill/spike-rust-clients/pulls), and why each piece came is in the [journal](journal/).
 
+- **After the review, before M4's features:** the first three of the four things we take from Blood, in their order ([from Blood](from-blood.md); Jaime,
+  2026-12-27).
 - **First in M4:** the process that reads a PDF isn't locked up, as the video's is (issue 315).
 - **For the review:** the player's controls are half as wide as the picture; and a press on Stop within a double click's time of
   Send does nothing (A24); and a waiting call's target outside the context (issue 314); and
@@ -46,6 +48,6 @@ ended with every stage complete, and its text was read back whole, on 2026-12-23
 ## Read next
 
 [Leading](leading.md), [milestones](milestones.md), [parity](parity.md), [questions](questions.md), [journal](journal/),
-[reports](reports.md), [costs](costs.md), [factory](factory.md), [horizons](horizons.md), [improvements for
+[reports](reports.md), [costs](costs.md), [factory](factory.md), [from Blood](from-blood.md), [horizons](horizons.md), [improvements for
 Mikoshi](mikoshi.md), and in `docs/` the [decisions](../docs/decisions/), [layers](../docs/layers.md),
 [tokens](../docs/tokens.md), and [hosts](../docs/hosts.md).
