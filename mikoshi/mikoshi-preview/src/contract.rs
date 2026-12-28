@@ -1,10 +1,9 @@
 //! The toolkit's rules, kept by the client's own screen in each of its states: its tree of contexts on each stock, the
 //! whole screen, and what opens over it.
 //!
-//! What the page decides is the same whatever draws it, so each state keeps those rules once, on the headless backend, whose
-//! frames cost the least. What is drawn is kept on each. That a backend hands on what a person does is kept by
-//! `native-components`' program with every kind of control, on each; and by each state here on egui, which people use,
-//! among the stress tests, since a fault may need both that backend and one screen.
+//! What the page decides is kept on egui, which people use: of a few states in the suite, and of the others among the stress
+//! tests. What is drawn is kept of each state on each backend. That a backend hands on what a person does is also kept by
+//! `native-components`' program with every kind of control, on each.
 
 use crate::client::{self, Client, Open, Shown, Since};
 use crate::contexts::Stock;
@@ -27,7 +26,7 @@ use native_contract::{
     Driver, Look, Told, Used, WIDTH, keep_drawn, keep_low, keep_page, keep_rest, keep_stands,
 };
 
-/// The backend that the page's rules are kept on.
+/// The backend without a window, whose frames cost the least: for the tree at scale.
 type Headless = native_headless::Window<Client>;
 
 const WIDE: f32 = 1280.0;
