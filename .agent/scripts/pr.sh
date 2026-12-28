@@ -40,20 +40,27 @@ merges() {
 main_is_red() {
   local runs id conclusion commit url jobs
   runs=$(timeout 30 gh run list --branch main --event push --workflow ci --status completed --limit 40 \
-    --json databaseId,conclusion,headSha,url -q '.[] | [.databaseId, .conclusion, .headSha[0:8], .url] | @tsv') || runs=
+    --json databaseId,conclusion,headSha,url -q '.[] | [.databaseId, .conclusion, .headSha[0:8], .url] | @tsv') || {
+    echo "pr: whether main's newest finished run passed isn't known: GitHub didn't name its runs" >&2
+    return 0
+  }
   while IFS=$'\t' read -r id conclusion commit url; do
     [ -n "$id" ] || break
     [ "$conclusion" != success ] || return 0
     jobs=$(timeout 30 gh run view "$id" --json jobs \
-      -q '.jobs[] | [(.conclusion | IN("success", "skipped") | not), .name, .conclusion, .url] | @tsv') || break
-    [ -n "$jobs" ] || [ "$conclusion" = cancelled ] || jobs=$'true\t'"the run itself"$'\t'"$conclusion"$'\t'"$url"
-    [ -n "$jobs" ] || continue
+      -q '.jobs[] | [(.conclusion | IN("success", "skipped") | not), .name, .conclusion, .url] | @tsv') || {
+      # No older run is asked instead: one that passed would hide this one.
+      echo "pr: whether main's newest finished run passed isn't known: the jobs of $url ($conclusion) didn't come" >&2
+      return 0
+    }
+    [ -n "$jobs" ] || [ "$conclusion" != cancelled ] || continue
+    jobs=$(sed -n 's/^true\t\(.*\)\t\(.*\)\t\(.*\)$/\1 (\2): \3/p' <<<"$jobs")
     { echo "pr: ======== MAIN IS RED: its newest finished run, at $commit, failed ========"
-      sed -n 's/^true\t\(.*\)\t\(.*\)\t\(.*\)$/pr:   \1 (\2): \3/p' <<<"$jobs"
+      sed 's/^/pr:   /' <<<"${jobs:-the run itself ($conclusion): $url}"
       echo "pr: ======== unless this pull request mends it, mend main first ========"; } >&2
     return 0
   done <<<"$runs"
-  echo "pr: whether main's newest finished run passed isn't known: GitHub named none" >&2
+  echo "pr: whether main's newest finished run passed isn't known: none of its last 40 had finished" >&2
 }
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 number=$(gh pr list --head "$branch" --state open --json number -q '.[0].number')

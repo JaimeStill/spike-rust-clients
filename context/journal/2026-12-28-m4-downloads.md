@@ -26,7 +26,8 @@ number, a list that hangs, and that no other script or workflow names `apt-get` 
 six tries and no limit on the lists, and each failed a test. apt's message said that a package came too late also where there is no such package; it
 says only that the try failed.
 
-**`sdkmanager` does fail on a broken archive,** which the remedy rests on. The log of the job that was lost shows it: the script then ran
+**`sdkmanager` does fail on a broken archive,** which the remedy rests on. The log of the job that was lost shows it
+(`android` run 52339344702, first attempt, job 161880909981): the script then ran
 `yes | sdkmanager --install …` under `set -e`, and ended with 1 a tenth of a second after the warning "Error on ZipFile unknown archive", without a
 word of `avdmanager`, which comes next.
 

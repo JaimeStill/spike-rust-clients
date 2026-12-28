@@ -14,7 +14,7 @@ GH = r"""#!/usr/bin/env bash
 echo "$*" >>"$SAID"
 case "$*" in
   "run list"*) [ -f "$RUNS" ] || exit 1; jq -r "${*: -1}" "$RUNS" ;;
-  "run view"*) jq -r --arg id "$3" ".[] | select(.databaseId == (\$id | tonumber)) | ${*: -1}" "$RUNS" ;;
+  "run view"*) [ "$3" != "${LOST:-}" ] || exit 1; jq -r --arg id "$3" ".[] | select(.databaseId == (\$id | tonumber)) | ${*: -1}" "$RUNS" ;;
   *nameWithOwner*) echo one/two ;;
   *"--json number"*) echo 7 ;;
   *rules/branches*) echo '["reviewed"]' ;;
@@ -34,8 +34,11 @@ class Pr(unittest.TestCase):
         self.said.touch()
         (self.top / "gh").write_text(GH)
         (self.top / "gh").chmod(0o755)
+        # As the real one, but that it writes down the time that was asked for, and for what.
+        (self.top / "timeout").write_text('#!/usr/bin/env bash\necho "$1 ${*:2:3}" >>"$HELD"\nexec /usr/bin/timeout "$@"\n')
+        (self.top / "timeout").chmod(0o755)
         self.env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-        self.env |= {"PATH": f"{self.top}:{os.environ['PATH']}", "SAID": str(self.said), "RUNS": str(self.top / "runs"),
+        self.env |= {"PATH": f"{self.top}:{os.environ['PATH']}", "SAID": str(self.said), "RUNS": str(self.top / "runs"), "HELD": str(self.top / "held"),
                      "GIT_CONFIG_GLOBAL": "/dev/null",
                      "GIT_CONFIG_SYSTEM": "/dev/null"}
         for who in ("AUTHOR", "COMMITTER"):
@@ -136,10 +139,25 @@ class Pr(unittest.TestCase):
         told = self.ready(("startup_failure", {}), ("success", {"test": "success"}))
         self.assertIn("pr:   the run itself (startup_failure): https://example.test/run/1\n", told)
 
+    def test_a_run_that_failed_though_no_job_did_is_named_itself(self):
+        told = self.ready(("failure", {"test": "success", "stress": "skipped"}))
+        self.assertIn("pr:   the run itself (failure): https://example.test/run/1\n", told)
+
     def test_ready_says_when_it_does_not_know_how_main_is(self):
-        self.assertIn("isn't known", self.ready(("cancelled", {})))
+        self.assertIn("isn't known: none of its last 40 had finished", self.ready(("cancelled", {})))
         (self.top / "runs").unlink()
-        self.assertIn("isn't known", self.marked())
+        self.assertIn("isn't known: GitHub didn't name its runs", self.marked())
+
+    def test_no_older_run_is_asked_when_the_newest_one_s_jobs_do_not_come(self):
+        self.env["LOST"] = "2"
+        told = self.ready(("cancelled", {}), ("failure", {"stress": "failure"}), ("failure", {"test": "failure"}))
+        self.assertEqual(told, "pr: whether main's newest finished run passed isn't known: the jobs of "
+                               "https://example.test/run/2 (failure) didn't come\n")
+
+    def test_each_question_about_main_is_held_to_a_time(self):
+        self.ready(("failure", {"stress": "failure"}))
+        held = (self.top / "held").read_text().splitlines()
+        self.assertEqual([it for it in held if " gh " in it], ["30 gh run list", "30 gh run view"])
 
     def test_a_push_warns_of_a_conflict_and_is_made(self):
         self.write("told", "ours")
