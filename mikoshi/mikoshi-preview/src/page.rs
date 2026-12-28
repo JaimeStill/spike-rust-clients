@@ -22,7 +22,7 @@ use mikoshi_state::area::Area;
 use mikoshi_state::command::{Command as Asked, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::drafts::UnsentId;
-use mikoshi_state::focus::{Act, Focus, InDialog, InView, Part};
+use mikoshi_state::focus::{Act, Focus, InDialog, InPane, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::{Answer, Covered, Request};
@@ -466,6 +466,7 @@ fn cases() -> Vec<Case> {
     let said = Id::Region;
     let view = Id::View;
     let dialog = Id::Dialog;
+    let pane = Id::Pane;
     // Each view of a context begins so.
     let head = || {
         let tabs = [Context, Chat].map(view);
