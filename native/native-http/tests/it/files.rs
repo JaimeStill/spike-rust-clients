@@ -226,7 +226,9 @@ fn a_file_is_copied_whole_or_what_was_there_stays() {
     assert_eq!(names(&folder), ["from", "to"]);
 }
 
-/// From a pipe whose end hasn't come, what was read is written already, so no file is ever held whole.
+/// From a pipe whose end hasn't come, what was read is written already, so no file is ever held whole. What is written into it
+/// has to be whole blocks, of 4 MiB each. Each end of a pipe opens once the other does, and to open it is the first that a
+/// copy does; where it didn't, the runner would end the test.
 #[test]
 #[cfg(unix)]
 fn a_copy_holds_no_more_than_a_block_of_the_file() {

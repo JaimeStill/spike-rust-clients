@@ -12,7 +12,7 @@ use mikoshi_fixture::pages::USUAL;
 use mikoshi_fixture::server::{Received, SOON, Service, respond, runtime};
 use mikoshi_fixture::store::Store;
 use mikoshi_state::app::App;
-use mikoshi_state::command::{Change, Command};
+use mikoshi_state::command::{Change, Command, NoticeKey};
 use mikoshi_state::disk::Disk;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Request, Wait};
@@ -225,10 +225,9 @@ enum Fate {
 
 const FATES: [Fate; 4] = [Fate::Made, Fate::Refused, Fate::Lost, Fate::MadeUnheard];
 
-/// The usual service behind `gate`, where this becomes of the first create.
-fn behind(gate: &Arc<Gate>, fate: Fate) -> Service {
+/// The service of `store` behind `gate`, where this becomes of the first create.
+fn behind(gate: &Arc<Gate>, store: &Store, fate: Fate) -> Service {
     let gate = Arc::clone(gate);
-    let store = Store::usual();
     let contexts = store.contexts.clone();
     let creates = AtomicUsize::new(0);
     store.serve(move |request, stream| {
@@ -243,10 +242,16 @@ fn behind(gate: &Arc<Gate>, fate: Fate) -> Service {
                 respond(stream, status, &body);
             }
             Fate::Lost => {}
-            Fate::MadeUnheard => assert_eq!(contexts.answer(request, USUAL).unwrap().0, 201),
+            Fate::MadeUnheard => _ = contexts.answer(request, USUAL).unwrap(),
         }
         true
     })
+}
+
+/// How many contexts of each name the service holds: made once at the most, since it takes no second one of a name there.
+fn made(store: &Store) -> [usize; 2] {
+    let below = store.contexts.children(SHARE).unwrap();
+    ["one", "another"].map(|name| below.iter().filter(|it| it.name == name).count())
 }
 
 /// Every way that they can meet, with a frame and without one after each of the first two.
@@ -273,7 +278,8 @@ fn no_work_is_done_twice_in_any_order_of_its_answer_a_read_s_and_the_next_act() 
     for (fate, order, next, frames) in meetings() {
         let what = format!("{fate:?}: {order:?} with {next:?} and {frames:?}");
         let gate = Arc::new(Gate::default());
-        let service = behind(&gate, fate);
+        let store = Store::usual();
+        let service = behind(&gate, &store, fate);
         let mut app = Counted::new(&service);
         app.at_rest();
         gate.shut();
@@ -315,6 +321,15 @@ fn no_work_is_done_twice_in_any_order_of_its_answer_a_read_s_and_the_next_act() 
         }
         app.at_rest();
         assert_eq!(asked_to_make(&service), names, "{what}");
+        let is_made = matches!(fate, Fate::Made | Fate::MadeUnheard);
+        let ones = usize::from(is_made || names[1..].contains(&"one"));
+        let others = usize::from(names.contains(&"another"));
+        assert_eq!(made(&store), [ones, others], "{what}");
+        if fate == Fate::Lost && names.len() == 1 {
+            // Nobody knows, and the person is told so until they do something about it.
+            let key = NoticeKey::Failed(create("one"));
+            assert!(app.app.state().notices().get(&key).is_some(), "{what}");
+        }
         assert_eq!(gate.slipped(), [0, 0], "{what}");
         let (done, asked) = app.done();
         assert_eq!(done, asked, "{what}");
