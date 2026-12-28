@@ -5,10 +5,14 @@ mod answers;
 mod app;
 mod chat;
 mod content;
+#[cfg(test)]
+mod conversations;
 mod copying;
 #[cfg(test)]
 mod deciding;
 mod decisions;
+#[cfg(test)]
+mod deleting_chats;
 mod failing;
 mod filter;
 mod focus;

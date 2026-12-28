@@ -18,9 +18,10 @@ use crate::content::recording::Recordings;
 use crate::contexts::Path;
 use crate::digest::Sha256;
 use crate::entry::{Entry, Listed, entries};
-use crate::error::Error;
+use crate::error::{Error, Lack};
 use crate::id::{ContextId, DecisionId, ItemId, SessionId, SubagentId};
 use crate::occurrence::Occurrence;
+use crate::story::Story;
 use crate::time::Timestamp;
 use crate::word::words;
 
@@ -452,6 +453,13 @@ impl Items {
     /// Reads one item, with an analysis's origin.
     pub async fn find(&self, id: ItemId) -> Result<ItemDetail, Error> {
         Ok(self.client.get(&["items", &id.to_string()], &[]).await?)
+    }
+
+    /// Reads what happened to an item's content.
+    pub async fn story(&self, id: ItemId) -> Result<Story, Error> {
+        let path = ["items", &id.to_string(), "ingest"];
+        let read = self.client.get(&path, &[]).await;
+        read.map_err(|error| Error::from(error).or_lacks(Lack::Story))
     }
 
     /// Reads each of `ids`, a few at once, and gives what became of each beside its id, in their order.

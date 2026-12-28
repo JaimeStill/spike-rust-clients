@@ -41,6 +41,8 @@ struct Service {
     is_silent: bool,
     /// Whether the next answer to a change is lost, and whether anything can be looked for since.
     loses: bool,
+    /// Whether it deletes a session by its age, as an older service does.
+    is_older: bool,
     /// Why the next change isn't made.
     refuses: Option<&'static str>,
     /// Where the item that shows came from, and whether what that names is gone.
@@ -66,6 +68,7 @@ impl Service {
                 self.is_saved = *is_saved;
                 Outcome::SessionSaved(*is_saved)
             }
+            Change::DeleteSession(..) => Outcome::SessionDeleted,
             Change::SaveAnswer { seq, name, .. } => {
                 let name = name.clone().unwrap_or(format!("answer-{seq}.md"));
                 self.analyses.push((*seq, name));
@@ -89,6 +92,9 @@ impl support::Service for Service {
                     serde_json::from_str(&fixture::transcript(SESSION, &self.held)).unwrap();
                 assert!(read["saved"].is_boolean(), "{read}");
                 read["saved"] = json!(self.is_saved);
+                if self.is_older {
+                    read.as_object_mut().unwrap().remove("expires_at");
+                }
                 let read = serde_json::from_value(read);
                 Answer::Session(Box::new(Ok(read.unwrap())))
             }
@@ -130,6 +136,12 @@ fn lost() -> Error {
 }
 
 fn at(location: &str, size: (f32, f32), text: TextSize, origin: (Value, bool)) -> Shown {
+    let place = Location::read(&format!("/contexts/{SHARE}/{location}"));
+    open_at(start(place, text), over(origin, false), size)
+}
+
+/// The service with a session of three turns.
+fn over(origin: (Value, bool), is_older: bool) -> Service {
     let long = "Kept for **seven** years, see [the agreement](https://example.com/a). ".repeat(20);
     let turns = [long.as_str(), "No.", "Perhaps."];
     let turns = (1..)
@@ -139,18 +151,17 @@ fn at(location: &str, size: (f32, f32), text: TextSize, origin: (Value, bool)) -
         turns: turns.collect(),
         ..Held::default()
     };
-    let service = Service {
+    Service {
         held,
         is_saved: false,
         analyses: Vec::new(),
         is_silent: false,
         loses: false,
+        is_older,
         refuses: None,
         origin: origin.0,
         has_lost: origin.1,
-    };
-    let place = Location::read(&format!("/contexts/{SHARE}/{location}"));
-    open_at(start(place, text), service, size)
+    }
 }
 
 fn chatting(size: (f32, f32), text: TextSize) -> Shown {
@@ -353,27 +364,68 @@ fn an_answer_on_its_way_holds_the_others() {
 /// The control says what becomes of the session before it is pressed, and what became of it is told after.
 #[test]
 fn a_session_says_what_becomes_of_it_saved_or_not() {
-    let keep = Id::View(InView::Keep);
-    let mut window = chatting(SIZES[0], TextSize::default());
-    let about = |window: &Shown| support::heard(window, &keep).unwrap().description.unwrap();
-    let before = "until it is saved, the server deletes it 30 days after its last message or its unsaving, unless the server is set otherwise";
-    assert_eq!(about(&window), before);
-    go_to(&mut window, &keep);
-    press(&mut window, Key::Space);
-    assert!(service(&mut window).is_saved);
-    let after = "the server keeps it; once unsaved, it is deleted 30 days after its last message or its unsaving, unless the server is set otherwise";
-    assert_eq!(about(&window), after);
-    press(&mut window, Key::Space);
-    assert!(!service(&mut window).is_saved);
-    let told = window.told(|heard| {
-        let said = heard
-            .nodes
-            .values()
-            .filter_map(|it| it.label.clone().or(it.value.clone()));
-        said.collect::<Vec<_>>()
-    });
-    let said = "The session is no longer saved. The server deletes it 30 days after its last message or its unsaving, unless the server is set otherwise.";
-    assert!(told.iter().any(|it| it == said), "{told:?}");
+    let when = "30 days after its last message or its unsaving, unless the server is set otherwise";
+    let kept = "the server keeps it until it is deleted, saved or not".to_owned();
+    let services = [
+        (
+            false,
+            kept.clone(),
+            kept,
+            "The session is no longer saved.".to_owned(),
+        ),
+        (
+            true,
+            format!("until it is saved, the server deletes it {when}"),
+            format!("the server keeps it; once unsaved, it is deleted {when}"),
+            format!("The session is no longer saved. The server deletes it {when}."),
+        ),
+    ];
+    for (is_older, before, after, said) in services {
+        let keep = Id::View(InView::Keep);
+        let place = Location::read(&format!("/contexts/{SHARE}/chat/{SESSION}"));
+        let service_of = over((Value::Null, false), is_older);
+        let mut window = open_at(start(place, TextSize::default()), service_of, SIZES[0]);
+        let about = |window: &Shown| support::heard(window, &keep).unwrap().description.unwrap();
+        assert_eq!(about(&window), before);
+        go_to(&mut window, &keep);
+        press(&mut window, Key::Space);
+        assert!(service(&mut window).is_saved);
+        assert_eq!(about(&window), after);
+        press(&mut window, Key::Space);
+        assert!(!service(&mut window).is_saved);
+        let told = window.told(|heard| {
+            let said = heard
+                .nodes
+                .values()
+                .filter_map(|it| it.label.clone().or(it.value.clone()));
+            said.collect::<Vec<_>>()
+        });
+        assert!(told.iter().any(|it| *it == said.as_str()), "{told:?}");
+    }
+}
+
+/// The dialog of a chat's delete is drawn as every other one is, and leaves the person at the chats of its context.
+#[test]
+fn a_chat_is_deleted_after_what_goes_with_it_is_said() {
+    let confirm = Id::Dialog(InDialog::Confirm);
+    for size in SIZES {
+        let mut window = chatting(size, TextSize::default());
+        let (context, session) = (SHARE.parse().unwrap(), SESSION.parse().unwrap());
+        let begin = Command::Begin(Task::DeleteChat(context, session));
+        window.app_mut().app.ask(begin);
+        rest(&mut window);
+        let subject = support::words(&window, Region::Subject).unwrap();
+        assert_eq!(subject, "Delete the chat?");
+        let costs = support::words(&window, Region::Costs).unwrap();
+        let goes = "Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
+        assert_eq!(costs, goes);
+        in_view(&window, &confirm);
+        go_to(&mut window, &confirm);
+        press(&mut window, Key::Enter);
+        assert!(support::state(&window).dialog().is_none(), "{size:?}");
+        let at = support::state(&window).location();
+        assert_eq!(at, Location::Sessions(context), "{size:?}");
+    }
 }
 
 /// While the box is being sent it is refused, as every change is, and says why to who asks: a click on it then turns nothing.

@@ -347,7 +347,8 @@ impl World {
             | Change::RenameContext(..)
             | Change::MoveContext(..)
             | Change::DeleteContext { .. }
-            | Change::DeleteItem(_) => return None,
+            | Change::DeleteItem(_)
+            | Change::DeleteSession(..) => return None,
             Change::RetryIngest(_) => Outcome::Retried(IngestState::Pending),
             Change::SaveSession(_, session, is_saved) => {
                 self.chats.borrow_mut().save(*session, *is_saved);

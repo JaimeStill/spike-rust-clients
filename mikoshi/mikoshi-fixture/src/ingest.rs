@@ -2,7 +2,10 @@
 //! `client/events.go` v0.4.1 and `docs/events.md` say, and Mikoshi's own, whose job is in their data, as
 //! `domain/ingest/entities.go` writes it.
 
+use serde_json::json;
+
 use crate::answers::DIGEST;
+use crate::chat::TIME;
 
 /// A job.
 pub const J1: &str = "01a28f0c-0000-7000-8000-000000000001";
@@ -105,5 +108,65 @@ fn event(item: &str, index: usize, told: &Told) -> String {
     let (number, second) = (index + 1, index % 60);
     format!(
         r#"{{"specversion":"1.0","id":"01a28f0e-0000-7000-8000-{number:012}","source":"mikoshi","type":"{kind}","subject":"{subject}","time":"2026-12-19T16:03:{second:02}Z","datacontenttype":"application/json","correlationid":"{correlation}","data":{data}}}"#
+    )
+}
+
+/// One run of a content's ingest, as `GET /api/items/{id}/ingest` has it since `0f778cb`.
+#[derive(Debug, Clone, Copy)]
+pub struct Run<'a> {
+    /// Which retry it is, or 0 for the first submission's.
+    pub retry: u32,
+    /// When it was submitted.
+    pub queued: Option<&'a str>,
+    /// When the job began.
+    pub started: Option<&'a str>,
+    /// When the job ended.
+    pub processed: Option<&'a str>,
+    /// When the ingest ended.
+    pub ended: Option<&'a str>,
+    /// How.
+    pub outcome: Option<&'a str>,
+    /// Why, where it isn't complete.
+    pub error: Option<&'a str>,
+}
+
+impl Run<'_> {
+    /// One that waits for its turn.
+    pub fn queued(retry: u32) -> Self {
+        Self {
+            retry,
+            queued: Some(TIME),
+            started: None,
+            processed: None,
+            ended: None,
+            outcome: None,
+            error: None,
+        }
+    }
+
+    /// As the service writes it.
+    pub fn json(&self) -> String {
+        json!({
+            "retry": self.retry,
+            "job_id": J1,
+            "queued_at": self.queued,
+            "started_at": self.started,
+            "attempt": self.started.map(|_| 1),
+            "processed_at": self.processed,
+            "ended_at": self.ended,
+            "outcome": self.outcome,
+            "error": self.error,
+            "batches": 0,
+            "chunks": 0,
+        })
+        .to_string()
+    }
+}
+
+/// What happened to the content of an item, with the [runs](Run::json) of its ingest.
+pub fn story(sha256: &str, state: Option<&str>, runs: &[String]) -> String {
+    let (state, runs, retries) = (json!(state), runs.join(","), runs.len().max(1) - 1);
+    format!(
+        r#"{{"sha256":"{sha256}","profile":"standard@v1","added_at":"{TIME}","state":{state},"retries":{retries},"runs":[{runs}]}}"#
     )
 }

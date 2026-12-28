@@ -90,9 +90,10 @@ impl Aim {
                 seq,
                 ..
             } => Some(Self::Keep(Keep::Answer(*context, *session, *seq))),
-            Change::DeleteContext { .. } | Change::DeleteItem(_) | Change::RetryIngest(_) => {
-                Target::of(change).map(Self::Delete)
-            }
+            Change::DeleteContext { .. }
+            | Change::DeleteItem(_)
+            | Change::DeleteSession(..)
+            | Change::RetryIngest(_) => Target::of(change).map(Self::Delete),
         }
     }
 
@@ -100,7 +101,7 @@ impl Aim {
     fn context(&self) -> Option<ContextId> {
         match self {
             Self::Delete(Target::Context(id)) | Self::Alter(id) => Some(*id),
-            Self::Delete(Target::Item(_))
+            Self::Delete(Target::Item(_) | Target::Chat(..))
             | Self::Create(..)
             | Self::AddRule(..)
             | Self::RemoveRule(..)
@@ -247,6 +248,7 @@ pub(crate) fn noticed(change: &Change, name: Option<&str>, trouble: &Trouble) ->
         Change::DeleteContext { .. } | Change::DeleteItem(_) => {
             ("Deleting", name.map(str::to_owned))
         }
+        Change::DeleteSession(..) => ("Deleting", Some(name.unwrap_or("the chat").to_owned())),
         // These name the rule themselves.
         _ if matches!(
             trouble,
