@@ -2305,27 +2305,31 @@ fn a_call_that_is_gone_stays_while_a_line_of_it_shows() {
 fn zz_346() {
     let short = vec![fixture::turn(1, &[asked("And?"), answered("So.")])];
     for size in [sizes()[1], sizes()[2]] {
-        let (mut window, choices, mut calls) = scrolled((&short, &[2, 2, 2]), size, 9000.0);
-        let all = |window: &Shown| {
-            let page = window.app().page();
-            let ids: Vec<Id> = page.ids().into_iter().map(|it| it.1).collect();
-            drop(page);
-            let mut seen = std::collections::HashSet::new();
-            for id in ids {
-                if seen.insert(format!("{id:?}")) && !support::is_gone(window, &id) {
-                    let whole = window.app().extent(&id);
-                    println!("  {id:?} {whole:?}");
-                }
+        for up in [500.0, 700.0, 9000.0] {
+            let (mut window, choices, mut calls) = scrolled((&short, &[2, 2, 2]), size, up);
+            let say = |window: &Shown, what: &str| {
+                let e = |r| window.app().extent(&Id::Region(r)).map(|it| (it.top, it.bottom));
+                println!(
+                    "{size:?} {up} {what}: talk {:?} next {:?} conv {:?} span {:?} tops {:?}",
+                    e(Region::View),
+                    e(Region::NextCall),
+                    e(Region::Conversation),
+                    window.app().app.transcript().span(),
+                    tops(window, &choices)
+                );
+            };
+            for _ in 0..3 {
+                window.frame();
+                say(&window, "before");
             }
-        };
-        println!("before");
-        all(&window);
-        calls.remove(1);
-        has(&short, &calls);
-        let feed = window.app_mut().app.feed_mut();
-        feed.state.run(Command::Reload).unwrap();
-        window.stand();
-        println!("after {:?}", choices.len());
-        all(&window);
+            calls.remove(1);
+            has(&short, &calls);
+            let feed = window.app_mut().app.feed_mut();
+            feed.state.run(Command::Reload).unwrap();
+            for _ in 0..8 {
+                window.frame();
+                say(&window, "after");
+            }
+        }
     }
 }
