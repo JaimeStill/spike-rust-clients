@@ -1040,11 +1040,16 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
         held_with_another_key_a_letter_is_no_command(&mut window, letter);
         let before = window.app().ran;
         let from = window.app().focus.clone();
+        // An uppercase letter is one that is held with Shift.
+        let held = Modifiers {
+            shift: letter.is_uppercase(),
+            ..Modifiers::NONE
+        };
         for _ in 0..3 {
-            window.key(Key::Char(letter), Modifiers::NONE, true);
+            window.key(Key::Char(letter), held, true);
             settle(&mut window);
         }
-        window.key(Key::Char(letter), Modifiers::NONE, false);
+        window.key(Key::Char(letter), held, false);
         let app = window.app();
         let (ran, edits) = (app.ran - before, app.edits);
         assert!(

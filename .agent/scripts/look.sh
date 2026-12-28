@@ -20,6 +20,7 @@
 #   drag X Y X2 Y2          scroll X Y up|down|left|right [NOTCHES]
 #   wait SECONDS            shot NAME                tree NAME
 #   moves                   stills                   until SECONDS WORDS
+#   away SECONDS            the window loses the keyboard for so long, and has it again
 #
 # `until` reads the accessibility tree over and over until a line of it holds the words, and fails after that many
 # seconds, up to 120. The next step finds what was there: `until 60 "Stop"` then a key stops an answer that has begun.
@@ -262,6 +263,11 @@ run_step() {
     stills) moves='' ;;
     wait) sleep "$rest" || fail "step '$step': not a number of seconds" ;;
     until) until_words "${args[0]:-}" "${rest#* }" ;;
+    away)
+      swaymsg workspace away >/dev/null
+      sleep "$rest" || fail "step '$step': not a number of seconds"
+      swaymsg workspace back_and_forth >/dev/null
+      ;;
     shot | tree)
       is_name "$rest" || fail "step '$step': it needs a plain name"
       "$verb" "-$rest"

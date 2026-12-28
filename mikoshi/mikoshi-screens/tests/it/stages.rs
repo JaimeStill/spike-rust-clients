@@ -568,3 +568,57 @@ fn a_retry_that_was_refused_or_got_no_answer_says_so_and_can_be_tried_again() {
         }
     }
 }
+
+/// After a week the service has what the job told and nothing of its own. That is said once, over the stages, as soon as it is
+/// known that no more comes, and no stage is said to wait for what is over.
+#[test]
+fn what_is_no_longer_kept_of_an_ingest_that_is_over_is_said_so() {
+    const LOST: &str =
+        "Some details are no longer kept: the service keeps what happened for a week only.";
+    let job = || {
+        [
+            Heard::Stage(Told::Connected { missed: true }),
+            step(1, Step::Queued),
+            step(2, started(1)),
+            step(31, Step::Completed),
+        ]
+    };
+    for (outcome, stands) in [
+        (IngestState::Completed, "Complete"),
+        (IngestState::Failed, "Not known"),
+    ] {
+        for size in SIZES {
+            let mut window = at(outcome.clone(), size);
+            tell(&mut window, job());
+            if !is_open(&window) {
+                tab_to(&mut window, &TOGGLE);
+                press(&mut window, Key::Enter);
+            }
+            let kept = [
+                "Queued | Complete | Dec 19, 2026, 4:00:01 PM",
+                "Processing | Complete | Dec 19, 2026, 4:00:31 PM, took 29s | replica-1",
+            ];
+            let plain = [
+                "Uploaded | Complete".to_owned(),
+                kept[0].to_owned(),
+                kept[1].to_owned(),
+                format!("Batches committed | {stands}"),
+                format!("Ingested | {stands}"),
+            ];
+            assert_eq!(stages(&window), plain);
+            assert!(!says(&window, LOST), "more may come still");
+            pause(&mut window);
+            assert_eq!(stages(&window), plain);
+            assert!(says(&window, LOST), "{size:?}");
+            // Its mark says no more than its words: no number, as of a stage that is still to come.
+            let top = support::painted(&window, "Uploaded").unwrap().top;
+            let marks = |sign: &str| {
+                let own = support::texts(&window).filter(|it| it.rect.top > top);
+                own.filter(|it| it.text == sign).count()
+            };
+            let unknown = if stands == "Not known" { 2 } else { 0 };
+            assert_eq!((marks("?"), marks("4"), marks("5")), (unknown, 0, 0));
+            support::apart(&window, "its stages");
+        }
+    }
+}
