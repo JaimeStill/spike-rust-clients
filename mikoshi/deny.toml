@@ -217,6 +217,8 @@ deny = [
     "mikoshi-app",
     "mikoshi-preview",
   ] },
+  # What holds a child of ours to its work.
+  { crate = "seccompiler", wrappers = ["native-lifecycle"] },
   # native-lifecycle: layer 2.
   { crate = "native-lifecycle", wrappers = [
     "native-pdf",  # starts a program of its own by it

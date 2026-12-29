@@ -509,6 +509,8 @@ Desktop packages, then Android, then the iOS simulator, with narrow layouts. Eac
 generated third-party notices file ([0003](../docs/decisions/0003-licenses.md)). A throwaway mobile
 build runs in CI from M1, so a blocker surfaces early.
 
+Before the first package for Windows, the process that reads a PDF is confined there too ([396](https://github.com/JaimeStill/spike-rust-clients/issues/396)).
+
 ## M7. The standard and the report
 
 Both draw on what M5 proved in the code, and the standard recommends nothing that Mikoshi's client doesn't do.

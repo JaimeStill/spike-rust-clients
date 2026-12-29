@@ -40,6 +40,9 @@
 //! | Tries of a page | [`TRIES`], 2, where another try may do better | It isn't shown, until [`Pages::try_again`] or another width |
 //! | Pages held by a view | [`HELD`] bytes, 256 MiB, and [`NEAR`] on either side of those in view | One further off is drawn again |
 //!
+//! The process may do nothing but its work, by [`native_lifecycle::child::confine`]: where the system doesn't hold it to that,
+//! no file is read, by [`Error::Unconfined`]. **On Windows it isn't confined,** and reads the file all the same.
+//!
 //! Letters of Chinese, Japanese and Korean show where the file brings their font, and else are left out:
 //! [`Drawn::lacks_letters`]. It has no links, search, or text to select, and reads no text aloud. A file that asks for a password isn't shown.
 //! One that is damaged is shown as far as it can be: [`Outline::is_damaged`], and `docs/decisions/0016-pdf.md` for what that can't notice.
@@ -149,7 +152,7 @@ pub enum Error {
     /// The process was ended by the system, or ended itself without an answer, as one does that needs more than
     /// [`HEAVIEST`].
     TooHeavy,
-    /// The system doesn't confine the process, which so read nothing of the file.
+    /// The system doesn't confine the process, which so read nothing of the file. On Windows nothing does, and this isn't said.
     Unconfined,
     /// The process couldn't be started, or what it said made no sense, for this reason, which is the system's or for whoever
     /// works on this: [`technical`](Self::technical) has it, and [`fmt::Display`] leaves it out.
