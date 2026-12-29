@@ -2075,6 +2075,8 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
 }
 
 mod stress {
+    use super::Since;
+
     #[test]
     #[ignore = "a stress test: it takes minutes"]
     fn no_press_in_far_more_orders_approves_what_had_not_stood_there() {
@@ -2095,7 +2097,8 @@ mod stress {
     #[ignore = "a stress test: it takes minutes"]
     fn nothing_once_a_call_has_gone_brings_another_s_button_there_from_far_more_places() {
         let ups = [0.0, 60.0, 120.0, 240.0, 360.0, 480.0, 700.0];
-        let (wrong, in_view) = super::sweep(7, &super::sizes(), &ups);
+        let all = [Since::Pressed, Since::Grows, Since::Lowered];
+        let (wrong, in_view) = super::sweep(&all, &super::sizes(), &ups);
         println!("{in_view} in view");
         assert!(wrong.is_empty(), "{} are wrong: {wrong:#?}", wrong.len());
     }
@@ -2247,7 +2250,6 @@ fn that_go() -> [(Vec<String>, &'static [usize], &'static [usize]); 7] {
         (short.clone(), &[2, 2, 2, 2], &[0, 2]),
         (long.clone(), &[1, 1, 1], &[1]),
         (long, &[2, 2, 2, 2], &[1, 2]),
-        // From here on in the stress test alone.
         (short.clone(), &[2, 12], &[0]),
         (short, &[1, 1, 1], &[0]),
     ]
@@ -2279,20 +2281,19 @@ enum Since {
     Pressed,
     /// The conversation goes on above the calls.
     Grows,
-    /// A phone's keyboard makes the window lower, and leaves again.
+    /// A phone's keyboard makes the window lower, and leaves again. In the stress test, and at the one position where it was wrong once.
     Lowered,
 }
 
-/// Each of these conversations in windows of these sizes, scrolled this far up from the last call: what was wrong in each, and in
-/// how many of them the place of the call that went is in view.
-fn sweep(count: usize, sizes: &[(f32, f32, TextSize)], ups: &[f32]) -> (Vec<String>, usize) {
+/// Each conversation in windows of these sizes, scrolled this far up from the last call, with each of what happens since: what was
+/// wrong in each, and in how many of them the place of the call that went is in view.
+fn sweep(sinces: &[Since], sizes: &[(f32, f32, TextSize)], ups: &[f32]) -> (Vec<String>, usize) {
     let (mut wrong, mut in_view) = (Vec::new(), 0);
-    for (turns, lines, gone) in that_go().iter().take(count) {
-        let sinces = [Since::Pressed, Since::Grows, Since::Lowered];
+    for (turns, lines, gone) in &that_go() {
         let all = sizes
             .iter()
             .flat_map(|size| ups.iter().map(move |up| (*size, *up)));
-        for ((size, up), since) in all.flat_map(|it| sinces.map(|since| (it, since))) {
+        for ((size, up), since) in all.flat_map(|it| sinces.iter().map(move |since| (it, *since))) {
             let count = turns.len();
             let case =
                 format!("{count} turns, {lines:?} without {gone:?}, {size:?}, {up} up, {since:?}");
@@ -2377,7 +2378,11 @@ fn goes(
 /// after.
 #[test]
 fn nothing_once_a_call_has_gone_brings_another_s_button_there() {
-    let (wrong, in_view) = sweep(5, &few_sizes(), &[0.0, 240.0, 700.0]);
+    let (wrong, in_view) = sweep(
+        &[Since::Pressed, Since::Grows],
+        &few_sizes(),
+        &[0.0, 240.0, 700.0],
+    );
     assert!(wrong.is_empty(), "{} are wrong: {wrong:#?}", wrong.len());
     assert!(in_view > 40, "{in_view}");
     // Where a card went that a phone's keyboard cut off, and another call's button came to stand in its place.

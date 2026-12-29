@@ -23,6 +23,7 @@ on_egui!(
     a_key_presses_what_a_person_went_to_in_that_frame,
     what_is_typed_goes_into_the_field_that_the_focus_fell_to,
     after_a_click_that_took_its_button_away_a_key_shows_where_the_focus_is,
+    a_letter_typed_there_shows_nobody_where_the_focus_is_so_the_next_key_does_not_press_it,
     after_a_click_a_key_presses_what_takes_turns_with_what_went,
     a_tool_that_presses_what_goes_hears_where_the_focus_is,
     what_only_copies_or_selects_is_never_held_back,
@@ -351,6 +352,35 @@ fn after_a_click_that_took_its_button_away_a_key_shows_where_the_focus_is<D: Dri
     assert_eq!(told, Some(node_id(&Id::Then)));
     window.press(Key::Enter, Modifiers::NONE);
     assert_eq!(window.app().app.did, [Act::First, Act::Then]);
+}
+
+/// A window has just opened, or a click took its button away. A letter that is no shortcut there changes nothing that anybody sees.
+fn a_letter_typed_there_shows_nobody_where_the_focus_is_so_the_next_key_does_not_press_it<
+    D: Driver<Two>,
+>() {
+    let kinds = KINDS.into_iter().filter(|it| it.0 != Is::Field);
+    for (is, key) in kinds {
+        for has_opened in [true, false] {
+            let case = format!("{is:?}, {key:?}, it has just opened: {has_opened}");
+            let mut window: D = if has_opened {
+                launch(is, false)
+            } else {
+                let mut window = open(is);
+                click_away(&mut window, false);
+                window
+            };
+            let did = window.app().app.did.clone();
+            window.press(Key::Char('x'), Modifiers::NONE);
+            window.rest();
+            window.press(key, Modifiers::NONE);
+            window.rest();
+            assert_eq!(window.app().focus(), Some(&Id::Then), "{case}");
+            assert_eq!(window.app().app.did, did, "{case}");
+            window.press(key, Modifiers::NONE);
+            let seen = [&did[..], &[Act::Then]].concat();
+            assert_eq!(window.app().app.did, seen, "{case}: seen");
+        }
+    }
 }
 
 /// As Space after a click on Play, where a bar comes with its Pause.
