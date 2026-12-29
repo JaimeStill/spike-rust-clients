@@ -988,7 +988,8 @@ fn a_press_right_after_next_call_is_for_nothing_on_the_call_it_leads_to() {
     assert!(seen >= 6, "only {seen} show it");
 }
 
-/// Who scrolls to a choice has aimed at it, whatever they scroll by: the first press on it there chooses, with no wait.
+/// Who scrolls to a choice by the wheel or the bar watches it come, and has aimed at it: the first press on it there chooses, with no
+/// wait. A key jumps, by a line too, and what it brings has just come.
 #[test]
 fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
     for size in sizes() {
@@ -1052,6 +1053,12 @@ fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
             }
             window.click(on_approve(&window, 31));
             window.frame();
+            if way == "keys" {
+                assert_eq!(chosen(&window, 31), None, "{case}: at once");
+                window.stand();
+                window.click(on_approve(&window, 31));
+                window.frame();
+            }
             assert_eq!(chosen(&window, 31), Some(true), "{case}");
         }
     }

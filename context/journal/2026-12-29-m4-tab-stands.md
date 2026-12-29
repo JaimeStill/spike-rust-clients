@@ -8,6 +8,8 @@ where else a focus that has just come is let through ([one owner](2026-12-29-m4-
 - **What was in view already keeps its time** as the view jumps, for it stood still in the page. So Tab and Enter right after each other still press what a person sees.
 - **The person's own scrolling stays as it was:** by the wheel, a finger or the bar they watch it come, and aim at it by that. A press beside the bar's handle jumps too, and stays with the bar.
 - **`Standing` decides it,** which owns what came into view. A list only says that it jumped (`Room::jumped`), and by how much the person moved it, by which what stood still is known.
+- **A test said otherwise for keys:** `a_press_right_after_scrolling_to_a_choice_is_for_it` had an arrow's lines count as the wheel. It holds that by the wheel and the bar now, and for keys that a press counts
+  after the half second.
 - **The button shows that it isn't ready** in that half second, as at any other time, since its look and the next press have one answer. A screen reader's own press waits for no half second (A28), so it is
   told of no button that does nothing.
 
