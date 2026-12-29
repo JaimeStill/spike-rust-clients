@@ -66,6 +66,8 @@ jobs:
       # The scripts step holds the plan's own table, so it runs whatever the plan says: a touched.py that plans nothing
       # for its own change would otherwise skip its own test.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
       - run: scripts/check/scripts.sh
       - if: env.WORK == 'true'
         run: scripts/check/format.sh
@@ -96,6 +98,7 @@ jobs:
       - if: env.WORK == 'true'
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
           install_args: rust aqua:nextest-rs/nextest/cargo-nextest
       - if: env.WORK == 'true' && runner.os == 'Linux'
         run: scripts/ci/linux.sh
@@ -140,6 +143,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
           install_args: rust aqua:nextest-rs/nextest/cargo-nextest
       - run: scripts/ci/linux.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
