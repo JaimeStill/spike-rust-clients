@@ -1272,7 +1272,7 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
         let before = down(&window);
         assert!(before > 0.5, "{before}");
         for width in [1280.0, 600.0, 390.0] {
-            window.resize((width, 960.0));
+            window.resize((width, 844.0));
             for frame in 0..6 {
                 window.frame();
                 let now = down(&window);
