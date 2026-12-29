@@ -59,7 +59,7 @@ mod typed;
 
 pub use focus::{Effect, Landing};
 pub use lent::{InField, Lent, Opened, Over};
-pub use places::{Drawn, Part};
+pub use places::{Drawn, Part, RING};
 pub use pressing::Pressing;
 pub use rooms::Room;
 pub use scene::Scene;

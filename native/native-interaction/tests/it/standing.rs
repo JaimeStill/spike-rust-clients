@@ -6,7 +6,7 @@
 //!
 //! [`may_act`] says the rule from the frames that were shown, all of them, and knows nothing of how the crate keeps count.
 
-use native_interaction::{Drawn, Interaction, Next, Page, Part, Room, Wrote};
+use native_interaction::{Drawn, Interaction, Next, Page, Part, RING, Room, Wrote};
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Press};
 use native_surface::{DOUBLE_CLICK, Event, Input, Point, Rect};
@@ -365,6 +365,9 @@ impl World {
         let frames = &self.frames;
         let last = frames.last().and_then(|it| it.does);
         let (may, _) = last.map_or((false, false), |it| may_act(frames, it));
+        // A point of it may be missing, or what a ring takes of a view that is lower than it is.
+        let shows = frames.last().map_or(0.0, |it| it.shows);
+        let is_whole = shows > HIGH.min(self.end - 2.0 * RING) - 1.1;
         let most = if self.turns { 1 } else { keys.len() };
         let keys = keys.into_iter().map(|it| Event::Key(Press::from(it)));
         let sent = self.frame(SHORT, 0.0, keys.collect());
@@ -372,6 +375,10 @@ impl World {
             assert_eq!(Some(*it), last, "a key did what the button hadn't said");
         }
         assert!(may || sent.is_empty(), "a key sent it before its time");
+        assert!(
+            is_whole || sent.is_empty(),
+            "a key sent it with {shows} of it in view"
+        );
         assert!(sent.len() <= most, "{most} keys sent {sent:?}");
         count.keys += sent.len();
     }

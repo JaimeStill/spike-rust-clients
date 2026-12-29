@@ -158,8 +158,9 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     /// - The focus fell there, or the program sent it there, and no frame has shown that yet: the press was for the control
     ///   before. Not where a person took it there in this very frame, as by the Tab before the press, which they meant to go
     ///   together.
-    /// - Nothing of the control shows where it scrolls. A browser does it all the same. Not where a person has just gone there
-    ///   either; not in a field, which what is typed brings; and not for a control that has no room to show at all.
+    /// - Nothing of the control shows where it scrolls. A browser does it all the same. Of one that [can't be taken
+    ///   back](Control::is_final) less than all shows, or than [there is room for](Layers::shows_whole). Not where a person has just
+    ///   gone there either; not in a field, which what is typed brings; and not for a control that has no room to show at all.
     ///
     /// What only moves the focus on is let through, and so is what is typed in a field: neither presses anything.
     fn is_unseen<C: Clone>(&self, page: &Used<'_, I, C>, id: &I, press: &Press) -> bool {
@@ -175,11 +176,16 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         let is_opened = control.kind.opened_by(&first) && !self.select.is_open(&self.focus);
         let does =
             !is_moving && control.refused.is_none() && (is_opened || control.kind.acts_on(press));
+        let lists = page.reach(id).1;
+        let shows = || match control.is_final {
+            true => self.drawn().shows_whole(id, self.last.rooms.lowest(&lists)),
+            false => self.drawn().shows(id),
+        };
         let is_away = !control.kind.takes_text()
             && !self.focus.has_just_come()
-            && !page.reach(id).1.is_empty()
+            && !lists.is_empty()
             && self.has_room(page, id)
-            && !self.drawn().shows(id);
+            && !shows();
         does && (!self.focus.is_known() || is_away)
     }
 
