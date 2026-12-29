@@ -61,7 +61,7 @@ The lead opens each pull request from a clone under `.agent/repos/`, and Jaime m
 | A draft standard for Rust | [architecture 67](https://github.com/standards-lab/architecture/pull/67) | after 66 |
 | Principles for interfaces | [architecture 68](https://github.com/standards-lab/architecture/pull/68) | after 67 |
 | The experiment's answer, and what could follow, in the lab's roadmap | [org 295](https://github.com/standards-lab/org/pull/295) | after 68 |
-| This way of working, and drawings before building | Marathon: [claude-plugins 113](https://github.com/standards-lab/claude-plugins/pull/113), and one after it | on its own |
+| This way of working, and drawings before building | Marathon: [claude-plugins 113](https://github.com/standards-lab/claude-plugins/pull/113), then [114](https://github.com/standards-lab/claude-plugins/pull/114) | on its own, then a release |
 | The service's changes | [capstone-mikoshi 46](https://github.com/JaimeStill/capstone-mikoshi/pull/46) | on its own |
 | The web client beside the native one ([improvements](mikoshi.md)) | A goal in the lab's roadmap, the first that the new Marathon runs | after 46 and Marathon |
 | What leadership reads: an overview, and a page for each layer | Private pages, written with Jaime | last |
