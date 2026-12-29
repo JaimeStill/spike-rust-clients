@@ -869,8 +869,10 @@ impl Life {
         self.now += 1;
         self.trail.push(step);
         self.happens(step);
-        if self.pressed.is_some() && self.trouble().is_some_and(says_it_did_not_go) {
-            // The last call is asked again at once, and what always would add by now is read only after that.
+        let is_withheld = self.pressed.is_some() && self.trouble().is_some_and(says_it_did_not_go);
+        if is_withheld || was_in_doubt && !self.is_in_doubt() {
+            // The last call is asked again at once, as it didn't go or as that is known by now, and what always would add is read only
+            // after that.
             self.check_told(step, is_read, was_in_doubt);
             self.check_kept_back();
             self.asks_again();
