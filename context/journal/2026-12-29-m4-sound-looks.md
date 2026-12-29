@@ -77,8 +77,9 @@ It goes by the `Feed` that the player's source has, so the limits on a file that
 - **Who draws doesn't wait for a thread that seldom gets a turn.** The review of 416 found that the envelope's thread worked a whole piece out with the lock
   held that every question takes, and that it can be put aside there. Now it works first, and holds the lock to put in 41 seconds' worth of
   bytes at the most. All of their room, 4.4 MB, is set aside at the beginning and never moves, also for a file that doesn't tell its length; the system
-  gives the memory as it is written to. The stress test asks as a frame does every 5 ms: an answer took 9 to 20 µs at the most, and 57 ms with the work
-  back under the lock.
+  gives the memory as it is written to. The stress test asks as a frame does every 5 ms: of 1,971 answers none took over 20 ms, and 55 of 1,387
+  with the work back under the lock, 56 ms at the most. It allows 5, since the sound's turn may begin in one of the short holds that are left; the slowest answer of
+  the runs that passed took from 9 µs to 8 ms.
 - **An opening that hangs is counted,** and given up after 20 seconds, whoever gives it: `Envelope` opens by `feed::within`, as a decoder does.
 - **It ends after 12 hours of sound,** also where each piece says that it is the first. The sound plays all the same.
 - **A file that is stuck counts twice** where both read it, so two such files are the most, and not three, before "too many files are stuck".
