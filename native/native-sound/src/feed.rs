@@ -18,7 +18,7 @@ pub const SLOWEST: Duration = Duration::from_secs(20);
 pub const MOST_STUCK: usize = 3;
 /// How often it is looked how the work stands. A look that comes later than this counts as one: then it was the machine
 /// that slept, or this program, and not the work that took so long.
-const BEAT: Duration = Duration::from_millis(100);
+pub(crate) const BEAT: Duration = Duration::from_millis(100);
 /// How soon a source that had nothing is asked again.
 const LATER: Duration = Duration::from_millis(5);
 

@@ -215,12 +215,10 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
         again.map(Duration::from_secs_f64)
     }
 
-    /// Whether a press on this control is for nothing now, as the last frame showed it.
+    /// Whether a press on this control is for nothing yet, as the last frame showed it. Whoever asks knows that it is still the one
+    /// that was shown, by [`is_as_shown`](crate::Interaction::is_as_shown).
     pub(crate) fn holds<C: Clone>(&self, id: &I, page: &Used<'_, I, C>) -> bool {
-        page.find(id).is_some_and(|it| it.is_final)
-            && !self
-                .of(id)
-                .is_some_and(|it| it.is_ready && page.is_same(id, &it.which))
+        page.find(id).is_some_and(|it| it.is_final) && !self.of(id).is_some_and(|it| it.is_ready)
     }
 
     fn of(&self, id: &I) -> Option<&Stands<I>> {

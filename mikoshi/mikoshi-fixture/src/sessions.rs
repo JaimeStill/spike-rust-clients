@@ -1,5 +1,5 @@
 //! The sessions of the contexts, as Mikoshi's `domain/chat` at `48492f0` lists, finds, reads, makes, names and deletes them, or as
-//! an [older one](Sessions::is_older) does. What an agent says in one is a stream, which each test scripts.
+//! an [older one](Sessions::is_older) does, and as it finds what was said in them at `d9cb1e7`. What an agent says in one is a stream, which each test scripts.
 
 use serde_json::{Value, json};
 
@@ -67,6 +67,23 @@ impl Kept {
         conversation(&self.row(), &path, self.needs_decision())
     }
 
+    /// One of its turns as the search of what was said has it, on this path.
+    fn found(&self, path: &[Context], turn: &Value, (by, passage): (&str, String)) -> Value {
+        let path = path
+            .iter()
+            .map(|it| json!({ "id": it.id, "name": it.name }));
+        json!({
+            "said_at": turn["created_at"],
+            "session_id": self.id,
+            "seq": turn["seq"],
+            "context_id": self.context,
+            "name": self.name,
+            "path": path.collect::<Vec<_>>(),
+            "role": by,
+            "passage": passage,
+        })
+    }
+
     /// The session as a list has it.
     pub fn row(&self) -> String {
         self.own(&session(&self.id))
@@ -76,6 +93,22 @@ impl Kept {
     pub fn json(&self) -> String {
         self.own(&transcript(&self.id, &self.held))
     }
+}
+
+/// What the service says of a search of it that took too long.
+pub const TOO_LONG: &str = "the search took too long and was ended";
+
+/// The messages of `turn` as it has them, each with who said it. What a call or a sub-agent gave is no message.
+fn messages(turn: &Value) -> Vec<(String, String)> {
+    let items = turn["items"].as_array().unwrap().iter();
+    let messages = items.filter(|it| it["type"] == "message");
+    messages
+        .map(|it| {
+            let parts = it["content"].as_array().unwrap().iter();
+            let text: String = parts.filter_map(|it| it["text"].as_str()).collect();
+            (it["role"].as_str().unwrap().to_owned(), text)
+        })
+        .collect()
 }
 
 fn missing() -> Refusal {
@@ -94,6 +127,33 @@ pub struct Sessions {
     pub is_older: bool,
     /// Whether the service is one that lists the sessions of every context and finds none among them, as at `0f778cb`.
     pub finds_none: bool,
+    /// Whether the service can't find what was said, as at `48492f0`.
+    pub finds_no_words: bool,
+    /// Whether each search of what was said takes too long.
+    pub is_slow: bool,
+}
+
+/// The context that `query` looks in, where it names one, and its words in small letters.
+fn sought(contexts: &Contexts, query: &str) -> Result<(Option<String>, String), Refusal> {
+    let within = param(query, "context");
+    if let Some(within) = &within {
+        contexts.check(within)?;
+    }
+    let words = param(query, "q").unwrap_or_default().to_lowercase();
+    if words.chars().count() > 200 {
+        return Err(problem(400, "q is longer than 200 characters", ""));
+    }
+    Ok((within, words))
+}
+
+/// The first of what was `said` that has one of the words, on one line, and who said it. The service cuts a long one.
+fn passage<'a>(said: &'a [(String, String)], words: &str) -> (&'a str, String) {
+    let has_one = |text: &str| {
+        let text = text.to_lowercase();
+        words.split_whitespace().any(|it| text.contains(it))
+    };
+    let (by, text) = said.iter().find(|it| has_one(&it.1)).unwrap();
+    (by, text.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// As a service answers that has no such route, or none by this method.
@@ -177,14 +237,7 @@ impl Sessions {
         if let Some((name, _)) = params(query).find(|it| !known(&it.0)) {
             return Err(problem(400, &format!("sessions take no {name}"), ""));
         }
-        let within = param(query, "context");
-        if let Some(within) = &within {
-            contexts.check(within)?;
-        }
-        let words = param(query, "q").unwrap_or_default().to_lowercase();
-        if words.chars().count() > 200 {
-            return Err(problem(400, "q is longer than 200 characters", ""));
-        }
+        let (within, words) = sought(contexts, query)?;
         let is_sought = |kept: &Kept, path: &[Context]| {
             // Every path begins with the root, so its name isn't among them.
             let names = path.iter().skip(1).map(|it| it.name.as_str());
@@ -205,6 +258,60 @@ impl Sessions {
             is_descending: true,
         };
         part.answer(sessions, |(kept, path)| kept.listed(path))
+    }
+
+    /// One page of the turns in which each of the words of `query` was said, the latest first, in every context that is there or
+    /// in one and beneath it.
+    fn said(&self, contexts: &Contexts, query: &str, usual: usize) -> Result<String, Refusal> {
+        let part = Part::of(query, usual)?;
+        let is_known = |name: &str| matches!(name, "page" | "size" | "cursor" | "q" | "context");
+        if let Some((name, _)) = params(query).find(|it| !is_known(&it.0)) {
+            return Err(problem(400, &format!("sessions take no {name}"), ""));
+        }
+        let (within, words) = sought(contexts, query)?;
+        if words.split_whitespace().all(|it| it.chars().count() < 2) {
+            let why = "q must hold a word of at least 2 characters";
+            return Err(problem(400, why, ""));
+        }
+        if self.is_slow {
+            return Err(problem(504, TOO_LONG, ""));
+        }
+        let mut found = Vec::new();
+        for kept in &self.all {
+            let Ok(path) = contexts.path(&kept.context) else {
+                continue;
+            };
+            if within
+                .as_ref()
+                .is_some_and(|it| path.iter().all(|step| step.id != *it))
+            {
+                continue;
+            }
+            for turn in &kept.held.turns {
+                let turn: Value = serde_json::from_str(turn).unwrap();
+                let said = messages(&turn);
+                let whole: Vec<_> = said.iter().map(|it| it.1.to_lowercase()).collect();
+                let whole = whole.join("\n");
+                if words.split_whitespace().all(|it| whole.contains(it)) {
+                    found.push(kept.found(&path, &turn, passage(&said, &words)));
+                }
+            }
+        }
+        let turns = List {
+            base: "said",
+            all: found,
+            key: |it| {
+                let seq = format!("{:09}", it["seq"].as_u64().unwrap());
+                let of = |name: &str| it[name].as_str().unwrap().to_owned();
+                vec![of("said_at"), of("session_id"), seq]
+            },
+            is_descending: true,
+        };
+        let page = part.answer(turns, Value::to_string)?;
+        let mut page: Value = serde_json::from_str(&page).unwrap();
+        // It counts none.
+        page.as_object_mut().unwrap().remove("total");
+        Ok(page.to_string())
     }
 
     /// Makes a session in `context`.
@@ -228,6 +335,13 @@ impl Sessions {
             ("GET", ["sessions"]) if self.is_older => Err(no_route(404)),
             ("PUT" | "DELETE", ["contexts", _, "sessions", _]) if self.is_older => {
                 Err(no_route(405))
+            }
+            ("GET", ["sessions", "said"]) => {
+                if self.is_older || self.finds_none || self.finds_no_words {
+                    Err(no_route(404))
+                } else {
+                    self.said(contexts, query, usual).map(|it| (200, it))
+                }
             }
             ("GET", ["sessions"]) => self.every(contexts, query, usual).map(|it| (200, it)),
             ("PUT", ["contexts", context, "sessions", id]) => {

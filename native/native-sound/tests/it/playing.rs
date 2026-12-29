@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -11,7 +11,7 @@ use native_sound::{
     Decoder, Ear, Event, Fault, Output, Piece, Player, Read, Shape, Source, Speaker, State,
 };
 
-use crate::support::{file, wav, written};
+use crate::support::{PATIENCE, Told, eventually, file, wav, written};
 
 /// What an output was told.
 #[derive(Debug, Clone, PartialEq)]
@@ -99,9 +99,6 @@ struct Bench {
     room: Arc<AtomicU64>,
 }
 
-/// Far longer than anything here takes.
-const PATIENCE: Duration = Duration::from_secs(20);
-
 fn bench(source: impl Source + 'static) -> Bench {
     let (told, heard) = mpsc::channel();
     let (ears, ear) = mpsc::channel();
@@ -148,15 +145,6 @@ impl Bench {
 
     fn event(&self) -> Event {
         self.events.recv_timeout(PATIENCE).unwrap()
-    }
-}
-
-/// Waits for what the player's own thread brings about.
-fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
-    let begin = Instant::now();
-    while !holds() {
-        assert!(begin.elapsed() < PATIENCE, "never: {what}");
-        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -358,48 +346,6 @@ fn a_server_that_goes_away_is_told_once_and_the_next_one_hears_nothing_of_it() {
     );
     assert_eq!(bench.player.now().state, State::Playing);
     assert!(bench.events.try_recv().is_err());
-}
-
-/// A source that is told what to answer, and says when it was dropped.
-struct Told {
-    asks: Arc<AtomicU32>,
-    is_gone: Arc<AtomicBool>,
-    answer: Box<dyn FnMut(u32) -> Result<Read, Fault> + Send>,
-    number: u32,
-}
-
-impl Told {
-    fn new(answer: impl FnMut(u32) -> Result<Read, Fault> + Send + 'static) -> Self {
-        Self {
-            asks: Arc::default(),
-            is_gone: Arc::default(),
-            answer: Box::new(answer),
-            number: 0,
-        }
-    }
-}
-
-impl Source for Told {
-    fn shape(&self) -> Shape {
-        Shape::new(1_000, 1).unwrap()
-    }
-    fn length(&self) -> Option<Duration> {
-        Some(Duration::from_secs(10))
-    }
-    fn seek(&mut self, number: u32, _: Duration) -> Result<(), Fault> {
-        self.number = number;
-        Ok(())
-    }
-    fn read(&mut self) -> Result<Read, Fault> {
-        self.asks.fetch_add(1, Ordering::Relaxed);
-        (self.answer)(self.number)
-    }
-}
-
-impl Drop for Told {
-    fn drop(&mut self) {
-        self.is_gone.store(true, Ordering::Release);
-    }
 }
 
 #[test]
