@@ -218,13 +218,17 @@ impl Store {
                 if special(request, stream) {
                     return Connection::Closes;
                 }
-                answers.answer(request, stream).unwrap_or_else(|| {
-                    // As the service answers for a path that it has no route for.
-                    let (status, body) = problem(404, "", "");
-                    respond_and_stay(stream, status, &body)
-                })
+                answers.answer_any(request, stream)
             },
         )
+    }
+
+    /// Answers a request, and one that it has no route for as the service does.
+    pub fn answer_any(&self, request: &Received, stream: &mut TcpStream) -> Connection {
+        self.answer(request, stream).unwrap_or_else(|| {
+            let (status, body) = problem(404, "", "");
+            respond_and_stay(stream, status, &body)
+        })
     }
 
     /// The items that `context` covers: those placed in it or beneath it, and those a filter of a query context there

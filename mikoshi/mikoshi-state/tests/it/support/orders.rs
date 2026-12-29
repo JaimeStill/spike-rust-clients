@@ -1,17 +1,21 @@
 //! What a test needs to give the orders in which answers and a person's next act meet, and to know that they came so.
 
+use std::net::TcpStream;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::Duration;
 
 use mikoshi_domain::time::Zone;
-use mikoshi_fixture::server::{Received, SOON, Service, runtime};
+use mikoshi_fixture::server::{Connection, Received, SOON, Service, runtime};
+use mikoshi_fixture::store::Store;
 use mikoshi_state::app::App;
 use mikoshi_state::disk::Disk;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Request, Wait};
 use mikoshi_state::service::Options;
 use mikoshi_state::state::{Start, State};
+use native_core::request::Access;
+use native_http::client::Client;
 
 /// What a test holds back at the service until it lets go: writes, or reads.
 #[derive(Default)]
@@ -75,6 +79,77 @@ impl Gate {
     }
 }
 
+type Answers = Box<dyn Fn(&Received, &mut TcpStream) -> bool + Send + Sync>;
+
+struct Route {
+    store: Store,
+    special: Answers,
+    arrived: Mutex<Vec<Received>>,
+}
+
+/// One service for all that a test goes through, where each has a [`Table`] of its own. A service for each would hold
+/// thousands of the machine's ports for a minute, and a few such tests at once all of them.
+pub struct Shared {
+    service: Service,
+    routes: Arc<Mutex<Vec<Weak<Route>>>>,
+}
+
+/// A store behind a path of its own, so that nothing late from elsewhere reaches it. It ends as this is let go of.
+pub struct Table {
+    client: Client,
+    route: Arc<Route>,
+}
+
+impl Shared {
+    pub fn new() -> Self {
+        let routes: Arc<Mutex<Vec<Weak<Route>>>> = Arc::default();
+        let known = Arc::clone(&routes);
+        let answer = move |request: &Received, stream: &mut TcpStream| {
+            let (method, target) = request.line.split_once(' ').unwrap();
+            let (number, rest) = target[1..].split_once('/').unwrap();
+            let number: usize = number.parse().unwrap();
+            let Some(route) = known.lock().unwrap()[number].upgrade() else {
+                return Connection::Closes;
+            };
+            let mut request = request.clone();
+            request.line = format!("{method} /{rest}");
+            route.arrived.lock().unwrap().push(request.clone());
+            if (route.special)(&request, stream) {
+                return Connection::Closes;
+            }
+            route.store.answer_any(&request, stream)
+        };
+        let service = Service::tearing(|_| None, answer);
+        Self { service, routes }
+    }
+
+    /// One before `store`, where `special` says whether it answered a request itself.
+    pub fn table(
+        &self,
+        store: &Store,
+        special: impl Fn(&Received, &mut TcpStream) -> bool + Send + Sync + 'static,
+    ) -> Table {
+        let route = Arc::new(Route {
+            store: store.clone(),
+            special: Box::new(special),
+            arrived: Mutex::default(),
+        });
+        let mut routes = self.routes.lock().unwrap();
+        let url = format!("http://{}/{}/api", self.service.address(), routes.len());
+        routes.push(Arc::downgrade(&route));
+        let options = native_http::client::Options::default();
+        let client = Client::new(&url, Access::ReadWrite, options).unwrap();
+        Table { client, route }
+    }
+}
+
+impl Table {
+    /// What has arrived since this was asked last, in order.
+    pub fn arrived(&self) -> Vec<Received> {
+        std::mem::take(&mut self.route.arrived.lock().unwrap())
+    }
+}
+
 /// An app whose work is counted. Each piece of work wakes it once when it ends, however that is. So does each piece that a stream
 /// gives where the one before was taken in, which the test [says](Self::heard); the end of a stream may or may not.
 pub struct Counted {
@@ -88,7 +163,7 @@ pub struct Counted {
 
 impl Counted {
     /// One that is at `path`.
-    pub fn new(service: &Service, path: &str) -> Self {
+    pub fn new(table: &Table, path: &str) -> Self {
         let (woke, wakes) = channel();
         let start = Start {
             location: Location::read(path),
@@ -96,7 +171,7 @@ impl Counted {
             ..Start::in_zone(Zone::UTC)
         };
         let app = App::new(
-            Disk::none(service.client()),
+            Disk::none(table.client.clone()),
             Arc::new(runtime()),
             start,
             // A look at what became of a change isn't put off here.

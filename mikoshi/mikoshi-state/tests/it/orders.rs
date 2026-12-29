@@ -6,18 +6,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mikoshi_fixture::answers::{SHARE, TOUR, problem};
 use mikoshi_fixture::pages::USUAL;
-use mikoshi_fixture::server::{Received, Service, respond};
+use mikoshi_fixture::server::{Received, respond};
 use mikoshi_fixture::store::Store;
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Change, Command, NoticeKey};
 use mikoshi_state::location::Location;
 
-use crate::support::orders::{Counted, Gate, READS, WRITES};
+use crate::support::orders::{Counted, Gate, READS, Shared, Table, WRITES};
 use crate::support::service::{create, id};
 
 /// The names of the contexts that the service was asked to make, in order.
-fn asked_to_make(service: &Service) -> Vec<String> {
-    let requests = service.arrived().into_iter();
+fn asked_to_make(table: &Table) -> Vec<String> {
+    let requests = table.arrived().into_iter();
     let writes = requests.filter(|it| !it.line.starts_with("GET"));
     let name = |request: Received| {
         assert_eq!(request.line, "POST /api/contexts");
@@ -89,12 +89,12 @@ impl Fate {
 
 const FATES: [Fate; 4] = [Fate::Made, Fate::Refused, Fate::Lost, Fate::MadeUnheard];
 
-/// The service of `store` behind `gate`, where this becomes of the first create.
-fn behind(gate: &Arc<Gate>, store: &Store, fate: Fate) -> Service {
+/// `store` behind `gate`, where this becomes of the first create.
+fn behind(shared: &Shared, gate: &Arc<Gate>, store: &Store, fate: Fate) -> Table {
     let gate = Arc::clone(gate);
     let contexts = store.contexts.clone();
     let creates = AtomicUsize::new(0);
-    store.serve(move |request, stream| {
+    shared.table(store, move |request, stream| {
         gate.pass(request);
         if request.line.starts_with("GET") || creates.fetch_add(1, Ordering::SeqCst) > 0 {
             return false;
@@ -139,15 +139,16 @@ fn meetings() -> Vec<(Fate, [Meets; 3], Command, [bool; 2])> {
 /// the next one. Not gone through are the order among the reads, and that of the answers to the next act itself.
 #[test]
 fn no_work_is_done_twice_in_any_order_of_its_answer_a_read_s_and_the_next_act() {
+    let shared = Shared::new();
     for (fate, order, next, frames) in meetings() {
         let what = format!("{fate:?}: {order:?} with {next:?} and {frames:?}");
         let gate = Arc::new(Gate::default());
         let store = Store::usual();
-        let service = behind(&gate, &store, fate);
-        let mut app = Counted::new(&service, &format!("/contexts/{SHARE}"));
+        let table = behind(&shared, &gate, &store, fate);
+        let mut app = Counted::new(&table, &format!("/contexts/{SHARE}"));
         app.at_rest();
         gate.shut();
-        service.arrived();
+        table.arrived();
         let mut names = vec!["one"];
         let mut held = [true; 2];
         let mut is_taken = false;
@@ -184,7 +185,9 @@ fn no_work_is_done_twice_in_any_order_of_its_answer_a_read_s_and_the_next_act() 
             }
         }
         app.at_rest();
-        assert_eq!(asked_to_make(&service), names, "{what}");
+        // Nothing waits here at rest, no pause either, which `at_rest` would let be.
+        assert!(app.waits.is_empty(), "{:?}: {what}", app.waits);
+        assert_eq!(asked_to_make(&table), names, "{what}");
         let is_made = matches!(fate, Fate::Made | Fate::MadeUnheard);
         let ones = usize::from(is_made || names[1..].contains(&"one"));
         let others = usize::from(names.contains(&"another"));
