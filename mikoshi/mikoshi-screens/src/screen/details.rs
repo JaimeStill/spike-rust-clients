@@ -24,7 +24,7 @@ use native_view::{Page, Ui, width_inside};
 /// How wide they are beside the content, and what they leave the content at least, in em. Beside it they have to be high enough
 /// to read too.
 const PANEL: f32 = 19.0;
-const CONTENT: f32 = 36.0;
+const CONTENT: f32 = 32.0;
 const HIGH: f32 = 24.0;
 /// How much of the window a drawer takes at the most, and in how narrow a window, in em, they take all of it.
 const DRAWER: f32 = 0.88;

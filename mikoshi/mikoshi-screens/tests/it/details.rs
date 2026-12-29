@@ -19,9 +19,10 @@ const TABS: Id = Id::Details(InDetails::Tabs);
 const CLOSE: Id = Id::Details(InDetails::Close);
 const DETAILS: Id = Id::Region(Region::Details);
 const LISTED: Id = Id::Region(Region::Listed);
-/// Wide enough for both, for a drawer, and for neither.
+/// Wide enough for both, for a drawer, and for neither. The first leaves an item as much room as a window of 1280 does with the ways to
+/// the areas beside it.
 const WINDOWS: [((f32, f32), Fit); 4] = [
-    ((1280.0, 720.0), Fit::Beside),
+    ((1200.0, 720.0), Fit::Beside),
     ((1280.0, 300.0), Fit::Drawer),
     ((700.0, 800.0), Fit::Drawer),
     ((390.0, 844.0), Fit::Whole),
