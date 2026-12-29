@@ -183,6 +183,8 @@ impl Service {
         thread::spawn(move || {
             for (index, stream) in listener.incoming().enumerate() {
                 let mut stream = stream.unwrap();
+                // An answer goes out in pieces, and each would wait some 40 ms for the one before to be acknowledged.
+                _ = stream.set_nodelay(true);
                 let connection = Arc::clone(&connection);
                 let (sender, ended) = (sender.clone(), ended.clone());
                 let failed = Arc::clone(&failed);
@@ -391,10 +393,10 @@ pub fn json_and_stay(stream: &mut TcpStream, body: &str) {
     );
 }
 
-/// Opens an event stream that goes on until [`end`], or breaks when the connection closes first.
+/// Opens an event stream that goes on until [`end`], or breaks when the connection closes first. It says that the connection
+/// ends with it, as it does: a client that kept it would lose its next request there now and then.
 pub fn open_events(stream: &mut TcpStream) {
-    let head =
-        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n";
+    let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n";
     write(stream, head);
 }
 

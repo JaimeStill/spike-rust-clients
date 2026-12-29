@@ -106,7 +106,14 @@ if [ "${1:-}" = watch ]; then
     [ -z "$ended" ] || move_main
     while IFS=$'\t' read -r number mergeable failed; do
       [ -n "$number" ] || continue
-      if [ "$mergeable" = CONFLICTING ]; then echo "pr: #$number conflicts with main"; ended=1; fi
+      if [ "$mergeable" = CONFLICTING ]; then
+        ended=1
+        echo "pr: #$number conflicts with main"
+        # GitHub sees one that git doesn't where the branch and main have two starting points in common (context/leading.md).
+        if timeout 60 git fetch --quiet origin "refs/pull/$number/head" </dev/null && merges "$(git rev-parse FETCH_HEAD)" 2>/dev/null; then
+          echo "pr: git sees no conflict there: merging origin/main into its branch has cleared that before"
+        fi
+      fi
       if [ -n "$failed" ]; then echo "pr: #$number failed: $failed"; ended=1; fi
     done <<<"$now"
     # One that becomes ready while this waits is waited for too.

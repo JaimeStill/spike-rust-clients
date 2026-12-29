@@ -83,6 +83,8 @@ jobs:
     env:
       WORK: ${{ needs.plan.outputs.rust }}
       PLAN: ${{ needs.plan.outputs.plan }}
+      # Neither tested nor built on Windows and macOS in a pull request (0019): for the tests, and for the trust store's one after them.
+      CHECK_EXCLUDE: ${{ github.event_name == 'pull_request' && matrix.os != 'ubuntu-latest' && 'mikoshi-screens mikoshi-preview' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -120,8 +122,6 @@ jobs:
         run: echo "PROPTEST_RNG_SEED=$(date -u +%Y%m%d)" >>"$GITHUB_ENV"
       - if: env.WORK == 'true'
         run: scripts/check/layered.sh test "$RUNNER_TEMP/plan" --no-fail-fast
-        env:
-          CHECK_EXCLUDE: ${{ github.event_name == 'pull_request' && runner.os != 'Linux' && 'mikoshi-screens mikoshi-preview' || '' }}
       # Adds an authority to what the runner trusts, and takes it out again. A tool of the system's that waits for a person
       # is ended here.
       - if: env.WORK == 'true'
