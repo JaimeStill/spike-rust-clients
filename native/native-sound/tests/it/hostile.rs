@@ -6,9 +6,12 @@ use std::fs::{self, File};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use native_sound::{Decoder, Fault, LONGEST, Piece, Read, Source};
+use native_sound::{
+    Decoder, Envelope, Fault, LONGEST, LONGEST_DRAWN, Piece, Progress, Read, Source,
+};
 
-use crate::support::{Written, after, file, off, rest, wav, wav_head, written};
+use crate::envelope::over;
+use crate::support::{Told, Written, after, file, off, rest, wav, wav_head, written};
 
 #[test]
 fn what_is_no_file_or_too_long_is_not_read() {
@@ -613,6 +616,89 @@ fn a_decoder_that_panics_is_a_damaged_file_and_nothing_more() {
     assert_eq!(decoder.seek(1, Duration::ZERO), Err(Fault::Damaged));
     assert_eq!(decoder.read(), Err(Fault::Damaged));
     assert_eq!(panics.load(Ordering::Relaxed), 1);
+}
+
+/// The envelope reads the file by a second decoder, which is held to what the first is.
+#[test]
+fn an_envelope_of_a_damaged_file_ends_where_the_file_can_be_read_no_more() {
+    let panics = counted();
+    let file = that_panics();
+    let path = file.to_path_buf();
+    let envelope = Envelope::read(move || Decoder::at(&path));
+    assert_eq!(over(&envelope).progress, Progress::Stopped(Fault::Damaged));
+    assert_eq!(panics.load(Ordering::Relaxed), 1, "it didn't panic");
+
+    // Damaged past its middle: what came before that stays.
+    let mut bytes = fs::read(crate::support::file("sweep.webm")).unwrap();
+    let from = bytes.len() * 6 / 10;
+    bytes[from..from + 300].fill(0xA5);
+    let file = written("envelope.webm", &bytes);
+    let path = file.to_path_buf();
+    let envelope = Envelope::read(move || Decoder::at(&path));
+    let known = over(&envelope);
+    assert_eq!(known.progress, Progress::Stopped(Fault::Damaged));
+    assert!(known.until > Duration::from_millis(400), "{known:?}");
+    let told = envelope.loudest(Duration::ZERO, known.until, 1)[0].unwrap();
+    assert!((0.35..0.45).contains(&told), "{told}");
+
+    // A file that doesn't open, and panics that nobody caught before.
+    let envelope = Envelope::read(|| Decoder::at(&crate::support::file("missing")));
+    let missing = Fault::Unreadable(std::io::ErrorKind::NotFound);
+    assert_eq!(over(&envelope).progress, Progress::Stopped(missing));
+    let envelope = Envelope::read(|| Ok(Told::new(|_| panic!("a source's"))));
+    assert_eq!(over(&envelope).progress, Progress::Stopped(Fault::Broken));
+    let envelope = Envelope::read(|| -> Result<Decoder, Fault> { panic!("an opening's") });
+    assert_eq!(over(&envelope).progress, Progress::Stopped(Fault::Broken));
+}
+
+#[test]
+fn an_envelope_of_a_sound_without_end_ends_after_twelve_hours_of_it() {
+    // A minute at a time, of 1,000 frames a second.
+    let minutes = |length, place: fn(u64) -> u64| {
+        let mut turn = 0;
+        let mut source = Told::new(move |number| {
+            turn += 1;
+            Ok(Read::Piece(Piece {
+                number,
+                at: place(turn - 1),
+                samples: vec![0.5; 60_000],
+            }))
+        });
+        source.length = length;
+        source
+    };
+    let too_long = Progress::Stopped(Fault::TooLong);
+    let all = u32::try_from(LONGEST_DRAWN.as_secs() / 60).unwrap();
+
+    let source = minutes(None, |turn| turn * 60_000);
+    let asks = source.asks.clone();
+    let envelope = Envelope::read(move || Ok(source));
+    let known = over(&envelope);
+    assert_eq!((known.until, known.progress), (LONGEST_DRAWN, too_long));
+    // The one that is too much, and one that was read ahead.
+    assert!(asks.load(Ordering::Relaxed) <= all + 2);
+
+    // Each piece says that it is the first.
+    let source = minutes(None, |_| 0);
+    let asks = source.asks.clone();
+    let envelope = Envelope::read(move || Ok(source));
+    let known = over(&envelope);
+    assert_eq!(
+        (known.until, known.progress),
+        (Duration::from_secs(60), too_long)
+    );
+    assert!(asks.load(Ordering::Relaxed) <= all + 2);
+
+    // One that says so of itself isn't begun, and a place beyond all takes no memory.
+    let source = minutes(Some(LONGEST_DRAWN + Duration::from_secs(1)), |_| 0);
+    let asks = source.asks.clone();
+    let envelope = Envelope::read(move || Ok(source));
+    let known = over(&envelope);
+    assert_eq!((known.until, known.progress), (Duration::ZERO, too_long));
+    assert_eq!(asks.load(Ordering::Relaxed), 0);
+    let envelope = Envelope::read(move || Ok(minutes(None, |_| u64::MAX - 1)));
+    let known = over(&envelope);
+    assert_eq!((known.until, known.progress), (Duration::ZERO, too_long));
 }
 
 #[test]

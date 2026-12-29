@@ -3,6 +3,7 @@
 mod decoding;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod device;
+mod envelope;
 mod fitting;
 mod hostile;
 #[cfg(target_os = "linux")]
