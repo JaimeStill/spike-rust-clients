@@ -107,7 +107,7 @@ impl State {
     }
 
     /// Whether what `command` acts on is in the highest layer.
-    pub(super) fn reaches(&self, command: &Command) -> bool {
+    pub(crate) fn reaches(&self, command: &Command) -> bool {
         // The system's own dialog was open over everything here, and what it answers with says all of it. What the
         // UI and the catalog tell is no person's doing, and nothing covers it.
         if matches!(

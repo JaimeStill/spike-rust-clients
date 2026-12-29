@@ -179,16 +179,18 @@ fn a_list_never_has_a_scroll_bar_beside_another() {
         rest(&mut window);
         // Over the tabs, which are no part of the list.
         let tab = Id::View(InView::Chat);
-        let before = support::extent(&window, &tab).top;
         window.point(support::shows(&window, &tab).center());
-        window.wheel(Wheel {
-            points: -20.0,
-            ..Wheel::default()
-        });
-        rest(&mut window);
-        assert_eq!(support::extent(&window, &tab).top, before - 20.0, "{path}");
+        for (turned, is_away) in [(20.0, false), (500.0, true)] {
+            window.wheel(Wheel {
+                points: -turned,
+                ..Wheel::default()
+            });
+            rest(&mut window);
+            assert_eq!(support::is_away(&window, &tab), is_away, "{path}: {turned}");
+        }
         tab_to(&mut window, &tab);
-        assert_eq!(support::extent(&window, &tab).top, before, "{path}");
+        support::in_view(&window, &tab);
+        let before = support::extent(&window, &tab).top;
         press(&mut window, Key::Down);
         assert!(
             support::extent(&window, &tab).top < before,
@@ -486,6 +488,13 @@ fn the_header_says_that_nothing_updates_and_leads_to_why() {
 
         crate::telling::lose(&mut window, "connection refused");
         assert_eq!(places(&window), before, "{case}: the header moved");
+        eprintln!(
+            "{case}: last {:?} why {:?} list {:?} focus {:?}",
+            window.app().whole(&last),
+            window.app().whole(&why),
+            window.app().extent(&Id::Region(Region::Listed)),
+            window.app().focus()
+        );
         assert_eq!(support::is_away(&window, &why), is_away, "{case}");
         support::in_view(&window, &sign);
         assert!(support::says(&window, "Not updating"), "{case}");

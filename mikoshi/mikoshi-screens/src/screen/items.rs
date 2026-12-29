@@ -256,7 +256,7 @@ impl<F: Feed> Screen<F> {
     ) -> Option<(f32, f32)> {
         let listing = self.listing()?;
         let rows = Rows::new(self.feed.state(), listing)?;
-        Some(self.here.items.show(ui, theme, place, &rows, ends))
+        Some(self.here.items.show_with(ui, theme, place, &rows, ends))
     }
 
     /// What the items that show say, made once for each answer they come in.

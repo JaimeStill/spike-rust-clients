@@ -576,6 +576,8 @@ impl<F: Feed> Screen<F> {
         };
         let is_list = self.has_list();
         let head = &mut self.here.head;
+        // They are one in this frame, and from the next on what is over and under the rows is the page's own again.
+        let parts = over > 0.0 && is_list && head.scrolls;
         if over > 0.0 && is_list {
             // What holds atop the view is higher than the rest then, and scrolls with the page. A list under it scrolls by itself, so that
             // whoever is on a row or on what is under them keeps it in view as that comes.
@@ -609,8 +611,14 @@ impl<F: Feed> Screen<F> {
             placed.each(over + reach, each);
         };
         let apart = strip.as_ref().map(|(_, strip)| strip.holds(ui));
+        let find = |id: &Id| {
+            let place = placed.place(id)?;
+            Some((over + place.top, over + place.bottom + 2.0 * reach))
+        };
         let scrolled = Scrolled {
             apart: apart.as_deref().unwrap_or_default(),
+            came: ui.focus().filter(|_| parts).map(|id| vec![id.clone()]),
+            find: &find,
             ..Scrolled::still(height, focus, &pieces)
         };
         let place = (&main, shown, reach);

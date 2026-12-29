@@ -7,7 +7,7 @@ use crate::support::chat::{
     chat_path, committed, damaged, ended, happened, here, quiet, text, took, waiting, waits,
 };
 use crate::support::files::{placed, sending, step as stage};
-use crate::support::states::{Dice, at, run, states};
+use crate::support::states::{Dice, at, of_item, run, states};
 use crate::support::{
     PAGE, PLAIN, PSYOPS, ROOT, SHARE, TOUR, World, context, detail, gone, item, silence,
 };
@@ -30,6 +30,7 @@ use mikoshi_state::area::{Area, Areas};
 use mikoshi_state::command::{
     Address, Change, Command, Field, FilterEdit, Kind, Pick, Refusal, Task,
 };
+use mikoshi_state::details::Fit;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::disk::Noted;
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
@@ -122,6 +123,47 @@ fn is_covered(state: &State, focus: &Focus) -> bool {
     }
     let has_open_drawer = state.has_drawer() && state.shows_contexts();
     has_open_drawer && !matches!(focus, Focus::Pane(_))
+}
+
+/// The key that opens the contexts, the notices or an item's details closes them too, where they lie over the page as well as beside
+/// it. Under what lies over the page no other key of it does anything, nor says that it can't.
+#[test]
+fn a_key_that_opens_something_closes_it_wherever_that_stands() {
+    let world = World::new();
+    let shows = |state: &State| {
+        [
+            state.shows_contexts(),
+            state.shows_notices(),
+            state.shows_details(),
+        ]
+    };
+    for is_wide in [true, false] {
+        for (at, key) in ['c', 'n', 'i'].into_iter().enumerate() {
+            let mut state = world.open(&of_item(PLAIN));
+            let fit = if is_wide { Fit::Beside } else { Fit::Drawer };
+            run(
+                &mut state,
+                [Command::SetWide(is_wide), Command::FitDetails(fit)],
+            );
+            let before = shows(&state);
+            for turned in [true, false] {
+                let case = format!("{key:?}, wide: {is_wide}, {turned}");
+                let of = |state: &State, key| {
+                    press(state, &Focus::Elsewhere, &Press::from(Key::Char(key)))
+                };
+                let command = of(&state, key).unwrap().unwrap();
+                world.run(&mut state, command);
+                let mut expected = before;
+                expected[at] ^= turned;
+                assert_eq!(shows(&state), expected, "{case}");
+                if state.has_modal() {
+                    let others = ['c', 'n', 'i', 'u', 's', '?', '/', 'f'].into_iter();
+                    let heard = others.filter(|it| of(&state, *it).is_some());
+                    assert_eq!(heard.collect::<Vec<_>>(), [key], "{case}");
+                }
+            }
+        }
+    }
 }
 
 /// The controls that may send a change, which is every one a person means to.
@@ -970,7 +1012,7 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
             );
             let place = state.place(&Focus::Elsewhere);
             assert!(
-                place.hears_shortcuts || place.leave.is_some(),
+                !state.has_modal() || place.leave.is_some(),
                 "{told}: nothing leaves"
             );
         }

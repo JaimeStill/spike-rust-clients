@@ -821,7 +821,7 @@ impl State {
                 role
             },
             leave: self.left_by(focus),
-            hears_shortcuts: !self.has_modal(),
+            hears_shortcuts: true,
         }
     }
 
@@ -847,7 +847,8 @@ impl State {
         }
     }
 
-    /// The page's shortcuts, with what each does. There are none while the person has them off.
+    /// The page's shortcuts, with what each does. There are none while the person has them off. Under what lies over the page those
+    /// alone are there whose command [reaches](Self::reaches) that, so the key that opened it closes it too, and any other says nothing.
     pub fn shortcuts(&self) -> Vec<Shortcut<Offer>> {
         if !self.settings().has_shortcuts {
             return Vec::new();
@@ -859,6 +860,9 @@ impl State {
                 does => does.does(),
             };
             if binding.does == Bound::Details && self.check_details().is_err() {
+                return None;
+            }
+            if self.has_modal() && !self.reaches(&command) {
                 return None;
             }
             Some(Shortcut {

@@ -366,7 +366,7 @@ impl<F: Feed> Screen<F> {
         {
             ui.place(&Id::Region(Region::Chats), rows);
             let place = (rows, space.xs);
-            self.chats.show(ui, &theme, place, &own, Ends::default());
+            self.chats.show(ui, &theme, place, &own);
         }
     }
 
@@ -380,7 +380,7 @@ impl<F: Feed> Screen<F> {
     ) -> Option<(f32, f32)> {
         let places = self.chat_places()?;
         let rows = Rows::new((self.feed.state(), self.now), places, false)?;
-        Some(self.here.items.show(ui, theme, place, &rows, ends))
+        Some(self.here.items.show_with(ui, theme, place, &rows, ends))
     }
 
     /// Finds the place of everything in the view of the chats, from the top left of `inside` down: the list, or what stands

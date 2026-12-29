@@ -86,9 +86,20 @@ impl<I: Clone + PartialEq + Hash> EntryList<I> {
         self.list.span()
     }
 
-    /// Shows it, its words this far off the edges of its place, with what scrolls with its rows at the `ends` of them. It returns where
-    /// they start and end in the window.
+    /// Shows it, its words this far off the edges of its place.
     pub fn show<C>(
+        &mut self,
+        ui: &mut Ui<'_, I>,
+        theme: &Theme,
+        place: (Rect, f32),
+        entries: &impl Entries<I, C>,
+    ) {
+        self.show_with(ui, theme, place, entries, Ends::default());
+    }
+
+    /// The same with what scrolls with its rows at the `ends` of them. It returns where
+    /// they start and end in the window.
+    pub fn show_with<C>(
         &mut self,
         ui: &mut Ui<'_, I>,
         theme: &Theme,

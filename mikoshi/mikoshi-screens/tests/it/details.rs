@@ -283,11 +283,7 @@ fn their_key_leaves_a_reader_where_they_were() {
         let before = window.app().focus().cloned();
         press(&mut window, Key::Char('i'));
         assert!(state(&window).shows_details(), "{case}");
-        let ends = match state(&window).details_fit() {
-            Fit::Beside => Key::Char('i'),
-            _ => Key::Escape,
-        };
-        press(&mut window, ends);
+        press(&mut window, Key::Char('i'));
         assert!(!state(&window).shows_details(), "{case}");
         stays(&window, &line, &case);
         assert_eq!(window.app().focus().cloned(), before, "{case}");
