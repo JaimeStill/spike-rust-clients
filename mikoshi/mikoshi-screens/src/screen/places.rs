@@ -131,12 +131,18 @@ impl Place {
 pub(super) type LaidBy = (f32, f32, u64);
 
 impl Place {
-    /// Whether what a person reads stays where it is in the window in this frame, where what scrolls begins at `top`: what stands over
-    /// it, as a name or what is told of a download, takes more or less room by itself. Where its lines break elsewhere, all that stands
-    /// over it does too, and what is read goes with it. It is asked once in a frame, by whatever shows there.
-    pub(super) fn stays(&mut self, by: LaidBy, top: f32) -> bool {
+    /// Takes in what the text is laid out by, and where in the view the part of it begins that scrolls, before that is shown.
+    ///
+    /// What a person reads stays where it is in the window, whatever stands over it: how a download went comes and goes there, and so
+    /// does what leads to a call. Where lines break elsewhere, all that stands over it does too, and it goes with the view. This is the
+    /// one place that says which, for a file and for a session.
+    pub(super) fn lay(&mut self, by: LaidBy, top: f32) {
         let was = self.laid.replace((by, top));
-        was.is_some_and(|it| it.0 == by && it.1 != top)
+        if was.is_some_and(|it| it.0 == by && it.1 != top) {
+            self.transcript.outstay();
+            self.leaves.outstay();
+            self.listed.outstay();
+        }
     }
 
     /// Notes what the items are that show.

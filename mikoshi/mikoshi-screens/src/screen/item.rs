@@ -498,13 +498,6 @@ impl<F: Feed> Screen<F> {
         let told = head.regions.iter().find(is_told);
         let told = told.map_or(0.0, |it| head.bottom - it.1.top + theme.space.xs3);
         placed.append(head, mast);
-        // How a download went comes and goes over what a person reads, which stays where it is meanwhile.
-        let here = &mut self.here;
-        if here.stays((width, theme.em(1.0), ui.backend.fonts()), top) {
-            here.transcript.outstay();
-            here.leaves.outstay();
-            here.listed.outstay();
-        }
         // What is told for a while takes its room from what scrolls, also where that has the least: else the view would grow by it,
         // and with that what a person reads would move.
         let line = theme.reading(theme.ink).line;

@@ -199,6 +199,13 @@ pub(super) struct Placed {
 }
 
 impl Placed {
+    /// The place of what a person reads, which scrolls by itself: a conversation, a text or pages with what is around them, or a list.
+    fn scrolls(&self) -> Option<Rect> {
+        let around = self.around.as_ref().map(|it| it.0);
+        let listed = self.listed.as_ref().map(|it| it.0);
+        self.talk.or(around).or(listed)
+    }
+
     /// Takes in where the parts of a layout came to stand, each control by the way it shows, and a region as one whose words
     /// are among what is said.
     pub(super) fn of(places: &Places<Id>) -> Self {
@@ -566,6 +573,10 @@ impl<F: Feed> Screen<F> {
             self.arrange(ui, &theme, inside, tools)
         };
         let placed = self.with_heading(ui, (&theme, inside.width()), placed);
+        if let Some(place) = placed.scrolls() {
+            let by = (inside.width(), theme.em(1.0), ui.backend.fonts());
+            self.here.lay(by, place.top);
+        }
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
         let strip = placed
@@ -1262,11 +1273,6 @@ impl<F: Feed> Screen<F> {
     ) {
         let under = decisions.map_or(0.0, |it| it.bottom);
         let has_come = self.turn_to_calls(ui, theme, view);
-        let by = (view.width(), theme.em(1.0), ui.backend.fonts());
-        if self.here.stays(by, view.top) {
-            // What stands over the view takes another row or one less as the calls change, or scrolls with the rest from now on.
-            self.here.transcript.outstay();
-        }
         self.here.cards.shows_end = false;
         let Some(decisions) = decisions else {
             self.here.transcript.show(ui, theme, view);
