@@ -218,7 +218,7 @@ fn each_stage_says_how_it_stands_and_all_of_it_is_drawn_in_its_order() {
             [
                 "Uploaded | Complete | Dec 19, 2026, 4:00:00\u{a0}PM",
                 "Queued | Complete | Dec 19, 2026, 4:00:01\u{a0}PM",
-                "Processing | In progress | since Dec 19, 2026, 4:01:05\u{a0}PM | Attempt 2 | replica-2 | The attempt before failed: no answer",
+                "Processing | In progress | since Dec 19, 2026, 4:01:05\u{a0}PM | Attempt 2 | The attempt before failed: no answer | replica-2",
                 "Batches committed | In progress | since Dec 19, 2026, 4:00:02\u{a0}PM | 2 batches committed",
                 "Ingested | Pending",
             ],

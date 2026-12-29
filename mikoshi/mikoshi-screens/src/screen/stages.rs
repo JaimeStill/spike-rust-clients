@@ -170,8 +170,9 @@ impl<F: Feed> Screen<F> {
                 StagePart::Attempt,
                 again(stage).map(|attempt| format!("Attempt {attempt}")),
             ),
-            (StagePart::Note, stage.note.clone()),
+            // Why comes before which machine it was: that is what a person came for.
             (StagePart::Reason, reason),
+            (StagePart::Note, stage.note.clone()),
         ];
         let parts = parts.into_iter();
         parts.filter_map(|(part, it)| Some((part, it?))).collect()
