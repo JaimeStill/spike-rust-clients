@@ -29,7 +29,7 @@ use mikoshi_fixture::server::{Received, SOON, end, event, open_events, respond};
 use mikoshi_fixture::sessions::Kept;
 use mikoshi_fixture::store::Store;
 use mikoshi_state::app::App;
-use mikoshi_state::command::{Address, Command, Field, NoticeKey, Refusal};
+use mikoshi_state::command::{Address, Command, Field, Refusal};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Source, Trouble};
 use mikoshi_state::state::State;
@@ -494,13 +494,21 @@ fn a_message_goes_once_and_is_never_lost_in_any_order_of_its_answer_the_reads_an
         }
         (next, all)
     });
-    let expected = [(0, 0, 0); 5];
-    let expected = expected.map(|(met, went, told)| Tally { met, went, told });
-    assert_eq!(
-        tallies.each_ref().map(|it| &it.1),
-        expected.each_ref(),
-        "{tallies:?}"
-    );
+    // A send is refused until the first message's answer has begun, and for a second after that message came back. A stop is
+    // refused once nothing runs.
+    let all = |went, told| Tally {
+        met: 284,
+        went,
+        told,
+    };
+    let expected = [
+        (Next::Again, all(182, 0)),
+        (Next::Another, all(182, 0)),
+        (Next::Stop, all(234, 34)),
+        (Next::Leave, all(284, 0)),
+        (Next::Reload, all(284, 0)),
+    ];
+    assert_eq!(tallies, expected);
 }
 
 /// What shows of the message once all is over: what is written, and what lies beside it.
@@ -524,13 +532,8 @@ fn a_stop_that_crosses_the_first_words_loses_no_message_and_sends_none_again() {
         let mut meeting = Meeting::new(&shared, false).after(&order, false);
         assert!(meeting.went, "{order:?}");
         assert!(!meeting.ends(&fate, "a stop"));
-        let notice = meeting
-            .app
-            .app
-            .state()
-            .notices()
-            .get(&NoticeKey::Broke(session()));
-        assert_eq!(notice.map(|it| it.text.as_str()), Some("?"));
+        let told = meeting.app.app.state().standing(session()).to_string();
+        assert_eq!(told, "The answer stopped before it ended.", "{order:?}");
         assert_eq!(left(&meeting), (String::new(), 0), "{order:?}");
         assert_eq!(meeting.chat.count(FIRST), 1);
     }
