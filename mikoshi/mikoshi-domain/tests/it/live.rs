@@ -17,7 +17,7 @@ use crate::support::tree::{keeps_its_rules, lists_keep_their_rules};
 use crate::support::{condition, name, runtime, search};
 use mikoshi_domain::chat::{Lasts, SessionName, Sessions, Sought};
 use mikoshi_domain::contexts::{Contents, Contexts, FILTER_FIELDS, Move, NewContext};
-use mikoshi_domain::error::{Error, Lack};
+use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::{FieldKind, Filter};
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::{IngestState, Item, ItemType, Items};
@@ -338,41 +338,29 @@ fn a_session_that_went_with_its_context_is_gone() {
 
 #[test]
 #[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
-fn chats_are_found_by_a_word_or_the_service_is_known_to_be_older() {
+fn chats_are_found_by_a_word() {
     let sessions = Sessions::new(client(Access::ReadOnly));
     let sought = Sought::new("a", None).unwrap();
     let first = PageRequest::default();
     let read = sessions.all(&sought, &first);
-    // An older one is known by the shape of its refusal alone, by which all chats show and a person is told why.
-    match runtime().block_on(read) {
-        Ok(found) => println!("it finds: {:?} chats", found.total),
-        Err(Error::Lacks(Lack::FindConversations)) => println!("it is older, and finds none"),
-        Err(other) => panic!("{other:?}"),
-    }
+    let found = runtime().block_on(read).unwrap();
+    println!("it finds: {:?} chats", found.total);
+    assert_eq!(found.items.iter().filter(|it| it.is_err()).count(), 0);
 }
 
 /// It says nothing of what was found, which may be a person's own.
 #[test]
 #[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
-fn what_was_said_is_found_or_the_service_is_known_to_be_older() {
+fn what_was_said_is_found() {
     let sessions = Sessions::new(client(Access::ReadOnly));
     let sought = Sought::new("the", None).unwrap();
     let first = PageRequest::default();
-    match runtime().block_on(sessions.said(&sought, &first)) {
-        Ok(found) => {
-            let unread = found.items.iter().filter(|it| it.is_err()).count();
-            let marked = found.items.iter().flatten();
-            let marked = marked.filter(|it| !sought.places_in(&it.passage).is_empty());
-            let marked = marked.count();
-            println!(
-                "it finds {} turns, {marked} with their words",
-                found.items.len()
-            );
-            assert_eq!(unread, 0);
-        }
-        Err(Error::Lacks(Lack::FindSaid)) => println!("it is older, and finds none"),
-        Err(other) => panic!("{other:?}"),
-    }
+    let found = runtime().block_on(sessions.said(&sought, &first)).unwrap();
+    let marked = found.items.iter().flatten();
+    let marked = marked.filter(|it| !sought.places_in(&it.passage).is_empty());
+    let (all, marked) = (found.items.len(), marked.count());
+    println!("it finds {all} turns, {marked} with their words");
+    assert_eq!(found.items.iter().filter(|it| it.is_err()).count(), 0);
 }
 
 #[test]

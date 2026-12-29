@@ -3,7 +3,7 @@
 //! A content's name is, in this order: that of the first item that was seen to be made over it, what the items read
 //! found, and what a job of it was queued as.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use super::signal::{JobId, Signal};
 use super::waterfall::Bar;
@@ -20,7 +20,7 @@ pub(super) struct Contents {
     items: HashMap<ItemId, Made>,
     /// The same, the oldest first.
     order: VecDeque<ItemId>,
-    each: HashMap<Sha256, Content>,
+    each: BTreeMap<Sha256, Content>,
     /// Those a job has, that nothing names, and that nobody has looked for, in the order they came: what is being asked for
     /// keeps its place.
     unnamed: Vec<Sha256>,
