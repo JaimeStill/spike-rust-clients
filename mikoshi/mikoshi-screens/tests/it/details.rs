@@ -118,7 +118,7 @@ fn they_open_where_there_is_room_and_what_was_read_stays() {
                 window.click(support::whole(&window, &CLOSE).center());
                 rest(&mut window);
             } else if fit != Fit::Beside {
-                // As from what lies over everything. The button is under them there, and its key isn't heard.
+                // As from what lies over everything. Its own key closes it too, which another test presses.
                 press(&mut window, Key::Escape);
             } else {
                 press(&mut window, Key::Char('i'));
