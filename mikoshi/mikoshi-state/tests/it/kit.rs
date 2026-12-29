@@ -960,6 +960,13 @@ fn a_list_longer_than_a_page_shows_whole_until_it_is_read_again_as_far() {
         103,
         "nothing is left of one that was begun"
     );
+    // Pages without end and with nothing in them don't make it as long.
+    list.restart(again(300, 20, 100));
+    answer(&mut list, Ok(page(1, 100, Some("d"))));
+    answer(&mut list, Ok(page(1, 0, Some("e"))));
+    assert_eq!((list.entries().len(), list.awaited()), (100, None));
+    list.end();
+    assert_eq!(list.rest(), &Rest::End);
 }
 
 /// As a person looks for something else in it: the first page is enough to show, however long the one before was.

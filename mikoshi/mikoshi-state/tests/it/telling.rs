@@ -13,7 +13,8 @@ use crate::support::chat::{
 use crate::support::{
     FAILED, SHARE, TOUR, VIEWS, World, a_job, context, detail, item, name, refusal, silence,
 };
-use mikoshi_domain::chat::{Decided, Decision};
+
+use mikoshi_domain::chat::{Decided, Decision, SaidId};
 use mikoshi_domain::content::pdf::Sight;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::ContextId;
@@ -157,6 +158,14 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             false,
         ),
         (Command::ReadMoreConversations, false),
+        (Command::ReadMoreSaid, false),
+        (
+            Command::OpenSaid(SaidId {
+                session: quiet(),
+                seq: 1,
+            }),
+            false,
+        ),
         (Command::LookWithin(Some(share)), false),
         (say(here(quiet()), "hello"), true),
         (Command::SendAgain(unsent), true),
@@ -249,6 +258,8 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::ReadOlder
             | Command::SetAreas(..)
             | Command::ReadMoreConversations
+            | Command::ReadMoreSaid
+            | Command::OpenSaid(_)
             | Command::Say(..)
             | Command::SendAgain(_)
             | Command::EditUnsent(_)
@@ -352,6 +363,7 @@ fn every_command_says_whether_it_starts_what_goes_on_by_itself() {
         Command::Reload,
         Command::ReadOlder,
         Command::ReadMoreConversations,
+        Command::ReadMoreSaid,
         Command::Say(..),
         Command::SendAgain(_),
         Command::SendAnew(_),

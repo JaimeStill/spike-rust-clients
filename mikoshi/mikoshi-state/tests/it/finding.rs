@@ -24,7 +24,7 @@ const LACKS: &str = "This server can't find a chat by its name or its context. I
 
 /// A world of three chats, a page of which has two: "Old ghosts" and "Radio" are in share/psyops, and then "Ghosts of 1906" in
 /// tour.
-fn world() -> World {
+pub fn world() -> World {
     let world = World::new();
     for (session, called, at) in [
         (waiting(), "Old ghosts", "2026-12-28T12:00:00Z"),
@@ -40,21 +40,21 @@ fn world() -> World {
     world
 }
 
-fn with(world: &World, session: SessionId, change: impl FnOnce(&mut Kept)) {
+pub fn with(world: &World, session: SessionId, change: impl FnOnce(&mut Kept)) {
     let mut sessions = world.store.sessions.lock().unwrap();
     let id = session.to_string();
     change(sessions.all.iter_mut().find(|it| it.id == id).unwrap());
 }
 
 /// The list as it shows first.
-fn shown(world: &World) -> State {
+pub fn shown(world: &World) -> State {
     let mut state = world.open("/");
     world.run(&mut state, SHOW);
     assert_eq!(listed(&state), [waiting(), quiet()]);
     state
 }
 
-fn listed(state: &State) -> Vec<SessionId> {
+pub fn listed(state: &State) -> Vec<SessionId> {
     let entries = state.conversations().unwrap().entries().iter();
     entries.flatten().map(|it| it.session.id).collect()
 }
@@ -70,16 +70,16 @@ fn read(state: &State) -> Wait {
     wait
 }
 
-fn write(text: &str) -> Command {
+pub fn write(text: &str) -> Command {
     Command::Write(Field::Chats, text.to_owned())
 }
 
-fn hear(state: &mut State, heard: Heard) {
+pub fn hear(state: &mut State, heard: Heard) {
     let events = the_events(state);
     state.hear(&events, heard);
 }
 
-fn look_within(world: &World, state: &mut State, context: ContextId) {
+pub fn look_within(world: &World, state: &mut State, context: ContextId) {
     world.run(state, Command::Begin(Task::LookWithin));
     world.run(state, Command::LookWithin(Some(context)));
 }
