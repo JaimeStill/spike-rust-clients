@@ -524,7 +524,7 @@ impl State {
             list.view.read_again();
         }
         if is_context {
-            self.list.take_if(|list| list.view != View::Chats);
+            self.list = None;
             // What acts on the selected context has one that is there.
             self.selected = ContextId::ROOT;
             self.path = Load::Reading(None);
