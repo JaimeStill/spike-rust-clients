@@ -415,14 +415,10 @@ fn a_service_that_goes_in_circles_or_never_ends_is_read_no_further() {
 
     ask_for(&mut state, "piers");
     let mut pages = 0;
-    loop {
+    while pages < 12 && (pages == 0 || more(&mut state).is_ok()) {
         let turns: Vec<_> = (pages * 100..(pages + 1) * 100).collect();
-        let next = format!("c{pages}");
-        give(&mut state, &turns, &next);
+        give(&mut state, &turns, &format!("c{pages}"));
         pages += 1;
-        if more(&mut state).is_err() {
-            break;
-        }
     }
     assert_eq!((pages, ids(&state).len()), (10, 1_000));
 }
