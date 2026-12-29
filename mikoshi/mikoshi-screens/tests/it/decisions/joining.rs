@@ -1277,7 +1277,7 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
                 window.frame();
                 let now = down(&window);
                 assert!(
-                    (now - before).abs() < 0.1,
+                    (now - before).abs() < 0.002,
                     "{large:?}, {width}, {frame}: {now}"
                 );
             }
