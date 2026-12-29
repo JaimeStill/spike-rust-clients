@@ -17,6 +17,7 @@ use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::Part;
 use native_components::{Action, Actions, Theme, beside_name};
+use native_frame::Effect;
 use native_interface::{Control, Kind, SelectOption};
 use native_surface::{Backend, Job, Point, Rect, Segment};
 use native_view::Page;
@@ -128,12 +129,15 @@ impl<F: Feed> Screen<F> {
         self.here.left_for_menu = from.cloned();
     }
 
-    /// Takes the focus from the menu back to the action that went into it, once that shows again.
+    /// Gives the focus back from the menu to the action that went into it, once that shows again. Whoever has the focus elsewhere by
+    /// then keeps it there, which the toolkit sees to.
     fn come_back(&mut self) {
         let shown = self.actions.shown();
-        let left = self.here.left_for_menu.as_ref();
-        if left.is_some_and(|left| shown.iter().any(|it| it.id == *left)) {
-            self.goes_to = self.here.left_for_menu.take();
+        let is_shown = |left: &mut Id| shown.iter().any(|it| it.id == *left);
+        let left = self.here.left_for_menu.take_if(is_shown);
+        if let Some(to) = left {
+            let from = Id::More;
+            self.goes_to = Some(Effect::Return { from, to });
         }
     }
 
