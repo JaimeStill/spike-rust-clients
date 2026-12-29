@@ -5,7 +5,11 @@
 
 use crate::item::{Numbered, line_at, top_of};
 use crate::support::{self, Shown, press, rest, says, state, tab_to};
+use mikoshi_domain::content::Part;
+use mikoshi_domain::content::kind::Kind;
+use mikoshi_domain::content::recording::State as Stands;
 use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::command::Command;
 use mikoshi_state::details::{Fit, Tab};
 use mikoshi_state::focus::{InDetails, InView};
 use mikoshi_state::settings::TextSize;
@@ -127,6 +131,113 @@ fn they_open_where_there_is_room_and_what_was_read_stays() {
     }
 }
 
+/// While they stand beside it, too, where the lines break anew: the line that a person reads is the one at the top.
+#[test]
+fn the_line_that_is_read_stays_while_they_are_open() {
+    let words = "and it goes on so for longer than any line that has room here. ".repeat(6);
+    let lines: String = (0..80).map(|at| format!("<{at}> {words}\n\n")).collect();
+    let it = crate::item::text(Kind::Markdown, &lines, Part::Whole, None);
+    let mut window = crate::item::of(WINDOWS[0].0, it);
+    let shown = support::shows(&window, &LISTED);
+    window.point(shown.center());
+    window.wheel(Wheel {
+        points: -2000.0,
+        ..Wheel::default()
+    });
+    rest(&mut window);
+    let line = line_at(&window, shown.top + 4.0).unwrap();
+    let wide = support::shows(&window, &LISTED).width();
+    press(&mut window, Key::Char('i'));
+    assert!(
+        support::shows(&window, &LISTED).width() < wide,
+        "it is narrower"
+    );
+    // It may begin a few letters sooner now, and then stands a line higher or lower.
+    let now = top_of(&window, &line).unwrap();
+    assert!((now - line.2).abs() < 30.0, "{line:?} is at {now}");
+    press(&mut window, Key::Char('i'));
+    stays(&window, &line, "once they are closed");
+
+    let mut window = crate::pdf::nine(WINDOWS[0].0, TextSize::default());
+    window.point(support::shows(&window, &Id::Region(Region::Pages)).center());
+    window.wheel(Wheel {
+        points: -3000.0,
+        ..Wheel::default()
+    });
+    rest(&mut window);
+    let page = |window: &Shown| support::declared(window, Region::PageRead).unwrap();
+    let read = page(&window);
+    assert_ne!(read, "Page 1 of 9");
+    for _ in 0..2 {
+        press(&mut window, Key::Char('i'));
+        assert_eq!(page(&window), read);
+    }
+}
+
+/// Nor does a film stop as they come or go.
+#[test]
+fn what_plays_plays_on_as_they_open_and_close() {
+    for (size, fit) in WINDOWS {
+        let made = crate::film::film((1280, 720));
+        let (mut window, film) = crate::film::played(size, TextSize::default(), made);
+        for command in [Command::ToggleDetails, Command::ToggleDetails] {
+            window.app_mut().app.ask(command);
+            for _ in 0..3 {
+                window.frame();
+            }
+            assert_eq!(film.now().state, Stands::Playing, "{fit:?}");
+        }
+        assert!(!state(&window).shows_details());
+    }
+}
+
+/// What a person has open stays so where the window comes to have room beside the content, with the keyboard in it. What stands beside
+/// that isn't put over it, and is there again with the room.
+#[test]
+fn they_stay_as_a_person_left_them_while_the_window_is_resized() {
+    let (beside, over) = (WINDOWS[0].0, WINDOWS[2].0);
+    let (mut window, _) = reading(over);
+    press(&mut window, Key::Char('i'));
+    press(&mut window, Key::Right);
+    let is_open = |window: &Shown, fit: Fit| {
+        let state = state(window);
+        assert_eq!(
+            (state.details_fit(), state.details_tab()),
+            (fit, Tab::Events)
+        );
+        assert_eq!(state.shows_details(), !support::is_gone(window, &DETAILS));
+        state.shows_details()
+    };
+    assert!(is_open(&window, Fit::Drawer));
+    window.resize(beside);
+    rest(&mut window);
+    assert!(is_open(&window, Fit::Beside));
+    assert_eq!(window.app().focus(), Some(&TABS));
+    window.resize(over);
+    rest(&mut window);
+    assert!(!is_open(&window, Fit::Drawer), "nobody asked for it there");
+    window.resize(beside);
+    rest(&mut window);
+    assert!(is_open(&window, Fit::Beside));
+}
+
+/// Where the head scrolls away with the content they would have to scroll too, and there would be two bars again.
+#[test]
+fn where_the_head_scrolls_they_lie_over_the_content_however_wide_it_is() {
+    let largest = *TextSize::ALL.last().unwrap();
+    for (high, fit) in [(530.0, Fit::Drawer), (900.0, Fit::Beside)] {
+        let mut window = crate::pdf::nine((1600.0, high), largest);
+        assert_eq!(state(&window).details_fit(), fit, "{high}");
+        press(&mut window, Key::Char('i'));
+        assert!(state(&window).shows_details());
+        assert_eq!(
+            state(&window).details_fit(),
+            fit,
+            "{high}: nor by themselves"
+        );
+    }
+}
+
 /// Whoever opens them by their key goes on reading at the same line, with the keyboard where it was, in every window.
 #[test]
 fn their_key_leaves_a_reader_where_they_were() {
@@ -218,12 +329,13 @@ fn all_that_is_said_of_a_file_is_read_by_the_keyboard() {
     assert!(facts.len() > 4, "{facts:?}");
     let mut seen = Vec::new();
     tab_to(&mut window, &panel);
-    for _ in 0..20 {
+    for turn in 0..20 {
         for fact in &facts {
             if window.app().whole(fact).is_some() && !seen.contains(fact) {
                 seen.push(fact.clone());
             }
         }
+        assert!(turn > 0 || seen.len() < facts.len(), "all of it shows");
         press(&mut window, Key::PageDown);
     }
     assert_eq!(seen, facts);

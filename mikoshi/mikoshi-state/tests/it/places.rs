@@ -987,6 +987,52 @@ fn the_details_stay_beside_the_content_and_leave_with_the_item_that_they_lie_ove
     assert!(state.shows_details(), "as they were left there");
 }
 
+/// Back from them is no step of its own: it is there at the very first place too, and leaves the way forward as it was.
+#[test]
+fn back_from_the_details_that_lie_over_an_item_only_closes_them() {
+    let world = World::new();
+    let mut state = world.open(&of_item(FAILED));
+    assert!(state.run(Command::Back).is_err(), "nothing came before");
+    world.run(&mut state, Command::FitDetails(Fit::Whole));
+    let closes = |state: &mut State| {
+        world.run(state, Command::ToggleDetails);
+        assert!(state.shows_details());
+        world.run(state, Command::Back);
+        assert!(!state.shows_details());
+        assert_eq!(state.location().to_string(), of_item(FAILED));
+    };
+    closes(&mut state);
+    assert!(state.run(Command::Back).is_err(), "nor does it now");
+    go(&world, &mut state, &of_item(PLAIN));
+    world.run(&mut state, Command::Back);
+    closes(&mut state);
+    world.run(&mut state, Command::Forward);
+    assert_eq!(state.location().to_string(), of_item(PLAIN));
+}
+
+/// Whatever takes the item away closes what lay over it, and not a person's own step alone.
+#[test]
+fn details_that_lay_over_an_item_that_another_client_deleted_dont_come_over_the_next() {
+    let world = World::new();
+    let mut state = world.open(&of_item(FAILED));
+    let events = the_events(&state);
+    world.run(&mut state, Command::FitDetails(Fit::Drawer));
+    world.run(&mut state, Command::ToggleDetails);
+    world.store.remove(&item(FAILED).to_string());
+    let told = happened(Happening::ItemDeleted(item(FAILED)));
+    hear(&mut state, &events, [told]);
+    world.settle(&mut state);
+    assert!(matches!(state.view(), View::Unknown(_)));
+    assert!(!state.has_modal());
+    assert_eq!(
+        state.check(&Command::ToggleDetails),
+        Err(Refusal::NotThere),
+        "no file shows"
+    );
+    go(&world, &mut state, &of_item(PLAIN));
+    assert!(!state.has_modal(), "nobody asked for them there");
+}
+
 /// While they lie over the item nothing under them can be used, and what closes them does.
 #[test]
 fn the_details_that_lie_over_an_item_cover_it() {

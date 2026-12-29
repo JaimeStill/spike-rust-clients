@@ -5,7 +5,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 use mikoshi_domain::signals::Job;
 
 use super::chats::{CHATS, IN_VIEW, NEW_CHAT, OfChats};
-use super::{AGAIN, CONTEXT_TASKS, Control, InView, context_label, path_label};
+use super::{AGAIN, CONTEXT_TASKS, Control, InView, PROCESS_AGAIN, context_label, path_label};
 use crate::command::{Change, Command, Refusal, Task};
 use crate::kit::controls::{Key, Kind, SelectOption, Short, node_id};
 use crate::location::Location;
@@ -265,9 +265,10 @@ impl State {
             | InView::TryPage
             | InView::Fetch
             | InView::FetchBelow => self.content_control(view, control)?,
-            InView::Retry if view.ingest()?.is_retryable() => {
-                self.button("Try again", Command::Change(Change::RetryIngest(view.id())))
-            }
+            InView::Retry if view.ingest()?.is_retryable() => self.button(
+                PROCESS_AGAIN,
+                Command::Change(Change::RetryIngest(view.id())),
+            ),
             InView::Delete => self.button("Delete", Command::Begin(Task::DeleteItem)),
             InView::Prompt => {
                 view.origin()?.making.system_prompt()?;

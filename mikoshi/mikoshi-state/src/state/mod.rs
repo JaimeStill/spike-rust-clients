@@ -565,8 +565,6 @@ impl State {
             Command::GoToSetting(control) => self.check_setting(control.clone()),
             Command::GoToMissing => self.missing().map(|_| ()).ok_or(Refusal::NotThere),
             Command::Settings(command) => self.settings.check(command),
-            // Back leads from the details that lie over an item to that item, as a page over a page does.
-            Command::Back if self.has_details_over() => self.check_close(),
             Command::Back => self.check_back(),
             Command::Forward => self.check_forward(),
             Command::ShowPage(number) => self.check_page(*number),
@@ -665,7 +663,6 @@ impl State {
         match command {
             Command::Open(location) => self.open(location),
             Command::OpenMatch(text, item) => self.open_match(text, item),
-            Command::Back if self.has_details_over() => self.close(),
             Command::Back => self.go_back(),
             Command::Forward => self.go_forward(),
             Command::Reload => self.reload(),

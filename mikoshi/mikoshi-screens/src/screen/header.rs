@@ -251,9 +251,12 @@ impl<F: Feed> Screen<F> {
         if !options.is_empty() {
             // What is counted over it is said with what it counts.
             let counted = hidden.iter().filter(|it| self.counted(&it.id) > 0);
-            let names = std::iter::once(MORE).chain(counted.map(|it| it.name.as_str()));
-            let name = names.collect::<Vec<_>>().join(": ");
-            page.add(Id::HeaderMenu, Control::new(name, Does::Menu { options }));
+            let counted: Vec<&str> = counted.map(|it| it.name.as_str()).collect();
+            let more = Control {
+                about: (!counted.is_empty()).then(|| counted.join(". ")),
+                ..Control::new(MORE, Does::Menu { options })
+            };
+            page.add(Id::HeaderMenu, more);
         }
     }
 

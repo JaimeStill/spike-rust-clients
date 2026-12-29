@@ -512,22 +512,28 @@ impl<F: Feed> Screen<F> {
         let details = self.details_beside();
         let across = width - details.map_or(0.0, |it| it + theme.space.s);
         let strip = self.arrange_strip(ui, theme, across);
+        let alone = details.and_then(|_| self.arrange_strip(ui, theme, width));
         // The strip stands at the end of the view, and the rest scrolls over it. The ring around the content has room before it.
         let high = strip
             .as_ref()
             .map_or(0.0, |it| it.bottom + theme.focus_reach);
-        // What is said on it for a while doesn't count for how the rest is laid out, or the content would jump by it.
-        let said = strip
-            .as_ref()
-            .map_or(0.0, |it| self.strip_said(ui, theme, it, across));
-        // Where that would leave but a few lines of the content, as in a low window with the largest letters, it scrolls with
-        // the rest, beneath the content.
+        // What is said on it for a while doesn't count for how the rest is laid out, or the content would jump by it. Where the strip
+        // would leave but a few lines of the content, as in a low window with the largest letters, it scrolls with the rest, beneath the
+        // content. Nor may what it can come to say leave next to none of it, so that is known from the start.
         let few = SEEN * line;
-        // Nor may what it can come to say leave next to none of it, so that is known from the start.
-        let left = inside.height() - (high - said);
         let may_say = self.may_say(ui, theme, width);
-        let least_left = left - said.max(may_say);
-        let stays = left >= few && least_left >= few / 2.0;
+        let mut leaves = |strip: Option<&Placed>, across: f32| {
+            let high = strip.map_or(0.0, |it| it.bottom + theme.focus_reach);
+            let said = strip.map_or(0.0, |it| self.strip_said(ui, theme, it, across));
+            let left = inside.height() - (high - said);
+            (left, left >= few && left - said.max(may_say) >= few / 2.0)
+        };
+        let (_, stays) = leaves(strip.as_ref(), across);
+        // Whether the head scrolls doesn't go by the details beside the content, or they would come and go with it.
+        let (left, could_stay) = leaves(
+            alone.as_ref().or(strip.as_ref()),
+            alone.as_ref().map_or(across, |_| width),
+        );
         let beneath = if stays { high } else { 0.0 };
         let over = Rect {
             bottom: inside.bottom - beneath,
@@ -536,8 +542,8 @@ impl<F: Feed> Screen<F> {
         // Where the item's head would leave the content too little, all of it scrolls as one: the content has all that the strip leaves of
         // the view, and the head goes away over it. So there is one scroll bar, and not one of the page beside one of the content.
         // What is said on the strip now has no part in it, or the content would jump as that comes.
-        let is_low = over.height() + said - may_say - top < least;
-        self.here.head.is_to_scroll = is_low && stays && details.is_none();
+        let is_low = left - may_say - top < least;
+        self.here.head.is_to_scroll = is_low && could_stay;
         if self.here.head.is_to_scroll != is_one {
             ui.backend.wake();
         }

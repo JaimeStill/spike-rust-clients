@@ -16,11 +16,10 @@ use native_view::{Offer, Opened, Painter, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
 
-/// The room that the name of the thing keeps beside its actions, in em: a file's of some 48 letters needs no more than three lines
-/// there. How long the name at hand is changes nothing, or the actions would move from one file to the next.
-const NAME: f32 = 12.0;
-/// How little it may have where the fewest of them take more than that leaves, in em. With less they have a line of their own beneath
-/// it.
+/// The room that the name of the thing keeps beside actions with words, in em: a file's of some 48 letters takes no more than three
+/// lines there. How long the name at hand is changes nothing, or the actions would move from one file to the next.
+const NAME: f32 = 13.5;
+/// The same beside icons alone. Where the fewest of them leave it less, they have a line of their own beneath it.
 const LEAST: f32 = 11.0;
 
 /// One thing a person can do.
@@ -133,7 +132,11 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
         width: f32,
     ) -> Self {
         let left = width - gaps(theme).0;
-        let own = Self::fit(backend, theme, (all, always), left - theme.em(NAME));
+        let room = |form: Form| {
+            let name = if form.worded > 0 { NAME } else { LEAST };
+            left - theme.em(name)
+        };
+        let own = Self::fitting(backend, theme, (all, always, true), room);
         if left - own.width(theme) >= theme.em(LEAST) {
             return own;
         }
@@ -150,7 +153,7 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
         (all, always): (Vec<Action<I>>, usize),
         room: f32,
     ) -> Self {
-        Self::fitting(backend, theme, (all, always, true), room)
+        Self::fitting(backend, theme, (all, always, true), |_| room)
     }
 
     /// The same where none has its word beside it, however much room there is, and none is the main one: a header's, which are
@@ -161,14 +164,14 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
         (all, always): (Vec<Action<I>>, usize),
         room: f32,
     ) -> Self {
-        Self::fitting(backend, theme, (all, always, false), room)
+        Self::fitting(backend, theme, (all, always, false), |_| room)
     }
 
     fn fitting(
         backend: &mut dyn Backend,
         theme: &Theme,
         (all, always, has_words): (Vec<Action<I>>, usize, bool),
-        room: f32,
+        room: impl Fn(Form) -> f32,
     ) -> Self {
         let plain = action_size(backend, theme, None);
         let worded = all.iter().map(|it| {
@@ -189,7 +192,7 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
         };
         for form in forms(own.all.len(), always, has_words) {
             own.form = form;
-            if own.width(theme) <= room {
+            if own.width(theme) <= room(form) {
                 break;
             }
         }

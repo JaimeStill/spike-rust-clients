@@ -224,6 +224,8 @@ pub enum Region {
     DetailsOf,
     /// What the tab of them has that shows.
     Panel,
+    /// The dimmed ground beside them, which closes them.
+    Ground,
     /// What there is to say of the item that shows, by its place among that: its kind, when it was added.
     Fact(usize),
     /// When the file that shows was read, and in how long.
@@ -553,8 +555,6 @@ pub struct Screen<F> {
     now: Timestamp,
     /// What can be done with what shows, as the bar has room for it.
     actions: Actions<Id>,
-    /// Whether the press that is under way began beside the drawer of an item's details.
-    is_beside: bool,
     /// How wide and high the window is, and how a press in it stands.
     wide: f32,
     high: f32,
@@ -617,7 +617,6 @@ impl<F: Feed> Screen<F> {
             events: EventLog::new(0),
             now,
             actions: Actions::default(),
-            is_beside: false,
             wide: 1280.0,
             high: f32::INFINITY,
             pressing: Pressing::default(),
@@ -753,7 +752,6 @@ impl<F: Feed> native_frame::App for Screen<F> {
         self.see_pages(input.time);
         self.end_over(input);
         self.press_on(input);
-        self.press_beside(input);
         self.say_of_left();
         self.settle();
         // What shows as gone was there for this, and goes after it.
