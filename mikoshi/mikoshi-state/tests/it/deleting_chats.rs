@@ -26,7 +26,8 @@ use mikoshi_state::state::State;
 use mikoshi_state::tree::TreeId;
 
 use crate::support::chat::{
-    chat_path, ended, happened, hear, here, message, plain, posts, quiet, say, the_events, waiting,
+    ask_of, calls, chat_path, ended, happened, hear, here, message, plain, posts, quiet, say,
+    the_events, waiting,
 };
 use crate::support::states::{at, run};
 use crate::support::walk::walks;
@@ -729,18 +730,21 @@ fn the_dialog_names_the_chat_and_says_what_goes() {
         (dialog.title(), dialog.action().as_deref()),
         ("Delete chat", Some("Delete"))
     );
-    let asks = "Delete Tapes? It is in share/psyops, and something last happened in it on Dec 28, 2026, 12:00 AM. Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
+    let asks = "Delete Tapes? It is in share/psyops, and something last happened in it on Dec 28, 2026, 12:00\u{a0}AM. Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
     assert_eq!(state.removal().unwrap().to_string(), asks);
     with(&world, quiet(), |it| it.name = None);
     let mut state = asking(&world);
     let asked = state.removal().unwrap().to_string();
     assert!(
-        asked.starts_with("Delete Chat of Dec 19, 2026, 4:03 PM? "),
+        asked.starts_with("Delete Chat of Dec 19, 2026, 4:03\u{a0}PM? "),
         "{asked}"
     );
     Life::press(&mut state).unwrap();
     world.settle(&mut state);
-    assert_eq!(state.told(), ["Deleted Chat of Dec 19, 2026, 4:03 PM."]);
+    assert_eq!(
+        state.told(),
+        ["Deleted Chat of Dec 19, 2026, 4:03\u{a0}PM."]
+    );
     assert!(!listed(&state).contains(&quiet()));
 }
 
@@ -873,22 +877,21 @@ fn a_chat_with_something_under_way_here_can_t_be_deleted_until_it_is_over() {
     assert_eq!(state.check(&begin), Ok(()));
 }
 
+/// Denies the first call, and says what denying the second does then: it sends both.
+fn denies(state: &mut State) -> Command {
+    let [first, last] = calls().map(ask_of);
+    let deny = state.decides(waiting(), &first, false).unwrap();
+    run(state, [deny]);
+    let last = state.decides(waiting(), &last, false).unwrap();
+    assert!(matches!(last, Command::Decide(..)), "{last:?}");
+    last
+}
+
 #[test]
 fn nothing_is_said_or_decided_in_a_chat_that_is_being_deleted() {
     let world = world();
     let mut state = world.open(&chat_path(waiting()));
-    let decide = {
-        use mikoshi_state::command::Choice;
-        let mut copy = state.clone();
-        for call in crate::support::chat::calls() {
-            let ask = copy.shown_chat().unwrap().waits_with(call).unwrap().clone();
-            copy.run(Command::Choose(waiting(), ask, Choice::Deny))
-                .unwrap();
-        }
-        let decided = copy.shown_chat().unwrap().decisions().unwrap();
-        state = copy;
-        Command::Decide(waiting(), decided)
-    };
+    let decide = denies(&mut state);
     assert_eq!(state.check(&decide), Ok(()));
     world.run(
         &mut state,
@@ -927,22 +930,10 @@ fn nothing_deletes_a_chat_but_the_question_about_that_one() {
 /// While the calls are read once more before the decisions go, these are as good as sent.
 #[test]
 fn a_chat_whose_decisions_are_about_to_go_can_t_be_deleted() {
-    use mikoshi_state::command::Choice;
     let world = world();
     let mut state = world.open(&chat_path(waiting()));
-    for call in crate::support::chat::calls() {
-        let ask = state
-            .shown_chat()
-            .unwrap()
-            .waits_with(call)
-            .unwrap()
-            .clone();
-        state
-            .run(Command::Choose(waiting(), ask, Choice::Deny))
-            .unwrap();
-    }
-    let decided = state.shown_chat().unwrap().decisions().unwrap();
-    run(&mut state, [Command::Decide(waiting(), decided)]);
+    let decide = denies(&mut state);
+    run(&mut state, [decide]);
     assert_eq!(posts(&state), [], "they are still held");
     let delete = Command::Change(Change::DeleteSession(on(), waiting()));
     assert!(matches!(state.check(&delete), Err(Refusal::Unfinished(_))));
@@ -1095,8 +1086,8 @@ fn two_chats_of_one_name_are_told_apart_in_the_dialog() {
     };
     let (one, other) = (asked(quiet()), asked(waiting()));
     assert_ne!(one, other);
-    assert!(one.contains("on Dec 28, 2026, 12:00 AM."), "{one}");
-    assert!(other.contains("on Dec 27, 2026, 12:00 AM."), "{other}");
+    assert!(one.contains("on Dec 28, 2026, 12:00\u{a0}AM."), "{one}");
+    assert!(other.contains("on Dec 27, 2026, 12:00\u{a0}AM."), "{other}");
     let waits = "A call in it waits for a decision, and will never run.";
     assert!(!one.contains(waits) && other.contains(waits), "{other}");
 }

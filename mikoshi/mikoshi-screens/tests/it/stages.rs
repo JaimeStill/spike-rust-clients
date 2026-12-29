@@ -207,10 +207,10 @@ fn each_stage_says_how_it_stands_and_all_of_it_is_drawn_in_its_order() {
         assert_eq!(
             stages(&window),
             [
-                "Uploaded | Complete | Dec 19, 2026, 4:00:00 PM",
-                "Queued | Complete | Dec 19, 2026, 4:00:01 PM",
-                "Processing | In progress | since Dec 19, 2026, 4:01:05 PM | Attempt 2 | replica-2 | The attempt before failed: no answer",
-                "Batches committed | In progress | since Dec 19, 2026, 4:00:02 PM | 2 batches committed",
+                "Uploaded | Complete | Dec 19, 2026, 4:00:00\u{a0}PM",
+                "Queued | Complete | Dec 19, 2026, 4:00:01\u{a0}PM",
+                "Processing | In progress | since Dec 19, 2026, 4:01:05\u{a0}PM | Attempt 2 | replica-2 | The attempt before failed: no answer",
+                "Batches committed | In progress | since Dec 19, 2026, 4:00:02\u{a0}PM | 2 batches committed",
                 "Ingested | Pending",
             ],
             "{size:?}"
@@ -595,8 +595,8 @@ fn what_is_no_longer_kept_of_an_ingest_that_is_over_is_said_so() {
                 press(&mut window, Key::Enter);
             }
             let kept = [
-                "Queued | Complete | Dec 19, 2026, 4:00:01 PM",
-                "Processing | Complete | Dec 19, 2026, 4:00:31 PM, took 29s | replica-1",
+                "Queued | Complete | Dec 19, 2026, 4:00:01\u{a0}PM",
+                "Processing | Complete | Dec 19, 2026, 4:00:31\u{a0}PM, took 29s | replica-1",
             ];
             let plain = [
                 "Uploaded | Complete".to_owned(),

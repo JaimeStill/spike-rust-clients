@@ -20,7 +20,7 @@ use mikoshi_fixture::chat::{
 use mikoshi_fixture::server::SOON;
 use mikoshi_state::app::App;
 use mikoshi_state::chat::Standing;
-use mikoshi_state::command::{Address, Change, Choice, Command, Field, NoticeKey, Task};
+use mikoshi_state::command::{Address, Change, Command, Field, NoticeKey, Task};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Pace, Request};
 use mikoshi_state::service::Options;
@@ -262,13 +262,9 @@ fn decisions_that_another_client_gave_first_are_told_and_read() {
     until(&mut app, |state| *state.live() == Live::Connected);
     finished(&mut app, SOON);
     let call = app.state().shown_chat().unwrap().asks(None)[0].clone();
-    go(
-        &mut app,
-        Command::Choose(known(SESSION), call, Choice::Approve),
-    );
-    let decided = app.state().shown_chat().unwrap().decisions().unwrap();
+    let approve = app.state().decides(known(SESSION), &call, true).unwrap();
     desk.keeps(SESSION, |held| held.pending.clear());
-    go(&mut app, Command::Decide(known(SESSION), decided));
+    go(&mut app, approve);
     until(&mut app, |state| {
         let chat = state.shown_chat().unwrap();
         state.trouble_of_decisions(chat.id()).is_some() && chat.asks(None).is_empty()

@@ -891,7 +891,7 @@ impl Trouble {
                 "The answer stopped before it said whether your decisions were taken.",
             ),
             Self::NotDecided => f.write_str(
-                "The calls still waited each time the session was read, so your decisions don't seem to have arrived. One that you approved may have run all the same. You can send your choices again.",
+                "The calls still waited each time the session was read, so your decisions don't seem to have arrived. One that you approved may have run all the same. You can decide again.",
             ),
             Self::WaitNoMore => f.write_str(
                 "The calls you had chosen on wait no more. What you chose wasn't sent.",

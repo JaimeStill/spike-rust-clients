@@ -1,5 +1,7 @@
 //! The field over the list of every context's chats, the context they are looked for in, and what is said of what was found.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use crate::support::{self, Answers, Shown, declared, go_to, open, press, start};
 use mikoshi_domain::error::{Error, Lack};
 use mikoshi_domain::id::ContextId;

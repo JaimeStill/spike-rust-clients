@@ -52,6 +52,16 @@ and at which commit. What this client does differently on purpose is in
 | S27 | The list of all chats could only be read from its beginning | Who looks for an old chat reads page after page, or a client matches in what it has read and tells a person that there is none, though there is. Jaime asks for a filter for the list (2026-12-28) | **Built,** 9654ff3 to 48492f0 on `spike-client-needs`: `GET /api/sessions` takes `q` and `context`. Each word of `q` stands in the chat's name or in a name on the way to its context, in any case; `context` takes in all beneath it. A gone context is a 404 with a `detail`, and an older service refuses either with a 400, by which our client tells it. A cursor isn't bound to the filter it came from. How letters beyond ASCII are folded rests on the database's locale: under `C`, "É" and "é" differ | Built; the service's own tests, and 23 to 33 ms by words among 10,000 chats in 400 contexts |
 | S28 | What was said in a chat can't be searched | People remember what was said more often than what a chat is called (D31) | **To come,** after S27 has its review: questions and answers alone, all words in one turn, a passage for each match, and a deleted chat leaves it. What a tool returned isn't searched, and the test for that is a word which stands in a tool's output alone and finds nothing | D31 |
 
+### What our client rests on
+
+Not faults: what the service does today, and what would go wrong in the client if that changed. Read at `0f778cb`.
+
+| # | What | Where | What rests on it |
+|---|---|---|---|
+| R1 | No line leaves a conversation: its turns are only added to, and none is shortened, summed up or taken out while its session is there | `domain/chat/statements/append_turn.sql`, `data/migrations/0016_chat_turn.up.sql:4`; a decided call keeps its line, as `decide_interaction.sql` writes to `chat_interaction` alone | Nothing moves beneath a press on Approve or Deny. Were lines taken out, for instance to sum up a long chat, the calls beneath would move up in a short one, and the client would have to keep that room |
+| R2 | No answer starts in a session while a call of it waits | `domain/chat/statements/take_lease.sql:15` | Nothing but a decision adds a turn over a call that waits |
+| R3 | A turn's text is what was streamed of it, letter for letter | `domain/chat/answer.go:503` | The client tells by it whether the turn that it reads is the one whose words were cut off here, and shows them once |
+
 ## The web client
 
 | # | What | Why it matters | Proposed | Known by |

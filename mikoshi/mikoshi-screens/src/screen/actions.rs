@@ -7,8 +7,8 @@
 
 use super::names::name;
 use super::page::Leave;
-use super::session::Piece;
-use super::{Command, Id, PANE, Screen};
+use super::session::{Piece, is_tab, tab_size};
+use super::{Command, Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::Task;
 use mikoshi_state::focus::{Focus, InView, Part as Of};
@@ -16,133 +16,160 @@ use mikoshi_state::state::Opens;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::Part;
-use native_components::{Action, Actions, Theme};
+use native_components::{Action, Actions, Theme, beside_name};
+use native_frame::Effect;
 use native_interface::{Control, Kind, SelectOption};
-use native_surface::{Backend, Job, Segment};
+use native_surface::{Backend, Job, Point, Rect, Segment};
 use native_view::Page;
 
 /// What the button of the menu is called.
 const MORE: &str = "More actions";
-const DOWNLOADS: [&str; 2] = ["Download", "Stop saving"];
-const OPENS: [&str; 3] = ["Open a copy", "Stop opening", "Open again"];
 
-/// How an action looks: its icon, its word where that isn't its name, and all the words that it may come to say there.
-struct Look {
-    icon: &'static [Segment],
-    word: Option<&'static str>,
-    all: &'static [&'static str],
+/// How an action looks while a press on it does one thing: its icon, and its word where that isn't its name.
+type Face = (&'static [Segment], Option<&'static str>);
+
+/// Every control that is an action on what shows, and there is no other list of them. Each has a face for each thing that its
+/// button does by turns ([`Screen::face`]).
+static ALL: [(InView, &[Face]); 10] = [
+    (
+        InView::Begin(Task::RenameContext),
+        &[(octicons::PENCIL, None)],
+    ),
+    (InView::Begin(Task::MoveContext), &[(octicons::MOVE, None)]),
+    (InView::Begin(Task::EditRules), &[(octicons::SHIELD, None)]),
+    (
+        InView::OpenCopy,
+        &[
+            (octicons::OPEN, Some("Open a copy")),
+            (octicons::STOP, Some("Stop opening")),
+            (octicons::OPEN, Some("Open again")),
+        ],
+    ),
+    (InView::Citations, &[(octicons::QUOTE, None)]),
+    (InView::Answers, &[(octicons::NOTE, None)]),
+    (
+        InView::Begin(Task::DeleteContext),
+        &[(octicons::TRASH, None)],
+    ),
+    (InView::Delete, &[(octicons::TRASH, None)]),
+    (
+        InView::Begin(Task::CreateContext),
+        &[(octicons::PLUS, None)],
+    ),
+    (
+        InView::Save,
+        &[
+            (octicons::DOWNLOAD, Some("Download")),
+            (octicons::STOP, Some("Stop saving")),
+        ],
+    ),
+];
+
+/// Whether it is what most people come to its view for, which no menu holds.
+fn is_main(at: &InView) -> bool {
+    matches!(at, InView::Begin(Task::CreateContext) | InView::Save)
 }
 
-impl Look {
-    fn of(icon: &'static [Segment]) -> Self {
-        Self {
-            icon,
-            word: None,
-            all: &[],
-        }
-    }
+fn faces(id: &Id) -> Option<&'static [Face]> {
+    let Id::View(id) = id else {
+        return None;
+    };
+    let own = ALL.iter().find(|it| it.0 == *id);
+    own.map(|it| it.1)
 }
 
 /// Whether it is one of the actions on what shows, or their menu.
 pub(super) fn is_action(id: &Id) -> bool {
-    let is_own = matches!(
-        id,
-        Id::View(
-            InView::Begin(_)
-                | InView::Save
-                | InView::OpenCopy
-                | InView::Citations
-                | InView::Answers
-                | InView::Delete
-        )
-    );
-    is_own || *id == Id::More
+    faces(id).is_some() || *id == Id::More
+}
+
+/// Where the focus goes from one of these that is gone: to the menu, which it went into as its room became less, and from that
+/// to the first of those that it may have held.
+pub(super) fn instead_of(id: &Id) -> Vec<Id> {
+    if *id == Id::More {
+        let held = ALL.iter().filter(|it| !is_main(&it.0));
+        held.map(|it| Id::View(it.0.clone())).collect()
+    } else {
+        vec![Id::More]
+    }
 }
 
 impl<F: Feed> Screen<F> {
-    /// How wide the side pane is where it is docked, in a window this wide.
-    pub(super) fn docked(&self, window: f32) -> f32 {
-        let state = self.feed.state();
-        if state.shows_contexts() && !state.has_drawer() {
-            self.theme.em(PANE).min(window * 0.45).round()
-        } else {
-            0.0
-        }
-    }
-
     /// Decides which actions show and how, in a window as wide as this frame's, by the settings there are now.
     pub(super) fn fit_actions(&mut self, backend: &mut dyn Backend) {
         self.restyle(self.wide);
-        let own = self.feed.state().order_in(Of::View).into_iter();
-        let all: Vec<_> = own.filter_map(|at| self.action(&at)).collect();
-        // The one that is what most people come for stays in sight.
-        let always = match self.feed.state().view() {
-            View::Context(_) | View::Sessions(_) | View::Item(_) => 1,
-            _ => 0,
+        let own = self.feed.state().order_in(Of::View);
+        let all: Vec<_> = own.iter().filter_map(|at| self.action(at)).collect();
+        // The one that is what most people come for is the first, and stays in sight.
+        let is_first = |it: &Action<Id>| matches!(&it.id, Id::View(at) if is_main(at));
+        let always = usize::from(all.first().is_some_and(is_first));
+        let window = Rect::sized(Point::ZERO, self.wide, self.high);
+        let room = self.inside_view(self.rooms(backend, window).view).width();
+        // A context's stand beside its tabs, where it has those, and all others beside the name of what they are on.
+        let is_of_context = matches!(
+            self.feed.state().view(),
+            View::Context(_) | View::Sessions(_)
+        );
+        let tabs = own
+            .iter()
+            .filter(|at| is_of_context && name(at).is_some_and(|it| is_tab(&it)));
+        let tabs = tabs.filter_map(|at| self.control(at));
+        let wide = tabs.map(|it| tab_size(backend, &self.theme, &it.name).0 + self.theme.space.xs);
+        let room = match wide.reduce(|one, other| one + other) {
+            Some(tabs) => room - tabs,
+            None => beside_name(&self.theme, room),
         };
-        let beside = self.beside_areas(backend) + self.docked(self.wide);
-        let room = self.wide - beside - 2.0 * self.margin();
         self.actions = Actions::fit(backend, &self.theme, (all, always), room);
+        self.come_back();
+    }
+
+    /// Takes in that the focus is on this control now, and what it fell from.
+    pub(super) fn note_action(&mut self, id: &Id, from: Option<&Id>) {
+        let from = from.filter(|it| *id == Id::More && faces(it).is_some());
+        self.here.left_for_menu = from.cloned();
+    }
+
+    /// Gives the focus back from the menu to the action that went into it, once that shows again. Whoever has the focus elsewhere by
+    /// then keeps it there, which the toolkit sees to.
+    fn come_back(&mut self) {
+        let shown = self.actions.shown();
+        let is_shown = |left: &mut Id| shown.iter().any(|it| it.id == *left);
+        let left = self.here.left_for_menu.take_if(is_shown);
+        if let Some(to) = left {
+            let from = Id::More;
+            self.goes_to = Some(Effect::Return { from, to });
+        }
     }
 
     fn action(&self, at: &Focus) -> Option<Action<Id>> {
         let id = name(at)?;
-        let look = self.look_of(&id)?;
-        let name = match look.word {
-            Some(word) => word.to_owned(),
-            None => self.control(at)?.name.to_string(),
-        };
+        let faces = faces(&id)?;
+        let own = self.control(at)?;
+        let (icon, word) = faces[self.face(at)];
         Some(Action {
             destroys: is_grave(&id),
-            others: look.all.iter().map(ToString::to_string).collect(),
-            icon: look.icon,
-            name,
+            others: faces
+                .iter()
+                .filter_map(|it| it.1)
+                .map(str::to_owned)
+                .collect(),
+            icon,
+            name: word.map_or_else(|| own.name.to_string(), str::to_owned),
             id,
         })
     }
 
-    fn look_of(&self, id: &Id) -> Option<Look> {
-        let Id::View(id) = id else {
-            return None;
-        };
-        Some(match id {
-            InView::Begin(Task::CreateContext) => Look::of(octicons::PLUS),
-            InView::Begin(Task::RenameContext) => Look::of(octicons::PENCIL),
-            InView::Begin(Task::MoveContext) => Look::of(octicons::MOVE),
-            InView::Begin(Task::EditRules) => Look::of(octicons::SHIELD),
-            InView::Begin(Task::DeleteContext) | InView::Delete => Look::of(octicons::TRASH),
-            InView::Citations => Look::of(octicons::QUOTE),
-            InView::Answers => Look::of(octicons::NOTE),
-            InView::Save => {
-                let goes_on = self.is_saving();
-                Look {
-                    icon: if goes_on {
-                        octicons::STOP
-                    } else {
-                        octicons::DOWNLOAD
-                    },
-                    word: Some(DOWNLOADS[usize::from(goes_on)]),
-                    all: &DOWNLOADS,
-                }
-            }
-            InView::OpenCopy => {
-                let does = self.opens()?;
-                Look {
-                    icon: if does == Opens::Stops {
-                        octicons::STOP
-                    } else {
-                        octicons::OPEN
-                    },
-                    word: Some(match does {
-                        Opens::First => OPENS[0],
-                        Opens::Stops => OPENS[1],
-                        Opens::Again => OPENS[2],
-                    }),
-                    all: &OPENS,
-                }
-            }
-            _ => return None,
-        })
+    /// Which face an action has now.
+    fn face(&self, at: &Focus) -> usize {
+        match at {
+            Focus::View(InView::Save) => usize::from(self.is_saving()),
+            Focus::View(InView::OpenCopy) => match self.opens() {
+                None | Some(Opens::First) => 0,
+                Some(Opens::Stops) => 1,
+                Some(Opens::Again) => 2,
+            },
+            _ => 0,
+        }
     }
 
     /// Declares the actions among these `controls`, in their order: those that show, and the menu with the rest. One that nobody
@@ -168,7 +195,7 @@ impl<F: Feed> Screen<F> {
             Some(SelectOption {
                 refused: control.refused,
                 about: control.about,
-                ..SelectOption::new(action.name.clone(), sends)
+                ..action.option(sends)
             })
         });
         let options: Vec<_> = hidden.collect();

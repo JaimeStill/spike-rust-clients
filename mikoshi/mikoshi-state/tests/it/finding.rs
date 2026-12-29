@@ -1,5 +1,7 @@
 //! Finding a chat among those of every context, by its name and its contexts' and in a context that a person chose.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use crate::support::chat::{chat_path, happened, plain, quiet, the_events, waiting};
 use crate::support::states::run;
 use crate::support::{Frame, PSYOPS, ROOT, SHARE, TOUR, World, context, gone, name, silence};

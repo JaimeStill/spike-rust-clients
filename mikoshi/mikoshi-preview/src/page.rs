@@ -502,8 +502,12 @@ fn cases() -> Vec<Case> {
         let ask = ask.unwrap_or_else(|| panic!("it waits"));
         let begins = [Said::Ask(ask), Said::Asked(ask)].map(said);
         let mut ids: Vec<Id> = begins.into_iter().collect();
-        ids.push(view(InView::Verdict(ask)));
-        ids.extend(Some(view(then(ask))).filter(|it| !ids.contains(it)));
+        ids.extend([InView::Always(ask), then(ask)].map(view));
+        ids.push(said(Said::AskedPart(
+            ask,
+            mikoshi_screens::screen::AskedPart::Line,
+        )));
+        ids.extend([InView::Approve(ask), InView::Deny(ask)].map(view));
         ids
     };
     let queued = [41, 42].map(|number| {
@@ -944,11 +948,10 @@ fn cases() -> Vec<Case> {
             within(
                 [said(Said::Conversation), said(Said::Decisions)]
                     .into_iter()
-                    .chain(call(0, InView::Always))
+                    .chain(call(0, InView::AddNote))
                     .chain(call(1, InView::Note))
                     .chain([
                         said(Said::Count),
-                        view(InView::Decide),
                         said(Said::Standing),
                         said(Said::Beside),
                         said(Said::Queued(queued[0])),
@@ -965,11 +968,10 @@ fn cases() -> Vec<Case> {
             within(
                 [said(Said::Conversation), said(Said::Decisions)]
                     .into_iter()
-                    .chain(call(2, InView::Verdict))
+                    .chain(call(2, InView::AddNote))
                     .chain([
                         said(Said::Count),
                         view(InView::Undecided),
-                        view(InView::Decide),
                         said(Said::Standing),
                         said(Said::Beside),
                         said(Said::Queued(queued[0])),

@@ -10,12 +10,12 @@ use super::actions::is_action;
 use super::body::Which;
 use super::card::Sign;
 use super::controls::count;
-use super::decisions::{SEEN, is_decision, waiting};
+use super::decisions::{SEEN, decides, is_decision, waiting};
 use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
 use super::view::{Banner, each_banner, focused_banner};
-use super::{Command, Id, Region, Screen, unsent};
+use super::{AskedPart, Command, Id, Region, Screen, unsent};
 use crate::Feed;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::focus::{Focus, InView};
@@ -27,7 +27,7 @@ use native_components::{
     field_height, hint_all, link, mark_button, ring, said, step,
 };
 use native_interface::{Control, Kind as Does};
-use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
+use native_surface::{Backend, Job, Laid, Picture, Point, Rect, Segment};
 use native_view::{Around, Focused, Page, Ui, divide, width_inside};
 use std::fmt::Debug;
 use std::rc::Rc;
@@ -63,6 +63,13 @@ fn is_composer(id: &Id) -> bool {
 /// Whether a control is one of the tabs between a context's items and its sessions.
 pub(super) fn is_tab(id: &Id) -> bool {
     matches!(id, Id::View(InView::Context | InView::Chat))
+}
+
+/// How wide and high one is that is called this.
+pub(super) fn tab_size(backend: &mut dyn Backend, theme: &Theme, name: &str) -> (f32, f32) {
+    let words = backend.lay(Job::new(name, theme.reading(theme.ink)));
+    let under = 2.0 * theme.space.xs3 + theme.width.thick;
+    (words.width.ceil(), (words.height + under).ceil())
 }
 
 /// Whether it stands on their row: they, or what leads to the next call.
@@ -110,9 +117,7 @@ impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
             Id::Player(_) => (width, screen.bar_height(ui, width)),
             _ if is_by_tabs(id) => {
                 let name = ui.control(id).map_or("", |it| it.name.as_str());
-                let words = ui.words(name, theme.reading(theme.ink));
-                let under = 2.0 * theme.space.xs3 + theme.width.thick;
-                (words.width.ceil(), (words.height + under).ceil())
+                tab_size(ui.backend, theme, name)
             }
             _ if is_below(id) => {
                 // As wide as either name, so that the field stays as wide when Stop takes Send's place.
@@ -279,13 +284,21 @@ impl Placed {
             .map(|(_, place)| *place)
     }
 
-    /// The same with what is to be read before it, in a view this high. What an approval for always adds is said between the
-    /// choice and its box, and is read before that is pressed: the box itself comes first, and of those words as much as there
-    /// is room for over it.
+    /// The same with what is to be read before it, in a view this high: what an approval for always adds stands over its box, and
+    /// what a decision does over its buttons. The control itself comes first, and of those words as much as there is room for
+    /// over it.
     fn place_to_read(&self, id: &Id, reach: f32, high: f32) -> Option<Rect> {
         let mut place = self.place(id)?;
-        if let Id::View(InView::Always(ask)) = id {
-            let words = self.place(&Id::View(InView::Verdict(*ask)))?.bottom;
+        let words = match id {
+            Id::View(InView::Always(call)) => self
+                .place(&Id::Region(Region::Asked(*call)))
+                .map(|it| it.bottom),
+            _ => decides(id).and_then(|call| {
+                let line = Region::AskedPart(call, AskedPart::Line);
+                self.place(&Id::Region(line)).map(|it| it.top)
+            }),
+        };
+        if let Some(words) = words {
             let highest = place.bottom + 2.0 * reach - high;
             place.top = words.max(highest).min(place.top);
         }
@@ -1187,7 +1200,7 @@ impl<F: Feed> Screen<F> {
         let (top, bottom) = self.here.transcript.span();
         let over = bottom - top;
         let reach = theme.focus_reach;
-        let focus = ui.focus().filter(|id| !self.is_left_among_calls(id));
+        let focus = ui.focus().filter(|id| !Self::is_on_all_calls(id));
         let focus = focus.and_then(|id| decisions.place_to_read(id, reach, view.height()));
         let focus = focus.map(|it| Focused::Part(over + it.top - reach, over + it.bottom + reach));
         let came = self
@@ -1288,7 +1301,7 @@ impl<F: Feed> Screen<F> {
             true => Vec::new(),
             false => waiting(theme, under),
         };
-        let focus = ui.focus().filter(|id| !self.is_left_among_calls(id));
+        let focus = ui.focus().filter(|id| !Self::is_on_all_calls(id));
         let whole = (&TALK, (top, bottom));
         let sheet = Sheet {
             came,

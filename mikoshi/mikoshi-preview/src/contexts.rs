@@ -156,7 +156,7 @@ fn chats() -> Option<Page<Entry<Session, SessionId>>> {
 /// The chats of every context: what each began with, its context, and whether it waits for a decision. The first is the one
 /// that the preview opens on, and the third has no name, as an older service gives none.
 const TALKS: [(Option<&str>, u64, bool); 9] = [
-    (Some("How long must we keep records?"), session::IN, true),
+    (Some(session::NAME), session::IN, true),
     (Some("Which warehouses take goods by sea?"), 12, false),
     (None, 1, false),
     (Some("東京倉庫との契約はいつ終わりますか"), 14, false),
