@@ -43,6 +43,15 @@ fn tab_goes_through_the_page_in_the_states_order_and_comes_round() {
             .into_iter()
             .filter_map(named)
             .collect();
+        // Those that there is no room for are in a menu, which stands where they would.
+        let (shown, _) = support::actions(&window);
+        let is_hidden = |id: &Id| matches!(id, Id::View(InView::Begin(_))) && !shown.contains(id);
+        let at = stops.iter().position(is_hidden);
+        let mut stops = stops;
+        stops.retain(|id| !is_hidden(id));
+        if let Some(at) = at {
+            stops.insert(at, Id::More);
+        }
         assert!(stops.len() > 3, "at {width}: {stops:?}");
         // The first Tab comes to the first of them, where the focus is as the window opens.
         tab(&mut window, false);
@@ -142,7 +151,7 @@ fn the_pane_that_closes_gives_its_focus_to_the_button_that_closed_it() {
         press(&mut window, Key::Char('c'));
         seen += 1;
     }
-    assert!(seen > 1, "only {seen} in the pane had the focus");
+    assert_eq!(seen, 1, "the tree is its one stop");
 }
 
 #[test]

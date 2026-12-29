@@ -9,6 +9,10 @@
 //! Open, one option is active. The arrows, Home, End, the page keys, and letters move it, and choose nothing. Enter, Space,
 //! Tab, and Alt with Up choose it and close the list, and Escape closes it alone.
 //!
+//! A menu's list opens and moves alike, by WAI-ARIA's menu button, where what follows from its having actions differs: Up opens it
+//! at the last, no letter opens it, and Tab, Alt with Up, and Shift with an arrow close it and do nothing, since an action is
+//! only done by a person who asks for that one.
+//!
 //! An open list stands as it was when it opened, as a system's does, so the places here are of one list from its opening on.
 //! Which list is open, how it stands to the options that there are meanwhile, and that it takes every key meanwhile, is for what drives the window to say, as it is a browser's.
 
@@ -51,6 +55,8 @@ pub struct SelectOption<C> {
     pub state: Option<String>,
     /// What more there is to say of it, which only the open list has room for.
     pub about: Option<String>,
+    /// Why it can't be chosen now. It is in the list all the same, where a person can come to it and read this.
+    pub refused: Option<String>,
     /// The command that chooses it.
     pub sends: C,
 }
@@ -64,6 +70,7 @@ impl<C> SelectOption<C> {
             short: None,
             state: None,
             about: None,
+            refused: None,
             sends,
         }
     }
@@ -99,6 +106,7 @@ impl<C> SelectOption<C> {
             short: self.short.clone(),
             state: self.state.clone(),
             about: self.about.clone(),
+            refused: self.refused.clone(),
             sends: (),
         }
     }
@@ -111,6 +119,7 @@ impl<C> SelectOption<C> {
             short: self.short,
             state: self.state,
             about: self.about,
+            refused: self.refused,
             sends: change(self.sends),
         }
     }
@@ -139,7 +148,7 @@ pub enum Selected {
     Passes,
 }
 
-/// A select's list while it is open: which option is active, and what was typed to find one.
+/// The list of a select or a menu while it is open: which option is active, and what was typed to find one.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Selecting {
     /// The active option's place. An empty list has none.
@@ -147,6 +156,8 @@ pub struct Selecting {
     /// What was typed, and when the last of it was.
     typed: String,
     last: f64,
+    /// Whether its options are actions, as a menu's are.
+    acts: bool,
 }
 
 /// Whether a press opens the list of a select that has the focus.
@@ -183,6 +194,22 @@ impl Selecting {
         open
     }
 
+    /// A menu's list as it opens, by a press where one did. The first action is active, or the last where Up opened it.
+    pub fn open_menu(press: Option<&Press>, names: &[&str]) -> Self {
+        let mut open = Self {
+            acts: true,
+            ..Self::default()
+        };
+        let is_up = press.is_some_and(|it| it.key == Key::Up);
+        open.go(if is_up { usize::MAX } else { 0 }, names);
+        open
+    }
+
+    /// Whether Tab chooses the active option before it goes on.
+    pub fn tab_chooses(&self) -> bool {
+        !self.acts
+    }
+
     /// The place of the active option. An empty list has none.
     pub fn active(&self) -> Option<usize> {
         self.place
@@ -197,13 +224,20 @@ impl Selecting {
     /// What a key means while the list is open. None goes on to what is around the select, but as [`Selected::Passes`].
     pub fn press(&mut self, press: &Press, now: f64, names: &[&str]) -> Selected {
         let Modifiers {
-            control, meta, alt, ..
+            control,
+            meta,
+            alt,
+            shift,
         } = press.modifiers;
         if press.composed {
             return Selected::Stays;
         }
         if control || meta {
             return Selected::Passes;
+        }
+        let is_arrow = matches!(press.key, Key::Up | Key::Down | Key::Left | Key::Right);
+        if self.acts && is_arrow && (alt || shift) {
+            return Selected::Closes;
         }
         let is_typing = !self.typed.is_empty() && now - self.last <= PAUSE;
         let active = self.place.unwrap_or_default();

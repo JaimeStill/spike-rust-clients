@@ -380,12 +380,29 @@ impl Store {
     }
 }
 
-/// Whether every condition of `filter` selects an item. It knows equality alone, which is all the tests filter by.
+/// Whether every condition of `filter` selects an item. It knows equality, and a time that is no earlier than another, which
+/// is all the tests filter by.
 fn is_selected(held: &Held, filter: &Value) -> bool {
     let item: Value = serde_json::from_str(&held.json()).unwrap();
     let mut conditions = filter.as_array().unwrap().iter();
     conditions.all(|condition| {
-        assert_eq!(condition["op"], "eq", "{condition}");
-        item[condition["field"].as_str().unwrap()] == condition["value"]
+        let (has, asked) = (
+            &item[condition["field"].as_str().unwrap()],
+            &condition["value"],
+        );
+        match condition["op"].as_str().unwrap() {
+            "eq" => has == asked,
+            "ge" => {
+                // Both in UTC, so up to the second they stand in the order of their letters.
+                let to_second = |it: &Value| {
+                    let time = it.as_str().unwrap();
+                    assert!(time.ends_with('Z'), "{condition}");
+                    time[..19].to_owned()
+                };
+                let (has, asked) = (to_second(has), to_second(asked));
+                has >= asked
+            }
+            _ => panic!("{condition}"),
+        }
     })
 }

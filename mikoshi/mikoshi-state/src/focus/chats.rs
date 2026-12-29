@@ -1,6 +1,7 @@
 //! The list of every context's chats, the same controls wherever it stands: in the side pane beside a chat, or as a view.
 
 use mikoshi_domain::id::SessionId;
+use mikoshi_domain::time::Timestamp;
 use native_core::page::At;
 
 use super::Control;
@@ -31,8 +32,8 @@ pub struct Listed {
     pub name: String,
     /// The path of its context.
     pub place: String,
-    /// The date that something last happened in it.
-    pub active: String,
+    /// When something last happened in it.
+    pub active: Timestamp,
     /// Whether a call in it waits for a person's decision.
     pub waits: bool,
 }
@@ -98,7 +99,7 @@ impl State {
         Some(Listed {
             name: session.called(self.zone()),
             place: place.join("/"),
-            active: session.active.local(self.zone()).date_in_words(),
+            active: session.active,
             waits: own.needs_decision,
         })
     }

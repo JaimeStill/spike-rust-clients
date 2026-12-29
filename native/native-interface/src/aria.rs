@@ -91,6 +91,10 @@ pub enum Role {
     Listbox,
     /// `option`, with [`Node::position`] and [`Node::selected`].
     Option,
+    /// `menu`.
+    Menu,
+    /// `menuitem`, with [`Node::position`].
+    MenuItem,
     /// `slider`, with [`Node::range`], and its value in words as [`Node::value`].
     Slider,
     /// `tree`.
@@ -193,6 +197,8 @@ pub struct Node {
     pub size: Option<usize>,
     /// `aria-expanded`, where it opens.
     pub expanded: Option<bool>,
+    /// `aria-haspopup="menu"`, on a button that opens a [`Role::Menu`].
+    pub opens_menu: bool,
     /// `aria-selected`, where it can be.
     pub selected: Option<bool>,
     /// `aria-checked`, where it can be.

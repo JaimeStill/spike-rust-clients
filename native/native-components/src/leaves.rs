@@ -186,6 +186,12 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
         &self.whole
     }
 
+    /// Has what shows stay where it is in the window, where the view stands higher or lower as it is shown next:
+    /// [`List::outstay`].
+    pub fn outstay(&mut self) {
+        self.list.outstay();
+    }
+
     /// Declares that the region that is open scrolls with them, for what stands over them and under them.
     pub fn declare_around<C: Clone>(&self, page: &mut Page<'_, I, C>) {
         self.list.declare(page);

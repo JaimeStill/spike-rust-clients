@@ -53,7 +53,7 @@ fn page(rows: &[String], has_more: bool) -> Answer {
     }))
 }
 
-/// The first page, of a saved session and another, and no other yet.
+/// The first page, of a session with a name and one without, and no other yet.
 fn two(request: &Request) -> Option<Answer> {
     let Request::Sessions(_, page_of) = request else {
         return None;
@@ -61,8 +61,9 @@ fn two(request: &Request) -> Option<Answer> {
     if page_of.at != At::First {
         return None;
     }
-    let saved = session(&numbered(1)).replace(r#""saved":false"#, r#""saved":true"#);
-    Some(page(&[saved, session(&numbered(2))], true))
+    let named =
+        session(&numbered(1)).replace(r#""name":null"#, r#""name":"Carriers and their terms""#);
+    Some(page(&[named, session(&numbered(2))], true))
 }
 
 fn row(number: u32) -> Id {
@@ -70,25 +71,23 @@ fn row(number: u32) -> Id {
 }
 
 #[test]
-fn each_session_says_when_it_was_made_and_used_and_whether_it_is_saved() {
+fn each_session_says_what_it_is_called_and_when_it_was_used() {
     let window = list(two);
     let page = window.app().page();
     let said = |number| {
         let row = page.find(&row(number)).unwrap();
         (row.name, row.about.unwrap_or_default())
     };
-    let (name, about) = said(1);
+    assert_eq!(&*said(1).0, "Carriers and their terms");
+    let (name, about) = said(2);
     assert!(name.starts_with("Chat of Dec "), "{name}");
     assert!(name.ends_with(" AM") || name.ends_with(" PM"), "{name}");
-    assert!(about.starts_with("active Dec "), "{about}");
-    assert!(about.ends_with(", Saved"), "{about}");
-    assert!(!said(2).1.contains("Saved"));
+    assert_eq!(about, "active 4:03 PM", "nothing else says when");
     let mut above = 0.0;
-    let used = about.strip_suffix(", Saved").unwrap();
-    let words = ["Chat", "Sessions", &name, "Saved", used];
-    for (index, words) in words.into_iter().enumerate() {
+    let words: [&str; 4] = ["Chat", "Sessions", "Carriers and their terms", &name];
+    for words in words {
         let place = painted(&window, words).unwrap();
-        assert!(index > 2 || place.top > above, "{words} is in its order");
+        assert!(place.top > above, "{words} is in its order");
         above = place.top;
     }
     assert_eq!(support::icons_in(&window, &row(1)), 0);
@@ -104,6 +103,42 @@ fn each_session_says_when_it_was_made_and_used_and_whether_it_is_saved() {
         assert_eq!(ends, Some(1280.0), "{number}");
     }
     assert_eq!(support::declared(&window, Region::Standing), None);
+}
+
+/// The time alone on the day itself and the date alone after it, drawn and told alike.
+#[test]
+fn a_chat_says_at_what_time_it_was_used_today_and_else_on_which_day() {
+    let mut window = list(two);
+    for (now, said) in [
+        ("2026-12-19T23:59:00Z", "active 4:03 PM"),
+        ("2026-12-20T00:00:00Z", "active Dec 19, 2026"),
+    ] {
+        window.app_mut().app.feed_mut().now = now.parse().unwrap();
+        window.frame();
+        let told = window.app().page().find(&row(2)).unwrap().about;
+        assert_eq!(told.as_deref(), Some(said));
+        assert!(painted(&window, said).is_some(), "{said}");
+    }
+}
+
+/// Beside the heading there is room for one line, and all of it is that line's hint.
+#[test]
+fn how_the_list_stands_is_a_hint_where_it_is_cut() {
+    let largest = *TextSize::ALL.last().unwrap();
+    let place = Location::read(&format!("/contexts/{SHARE}/chat"));
+    let mut window = open(start(place, largest), two, 390.0);
+    window.app_mut().app.feed_mut().answer = |_| None;
+    window.app_mut().app.ask(Command::Reload);
+    rest(&mut window);
+    let standing = Id::Region(Region::Standing);
+    let whole = support::declared(&window, Region::Standing).unwrap();
+    assert!(support::whole(&window, &row(1)).height() > 0.0);
+    assert_eq!(painted(&window, &whole), None, "it is cut");
+    window.point(support::whole(&window, &standing).center());
+    for _ in 0..200 {
+        rest(&mut window);
+    }
+    assert!(painted(&window, &whole).is_some(), "the hint");
 }
 
 #[test]
