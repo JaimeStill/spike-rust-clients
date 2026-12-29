@@ -202,7 +202,7 @@ pub fn states() -> Vec<(&'static str, State)> {
     };
     let in_both = |location| {
         let mut state = world.open(&of_item(PLAIN));
-        world.run(&mut state, Command::SetAreas(Areas::Both));
+        world.run(&mut state, Command::SetAreas(Areas::Both, Focus::Elsewhere));
         world.run(&mut state, Command::Open(location));
         state
     };
@@ -212,7 +212,10 @@ pub fn states() -> Vec<(&'static str, State)> {
             is_wide,
             ..Start::in_zone(Zone::UTC)
         });
-        world.run(&mut state, Command::SetAreas(Areas::OneAtATime));
+        world.run(
+            &mut state,
+            Command::SetAreas(Areas::OneAtATime, Focus::Elsewhere),
+        );
         state
     };
     let after = |path: &str, commands: Vec<Command>| {

@@ -17,7 +17,7 @@ use mikoshi_domain::signals::JobId;
 
 use crate::area::Areas;
 use crate::drafts::UnsentId;
-use crate::focus::InDialog;
+use crate::focus::{Focus, InDialog};
 use crate::handed::{Handed, ListedId};
 use crate::kit::controls::node_id;
 use crate::location::Location;
@@ -60,8 +60,8 @@ pub enum Command {
     /// The window has room for the side pane beside the view, or hasn't. The UI tells it when that changes.
     SetWide(bool),
     /// The layout shows the [areas](crate::area::Area) so. The UI tells it when that changes, as the window has room for both or no
-    /// more.
-    SetAreas(Areas),
+    /// more, and what has the focus then: where there is room for one, the one that a person is in stays.
+    SetAreas(Areas, Focus),
     /// Go to the search field.
     EditSearch,
     /// Leave the search field, keeping its text.
@@ -243,7 +243,7 @@ impl Command {
             | Self::GoToSetting(_)
             | Self::Settings(_)
             | Self::SetWide(_)
-            | Self::SetAreas(_)
+            | Self::SetAreas(..)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -364,7 +364,8 @@ impl Command {
             Self::Recording(playing) => node_id(&(kind, std::mem::discriminant(playing))),
             // The stages open by themselves too.
             Self::SetWide(way) | Self::ShowStages(way) => node_id(&(kind, way)),
-            Self::SetAreas(areas) => node_id(&(kind, areas)),
+            // The window tells it too, and what has the focus says nothing more of what it does.
+            Self::SetAreas(areas, _) => node_id(&(kind, areas)),
             Self::Expand(tree, context)
             | Self::Collapse(tree, context)
             | Self::ReadMore(tree, context) => node_id(&(kind, tree, context)),
@@ -453,7 +454,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
-            | Self::SetAreas(_)
+            | Self::SetAreas(..)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -544,7 +545,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
-            | Self::SetAreas(_)
+            | Self::SetAreas(..)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -620,7 +621,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
-            | Self::SetAreas(_)
+            | Self::SetAreas(..)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)

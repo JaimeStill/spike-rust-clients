@@ -552,7 +552,7 @@ impl State {
             | Command::ShowHelp
             | Command::ShowSettings
             | Command::SetWide(_)
-            | Command::SetAreas(_)
+            | Command::SetAreas(..)
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
@@ -670,7 +670,7 @@ impl State {
             Command::GoToMissing => self.go_to_missing(),
             Command::Settings(command) => self.apply_settings(command),
             Command::SetWide(is_wide) => self.fit_width(is_wide),
-            Command::SetAreas(areas) => self.set_areas(areas),
+            Command::SetAreas(areas, focus) => self.set_areas(areas, focus),
             Command::Close => self.close(),
             Command::EditSearch => {
                 self.put_over(None);

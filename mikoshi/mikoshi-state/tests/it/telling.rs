@@ -153,7 +153,10 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::EditFilter(FilterEdit::Add), false),
         (Command::EditRule(RuleEdit::Tool("relay".to_owned())), true),
         (Command::ReadOlder, false),
-        (Command::SetAreas(Areas::OneAtATime), false),
+        (
+            Command::SetAreas(Areas::OneAtATime, Focus::Elsewhere),
+            false,
+        ),
         (Command::ReadMoreConversations, false),
         (Command::LookWithin(Some(share)), false),
         (say(here(quiet()), "hello"), true),
@@ -245,7 +248,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::EditFilter(_)
             | Command::EditRule(_)
             | Command::ReadOlder
-            | Command::SetAreas(_)
+            | Command::SetAreas(..)
             | Command::ReadMoreConversations
             | Command::Say(..)
             | Command::SendAgain(_)

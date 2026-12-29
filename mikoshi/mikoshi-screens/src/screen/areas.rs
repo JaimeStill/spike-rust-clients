@@ -7,7 +7,7 @@ use crate::Feed;
 use crate::arrangement::Arrangement;
 use mikoshi_state::area::{Area, Areas};
 use mikoshi_state::command::Command as Asked;
-use mikoshi_state::focus::Part;
+use mikoshi_state::focus::{Focus, Part};
 use native_components::glyph::{glyph, octicons};
 use native_components::layout::Breadth;
 use native_components::{Theme, ring};
@@ -55,7 +55,11 @@ impl<F: Feed> Screen<F> {
             } else {
                 Areas::Tabs
             };
-            let _ = self.feed.run(Asked::SetAreas(areas));
+            let focus = match &self.here.focus {
+                Some(Id::View(control)) => Focus::View(control.clone()),
+                _ => Focus::Elsewhere,
+            };
+            let _ = self.feed.run(Asked::SetAreas(areas, focus));
         }
     }
 

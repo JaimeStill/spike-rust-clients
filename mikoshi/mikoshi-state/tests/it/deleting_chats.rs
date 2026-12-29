@@ -167,7 +167,10 @@ impl<'a> Life<'a> {
         call(world, "Tapes");
         let mut state = world.open(&at(TOUR));
         // The list stands beside a chat too, and goes on being read there.
-        world.run(&mut state, Command::SetAreas(Areas::OneAtATime));
+        world.run(
+            &mut state,
+            Command::SetAreas(Areas::OneAtATime, Focus::Elsewhere),
+        );
         world.run(&mut state, SHOW);
         Self {
             world,

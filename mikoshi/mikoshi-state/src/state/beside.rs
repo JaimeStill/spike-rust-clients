@@ -17,7 +17,7 @@ use crate::view::{SessionView, View};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Beside {
     pub(super) talk: Talk,
-    /// Whether a person went to it last, and not to the view: it is what shows once there is room for one.
+    /// Whether a person opened it last, and not the view. It is what shows once there is room for one, where they are in neither.
     pub(super) is_last: bool,
 }
 
@@ -58,11 +58,28 @@ impl State {
 
 /// Coming and going.
 impl State {
-    pub(super) fn set_areas(&mut self, areas: Areas) {
+    /// What has the focus in a chat has it in the chat's new place too, so that a person who is typing there types on.
+    pub(super) fn set_areas(&mut self, areas: Areas, focus: Focus) {
         self.has_areas = areas != Areas::Tabs;
         match (self.beside, areas) {
-            (None, Areas::Both) => self.show_both(),
-            (Some(beside), Areas::Tabs | Areas::OneAtATime) => self.show_one(beside),
+            (None, Areas::Both) => {
+                let was_chat = self.talk().is_some();
+                self.show_both();
+                if let Focus::View(control) = focus
+                    && was_chat
+                {
+                    self.request_focus(Focus::Chat(control));
+                }
+            }
+            (Some(beside), Areas::Tabs | Areas::OneAtATime) => match focus {
+                Focus::Chat(control) => {
+                    self.show_the_chat(beside.talk);
+                    self.request_focus(Focus::View(control));
+                }
+                Focus::View(_) => self.show_the_view(beside.talk),
+                _ if beside.is_last => self.show_the_chat(beside.talk),
+                _ => self.show_the_view(beside.talk),
+            },
             _ => {}
         }
     }
@@ -98,23 +115,24 @@ impl State {
         self.begin_stages();
     }
 
-    /// Has one of the two stand alone from now on: the one that a person went to last. The other is where they left it.
-    fn show_one(&mut self, beside: Beside) {
-        if beside.is_last {
-            self.left.note(self.view_place());
-            self.beside = None;
-            self.undo = None;
-            let place = beside.talk.location();
-            self.turn_to(place.context(), View::at(place));
-            self.visits += 1;
-            self.step = self.visits;
-        } else {
-            self.leave_doubt();
-            self.left.note(beside.talk.location());
-            self.beside = None;
-            self.drafts.forget_discarded();
-            self.drop_chats();
-        }
+    /// Has what stood beside the view stand alone from now on. The view is where the person left it.
+    fn show_the_chat(&mut self, talk: Talk) {
+        self.left.note(self.view_place());
+        self.beside = None;
+        self.undo = None;
+        let place = talk.location();
+        self.turn_to(place.context(), View::at(place));
+        self.visits += 1;
+        self.step = self.visits;
+    }
+
+    /// Has the view stand alone from now on. What stood beside it is where the person left it.
+    fn show_the_view(&mut self, talk: Talk) {
+        self.leave_doubt();
+        self.left.note(talk.location());
+        self.beside = None;
+        self.drafts.forget_discarded();
+        self.drop_chats();
     }
 
     /// Has these chats show beside the view, read again where they showed already, and leaves the view as it is. An answer does

@@ -820,7 +820,15 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                 ][dice.roll(4)]
                 {
                     None => state.set_wide(dice.roll(2) == 0),
-                    Some(areas) => assert_eq!(state.run(Command::SetAreas(areas)), Ok(())),
+                    Some(areas) => {
+                        let at = [
+                            Focus::Elsewhere,
+                            Focus::View(InView::Message),
+                            Focus::Chat(InView::Message),
+                        ];
+                        let focus = at[dice.roll(3)].clone();
+                        assert_eq!(state.run(Command::SetAreas(areas, focus)), Ok(()));
+                    }
                 },
                 4 => {
                     // The focus lands on a row, which becomes its tree's current one.
