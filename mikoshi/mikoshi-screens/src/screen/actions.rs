@@ -7,7 +7,7 @@
 
 use super::names::name;
 use super::page::Leave;
-use super::session::Piece;
+use super::session::{Piece, is_tab, tab_size};
 use super::{Command, Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::Task;
@@ -16,7 +16,7 @@ use mikoshi_state::state::Opens;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::Part;
-use native_components::{Action, Actions, Theme};
+use native_components::{Action, Actions, Theme, beside_name};
 use native_interface::{Control, Kind, SelectOption};
 use native_surface::{Backend, Job, Point, Rect, Segment};
 use native_view::Page;
@@ -28,9 +28,8 @@ const MORE: &str = "More actions";
 type Face = (&'static [Segment], Option<&'static str>);
 
 /// Every control that is an action on what shows, and there is no other list of them. Each has a face for each thing that its
-/// button does by turns ([`Screen::face`]). The main action of a view stands behind the rest: where the menu goes, the focus
-/// goes to the first of those that it held.
-const ALL: [(InView, &[Face]); 9] = [
+/// button does by turns ([`Screen::face`]).
+static ALL: [(InView, &[Face]); 10] = [
     (
         InView::Begin(Task::RenameContext),
         &[(octicons::PENCIL, None)],
@@ -47,9 +46,15 @@ const ALL: [(InView, &[Face]); 9] = [
     ),
     (InView::Citations, &[(octicons::QUOTE, None)]),
     (InView::Answers, &[(octicons::NOTE, None)]),
-    (InView::Begin(Task::DeleteContext), &[(octicons::TRASH, None)]),
+    (
+        InView::Begin(Task::DeleteContext),
+        &[(octicons::TRASH, None)],
+    ),
     (InView::Delete, &[(octicons::TRASH, None)]),
-    (InView::Begin(Task::CreateContext), &[(octicons::PLUS, None)]),
+    (
+        InView::Begin(Task::CreateContext),
+        &[(octicons::PLUS, None)],
+    ),
     (
         InView::Save,
         &[
@@ -58,6 +63,11 @@ const ALL: [(InView, &[Face]); 9] = [
         ],
     ),
 ];
+
+/// Whether it is what most people come to its view for, which no menu holds.
+fn is_main(at: &InView) -> bool {
+    matches!(at, InView::Begin(Task::CreateContext) | InView::Save)
+}
 
 fn faces(id: &Id) -> Option<&'static [Face]> {
     let Id::View(id) = id else {
@@ -73,10 +83,11 @@ pub(super) fn is_action(id: &Id) -> bool {
 }
 
 /// Where the focus goes from one of these that is gone: to the menu, which it went into as its room became less, and from that
-/// to the first action.
+/// to the first of those that it may have held.
 pub(super) fn instead_of(id: &Id) -> Vec<Id> {
     if *id == Id::More {
-        ALL.iter().map(|it| Id::View(it.0.clone())).collect()
+        let held = ALL.iter().filter(|it| !is_main(&it.0));
+        held.map(|it| Id::View(it.0.clone())).collect()
     } else {
         vec![Id::More]
     }
@@ -86,15 +97,27 @@ impl<F: Feed> Screen<F> {
     /// Decides which actions show and how, in a window as wide as this frame's, by the settings there are now.
     pub(super) fn fit_actions(&mut self, backend: &mut dyn Backend) {
         self.restyle(self.wide);
-        let own = self.feed.state().order_in(Of::View).into_iter();
-        let all: Vec<_> = own.filter_map(|at| self.action(&at)).collect();
-        // The one that is what most people come for stays in sight.
-        let always = match self.feed.state().view() {
-            View::Context(_) | View::Sessions(_) | View::Item(_) => 1,
-            _ => 0,
-        };
+        let own = self.feed.state().order_in(Of::View);
+        let all: Vec<_> = own.iter().filter_map(|at| self.action(at)).collect();
+        // The one that is what most people come for is the first, and stays in sight.
+        let is_first = |it: &Action<Id>| matches!(&it.id, Id::View(at) if is_main(at));
+        let always = usize::from(all.first().is_some_and(is_first));
         let window = Rect::sized(Point::ZERO, self.wide, self.high);
-        let room = self.inside(self.rooms(backend, window).view).width();
+        let room = self.inside_view(self.rooms(backend, window).view).width();
+        // A context's stand beside its tabs, where it has those, and all others beside the name of what they are on.
+        let is_of_context = matches!(
+            self.feed.state().view(),
+            View::Context(_) | View::Sessions(_)
+        );
+        let tabs = own
+            .iter()
+            .filter(|at| is_of_context && name(at).is_some_and(|it| is_tab(&it)));
+        let tabs = tabs.filter_map(|at| self.control(at));
+        let wide = tabs.map(|it| tab_size(backend, &self.theme, &it.name).0 + self.theme.space.xs);
+        let room = match wide.reduce(|one, other| one + other) {
+            Some(tabs) => room - tabs,
+            None => beside_name(&self.theme, room),
+        };
         self.actions = Actions::fit(backend, &self.theme, (all, always), room);
         self.come_back();
     }
@@ -121,7 +144,11 @@ impl<F: Feed> Screen<F> {
         let (icon, word) = faces[self.face(at)];
         Some(Action {
             destroys: is_grave(&id),
-            others: faces.iter().filter_map(|it| it.1).map(str::to_owned).collect(),
+            others: faces
+                .iter()
+                .filter_map(|it| it.1)
+                .map(str::to_owned)
+                .collect(),
             icon,
             name: word.map_or_else(|| own.name.to_string(), str::to_owned),
             id,
@@ -162,10 +189,9 @@ impl<F: Feed> Screen<F> {
                 return None;
             };
             Some(SelectOption {
-                id: Some(action.in_menu()),
                 refused: control.refused,
                 about: control.about,
-                ..SelectOption::new(action.name.clone(), sends)
+                ..action.option(sends)
             })
         });
         let options: Vec<_> = hidden.collect();

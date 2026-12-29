@@ -60,6 +60,7 @@ pub use events::Act;
 pub use names::rows;
 pub use pdf::Leaf;
 
+use self::areas::Rooms;
 use self::events::EventLog;
 use self::faults::Faults;
 use self::focus::Filling;

@@ -5,7 +5,7 @@ use super::names::{field_of, name};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::area::Area;
-use mikoshi_state::command::{Command as Asked, Field, Task};
+use mikoshi_state::command::{Command as Asked, Field};
 use mikoshi_state::focus::{InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::tree::TreeId;
 use native_components::InPlayer;

@@ -771,6 +771,13 @@ fn what_can_be_done_with_a_context_is_done_by_the_keyboard_at_every_width() {
                 (view.right - margin - right).abs() < 1.0,
                 "{case}: {last:?} ends at {right}"
             );
+            // They fold as far as they can before they take a line of their own.
+            let main = support::extent(&window, &first);
+            let tab = support::extent(&window, &Id::View(InView::Context));
+            if main.top >= tab.bottom {
+                assert_eq!(shown.len(), 1, "{case}: {shown:?}");
+                assert!(main.width() < 1.2 * main.height(), "{case}: {main:?}");
+            }
             for (at, (task, word)) in all.into_iter().enumerate() {
                 let id = Id::View(InView::Begin(task));
                 let from = match shown.get(at) {
@@ -797,14 +804,40 @@ fn what_can_be_done_with_a_context_is_done_by_the_keyboard_at_every_width() {
     assert!((3..10).contains(&menus), "{menus}");
 }
 
-/// A window that becomes narrower while an action has the focus takes that to the menu that the action is in now.
+/// A window that becomes narrower while an action has the focus takes that to the menu that the action is in now, and back to
+/// it as there is room again, also while others are still in the menu. Who came to the menu by themselves stays there.
 #[test]
-fn the_focus_stays_among_the_actions_as_the_window_becomes_narrow() {
+fn the_focus_goes_with_an_action_into_the_menu_and_out_again() {
+    let of = |task| Id::View(InView::Begin(task));
+    let (delete, rename) = (of(Task::DeleteContext), of(Task::RenameContext));
     let mut window = at(SHARE);
-    go_to(&mut window, &Id::View(InView::Begin(Task::DeleteContext)));
-    window.resize((390.0, 720.0));
-    rest(&mut window);
-    assert_eq!(window.app().focus(), Some(&Id::More));
+    let to = |window: &mut Shown, wide: f32| {
+        window.resize((wide, 720.0));
+        rest(window);
+        support::actions(window)
+    };
+    // The first width at which Rename shows and others are in the menu still, and one at which it is in there too.
+    let is_between = |(shown, menu): (Vec<Id>, Vec<_>)| shown.contains(&rename) && !menu.is_empty();
+    let mut widths = (0..50).map(|step| 320.0 + 10.0 * step as f32);
+    let between = widths.find(|wide| is_between(to(&mut window, *wide)));
+    let (between, narrow) = (between.unwrap(), 320.0);
+    for (own, wide) in [(delete, 1280.0), (rename, between)] {
+        to(&mut window, wide);
+        go_to(&mut window, &own);
+        for _ in 0..2 {
+            to(&mut window, narrow);
+            assert_eq!(window.app().focus(), Some(&Id::More), "{own:?}");
+            to(&mut window, wide);
+            assert_eq!(window.app().focus(), Some(&own), "{own:?}");
+        }
+        to(&mut window, narrow);
+        for is_back in [true, false] {
+            window.tab(is_back);
+            rest(&mut window);
+        }
+        to(&mut window, between);
+        assert_eq!(window.app().focus(), Some(&Id::More), "{own:?}: by Tab");
+    }
 }
 
 /// The answer to what a person asked in a dialog closes it whenever it comes, also as a letter they type on is taken over,

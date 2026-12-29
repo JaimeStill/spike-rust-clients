@@ -57,7 +57,7 @@ impl<F: Feed> Screen<F> {
     /// How wide the ways to the areas are where they stand beside the rest, and else nothing.
     fn beside_areas(&self, backend: &mut dyn Backend) -> f32 {
         let is_beside = self.arrangement().are_beside(Part::Areas, Part::View);
-        if !is_beside || !self.feed.state().has_areas() {
+        if !is_beside {
             return 0.0;
         }
         let theme = &self.theme;

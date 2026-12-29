@@ -166,16 +166,24 @@ impl<F: Feed> Screen<F> {
         self.declare_controls(page, paging, leave);
     }
 
-    /// What is in the view keeps off its edges.
-    pub(super) fn inside(&self, view: Rect) -> Rect {
+    /// How far what is in the view keeps off its left and its right.
+    pub(super) fn margin(&self) -> f32 {
         let space = self.theme.space;
-        let is_wide = self.feed.state().is_wide();
-        view.inset(if is_wide { space.s } else { space.xs }, space.xs)
+        if self.feed.state().is_wide() {
+            space.s
+        } else {
+            space.xs
+        }
+    }
+
+    /// Where what is in the view stands, off its edges.
+    pub(super) fn inside_view(&self, view: Rect) -> Rect {
+        view.inset(self.margin(), self.theme.space.xs)
     }
 
     pub(super) fn view(&mut self, ui: &mut Ui<'_, Id>, view: Rect) {
         let space = self.theme.space;
-        let mut inside = self.inside(view);
+        let mut inside = self.inside_view(view);
         if self.feed.state().signals().is_some() {
             let width = width_inside(view.width()) - 2.0 * space.s;
             let banners = self.lay_banners(ui, width);
