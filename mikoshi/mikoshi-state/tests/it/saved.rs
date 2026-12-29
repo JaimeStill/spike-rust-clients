@@ -517,7 +517,8 @@ fn a_chat_is_given_another_name_from_the_one_it_has_and_is_called_so_wherever_it
     assert_eq!(called(&state, quiet()).as_deref(), Some("Of ghosts"));
     let list = state.conversations().unwrap().entries();
     let names = list.iter().flatten().map(|it| it.session.name.as_deref());
-    assert_eq!(names.filter(|it| *it == Some("Of ghosts")).count(), 1);
+    let names: Vec<_> = names.flatten().collect();
+    assert_eq!(names, ["Of ghosts"], "{list:?}");
     world.run(&mut state, rename);
     assert_eq!(state.told(), ["It is called Of ghosts already."]);
 }
