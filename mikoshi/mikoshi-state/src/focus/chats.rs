@@ -179,7 +179,9 @@ impl State {
     /// Whether no chat is what a person looks for, once the service has said so.
     pub fn finds_no_chat(&self) -> bool {
         let is_empty = |list: &List| list.entries().is_empty() && *list.rest() == Rest::End;
-        self.chats_are_narrowed() && self.conversations().is_some_and(is_empty)
+        let said = self.chats_said().map(|it| it.turns());
+        let says_none = said.is_none_or(|it| it.entries().is_empty() && *it.rest() == Rest::End);
+        self.chats_are_narrowed() && says_none && self.conversations().is_some_and(is_empty)
     }
 
     /// Enter opens the first chat that was found. While others may be, it would be one that nobody looked for.

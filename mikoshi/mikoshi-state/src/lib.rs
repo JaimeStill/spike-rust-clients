@@ -118,6 +118,7 @@ pub mod removal;
 pub mod request;
 mod reread;
 pub mod rules;
+pub mod said;
 pub mod service;
 pub mod settings;
 pub mod signals;

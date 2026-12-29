@@ -236,6 +236,9 @@ impl Service {
             Request::Conversations(sought, page) => {
                 Answer::Conversations(self.read(|| self.sessions.all(&sought, &page)).await)
             }
+            Request::Said(sought, page) => {
+                Answer::Said(self.read(|| self.sessions.said(&sought, &page)).await)
+            }
             Request::Session(context, session) => {
                 let read = self.read(|| self.sessions.find(context, session)).await;
                 Answer::Session(Box::new(read))

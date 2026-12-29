@@ -66,6 +66,7 @@ use crate::kit::turns::Turns;
 use crate::location::Location;
 use crate::picker::Picker;
 use crate::request::{Answer, Heard, Listen, Report, Request, Source, Wait};
+use crate::said::TurnSought;
 use crate::settings;
 use crate::tree::{Tree, TreeId};
 use crate::uploads;
@@ -253,6 +254,8 @@ pub struct State {
     name_was_left: bool,
     chats: Vec<Chat>,
     conversations: Conversations,
+    /// The turn of a chat that a person has come to by what was said in it.
+    turn_sought: Option<TurnSought>,
     always: Always,
     kept_answers: KeptAnswers,
     posts: Vec<Post>,
@@ -318,6 +321,7 @@ impl State {
             name_was_left: false,
             chats: Vec::new(),
             conversations: Conversations::default(),
+            turn_sought: None,
             always: Always::default(),
             kept_answers: KeptAnswers::default(),
             posts: Vec::new(),
@@ -486,7 +490,10 @@ impl State {
         let names = self.names_of_contents();
         let all = self.conversations.awaited();
         let all = all.map(|(sought, page)| Request::Conversations(sought.clone(), page.clone()));
-        reads.chain(chats).chain(names).chain(all).collect()
+        let said = self.conversations.awaited_said();
+        let said = said.map(|(sought, page)| Request::Said(sought.clone(), page.clone()));
+        let reads = reads.chain(chats).chain(names).chain(all);
+        reads.chain(said).collect()
     }
 
     /// Everything the state listens to. Whoever runs it starts these, and cancels what isn't among them any
@@ -602,6 +609,8 @@ impl State {
             Command::Write(Field::Note(call), _) => self.check_note(*call),
             Command::ReadOlder => self.check_read_older(),
             Command::ReadMoreConversations => self.check_more_conversations(),
+            Command::ReadMoreSaid => self.check_more_said(),
+            Command::OpenSaid(session, seq) => self.context_said(*session, *seq).map(|_| ()),
             Command::Say(address, message) => self.check_say(*address, message),
             Command::SendAgain(id) => self.check_send_again(*id),
             Command::EditUnsent(id) => self.check_edit_unsent(*id),
@@ -725,6 +734,8 @@ impl State {
             Command::Write(Field::Note(call), note) => self.write_note(call, note),
             Command::ReadOlder => self.read_older(),
             Command::ReadMoreConversations => self.conversations.read_on(),
+            Command::ReadMoreSaid => self.conversations.read_on_said(),
+            Command::OpenSaid(session, seq) => self.open_said(session, seq),
             Command::Say(address, message) => self.say(address, message),
             Command::SendAgain(id) => self.send_again(id)?,
             Command::EditUnsent(id) => self.edit_unsent(id),
@@ -843,6 +854,7 @@ impl State {
         self.follow_conversations();
         self.follow_subject();
         self.follow_chat();
+        self.follow_turn_sought();
         self.follow_unsent();
         self.follow_made();
         self.follow_always();
@@ -882,6 +894,7 @@ impl State {
             (Request::Conversations(_, page), Answer::Conversations(read)) => {
                 self.take_conversations(page, read);
             }
+            (Request::Said(_, page), Answer::Said(read)) => self.take_said(page, read),
             (Request::Session(context, session), Answer::Session(read)) => {
                 // It may have been read for a change in doubt alone, while an answer streams into it.
                 let is_awaited = self.awaited_chat(*session).as_ref() == Some(&wait.request);

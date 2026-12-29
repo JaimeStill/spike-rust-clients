@@ -1,17 +1,25 @@
 //! The list of every context's chats: showing it, and reading on in it. What makes it old is in [`super::fresh`].
 
-use mikoshi_domain::chat::Conversation;
+use mikoshi_domain::chat::{Conversation, Said};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, SessionId};
-use native_core::page::{Page, PageRequest};
+use native_core::page::{At, Page, PageRequest};
 
 use super::State;
 use super::fresh::Topic;
 use crate::command::Refusal;
 use crate::conversations::{List, Unsought};
 use crate::dialog::{Dialog, Subject};
+use crate::kit::list::Rest;
+use crate::location::Location;
 use crate::picker::Picker;
+use crate::said::{Found, TurnSought};
+
+/// What a person can do where the service gave up, or where there is nothing to look for in what was said.
+const TOO_LONG: &str =
+    "Looking through what was said took too long. A longer word is found sooner.";
+const TOO_SHORT: &str = "What was said is looked for by a word of two characters or more.";
 
 impl State {
     /// The chats of every context, the latest first, each once, as far as they were read. `None` until they first
@@ -159,13 +167,120 @@ impl State {
         let before = self.chats_trouble();
         let found = self.conversations.settle(page, read);
         self.tell_unsought(before.as_ref());
-        if let Some(count) = found {
-            self.tell(match count {
-                0 => "No chat was found.".to_owned(),
-                1 => "One chat was found.".to_owned(),
-                count => format!("{count} chats were found."),
-            });
+        match found {
+            // What was said may be found yet.
+            Some(0) if self.conversations.awaited_said().is_some() => {}
+            Some(0) => self.tell("No chat was found.".to_owned()),
+            Some(1) => self.tell("One chat was found.".to_owned()),
+            Some(count) => self.tell(format!("{count} chats were found.")),
+            None => {}
         }
+    }
+
+    /// The turns of every context's chats in which what a person looks for was said, once the service has found any or is
+    /// looking: below the chats that it found by their names, and after them. As those do, they stay while others are typed, and
+    /// until these have answered. `None` where nothing is looked for in what was said.
+    pub fn chats_said(&self) -> Option<&Found> {
+        self.conversations.said()
+    }
+
+    /// Why what was said isn't looked through, though a person looks for something: the service can't, it gave up, or there is
+    /// no word that is long enough. The chats that were found by their names stand as they are.
+    pub fn chats_said_trouble(&self) -> Option<String> {
+        if self.chats_typed().trim().is_empty() || self.chats_unsought().is_some() {
+            return None;
+        }
+        if let Some(lack) = self.conversations.said_lack() {
+            return Some(lack.to_string());
+        }
+        match self.chats_said() {
+            Some(found) => match found.turns().rest() {
+                Rest::Failed(_, error) if error.took_too_long() => Some(TOO_LONG.to_owned()),
+                _ => None,
+            },
+            None if !self.conversations.list()?.is_replaced() => Some(TOO_SHORT.to_owned()),
+            None => None,
+        }
+    }
+
+    pub(super) fn check_more_said(&self) -> Result<(), Refusal> {
+        let has_more = self.conversations.has_more_said();
+        has_more.then_some(()).ok_or(Refusal::NotThere)
+    }
+
+    pub(super) fn take_said(
+        &mut self,
+        page: &PageRequest,
+        read: Result<Page<Entry<Said, SessionId>>, Error>,
+    ) {
+        let (before, gone_before) = (self.chats_said_trouble(), self.chats_trouble());
+        let was_new = |found: &Found| found.turns().entries().is_empty();
+        let is_first = page.at == At::First && self.chats_said().is_some_and(was_new);
+        let is_read = read.is_ok();
+        self.conversations.settle_said(page, read);
+        self.tell_unsought(gone_before.as_ref());
+        if let Some(why) = self
+            .chats_said_trouble()
+            .filter(|it| before.as_ref() != Some(it))
+        {
+            self.tell(why);
+        }
+        let list = self.conversations.list().map(|it| it.entries().is_empty());
+        let has_none = list == Some(true);
+        let Some(found) = self.chats_said().filter(|_| is_first && is_read) else {
+            return;
+        };
+        let count = found.turns().entries().len();
+        let or_more = if found.turns().has_more() {
+            " or more"
+        } else {
+            ""
+        };
+        match count {
+            0 if has_none => self.tell("No chat was found.".to_owned()),
+            0 => {}
+            1 => self.tell("It was said once.".to_owned()),
+            count => self.tell(format!("It was said {count} times{or_more}.")),
+        }
+    }
+
+    /// The context of the chat in which this was said, where it is among what was found.
+    pub(super) fn context_said(&self, session: SessionId, seq: u32) -> Result<ContextId, Refusal> {
+        let found = self.chats_said().ok_or(Refusal::NotThere)?;
+        let mut turns = found.turns().entries().iter().flatten();
+        let own = turns.find(|it| (it.session, it.seq) == (session, seq));
+        own.map(|it| it.context).ok_or(Refusal::NotThere)
+    }
+
+    /// Goes to a chat at a turn of it.
+    pub(super) fn open_said(&mut self, session: SessionId, seq: u32) {
+        let Ok(context) = self.context_said(session, seq) else {
+            return;
+        };
+        self.open(Location::Session {
+            context,
+            session,
+            agent: None,
+        });
+        let number = self.next_turn();
+        self.turn_sought = Some(TurnSought {
+            session,
+            seq,
+            number,
+        });
+    }
+
+    /// The turn that the chat that shows is to show, where a person has come to it by what was said there. It is there once the
+    /// chat is read, which is always read whole.
+    pub fn turn_sought(&self) -> Option<TurnSought> {
+        self.turn_sought
+    }
+
+    /// Who goes to another chat, or to a sub-agent's side of this one, is at that turn no more.
+    pub(super) fn follow_turn_sought(&mut self) {
+        let shown = self.session_shown().filter(|(_, it)| it.agent.is_none());
+        let shown = shown.map(|(_, it)| it.session);
+        self.turn_sought.take_if(|it| Some(it.session) != shown);
     }
 
     /// The list, where what happened to a session is worth reading it again for.

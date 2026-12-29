@@ -33,6 +33,8 @@ pub enum Command {
     Open(Location),
     /// Go to an item from the match of a search that this text of it is, which the place then knows.
     OpenMatch(Sha256, ItemId),
+    /// Go to a chat at this turn of it, which was found by [what was said](crate::state::State::chats_said) in it.
+    OpenSaid(SessionId, u32),
     /// Go back to the place before.
     Back,
     /// Go forward again.
@@ -102,6 +104,8 @@ pub enum Command {
     ReadOlder,
     /// Show more of them.
     ReadMoreConversations,
+    /// Show more of [what was said](crate::state::State::chats_said) that a person looks for, or try that again.
+    ReadMoreSaid,
     /// Have the list of every context's chats be of those of this context and of all beneath it, or of all again.
     LookWithin(Option<ContextId>),
     /// Send a message, and listen to its answer. It isn't a [`Change`], since an answer can take minutes, and
@@ -233,6 +237,7 @@ impl Command {
             ) => true,
             Self::Open(_)
             | Self::OpenMatch(..)
+            | Self::OpenSaid(..)
             | Self::Back
             | Self::Forward
             | Self::Reload
@@ -272,6 +277,7 @@ impl Command {
             | Self::EditFilter(_)
             | Self::ReadOlder
             | Self::ReadMoreConversations
+            | Self::ReadMoreSaid
             | Self::LookWithin(_)
             | Self::Pick(Pick::Place(_))
             | Self::LeaveOut(_)
@@ -322,6 +328,7 @@ impl Command {
             | Self::Close
             | Self::ReadOlder
             | Self::ReadMoreConversations
+            | Self::ReadMoreSaid
             | Self::HoldDraft
             | Self::LeaveAllOut
             | Self::ClearRefused
@@ -354,6 +361,7 @@ impl Command {
             // To any other place, to the very thing, and to the very value.
             Self::Open(place) => node_id(&(kind, place.to_string())),
             Self::OpenMatch(text, item) => node_id(&(kind, text, item)),
+            Self::OpenSaid(session, seq) => node_id(&(kind, session, seq)),
             Self::Settings(settings::Command::Set(setting)) => node_id(&(kind, setting)),
             Self::Settings(told) => node_id(&(kind, std::mem::discriminant(told))),
             Self::Dismiss(notice) => node_id(&(kind, notice)),
@@ -443,6 +451,7 @@ impl Command {
             | Self::Begin(_)
             | Self::Open(_)
             | Self::OpenMatch(..)
+            | Self::OpenSaid(..)
             | Self::Back
             | Self::Forward
             | Self::Reload
@@ -471,6 +480,7 @@ impl Command {
             | Self::LookWithin(_)
             | Self::ReadOlder
             | Self::ReadMoreConversations
+            | Self::ReadMoreSaid
             | Self::Clear(_)
             | Self::Fetch
             | Self::SeePages(..)
@@ -494,6 +504,7 @@ impl Command {
             Self::Reload
             | Self::ReadOlder
             | Self::ReadMoreConversations
+            | Self::ReadMoreSaid
             | Self::Say(..)
             | Self::SendAgain(_)
             | Self::SendAnew(_)
@@ -535,6 +546,7 @@ impl Command {
             | Self::Begin(_)
             | Self::Open(_)
             | Self::OpenMatch(..)
+            | Self::OpenSaid(..)
             | Self::Back
             | Self::Forward
             | Self::ToggleContexts
@@ -610,6 +622,7 @@ impl Command {
             | Self::Begin(_)
             | Self::Open(_)
             | Self::OpenMatch(..)
+            | Self::OpenSaid(..)
             | Self::Back
             | Self::Forward
             | Self::Reload
@@ -638,6 +651,7 @@ impl Command {
             | Self::ReadOlder
             | Self::LookWithin(_)
             | Self::ReadMoreConversations
+            | Self::ReadMoreSaid
             | Self::Cancel(_)
             | Self::Clear(_)
             | Self::Fetch

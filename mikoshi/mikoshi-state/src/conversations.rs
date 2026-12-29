@@ -5,7 +5,7 @@
 //! A person looks for some of them by words and by a context, and the service finds them, so that none is missed for not
 //! having been read yet. What was read before shows until the found ones are there.
 
-use mikoshi_domain::chat::{Conversation, Session, Sought};
+use mikoshi_domain::chat::{Conversation, Said, Session, Sought};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::{Error, Lack};
 use mikoshi_domain::id::{ContextId, SessionId};
@@ -13,6 +13,7 @@ use native_core::page::{Page, PageRequest};
 
 use crate::dialog::Subject;
 use crate::kit::list::{Growing, Rest, again};
+use crate::said::{Found, Sayings};
 use crate::view::PAGE_SIZES;
 
 /// The chats read so far, in the service's order, each once, and what follows them.
@@ -33,6 +34,8 @@ pub(crate) struct Conversations {
     sought: Sought,
     /// Why it isn't read by what a person looks for, or not in the context that they chose.
     trouble: Option<Unsought>,
+    /// What was said in them.
+    said: Sayings,
 }
 
 /// Why the list isn't of what a person looks for.
@@ -128,8 +131,10 @@ impl Conversations {
         self.is_shown
     }
 
-    /// Another service may answer by now, so one that couldn't find any is asked again.
+    /// Another service may answer by now, so one that couldn't find any is asked again, for what was said too as the names are
+    /// read again.
     pub(crate) fn hope_again(&mut self) {
+        self.said.hope_again();
         let lack = self.trouble.take_if(|it| matches!(it, Unsought::Lacks(_)));
         if lack.is_some() {
             self.seek();
@@ -140,6 +145,7 @@ impl Conversations {
     pub(crate) fn ask_anew(&mut self) {
         self.hope_again();
         self.read_again();
+        self.read_said_again();
     }
 
     /// Whether what a session went through is worth reading it again for. It isn't where the service has no such list: that
@@ -184,10 +190,12 @@ impl Conversations {
             conversation.session = now.clone();
             conversation.needs_decision = waits;
         }
+        self.said.see(now.id, now.name.as_ref());
     }
 
     /// Takes out a session that is gone.
     pub(crate) fn take_out(&mut self, gone: SessionId) {
+        self.said.take_out(gone);
         if let Some(list) = self.changed() {
             list.take_out(|entry| match entry {
                 Ok(conversation) => conversation.session.id == gone,
@@ -198,9 +206,9 @@ impl Conversations {
 
     /// Whether it shows, and failed for what can pass.
     pub(crate) fn is_unread(&self) -> bool {
-        self.shown().is_some_and(
-            |list| matches!(list.rest(), Rest::Failed(_, error) if error.is_transient()),
-        )
+        let is_unread =
+            |list: &List| matches!(list.rest(), Rest::Failed(_, error) if error.is_transient());
+        self.shown().is_some_and(is_unread) || self.is_shown && self.said.is_unread(&self.sought)
     }
 
     /// What was read before shows at once, and is read again.
@@ -251,12 +259,7 @@ impl Conversations {
                 self.look_through_all();
                 return None;
             }
-            Err(error) if error.is_gone() && self.within.is_some() => {
-                let name = self.within.take().map(|it| it.to_string());
-                self.trouble = name.map(Unsought::Gone);
-                self.seek();
-                return None;
-            }
+            Err(error) if error.is_gone() && self.let_go_of_context() => return None,
             answer => answer,
         };
         let is_first = self.list.as_ref().is_some_and(List::is_replaced) && self.is_narrowed();
@@ -270,7 +273,73 @@ impl Conversations {
             });
         }
         self.follow_name();
+        // Whatever they answered: what was said doesn't rest on that.
+        self.said.seek(&self.sought);
         found
+    }
+
+    pub(crate) fn said(&self) -> Option<&Found> {
+        self.said.found()
+    }
+
+    /// Why what was said can't be found.
+    pub(crate) fn said_lack(&self) -> Option<&Error> {
+        self.said.lack()
+    }
+
+    /// Whether what was said was looked for by what the list is of.
+    pub(crate) fn follows_said(&self) -> bool {
+        self.is_shown && self.said().is_some_and(|it| *it.by() == self.sought)
+    }
+
+    /// The page that is awaited of what was said, and by what. While the chats are read by something new, none is.
+    pub(crate) fn awaited_said(&self) -> Option<(&Sought, &PageRequest)> {
+        let page = self.said.awaited(&self.sought);
+        Some((&self.sought, page.filter(|_| self.is_shown)?))
+    }
+
+    /// Whether what happened to a context may have altered what was said in those that are looked through.
+    pub(crate) fn said_may_name(&self, context: ContextId) -> bool {
+        self.follows_said() && (self.within.is_some() || self.said.names(context))
+    }
+
+    pub(crate) fn has_more_said(&self) -> bool {
+        self.is_shown && self.said.has_more(&self.sought)
+    }
+
+    pub(crate) fn read_on_said(&mut self) {
+        self.edition += 1;
+        self.said.read_on(&self.sought);
+    }
+
+    pub(crate) fn read_said_again(&mut self) {
+        if self.is_shown {
+            self.edition += 1;
+            self.said.read_again(&self.sought);
+        }
+    }
+
+    /// Takes a page of what was said.
+    pub(crate) fn settle_said(
+        &mut self,
+        page: &PageRequest,
+        answer: Result<Page<Entry<Said, SessionId>>, Error>,
+    ) {
+        if matches!(&answer, Err(error) if error.is_gone()) && self.let_go_of_context() {
+            return;
+        }
+        self.edition += 1;
+        self.said.settle(&self.sought, page, answer);
+    }
+
+    /// Looks through all of them, since the context that was chosen is gone. It says whether one was.
+    fn let_go_of_context(&mut self) -> bool {
+        let Some(gone) = self.within.take() else {
+            return false;
+        };
+        self.trouble = Some(Unsought::Gone(gone.to_string()));
+        self.seek();
+        true
     }
 
     /// Reads all of them, while what a person looks for stays as they wrote it.

@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use mikoshi_domain::chat::answer::Update;
 use mikoshi_domain::chat::{
-    Conversation, Decided, NewMessage, Queued, Session, Sought, SubagentTranscript, Transcript,
+    Conversation, Decided, NewMessage, Queued, Said, Session, Sought, SubagentTranscript,
+    Transcript,
 };
 use mikoshi_domain::content::copy::{Handed, Step};
 use mikoshi_domain::content::pdf::{Came, Page as Sheet};
@@ -194,6 +195,8 @@ pub enum Request {
     Sessions(ContextId, PageRequest),
     /// A page of every context's chats, or of those that are looked for.
     Conversations(Sought, PageRequest),
+    /// A page of the turns of every context's chats in which what is looked for was said.
+    Said(Sought, PageRequest),
     /// A chat session with everything in it.
     Session(ContextId, SessionId),
     /// What a sub-agent of a session did.
@@ -267,6 +270,8 @@ pub enum Answer {
     Sessions(Result<Page<Entry<Session, SessionId>>, Error>),
     /// For [`Request::Conversations`].
     Conversations(Result<Page<Entry<Conversation, SessionId>>, Error>),
+    /// For [`Request::Said`].
+    Said(Result<Page<Entry<Said, SessionId>>, Error>),
     /// For [`Request::Session`].
     Session(Box<Result<Transcript, Error>>),
     /// For [`Request::Subagent`].
@@ -300,6 +305,7 @@ impl Request {
             Self::Search(_) => Answer::Search(Err(error)),
             Self::Sessions(..) => Answer::Sessions(Err(error)),
             Self::Conversations(..) => Answer::Conversations(Err(error)),
+            Self::Said(..) => Answer::Said(Err(error)),
             Self::Session(..) => Answer::Session(Box::new(Err(error))),
             Self::Subagent(..) => Answer::Subagent(Box::new(Err(error))),
             Self::SavedAs(..) => Answer::SavedAs(Err(error)),

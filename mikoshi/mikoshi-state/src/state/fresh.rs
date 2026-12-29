@@ -37,6 +37,8 @@ pub(super) enum Topic {
     Chat(SessionId),
     /// The list of every context's chats.
     Conversations,
+    /// What was said in them that a person looks for.
+    Said,
     /// The rules of a context: the open dialog's, or those a change in doubt is of.
     Rules(ContextId),
     /// What became of something that was to be kept of a chat.
@@ -162,6 +164,7 @@ impl State {
             Topic::View => self.view.read_again(),
             Topic::Chat(session) => self.read_chat_again(session),
             Topic::Conversations => self.conversations.read_again(),
+            Topic::Said => self.conversations.read_said_again(),
             Topic::Rules(context) => {
                 self.read_rules_of(context);
                 self.doubts.look_at_rules(context);
@@ -221,6 +224,7 @@ impl State {
             }
             Request::Subagent(_, session, _) => topic == Topic::Chat(*session),
             Request::Conversations(..) => topic == Topic::Conversations,
+            Request::Said(..) => topic == Topic::Said,
             Request::SavedAs(context, session, seq) => {
                 topic == Topic::Kept(Keep::Answer(*context, *session, *seq))
             }
@@ -338,6 +342,7 @@ impl State {
         topics.extend(chats.map(|chat| Topic::Chat(chat.id)));
         let shows_all = self.conversations.is_shown();
         topics.extend(shows_all.then_some(Topic::Conversations));
+        topics.extend(self.conversations.follows_said().then_some(Topic::Said));
         topics
     }
 
@@ -409,6 +414,8 @@ impl State {
                 topics.extend(ruled.into_iter().map(Topic::Rules));
                 let names = *how != Put::Made && self.conversations.may_name(*context);
                 topics.extend(names.then_some(Topic::Conversations));
+                let names = *how != Put::Made && self.conversations.said_may_name(*context);
+                topics.extend(names.then_some(Topic::Said));
                 topics
             }
             Happening::ContextDeleted(context) => {
@@ -426,6 +433,8 @@ impl State {
                 topics.extend(ruled.into_iter().map(Topic::Rules));
                 let names = self.conversations.may_name(*context);
                 topics.extend(names.then_some(Topic::Conversations));
+                let names = self.conversations.said_may_name(*context);
+                topics.extend(names.then_some(Topic::Said));
                 // The way down is the selected context's. Whether a chat beside the view went with this one its own read says.
                 let beside = self.beside.and_then(|it| it.talk.session());
                 topics.extend(beside.and_then(|it| chat(it.session)));
