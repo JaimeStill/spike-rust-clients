@@ -409,7 +409,8 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     /// Says that the controls of a region are new ones whenever `generation` changes, as what an outlet shows is
     /// new after a navigation: the focus on a control in it is gone then, even where a control of the same name
     /// stands there, and neither a click that began on the one before nor what a tool asks of that is for this one. One
-    /// control that comes to mean something else says so by its [meaning](Control::meaning), and keeps the focus.
+    /// control that comes to mean something else says so by its [meaning](Control::meaning), and keeps the focus. What else is
+    /// asked of a press is at the top of `native-interaction`.
     pub fn generation(&mut self, region: I, generation: u64) {
         self.generations.push((region, generation));
     }

@@ -33,7 +33,7 @@ use crate::uploads::UploadId;
 use crate::view::{Lead, View};
 
 pub(crate) use chat::cited;
-pub use chat::{ADD_NOTE, KEPT, NOTE, SENDS_ALL};
+pub use chat::{ADD_NOTE, APPROVE, DENY, KEPT, NOTE, SENDS_ALL};
 pub use chats::Listed;
 use chats::OfChats;
 
