@@ -1606,6 +1606,8 @@ struct Count {
     covered: usize,
     /// How often the drawer of contexts did, or a dialog.
     in_drawer: usize,
+    /// How often the header's menu was open, which such a press closes.
+    in_menu: usize,
     /// How often a choice came into view as the window was made larger.
     larger: usize,
     /// How often a press chose though the window got another size while it was held.
@@ -1866,6 +1868,12 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 if window.used().covers(&next) {
                     // The press would be on the dialog or the drawer that a key opened over the page.
                     count.in_drawer += 1;
+                    continue;
+                }
+                let menu = support::heard(&window, &Id::HeaderMenu);
+                if menu.is_some_and(|it| it.expanded == Some(true)) {
+                    // The press would close the header's menu, which a key opened, and do no more.
+                    count.in_menu += 1;
                     continue;
                 }
                 if window.app().places().any(lies_over) {
