@@ -20,6 +20,16 @@ restored their whole cache on every system.
   `policy`, all jobs that took more than seconds went from 115m41s to 37m55s.
 - **What moved to the night:** on Windows and macOS `mikoshi-screens` and `mikoshi-preview`, which a pull request there neither builds nor runs; on Linux the headless
   halves and the page's states.
+- **How much of the saving is only moved,** in seconds saved. The tests are summed over their threads, the builds are by the clock:
+
+  | | Windows | macOS |
+  |---|---|---|
+  | Tests, in all | 3,918 | 1,331 |
+  | of it the two crates that wait for the night | 3,726 (95%) | 1,365 (all) |
+  | of it cheaper tests of what still runs | 192 | none, 34 more |
+  | Builds, in all | 569 | 220 |
+  | of it `native/`, which is still built | 230 | 54 |
+  | of it `mikoshi/`, at most the two crates | 339 | 166 |
 - **What this can't say:** each was run once, GitHub's machines differ, and the code had grown by a day, so the second did somewhat more work than 369's code
   would have.
 
