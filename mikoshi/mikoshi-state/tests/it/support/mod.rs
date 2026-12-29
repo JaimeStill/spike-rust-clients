@@ -443,7 +443,7 @@ pub fn page_of_a_proxy(status: u16, reason: &str) -> Error {
 }
 
 /// An item as the store holds it. A search finds [`PLAIN`] alone, by any word of what it says.
-fn placed_item(number: u32) -> Held {
+pub fn placed_item(number: u32) -> Held {
     let place = context(if number == PLAIN { SHARE } else { PSYOPS });
     let (id, name) = (item(number).to_string(), format!("item {number}"));
     let says: &[u8] = if number == PLAIN {

@@ -540,7 +540,15 @@ fn the_list_stays_as_what_is_open_from_it_is_deleted() {
     let mut state = list_at(&world, &at(PSYOPS));
     let step = state.step();
     let delete = Command::Change(Change::DeleteItem(item(FAILED)));
-    run_all(&world, &mut state, [look(row(FAILED)), delete]);
+    run_all(&world, &mut state, [look(row(FAILED))]);
+    // They go on before the answer comes, or wait for it.
+    let mut goes_on = state.clone();
+    run(&mut goes_on, [delete.clone(), look(row(ANALYSIS))]);
+    world.settle(&mut goes_on);
+    assert_eq!(goes_on.row_open(), Some(row(ANALYSIS)));
+    assert_eq!(rows(&goes_on).len(), 1);
+    world.store.put(crate::support::placed_item(FAILED));
+    world.run(&mut state, delete);
     gone_from(&state, step);
     assert_eq!(rows(&state).len(), 1);
 
