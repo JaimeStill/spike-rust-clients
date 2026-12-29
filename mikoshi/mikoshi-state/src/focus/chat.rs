@@ -25,6 +25,10 @@ const READING: &str = "More sessions are being read.";
 pub const NOTE: &str = "Reason, for the assistant to read if you deny";
 /// What has room made for one.
 pub const ADD_NOTE: &str = "Add a reason";
+/// The words of the two buttons that decide a call.
+pub const APPROVE: &str = "Approve";
+/// See [`APPROVE`].
+pub const DENY: &str = "Deny";
 /// What the button that decides a call says more than its word, where that is only kept until the others are decided too.
 pub const KEPT: &str = "this one";
 
@@ -326,7 +330,7 @@ impl State {
         Some(match control {
             InView::Approve(_) | InView::Deny(_) => {
                 let approves = matches!(control, InView::Approve(_));
-                let word = if approves { "Approve" } else { "Deny" };
+                let word = if approves { APPROVE } else { DENY };
                 Control {
                     label: match chat.sends_all(ask) {
                         false => format!("{word} {KEPT}"),

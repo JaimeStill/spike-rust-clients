@@ -59,7 +59,7 @@ impl State {
             View::Item(view) => {
                 // The same ones in the same order, whatever kind of file it is.
                 controls.extend([InView::Save, InView::OpenCopy, InView::Delete]);
-                controls.extend([InView::Play, InView::Stages, InView::Retry]);
+                controls.extend([InView::Stages, InView::Retry]);
                 controls.extend([InView::Reload, InView::Fetch, InView::FetchBelow]);
                 let leads = view.leads().into_iter().map(|(lead, _)| lead);
                 let (about, from): (Vec<_>, Vec<_>) =
@@ -67,6 +67,8 @@ impl State {
                 controls.extend(about.into_iter().map(InView::Origin));
                 controls.push(InView::Prompt);
                 controls.extend(from.into_iter().map(InView::Origin));
+                // On the strip beneath the content.
+                controls.push(InView::Play);
                 if self.pdf().is_some() {
                     controls.push(InView::TryPage);
                 }
