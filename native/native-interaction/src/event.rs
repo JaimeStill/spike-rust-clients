@@ -182,11 +182,11 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             false => self.drawn().shows(id),
         };
         let is_away = !control.kind.takes_text()
-            && !self.focus.has_just_come()
+            && (control.is_final || !self.focus.has_just_come())
             && !lists.is_empty()
             && self.has_room(page, id)
             && !shows();
-        does && (!self.focus.is_known() || is_away)
+        does && (!self.focus.is_known() || !self.is_as_shown(page, id) || is_away)
     }
 
     /// Where Tab goes from a control: to the next for which there is room.

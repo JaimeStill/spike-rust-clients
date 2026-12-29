@@ -326,7 +326,10 @@ impl World {
             Does::Means => self.does.0 += 1,
             Does::Renews => self.does.1 += 1,
             Does::Goes => self.is_there = !self.is_there,
-            Does::Covers => self.is_covered = !self.is_covered,
+            Does::Covers => {
+                self.is_covered = !self.is_covered;
+                self.is_under = false;
+            }
             Does::Moves(by) => self.stands += by,
             Does::Leads => return Some(Effect::Focus(ASK)),
         }
