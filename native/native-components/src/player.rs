@@ -20,8 +20,6 @@ use std::hash::Hash;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// How wide it is at the most, in em.
-const WIDEST: f32 = 40.0;
 /// How wide the place in it is at the least where all stands on one line, in em.
 const PLACE: f32 = 12.0;
 /// How wide the slider of how loud it is, in em.
@@ -227,7 +225,7 @@ impl PlayerBar {
         lay(ui, theme, player, width).size.1
     }
 
-    /// Shows it in a place of [`Self::height`], in the middle where that is wider than it needs. While it plays and can be
+    /// Shows it in a place of [`Self::height`], from side to side of it. While it plays and can be
     /// seen, it asks for the frame that will show it further on, and for none otherwise.
     pub fn show<I: Clone + PartialEq + Hash>(
         &mut self,
@@ -238,8 +236,7 @@ impl PlayerBar {
         rect: Rect,
     ) {
         let laid = lay(ui, theme, player, rect.width());
-        let left = (rect.left + (rect.width() - laid.size.0) / 2.0).round();
-        let own = |it: Rect| it.moved(left, rect.top);
+        let own = |it: Rect| it.moved(rect.left.round(), rect.top);
         ui.place(
             &name(InPlayer::Bar),
             own(Rect::new(0.0, 0.0, laid.size.0, laid.size.1)),
@@ -308,7 +305,7 @@ fn lay<I: Clone + PartialEq + Hash>(
     player: &Player,
     width: f32,
 ) -> Laying {
-    let width = width.min(theme.em(WIDEST)).max(1.0).floor();
+    let width = width.max(1.0).floor();
     let (wide, high) = glyph_button_size(ui, theme, None);
     let line = slider_height(ui, theme).max(high);
     let (gap, near) = (theme.space.xs, theme.space.xs2);

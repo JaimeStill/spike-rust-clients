@@ -25,6 +25,8 @@ use std::rc::Rc;
 
 /// How the ingest stands, among what is said of an item, which is told when it changes.
 const INGEST: &str = "Ingest";
+/// How many lines of the content show at the least over a strip that stays in view.
+const SEEN: f32 = 4.0;
 /// Over why, where what was read shows on.
 const UNREAD_AGAIN: &str = "Couldn't load this artifact again.";
 
@@ -133,8 +135,8 @@ impl<F: Feed> Screen<F> {
         (said.unwrap_or_default(), role)
     }
 
-    /// Declares an item: under the tabs all of it scrolls, what there is to say of it, what is in it, and what there is to
-    /// do about each.
+    /// Declares an item: its name and what can be done with it, what there is to say of it and what is in it, which scroll, and
+    /// beneath that the strip with the viewer's own controls.
     pub(super) fn declare_item<'a>(
         &'a self,
         page: &mut Page<'a, Id, Command>,
@@ -155,10 +157,9 @@ impl<F: Feed> Screen<F> {
                 )
             )
         };
-        // Of a PDF these stand beneath what scrolls.
         let has_pages = self.pdf().is_some();
-        let is_foot = |id: &Id| has_pages && matches!(id, Id::View(InView::TryPage));
-        let (controls, foot) = self.before(controls, is_foot);
+        let is_strip = |id: &Id| matches!(id, Id::View(InView::Play | InView::TryPage));
+        let (controls, strip) = self.before(controls, is_strip);
         let (tabs, own) = self.before(controls, |id| !is_tab(id));
         let (name, own) = self.before(own, |id| *id != Id::View(InView::Top));
         let (actions, rest) = self.before(own, |id| !is_action(id));
@@ -166,9 +167,6 @@ impl<F: Feed> Screen<F> {
         let is_ingest = |id: &Id| matches!(id, Id::View(InView::Retry | InView::Stages));
         // In place of what can't be shown there is a card.
         let has_card = self.has_card();
-        let (play, rest) = self.before(rest, |id| {
-            !has_card || !matches!(id, Id::View(InView::Play))
-        });
         let (ingest, rest) = self.before(rest, |id| !is_ingest(id));
         let (tools, rest) = self.before(rest, is_after);
         // What reads the item again, and the button for the rest of a text, stand over that.
@@ -195,7 +193,7 @@ impl<F: Feed> Screen<F> {
         }
         self.facts_said(page);
         if has_card {
-            self.declare_file(page, (play, ingest), leave);
+            self.declare_file(page, ingest, leave);
             // Beneath it, that the item couldn't be read again.
             self.declare_said(page, [(Region::Failure, self.content_told(true).is_some())]);
         } else {
@@ -210,8 +208,12 @@ impl<F: Feed> Screen<F> {
         self.declare_controls(page, after, leave);
         self.declare_origin(page, leave);
         page.close();
-        self.declare_page_read(page);
-        self.declare_controls(page, foot, leave);
+        if self.is_recording() {
+            self.declare_playing(page, strip, leave);
+        } else {
+            self.declare_page_read(page);
+            self.declare_controls(page, strip, leave);
+        }
     }
 
     /// Declares what there is to say of the item.
@@ -476,11 +478,7 @@ impl<F: Feed> Screen<F> {
         let head = Part::column()
             .gap(theme.space.xs3)
             .with([self.lay_head(theme)]);
-        let measures = &mut self.measures(ui, (width, f32::INFINITY));
-        let places = self.laid(head.with(told), &page, measures, width);
-        let mut placed = Placed::of(&places);
-        placed.outlines = self.outlines(&places).collect();
-        placed
+        self.settled(ui, &page, head.with(told), width)
     }
 
     /// Finds the place of everything, from the top left of `inside` down.
@@ -512,36 +510,86 @@ impl<F: Feed> Screen<F> {
         // and with that what a person reads would move.
         let line = theme.reading(theme.ink).line;
         let least = (6.0 * line - told).max(2.0 * line);
-        let has_pages = self.pdf().is_some();
-        let foot = has_pages.then(|| self.arrange_page_read(ui, theme, width));
-        let high = foot.as_ref().map_or(0.0, |it| it.bottom);
-        // Where the item's head and the line beneath the pages would leave too little of them, that line would be cut. It stands
-        // over them there and scrolls away with the head, and they have all of the view once a person has scrolled to them. What
-        // is said over its buttons for a while doesn't count, or the line would jump by it.
-        let line = foot.as_ref().map_or(0.0, |it| high - it.tops());
-        let is_low = has_pages && inside.height() - top - line < least;
-        let room = inside.height() - top - high;
-        let least = if is_low { inside.height() } else { least };
-        let room = fit(theme.focus_reach, inside, room, least);
-        let top = if is_low { top + high } else { top };
+        let strip = self.arrange_strip(ui, theme, width);
+        // The strip stands at the end of the view, and the rest scrolls over it. The ring around the content has room before it.
+        let high = strip
+            .as_ref()
+            .map_or(0.0, |it| it.bottom + theme.focus_reach);
+        // What is said on it for a while doesn't count for how the rest is laid out, or the content would jump by it.
+        let said = strip
+            .as_ref()
+            .map_or(0.0, |it| self.strip_said(ui, theme, it, width));
+        // Where that would leave but a few lines of the content, as in a low window with the largest letters, it scrolls with
+        // the rest, beneath the content.
+        let few = SEEN * line;
+        // Nor may what it can come to say leave next to none of it, so that is known from the start.
+        let left = inside.height() - (high - said);
+        let stays = left >= few && left - said.max(self.may_say(ui, theme, width)) >= few / 2.0;
+        let beneath = if stays { high } else { 0.0 };
+        let over = Rect {
+            bottom: inside.bottom - beneath,
+            ..inside
+        };
+        // Where the item's head would leave the content too little, it gets all that the strip leaves of the view, and shows whole
+        // once a person has scrolled the head away.
+        let is_low = strip.is_some() && over.height() + said - top < least;
+        let room = if strip.is_some() && !stays {
+            fit(theme.focus_reach, inside, 0.0, few)
+        } else {
+            let least = if is_low { over.height() } else { least };
+            fit(theme.focus_reach, over, over.height() - top, least)
+        };
         let place = Rect::new(0.0, top, width, top + room);
         let (own, under) = self.arrange_own(ui, theme, (width, room), &tools);
-        if self.has_text() || has_pages {
+        if self.has_text() || self.pdf().is_some() {
             placed.around = Some((place, Rc::new([own, under])));
         } else {
             placed.listed = Some((place, Rc::new(own)));
         }
-        placed.bottom = if is_low {
-            place.bottom
-        } else {
-            place.bottom + high
-        };
-        if let Some(foot) = foot {
-            let from = if is_low { top - high } else { place.bottom };
-            placed.append(foot, from);
-            placed.line = Some(if is_low { top } else { from });
+        placed.bottom = place.bottom;
+        match strip {
+            Some(mut strip) if stays => {
+                strip.line = Some((0.0, width));
+                placed.strip = Some(Rc::new(strip));
+            }
+            Some(mut strip) => {
+                let from = place.bottom + theme.focus_reach;
+                placed.bottom = from + strip.bottom;
+                placed.strip_from = Some(from);
+                strip.line = Some((0.0, width));
+                placed.append(strip, from);
+            }
+            None => {}
         }
         placed
+    }
+
+    /// How much of the strip is what is said on it for a while, over what is always there.
+    fn strip_said(&self, ui: &mut Ui<'_, Id>, theme: &Theme, strip: &Placed, width: f32) -> f32 {
+        if self.pdf().is_some() {
+            return strip.tops();
+        }
+        let always = self.bar_height(ui, width) + theme.space.xs2;
+        (strip.bottom - always).max(0.0)
+    }
+
+    /// How much room a page of a PDF may need on the strip for what is wrong with it. Which page says so changes as a person
+    /// scrolls, and whether the strip stays in view may not.
+    fn may_say(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> f32 {
+        if self.pdf().is_none() {
+            return 0.0;
+        }
+        let mut job = Job::new(super::pdf::LACKS, theme.small(theme.ink));
+        job.width = width;
+        ui.backend.lay(job).height + theme.space.xs3
+    }
+
+    /// The strip beneath the content: the viewer's own controls, for each kind of file that has any.
+    fn arrange_strip(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Option<Placed> {
+        if self.pdf().is_some() {
+            return Some(self.arrange_page_read(ui, theme, width));
+        }
+        self.arrange_playing(ui, theme, width)
     }
 
     /// Finds the place of what scrolls, all of the item's own, but for a text or the pages of a PDF, which stand between the two parts it
@@ -612,7 +660,6 @@ impl<F: Feed> Screen<F> {
             let size = (wide as f32 * part, (high as f32 * part).max(1.0));
             let place = Rect::sized(Point::new(left, top), size.0, size.1);
             own.picture = Some((place, picture));
-            own.boxes.push(place);
             top = place.bottom + space.s;
         }
         let has_pages = self.pdf().is_some();

@@ -21,6 +21,18 @@
 //! A round that is dropped halfway leaves everything as it was by then, and the next begins as any does. What a person did
 //! in it and wasn't gone through is lost, and where that is before [`Rested`], so is what had waited for it from the frame
 //! before.
+//!
+//! # A press is for what it began on
+//!
+//! What stands under a press may be another by the time that it counts. Each place answers one question of that:
+//!
+//! - **Does it do something else?** Its [meaning](native_interface::Control::meaning), which the program says.
+//! - **Is it another by the same name,** as after a navigation? The [generation](Page::generation) of a region around it.
+//! - **Has a frame shown it there?** To the pointer, what was shown last; to a key, `Focus`. Before that no key scrolls either.
+//! - **Has it stood there for long enough?** `Standing`, of what [can't be taken back](native_interface::Control::is_final).
+//!
+//! [`Which`](native_interface::Which) keeps the first two. Two limits stand, as an event has no time of its own: a click made while a
+//! question was still being drawn is for the question, and so is the second press of a double click, unless that can't be taken back.
 
 mod again;
 mod alternates;
@@ -356,7 +368,7 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         let lists = self.pointer.lists().map(<[_]>::to_vec);
         let (at, rooms) = (self.pointer.at(), &self.last.rooms);
         self.scroll.aim(lists, at, rooms);
-        if let Some(list) = at.and_then(|at| rooms.lent_to(at)) {
+        for list in at.into_iter().flat_map(|at| rooms.lent_to(at)) {
             self.scroll.lend(list);
         }
         if self.select.is_open(&self.focus) {

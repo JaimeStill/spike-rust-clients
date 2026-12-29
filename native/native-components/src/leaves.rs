@@ -60,8 +60,6 @@ pub struct Sheaf<'a, I> {
     /// How high the view is where nothing takes of it. By this it is told which leaf is [read](Leaves::read), so that words
     /// about that leaf, which take some of the view, don't make it another.
     pub room: f32,
-    /// Where something stands beneath the view and stays, over which the wheel turns the leaves all the same.
-    pub foot: Option<Rect>,
     /// What shows on one, by its number from 0. It is asked for those in view alone.
     pub leaf: &'a dyn Fn(usize) -> Leaf,
     /// What stands with them.
@@ -190,6 +188,11 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
     /// [`List::outstay`].
     pub fn outstay(&mut self) {
         self.list.outstay();
+    }
+
+    /// Has the wheel turn it here too, over what stands beneath it and scrolls nothing itself.
+    pub fn turn_over(&self, ui: &mut Ui<'_, I>, place: Rect) {
+        self.list.turn_over(ui, place);
     }
 
     /// Declares that the region that is open scrolls with them, for what stands over them and under them.
@@ -431,9 +434,6 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
         if ui.is_marked(&self.whole) {
             // Its sides stand beside the paper, on which the ring of a dark theme would hardly show.
             ring(ui, theme, own.inset(0.0, 4.0));
-        }
-        if let Some(foot) = sheaf.foot {
-            self.list.turn_over(ui, foot);
         }
         self.high = sheaf.room.into();
         self.note(ui, rect.top);

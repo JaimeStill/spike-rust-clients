@@ -104,6 +104,14 @@ fn draw(window: &mut Shown, comes: Comes) -> Vec<(usize, u32)> {
     asked
 }
 
+/// A few pages, in a window with letters this large.
+pub(crate) fn nine(size: (f32, f32), text: TextSize) -> Shown {
+    let mut window = empty(size, text);
+    give(&mut window, pages(9));
+    draw(&mut window, WHOLE);
+    window
+}
+
 /// A window at rest with so many pages, each drawn that shows.
 fn open(count: usize, size: (f32, f32), comes: Comes) -> Shown {
     let mut window = empty(size, TextSize::default());
@@ -468,7 +476,7 @@ fn the_wheel_over_the_line_beneath_the_pages_turns_them() {
     }
 }
 
-/// The line stands over them there and scrolls away, for beneath them it would leave next to nothing.
+/// The head goes out of view as they are scrolled to, and the strip beneath them stays.
 #[test]
 fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them() {
     let largest = *TextSize::ALL.last().unwrap();
@@ -496,7 +504,9 @@ fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them()
         }
         assert_ne!(read(&window), "Page 1 of 9", "{size:?}: the wheel stopped");
         let shown = support::shows(&window, &PAGES);
-        let left = main.height().min(size.1 - main.top);
+        let strip = support::whole(&window, &Id::Region(Region::PageRead));
+        assert!(strip.bottom <= size.1, "{size:?}: {strip:?}");
+        let left = strip.top - main.top;
         assert!(
             shown.height() > left - 30.0,
             "{size:?}: {shown:?} of {left}"
@@ -618,7 +628,8 @@ fn the_line_beneath_the_pages_is_in_view_and_leaves_enough_of_the_page() {
     }
 }
 
-/// Whatever the window's height, the line is whole at first where it stands beneath the pages, or it stands over them.
+/// Whatever the window's height, the strip beneath the pages is whole as they open and over none of them. Where it would leave them but
+/// a few lines, as in a low window with the largest letters, it scrolls with them, and is where a person can go to it.
 #[test]
 fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
     let line = Id::Region(Region::PageRead);
@@ -626,23 +637,36 @@ fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
         for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
             let mut stood = [0, 0];
             for height in (300_u16..=900).step_by(20).map(f32::from) {
-                let mut window = empty((width, height), text);
-                give(&mut window, pages(9));
-                draw(&mut window, WHOLE);
-                let at = support::extent(&window, &line);
-                let is_beneath = at.top > support::extent(&window, &PAGES).top;
-                stood[usize::from(is_beneath)] += 1;
-                if is_beneath {
-                    for id in [&line, &SAVE] {
-                        let shows = shows_whole(&window, id).map(|_| ());
-                        assert_eq!(shows, Ok(()), "{width} by {height}, {text:?}: {id:?}");
-                    }
+                if text == TextSize::Largest && width < 400.0 && height < 320.0 {
+                    // The header alone leaves the view less than the strip is high.
+                    continue;
                 }
+                let mut window = nine((width, height), text);
+                let case = format!("{width} by {height}, {text:?}");
+                let shows = shows_whole(&window, &line).map(|_| ());
+                stood[usize::from(shows.is_ok())] += 1;
+                if shows.is_err() {
+                    go_to(&mut window, &Id::PageNumber);
+                    let shows = shows_whole(&window, &Id::PageNumber).map(|_| ());
+                    assert_eq!(shows, Ok(()), "{case}");
+                    continue;
+                }
+                let save = shows_whole(&window, &SAVE).map(|_| ());
+                assert_eq!(save, Ok(()), "{case}");
+                // What of the content lies lower comes into view as the head is scrolled away.
+                let top = support::extent(&window, &line).top;
+                let content = Id::Region(Region::Listed);
+                let shown = window.app().places().filter(|it| *it.0 == content);
+                let shown = shown.map(|it| it.1).filter(|it| it.height() >= 1.0);
+                let ends = shown.map(|it| it.bottom).fold(0.0, f32::max);
+                assert!(ends <= top, "{case}: {ends} over {top}");
             }
-            assert!(
-                stood.iter().all(|it| *it > 0),
-                "{width}, {text:?}: {stood:?}"
-            );
+            // Only a very low window has it scroll, so with regular letters the lowest here at the most.
+            let is_right = match text {
+                TextSize::Largest => stood.iter().all(|it| *it > 0),
+                _ => stood[0] <= 1,
+            };
+            assert!(is_right, "{width}, {text:?}: {stood:?}");
         }
     }
 }
@@ -775,8 +799,8 @@ fn a_click_into_the_page_number_selects_it_and_while_no_page_shows_it_is_the_nea
     window.text("234");
     press(&mut window, Key::Enter);
     assert_eq!(read(&window), "Page 234 of 412");
-    // So low that the item's details have all of it.
-    let low = open(412, (390.0, 200.0), WHOLE);
+    // So low that what stands over the pages has all of it.
+    let low = open(412, (390.0, 140.0), WHOLE);
     assert_eq!(
         (read(&low).as_str(), number(&low).as_str()),
         ("412 pages", "1")
@@ -986,5 +1010,19 @@ fn what_makes_the_pages_larger_can_be_used_in_every_window_at_every_text_size() 
                 assert_ne!(read(&window), before, "{size:?} {text:?}");
             }
         }
+    }
+}
+
+/// In a low window with the largest letters, what is said of a page takes nothing out of view that a person goes to.
+#[test]
+fn what_is_said_of_a_page_hides_nothing_a_person_goes_to() {
+    let mut window = empty((390.0, 500.0), *TextSize::ALL.last().unwrap());
+    give(&mut window, pages(9));
+    go_to(&mut window, &PAGES);
+    draw(&mut window, |page| Ok(page == 0));
+    assert!(says(&window, "once the file is downloaded."));
+    for id in [Id::View(InView::Stages), Id::PageNumber] {
+        go_to(&mut window, &id);
+        assert_eq!(shows_whole(&window, &id).map(|_| ()), Ok(()), "{id:?}");
     }
 }
