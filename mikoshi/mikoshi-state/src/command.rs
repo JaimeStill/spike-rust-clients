@@ -36,6 +36,9 @@ pub enum Command {
     OpenMatch(Sha256, ItemId),
     /// Go to a chat at this turn of it, which was found by [what was said](crate::state::State::chats_said) in it.
     OpenSaid(SaidId),
+    /// The chat has gone to the [turn](crate::state::State::turn_sought) of this number, or that isn't there. The UI tells it, so
+    /// that nothing goes there again by itself.
+    ShowedTurn(u64),
     /// Go back to the place before.
     Back,
     /// Go forward again.
@@ -296,6 +299,7 @@ impl Command {
             | Self::Fetch
             | Self::StopFetching
             | Self::SeePages(..)
+            | Self::ShowedTurn(_)
             | Self::TryPage(_)
             | Self::Recording(_)
             | Self::ToggleDetails
@@ -370,6 +374,7 @@ impl Command {
             Self::Open(place) => node_id(&(kind, place.to_string())),
             Self::OpenMatch(text, item) => node_id(&(kind, text, item)),
             Self::OpenSaid(turn) => node_id(&(kind, turn)),
+            Self::ShowedTurn(number) => node_id(&(kind, number)),
             Self::Settings(settings::Command::Set(setting)) => node_id(&(kind, setting)),
             Self::Settings(told) => node_id(&(kind, std::mem::discriminant(told))),
             Self::Dismiss(notice) => node_id(&(kind, notice)),
@@ -493,6 +498,7 @@ impl Command {
             | Self::Clear(_)
             | Self::Fetch
             | Self::SeePages(..)
+            | Self::ShowedTurn(_)
             | Self::TryPage(_)
             | Self::ToggleDetails
             | Self::ShowTab(_)
@@ -585,6 +591,7 @@ impl Command {
             | Self::LookWithin(_)
             | Self::Clear(_)
             | Self::SeePages(..)
+            | Self::ShowedTurn(_)
             | Self::ToggleDetails
             | Self::ShowTab(_)
             | Self::FitDetails(_)
@@ -670,6 +677,7 @@ impl Command {
             | Self::Fetch
             | Self::Recording(_)
             | Self::SeePages(..)
+            | Self::ShowedTurn(_)
             | Self::TryPage(_)
             | Self::ToggleDetails
             | Self::ShowTab(_)

@@ -556,6 +556,7 @@ impl State {
         match command {
             Command::Open(_)
             | Command::OpenMatch(..)
+            | Command::ShowedTurn(_)
             | Command::Reload
             | Command::ToggleContexts
             | Command::ToggleNotices
@@ -740,6 +741,7 @@ impl State {
             Command::ReadMoreConversations => self.conversations.read_on(),
             Command::ReadMoreSaid => self.conversations.read_on_said(),
             Command::OpenSaid(turn) => self.open_said(turn),
+            Command::ShowedTurn(number) => self.showed_turn(number),
             Command::Say(address, message) => self.say(address, message),
             Command::SendAgain(id) => self.send_again(id)?,
             Command::EditUnsent(id) => self.edit_unsent(id),

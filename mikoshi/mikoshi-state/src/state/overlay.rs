@@ -117,6 +117,7 @@ impl State {
                 | Command::FitDetails(_)
                 | Command::SetAreas(..)
                 | Command::SeePages(..)
+                | Command::ShowedTurn(_)
                 | Command::Settings(settings::Command::Offer(_) | settings::Command::TellOfLook(_))
         ) {
             return true;

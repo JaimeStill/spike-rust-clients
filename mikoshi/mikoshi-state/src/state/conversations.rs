@@ -179,7 +179,7 @@ impl State {
 
     /// The turns of every context's chats in which what a person looks for was said, once the service has found any or is
     /// looking: below the chats that it found by their names, and after them. As those do, they stay while others are typed, and
-    /// until these have answered. `None` where nothing is looked for in what was said.
+    /// until the names of the new words have answered. `None` where nothing is looked for in what was said.
     pub fn chats_said(&self) -> Option<&Found> {
         self.conversations.said()
     }
@@ -260,8 +260,13 @@ impl State {
         self.turn_sought = Some(TurnSought { id, number });
     }
 
+    /// The chat went to the turn of this number. Where a person has come to one since, that is another's.
+    pub(super) fn showed_turn(&mut self, number: u64) {
+        self.turn_sought.take_if(|it| it.number == number);
+    }
+
     /// The turn that the chat that shows is to show, where a person has come to it by what was said there. It is there once the
-    /// chat is read, which is always read whole.
+    /// chat is read, which is always read whole. Once it [did](crate::command::Command::ShowedTurn), there is none.
     pub fn turn_sought(&self) -> Option<TurnSought> {
         self.turn_sought
     }

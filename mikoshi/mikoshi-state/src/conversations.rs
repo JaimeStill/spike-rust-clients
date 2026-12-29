@@ -146,7 +146,10 @@ impl Conversations {
     pub(crate) fn ask_anew(&mut self) {
         self.hope_again();
         self.read_again();
-        self.read_said_again();
+        if self.is_shown {
+            self.edition += 1;
+            self.said.ask_again();
+        }
     }
 
     /// Whether what a session went through is worth reading it again for. It isn't where the service has no such list: that
@@ -212,14 +215,17 @@ impl Conversations {
         self.shown().is_some_and(is_unread) || self.is_shown && self.said.is_unread()
     }
 
-    /// What was read before shows at once, and is read again.
+    /// What was read before shows at once, and is read again. What the service can't do it can't by a person's coming back either.
     pub(crate) fn show(&mut self, is_shown: bool) {
         self.is_shown = is_shown;
         if !is_shown {
             return;
         }
         match self.list {
-            Some(_) => self.ask_anew(),
+            Some(_) => {
+                self.read_again();
+                self.read_said_again();
+            }
             None => {
                 self.edition += 1;
                 self.list = Some(Growing::reading());
@@ -295,8 +301,7 @@ impl Conversations {
 
     /// The page that is awaited of what was said, and by what. While the chats are read by something new, none is.
     pub(crate) fn awaited_said(&self) -> Option<(&Sought, &PageRequest)> {
-        let page = self.said.current().and_then(Growing::awaited);
-        Some((&self.sought, page.filter(|_| self.is_shown)?))
+        self.said.awaited().filter(|_| self.is_shown)
     }
 
     /// Whether what happened to a context may have altered what was said in those that are looked through. Of what is awaited

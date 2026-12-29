@@ -205,6 +205,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Fetch, false),
         (Command::StopFetching, false),
         (Command::SeePages(Sight::default(), Instant::now()), false),
+        (Command::ShowedTurn(0), false),
         (Command::TryPage(3), false),
         (Command::ToggleDetails, false),
         (Command::ShowTab(Tab::Events), false),
@@ -290,6 +291,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::Fetch
             | Command::StopFetching
             | Command::SeePages(..)
+            | Command::ShowedTurn(_)
             | Command::TryPage(_)
             | Command::Recording(_)
             | Command::ToggleDetails

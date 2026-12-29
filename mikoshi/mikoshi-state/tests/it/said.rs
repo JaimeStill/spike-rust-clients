@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::finding::{hear, listed, look_within, shown, with, world, write};
-use crate::support::chat::{chat_path, happened, plain, quiet, waiting};
+use crate::support::chat::{chat_path, happened, plain, quiet, renames, waiting};
 use crate::support::states::run;
 use crate::support::{Frame, ROOT, SHARE, TOUR, World, context, gone, refusal, silence};
 use mikoshi_domain::chat::{Said, SaidId};
@@ -11,7 +11,7 @@ use mikoshi_domain::error::{Error, Lack};
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::SessionId;
 use mikoshi_fixture::chat::{Held, TIME, answered, asked, turn};
-use mikoshi_state::command::{Command, Refusal};
+use mikoshi_state::command::{Change, Command, Refusal, Task};
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Pace, Request, Wait};
@@ -206,6 +206,11 @@ fn a_service_that_can_t_look_inside_chats_is_told_of_once_and_the_names_are_foun
     names_answer(&world, &mut state, None);
     assert_eq!(asks(&state), [], "it isn't asked again");
     assert_eq!(state.told(), ["No chat was found."]);
+    run(&mut state, [Command::Open(Location::HOME)]);
+    run(&mut state, [Command::Open(Location::Chats)]);
+    names_answer(&world, &mut state, None);
+    assert_eq!(asks(&state), [], "nor as they come back");
+    assert_eq!(state.told(), [""; 0]);
     assert_eq!(state.chats_said_trouble().as_deref(), Some(LACKS));
     assert!(state.finds_no_chat());
 
@@ -226,9 +231,35 @@ fn a_search_that_took_too_long_is_told_of_and_may_be_tried_again() {
     world.run(&mut state, write("ghosts"));
     assert_eq!(state.told(), ["2 chats were found.", TOO_LONG]);
     assert_eq!(state.chats_said_trouble().as_deref(), Some(TOO_LONG));
-    hear(&mut state, Heard::Events(Told::Reconnecting));
-    hear(&mut state, Heard::Events(Told::Connected { missed: false }));
-    assert_eq!(asks(&state), [], "it would take as long again");
+    // It would take as long again, whatever happens, until the person asks for it.
+    let is_left = |state: &mut State, after: &str| {
+        assert_eq!(asks(state), [], "{after}");
+        world.settle(state);
+        assert_eq!(asks(state), [], "{after}");
+        assert_eq!(state.told(), [""; 0], "{after}");
+        assert_eq!(state.chats_said_trouble().as_deref(), Some(TOO_LONG));
+    };
+    for missed in [false, true] {
+        hear(&mut state, Heard::Events(Told::Reconnecting));
+        hear(&mut state, Heard::Events(Told::Connected { missed }));
+        is_left(&mut state, "a break");
+    }
+    run(&mut state, [Command::Open(Location::HOME)]);
+    run(&mut state, [Command::Open(Location::Chats)]);
+    is_left(&mut state, "they came back");
+    look_within(&world, &mut state, context(SHARE));
+    state.told();
+    let put = Happening::ContextPut {
+        context: context(TOUR),
+        parent: Some(ROOT),
+        how: Put::Renamed,
+    };
+    hear(&mut state, happened(put));
+    is_left(&mut state, "a context changed");
+    run(&mut state, [Command::Reload]);
+    assert_eq!(asks(&state).len(), 1, "they ask for it");
+    world.settle(&mut state);
+    world.run(&mut state, Command::LookWithin(None));
     run(&mut state, [write("haunts")]);
     assert_eq!(state.chats_said_trouble(), None, "nobody knows of these");
     world.settle(&mut state);
@@ -272,6 +303,16 @@ fn a_turn_that_was_found_opens_its_chat_there() {
         assert_eq!(state.location(), Location::read(&chat_path(quiet())));
     }
     assert!(numbers.is_sorted_by(|one, next| one < next), "{numbers:?}");
+    // Once it went there, nothing goes there again, as a screen that is made anew would. What is told late is of another.
+    let [.., before, last] = numbers[..] else {
+        unreachable!()
+    };
+    run(&mut state, [Command::ShowedTurn(before)]);
+    assert_eq!(state.turn_sought().unwrap().number, last);
+    run(&mut state, [Command::ShowedTurn(last)]);
+    assert_eq!(state.turn_sought(), None);
+    world.run(&mut state, Command::Open(Location::Chats));
+    world.run(&mut state, open(2));
     world.run(&mut state, Command::Open(Location::Chats));
     assert_eq!(state.turn_sought(), None, "they went elsewhere");
     world.run(
@@ -303,8 +344,19 @@ fn what_happens_to_a_chat_happens_to_what_was_said_in_it() {
     };
     with(&world, quiet(), |it| it.name = Some("Waves".to_owned()));
     put(&mut state);
+    assert_eq!(asks(&state).len(), 1, "it is read again for that");
     world.settle(&mut state);
     assert_eq!(called(&state), "Waves");
+    // The client's own change is there before anything is read again.
+    let name = Command::Change(renames(quiet(), "Tides"));
+    run(&mut state, [name]);
+    let waits = state.waits_for().into_iter();
+    let sent = waits
+        .clone()
+        .find(|it| matches!(it.request, Request::Change(..)));
+    world.give(&mut state, &sent.unwrap());
+    assert_eq!(called(&state), "Tides");
+    world.settle(&mut state);
     hear(
         &mut state,
         happened(Happening::Turn {
@@ -332,8 +384,21 @@ fn what_happens_to_a_chat_happens_to_what_was_said_in_it() {
     };
     hear(&mut state, happened(deleted));
     state.answer(&wait, old);
+    assert_eq!(asks(&state).len(), 1, "that answer may be older");
     world.settle(&mut state);
     assert_eq!(ids(&state), [turn_of(plain(), 1)]);
+
+    // One that the person deletes here is gone with the answer to that, before anything is read again.
+    let task = Task::DeleteChat(context(TOUR), plain());
+    world.run(&mut state, Command::Begin(task));
+    let delete = Change::DeleteSession(context(TOUR), plain());
+    run(&mut state, [Command::Change(delete)]);
+    let waits = state.waits_for().into_iter();
+    let sent = waits
+        .clone()
+        .find(|it| matches!(it.request, Request::Change(..)));
+    world.give(&mut state, &sent.unwrap());
+    assert_eq!(ids(&state), []);
 }
 
 /// By its own answer, before the event of it comes.
@@ -421,6 +486,21 @@ fn a_service_that_goes_in_circles_or_never_ends_is_read_no_further() {
         pages += 1;
     }
     assert_eq!((pages, ids(&state).len()), (10, 1_000));
+    let is_cut = |state: &State| state.chats_said().unwrap().is_cut();
+    assert!(is_cut(&state));
+    // As it is read again nobody knows yet.
+    run(&mut state, [Command::Reload]);
+    assert!(is_cut(&state));
+    let wait = ask(&state);
+    let failed = wait.request.failed(silence());
+    state.answer(&wait, failed);
+    assert!(is_cut(&state));
+
+    ask_for(&mut state, "pier");
+    world.settle(&mut state);
+    assert!(!is_cut(&state), "that has an end");
+    world.run(&mut state, Command::ReadMoreSaid);
+    assert!(!is_cut(&state));
 }
 
 #[test]

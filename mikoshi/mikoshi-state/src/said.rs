@@ -21,6 +21,7 @@ pub type List = Growing<Entry<Said, SaidId>, Error>;
 pub struct Found {
     by: Sought,
     list: List,
+    is_cut: bool,
 }
 
 impl Found {
@@ -32,6 +33,11 @@ impl Found {
     /// The turns.
     pub fn turns(&self) -> &List {
         &self.list
+    }
+
+    /// Whether more was said than is kept: the list ends though the service has more.
+    pub fn is_cut(&self) -> bool {
+        self.is_cut
     }
 }
 
@@ -69,9 +75,14 @@ impl Sayings {
         found.map(|it| &it.list)
     }
 
-    fn current_mut(&mut self) -> Option<&mut List> {
-        let found = self.found.as_mut().filter(|_| !self.is_left);
-        found.map(|it| &mut it.list)
+    /// The page that is awaited, and by what.
+    pub(crate) fn awaited(&self) -> Option<(&Sought, &PageRequest)> {
+        let found = self.found.as_ref().filter(|_| !self.is_left)?;
+        Some((&found.by, found.list.awaited()?))
+    }
+
+    fn current_mut(&mut self) -> Option<&mut Found> {
+        self.found.as_mut().filter(|_| !self.is_left)
     }
 
     /// Reads nothing more by what it was asked by, since a person looks for something else. What was found stays until that is
@@ -91,7 +102,11 @@ impl Sayings {
             let mut list = Growing::reading();
             list.replace();
             let by = sought.clone();
-            Found { by, list }
+            Found {
+                by,
+                list,
+                is_cut: false,
+            }
         });
     }
 
@@ -100,24 +115,38 @@ impl Sayings {
         self.lack = None;
     }
 
-    /// Reads it again from the start, as far as it was read.
+    /// Reads it again from the start, as far as it was read, since something happened. A search that took too long would again,
+    /// and nobody asks for it: it is left as it is.
     pub(crate) fn read_again(&mut self) {
-        if let Some(list) = self.current_mut() {
+        if !self.took_too_long() {
+            self.ask_again();
+        }
+    }
+
+    /// Reads it again for a person who asks for that, whatever became of it before.
+    pub(crate) fn ask_again(&mut self) {
+        if let Some(Found { list, .. }) = self.current_mut() {
             let (usual, most) = PAGE_SIZES;
             list.restart(again(list.entries().len(), usual, most));
         }
     }
 
     pub(crate) fn read_on(&mut self) {
-        if let Some(list) = self.current_mut() {
-            list.read_on();
+        if let Some(found) = self.current_mut() {
+            found.list.read_on();
         }
     }
 
-    /// Whether it failed for what can pass by itself. A search that took too long does so again.
+    fn took_too_long(&self) -> bool {
+        let rest = self.current().map(Growing::rest);
+        matches!(rest, Some(Rest::Failed(_, error)) if error.took_too_long())
+    }
+
+    /// Whether it failed for what can pass by itself.
     pub(crate) fn is_unread(&self) -> bool {
         let rest = self.current().map(Growing::rest);
-        matches!(rest, Some(Rest::Failed(_, error)) if error.is_transient() && !error.took_too_long())
+        matches!(rest, Some(Rest::Failed(_, error)) if error.is_transient())
+            && !self.took_too_long()
     }
 
     /// Takes a page. It says whether that is the first answer to what a person looks for.
@@ -126,9 +155,10 @@ impl Sayings {
         page: &PageRequest,
         answer: Result<Page<Entry<Said, SaidId>>, Error>,
     ) -> bool {
-        let Some(list) = self.current_mut() else {
+        let Some(found) = self.current_mut() else {
             return false;
         };
+        let list = &mut found.list;
         let is_first = list.is_replaced();
         if let Err(error @ Error::Lacks(Lack::FindSaid)) = answer {
             self.lack = Some(error);
@@ -144,7 +174,14 @@ impl Sayings {
         });
         let now = list.entries().len();
         // A service that goes in circles, as by a cursor that it gave before, never comes to an end by itself.
-        if now >= MOST || reads_on && now == held {
+        let is_full = now >= MOST;
+        match list.rest() {
+            Rest::More(_) => found.is_cut = is_full,
+            Rest::End => found.is_cut = false,
+            // It is as it was until that is known.
+            Rest::Reading(_) | Rest::Failed(..) => {}
+        }
+        if is_full || reads_on && now == held {
             list.end();
         }
         is_first
