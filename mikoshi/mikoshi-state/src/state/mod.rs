@@ -463,8 +463,7 @@ impl State {
     fn reads(&self) -> Vec<Request> {
         let path = self.path.is_reading();
         let path = path.then_some(Request::Path(self.selected));
-        let view = (!self.begins_beside()).then(|| self.view.waits_for(self.selected));
-        let view = view.flatten();
+        let view = self.view.waits_for(self.selected);
         let list = self.list().and_then(|list| list.waits_for(self.selected));
         let trees = [TreeId::Side, TreeId::Target].into_iter();
         let pages = trees.filter_map(|id| Some((id, self.tree(id)?)));

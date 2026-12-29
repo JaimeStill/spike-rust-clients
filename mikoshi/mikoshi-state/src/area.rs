@@ -41,7 +41,10 @@ impl Area {
             Location::Context(_) | Location::Item { .. } | Location::Search { .. } => {
                 Some(Self::Files)
             }
-            Location::Chats | Location::Sessions(_) | Location::Session { .. } => Some(Self::Chats),
+            Location::Chats
+            | Location::Sessions(_)
+            | Location::NewChat(_)
+            | Location::Session { .. } => Some(Self::Chats),
             Location::Signals | Location::Unknown(_) => None,
         }
     }
@@ -76,7 +79,7 @@ impl Talk {
     pub(crate) fn read(location: &Location) -> Option<Self> {
         match *location {
             Location::Chats => Some(Self::All),
-            Location::Sessions(context) => Some(Self::New(context)),
+            Location::Sessions(context) | Location::NewChat(context) => Some(Self::New(context)),
             Location::Session {
                 context,
                 session,

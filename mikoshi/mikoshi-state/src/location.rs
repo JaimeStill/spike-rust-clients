@@ -32,6 +32,8 @@ pub enum Location {
     Chats,
     /// A context's chat sessions.
     Sessions(ContextId),
+    /// What begins a chat in a context, beside the chats of every one. The web client has no path for it.
+    NewChat(ContextId),
     /// One chat session, by what one of its agents said and did.
     Session {
         /// The context.
@@ -95,6 +97,7 @@ impl Location {
                 item: item.parse().ok()?,
             },
             ["contexts", context, "chat"] => Self::Sessions(context.parse().ok()?),
+            ["contexts", context, "chat", "new"] => Self::NewChat(context.parse().ok()?),
             ["contexts", context, "chat", session] => Self::Session {
                 context: context.parse().ok()?,
                 session: session.parse().ok()?,
@@ -118,6 +121,7 @@ impl Location {
             | Self::Item { .. }
             | Self::Chats
             | Self::Sessions(_)
+            | Self::NewChat(_)
             | Self::Session { .. }
             | Self::Signals => self.clone(),
         }
@@ -130,6 +134,7 @@ impl Location {
             | Self::Item { context, .. }
             | Self::Search { context, .. }
             | Self::Sessions(context)
+            | Self::NewChat(context)
             | Self::Session { context, .. } => Some(*context),
             Self::Chats | Self::Signals | Self::Unknown(_) => None,
         }
@@ -151,6 +156,7 @@ impl fmt::Display for Location {
             Self::Item { context, item } => write!(f, "/contexts/{context}/items/{item}"),
             Self::Search { context, terms } => write!(f, "/contexts/{context}/search{terms}"),
             Self::Sessions(context) => write!(f, "/contexts/{context}/chat"),
+            Self::NewChat(context) => write!(f, "/contexts/{context}/chat/new"),
             Self::Session {
                 context,
                 session,

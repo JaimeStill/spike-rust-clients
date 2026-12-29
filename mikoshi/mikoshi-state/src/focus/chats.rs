@@ -147,7 +147,7 @@ impl State {
             OfChats::New => {
                 let within = self.chats_within().map(|it| it.id);
                 let on = within.unwrap_or_else(|| self.selected());
-                self.link(NEW_CHAT, Location::Sessions(on))
+                self.link(NEW_CHAT, self.begins_at(on))
             }
             OfChats::One(id) => {
                 let list = self.conversations()?;

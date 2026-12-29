@@ -393,6 +393,16 @@ fn what_was_open_beside_the_list_is_open_again_as_the_window_widens() {
                 assert_eq!(goes.view_place(), Location::read(there));
             }
             assert_eq!(goes.check(&Command::Back), Err(Refusal::NowhereToGo));
+            // Gone forward to from the list, it has that behind it once, and Back leaves both as there is room again.
+            let mut wide = state.clone();
+            for _ in 0..2 {
+                let there = [Command::Forward, stay(), part(Focus::Elsewhere), stay()];
+                run_all(&world, &mut wide, there);
+                assert_eq!(shown(&wide), open, "{path}");
+                world.run(&mut wide, Command::Back);
+                assert_eq!(shown(&wide), (None, "/".to_owned()), "{path}");
+                run_all(&world, &mut wide, [Command::Forward, narrow.clone()]);
+            }
 
             world.run(&mut state, widen.clone());
             assert_eq!(state.take().focus, Some(Focus::List(control.clone())));
@@ -596,31 +606,44 @@ fn a_chat_begun_from_the_list_of_all_leaves_that_where_it_is() {
         panic!("it isn't a link");
     };
     let on = state.selected();
-    assert_eq!(begin, Command::Open(Location::Sessions(on)));
-    run(&mut state, [begin.clone()]);
-    let is_list = |it: &Request| matches!(it, Request::Sessions(..));
-    assert!(!asked(&state).iter().any(is_list), "nobody sees that list");
-    world.settle(&mut state);
-    let here = (Some(step), Location::Sessions(on).to_string());
+    assert_eq!(begin, Command::Open(Location::NewChat(on)));
+    world.run(&mut state, begin.clone());
+    let here = (Some(step), Location::NewChat(on).to_string());
     assert_eq!((shown(&state), state.row_open()), (here.clone(), None));
     assert_eq!(state.order_in(Part::List), list);
     let own = [InView::Top, InView::Message, InView::Send].map(Focus::View);
     assert_eq!(state.order_in(Part::View), own);
     assert_eq!(state.control(&own[0]).unwrap().label, "New chat");
 
-    // Without room for both it is the context's own list, as it is elsewhere, and that is read now.
+    // Without room for both, and as the client starts where it was left, it is the same.
     let mut narrow = state.clone();
-    run(&mut narrow, [part(Focus::View(InView::Message))]);
-    assert!(asked(&narrow).iter().any(is_list));
-    world.settle(&mut narrow);
+    world.run(&mut narrow, part(Focus::View(InView::Message)));
     assert_eq!(shown(&narrow), (None, here.1.clone()));
+    let has = |control| narrow.control(&Focus::View(control)).is_some();
+    assert!(
+        [InView::Top, InView::Message, InView::Send]
+            .into_iter()
+            .all(has)
+    );
     let mut behind = narrow.clone();
     world.run(&mut behind, Command::Back);
     assert_eq!(*behind.view(), View::Chats);
     world.run(&mut narrow, stay());
     assert_eq!(shown(&narrow), here);
-    run(&mut narrow, [part(Focus::Elsewhere)]);
-    assert!(asked(&narrow).iter().any(is_list), "what was read is old");
+    let mut again = world.open(&here.1);
+    world.run(&mut again, stay());
+    assert_eq!(
+        (again.list(), again.view()),
+        (Some(&View::Chats), &View::NewChat)
+    );
+
+    // The chats of a context are a place of their own, and Back leads to the new chat.
+    let mut others = state.clone();
+    let theirs = Command::Open(Location::Sessions(on));
+    run_all(&world, &mut others, [theirs]);
+    assert_eq!(shown(&others), (None, chats()));
+    world.run(&mut others, Command::Back);
+    assert_eq!(shown(&others), here);
 
     let say = Command::Say(Address::New(on), message("hi"));
     run(&mut state, [say]);
@@ -759,8 +782,10 @@ fn what_went_wrong_in_a_chat_is_noticed_until_a_person_goes_into_it() {
     // In it already, they see what goes wrong.
     let (mut state, post) = begun();
     world.run(&mut state, Command::GoInto(own));
+    state.take();
     breaks(&mut state, &post);
     assert!(!has(&state));
+    assert_eq!(state.told().len(), 1, "once, and not by the notice too");
 }
 
 /// That a row said a call waits holds as long as its chat is open: of a chat that was passed before it was read, a call is told
@@ -887,7 +912,7 @@ fn the_list_stays_as_what_is_open_from_it_is_deleted() {
 
     // With the context the list of its items goes too, and not that of all chats, with a chat that stays for its words beside it or
     // with an empty one that goes.
-    let new_there = Command::Open(Location::Sessions(context(PSYOPS)));
+    let new_there = Command::Open(Location::NewChat(context(PSYOPS)));
     for (path, own, stays) in [
         (at(PSYOPS), look(row(ANALYSIS)), false),
         ("/chats".to_owned(), look(ListRow::Chat(plain())), true),

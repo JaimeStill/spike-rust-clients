@@ -46,6 +46,10 @@ fn every_place_reads_back_from_its_path() {
             format!("/contexts/{context}/chat"),
         ),
         (
+            Location::NewChat(context),
+            format!("/contexts/{context}/chat/new"),
+        ),
+        (
             session(None),
             format!("/contexts/{context}/chat/{}", quiet()),
         ),

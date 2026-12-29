@@ -158,7 +158,7 @@ impl State {
     pub(super) fn send_anew(&mut self, id: UnsentId) -> Result<(), Refusal> {
         let (address, message) = self.drafts.check_anew(self.writes_here()?, id)?;
         self.drafts.take_apart(id, (address, None), &mut self.turns);
-        self.open(Location::Sessions(address.context()));
+        self.open(self.begins_at(address.context()));
         self.send_message(address, message);
         Ok(())
     }

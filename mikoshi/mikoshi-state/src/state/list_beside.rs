@@ -9,8 +9,10 @@
 //! from it, which is how the other layouts have it, and it is taken back from there once there is room again. Where a person was in
 //! the list as the room went, what was open is the step ahead instead, and is taken back the same way.
 //!
-//! A new chat that is begun from the list of every context's chats stands beside that list too, though elsewhere its view is the
-//! list of its context's chats: that list is neither drawn nor read then.
+//! A new chat that is begun from the list of every context's chats has a [place of its own](Location::NewChat) beside that list. In
+//! the list of one context's chats the field for it is part of the list's view, as in the other layouts.
+
+use mikoshi_domain::id::ContextId;
 
 use super::State;
 use super::places::Step;
@@ -80,19 +82,22 @@ impl State {
             control,
             InView::Undo | InView::Context | InView::Chat | InView::Begin(_)
         );
-        // A new chat beside the list has a heading of its own.
-        let is_new = begins_chat(control) || self.begins_beside() && *control == InView::Top;
-        self.has_list() && (is_over || self.view.is_list() && !is_new)
-    }
-
-    /// Whether a new chat stands beside the list of every context's.
-    pub(super) fn begins_beside(&self) -> bool {
-        self.list.is_some() && self.view.is_list()
+        self.has_list() && (is_over || self.list.is_none() && !begins_chat(control))
     }
 
     /// Whether what shows was only passed by a person who is still in the list beside it, and so isn't seen yet.
     pub(super) fn passes(&self) -> bool {
         self.list.is_some() && self.passed == Some(self.step)
+    }
+
+    /// Where a chat begins in this context: beside the list of every context's chats where that stays, and elsewhere over the list of
+    /// the context's own.
+    pub(crate) fn begins_at(&self, context: ContextId) -> Location {
+        if self.keeps_list() && *self.listing() == View::Chats {
+            Location::NewChat(context)
+        } else {
+            Location::Sessions(context)
+        }
     }
 
     /// The heading of what a person has come to.
@@ -200,7 +205,7 @@ impl State {
     /// Whether going there opens something from the list that shows with nothing open beside it: the step then is the list's.
     pub(super) fn opens_from_list(&self, location: &Location) -> bool {
         // A new chat becomes the chat that it began.
-        let is_free = self.list.is_none() || self.begins_beside();
+        let is_free = self.list.is_none() || self.view == View::NewChat;
         let list = self.listing().location(self.selected);
         self.keeps_list() && is_free && holds(&list, location)
     }
@@ -255,12 +260,12 @@ impl State {
     /// place for it, a step that was left in one, and a window that is made wider all come here.
     pub(super) fn fit_list(&mut self) {
         if !self.keeps_list() {
-            if self.begins_beside() {
-                // It is drawn as the list that it is from now on, and wasn't read while it stood there.
-                self.view.ask_again();
-            }
-            if let Some(list) = self.list.take() {
-                // Where it was the step behind already, Back passes one of the two.
+            // Whoever went forward from the list itself has it behind them.
+            let is_behind = |list: &ListBeside| {
+                let last = self.history.last();
+                last.is_some_and(|it| it.number == list.step)
+            };
+            if let Some(list) = self.list.take().filter(|list| !is_behind(list)) {
                 let behind = self.step_of(list, self.selected);
                 self.history.put_behind(behind);
             }
@@ -351,7 +356,7 @@ fn holds(list: &Location, location: &Location) -> bool {
             Location::Item { context, .. },
         )
         | (Location::Sessions(of), Location::Session { context, .. }) => of == context,
-        (Location::Chats, Location::Session { .. } | Location::Sessions(_)) => true,
+        (Location::Chats, Location::Session { .. } | Location::NewChat(_)) => true,
         _ => false,
     }
 }
@@ -361,6 +366,7 @@ fn own_list(location: &Location) -> Option<Location> {
     match location {
         Location::Item { context, .. } => Some(Location::Context(*context)),
         Location::Session { context, .. } => Some(Location::Sessions(*context)),
+        Location::NewChat(_) => Some(Location::Chats),
         _ => None,
     }
 }

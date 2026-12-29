@@ -48,7 +48,7 @@ impl State {
         if self.has_areas() {
             // The ways to the areas lead there, and the tree beside.
             controls.truncate(1);
-        } else if matches!(view, View::Item(_) | View::Session(_)) {
+        } else if matches!(view, View::Item(_) | View::NewChat | View::Session(_)) {
             // Its name stands with what can be done with it, beneath the tabs.
             controls.rotate_left(1);
         }
@@ -61,6 +61,7 @@ impl State {
             View::Chats => {
                 controls.extend(self.chats_controls(IN_VIEW));
             }
+            View::NewChat => controls.extend(self.composer_controls()),
             View::Sessions(view) => controls.extend(self.sessions_controls(view)),
             View::Session(view) => controls.extend(self.session_controls(view)),
             View::Context(view) => {
@@ -170,6 +171,9 @@ impl State {
             (_, InView::Context) => Some(self.link("Context", Location::Context(self.selected()))),
             (_, InView::Chat) => Some(self.link("Chat", Location::Sessions(self.selected()))),
             (View::Chats, InView::Top) => Some(top(CHATS)),
+            (View::NewChat, InView::Top) => Some(top(NEW_CHAT)),
+            (View::NewChat, InView::Unsent(id, act)) => self.unsent_control(*id, *act),
+            (View::NewChat, control) => self.composer_control(control),
             (View::Chats, control) => self.chats_control(OfChats::in_view(control)?),
             (View::Sessions(_), InView::Top) if self.has_areas() => Some(top(NEW_CHAT)),
             (View::Sessions(_), InView::Top) => Some(top("Chat")),

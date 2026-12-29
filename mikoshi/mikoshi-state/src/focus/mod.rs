@@ -941,7 +941,7 @@ impl State {
             View::Search(view) => view.asked().and_then(|asked| asked.found.tries_again()),
             View::Signals(view) => (*view.live() == Live::Ended).then_some(false),
             View::Session(_) => return self.chat_tries_again(),
-            View::Chats | View::Sessions(_) | View::Unknown(_) => return None,
+            View::Chats | View::NewChat | View::Sessions(_) | View::Unknown(_) => return None,
         };
         // The way down is said over the list.
         let path = self.path().tries_again();

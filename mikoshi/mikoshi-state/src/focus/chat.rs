@@ -94,13 +94,18 @@ impl State {
         })
     }
 
+    /// What a chat is begun with.
+    pub(super) fn composer_controls(&self) -> Vec<InView> {
+        let composer = [InView::Message, InView::Send];
+        self.unsent_controls().chain(composer).collect()
+    }
+
     pub(super) fn sessions_controls(&self, view: &SessionsView) -> Vec<InView> {
         // Where the layout has areas, those of every context are listed in one.
         let listed = (!self.has_areas()).then(|| view.sessions().entries());
         let entries = listed.into_iter().flatten().flatten();
         let sessions = entries.map(|session| InView::Session(session.id));
-        let composer = [InView::Message, InView::Send];
-        let controls = self.unsent_controls().chain(composer);
+        let controls = self.composer_controls().into_iter();
         let controls = controls.chain([InView::Chats, InView::Reload]);
         let controls = controls.chain(sessions);
         controls.chain([InView::Older]).collect()
@@ -194,7 +199,7 @@ impl State {
         })
     }
 
-    fn unsent_control(&self, id: UnsentId, act: Act) -> Option<Control> {
+    pub(super) fn unsent_control(&self, id: UnsentId, act: Act) -> Option<Control> {
         let unsent = self.unsent().find(|it| it.id() == id)?;
         if act == Act::PutBack {
             let is_there = unsent.is_discarded();
@@ -416,7 +421,7 @@ impl State {
         self.offer(command)
     }
 
-    fn composer_control(&self, control: &InView) -> Option<Control> {
+    pub(super) fn composer_control(&self, control: &InView) -> Option<Control> {
         let shown = self.session_shown();
         let is_answering = shown.is_some_and(|(_, view)| self.is_answering(view.session));
         Some(match control {
