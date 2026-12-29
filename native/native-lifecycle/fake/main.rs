@@ -13,8 +13,19 @@ fn main() {
         [how, folder, port] => {
             // Asked before: once it is held, it isn't told.
             let starter = std::os::unix::process::parent_id();
+            // A thread that it has before.
+            let own = std::path::Path::new(folder).join("own");
+            let (now, waits) = std::sync::mpsc::channel::<()>();
+            let early = std::thread::spawn(move || {
+                let _ = waits.recv();
+                std::fs::File::open(own).map(drop)
+            });
             let is_held = how != "confined" || native_lifecycle::child::confine();
             assert!(is_held, "the system doesn't hold it");
+            drop(now);
+            if let Ok(came) = early.join() {
+                tries::say("read a file, on a thread from before", came);
+            }
             tries::all(folder.as_ref(), port.parse().unwrap_or_default(), starter);
         }
         [number] => {

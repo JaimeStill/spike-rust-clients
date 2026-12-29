@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use native_pdf::Error;
+use native_pdf::{Error, HEAVIEST};
 
 use crate::support::{Kept, SMALL, ask, draw, head, one, pdf, program, sizes, stream};
 
@@ -75,8 +75,38 @@ fn a_page_that_unpacks_to_gigabytes_is_refused() {
     let content = stream("/Filter/FlateDecode", &packed(2 << 30));
     assert!(content.len() < 14 << 20);
     let file = one(SMALL, content, vec![]);
-    assert_eq!(draw(&file, 0, 200), Err(Error::TooHeavy));
+    assert_eq!(draw(&file, 0, 200), Err(Error::TooHeavy(HEAVIEST)));
     assert_eq!(sizes(&file).unwrap().len(), 1, "its size is known");
+}
+
+/// A person may give the app less memory (`ulimit -d`), by the limit that can be raised again too. This test runs once more in
+/// a process that has less.
+#[cfg(target_os = "linux")]
+#[test]
+fn where_the_person_gave_the_app_less_memory_that_holds_and_is_told() {
+    use std::process::Command;
+    const LESS: usize = 300 << 20;
+    const HAS_LESS: &str = "NATIVE_PDF_TEST_HAS_LESS";
+    if std::env::var_os(HAS_LESS).is_none() {
+        let less = format!("ulimit -S -d {}; exec \"$0\" \"$@\"", LESS >> 10);
+        let name = std::thread::current().name().unwrap().to_owned();
+        let mut again = Command::new("/bin/sh");
+        again
+            .args(["-c", &less])
+            .arg(std::env::current_exe().unwrap());
+        let ended = again.args(["--exact", &name]).env(HAS_LESS, "").output();
+        let said = String::from_utf8(ended.unwrap().stdout).unwrap();
+        assert!(said.contains("1 passed; 0 failed"), "{said}");
+        return;
+    }
+    let file = one(
+        SMALL,
+        stream("/Filter/FlateDecode", &packed(2 << 30)),
+        vec![],
+    );
+    let came = draw(&file, 0, 200).unwrap_err();
+    assert_eq!(came, Error::TooHeavy(LESS));
+    assert!(came.to_string().contains(" 300 MB "), "{came}");
 }
 
 /// The table of what is where is unpacked as the file is opened, before anything can be asked of it.
@@ -88,7 +118,7 @@ fn a_file_whose_table_unpacks_to_gigabytes_is_refused() {
     let says = "/Type/XRef/Size 9/W[1 2 1]/Root 1 0 R/Filter/FlateDecode";
     file.extend(stream(says, &packed(2 << 30)));
     file.extend(format!("\nendobj\nstartxref\n{start}\n%%EOF").bytes());
-    assert_eq!(sizes(&file), Err(Error::TooHeavy));
+    assert_eq!(sizes(&file), Err(Error::TooHeavy(HEAVIEST)));
 }
 
 #[test]
@@ -96,7 +126,7 @@ fn a_small_picture_of_billions_of_pixels_is_refused() {
     let gray = "/Width 60000/Height 60000/ColorSpace/DeviceGray/BitsPerComponent 1";
     let fax = format!("{gray}/Filter/CCITTFaxDecode/DecodeParms<</K -1/Columns 60000/Rows 60000>>");
     let file = picture(&fax, &[0xff; 7600]);
-    assert_eq!(draw(&file, 0, 200), Err(Error::TooHeavy));
+    assert_eq!(draw(&file, 0, 200), Err(Error::TooHeavy(HEAVIEST)));
 }
 
 /// The decoder panics, as its numbers are too large to multiply.

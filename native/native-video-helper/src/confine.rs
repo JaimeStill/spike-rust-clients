@@ -18,8 +18,8 @@ pub fn memory() -> bool {
     limit(HEAVIEST)
 }
 
-/// Confines the thread that calls this, and all that it starts, to what decoding `file` takes. `false` where the kernel
-/// doesn't.
+/// Confines this process to what decoding `file` takes, before it starts a thread: the files are held for the thread that calls
+/// this, and what that starts. `false` where the kernel doesn't.
 pub fn confine(file: impl AsFd) -> bool {
     files(file).unwrap_or(false) && calls().hold()
 }
@@ -194,7 +194,7 @@ mod tests {
         }
     }
 
-    /// The thread is confined, and with it only what it starts: so each test may be.
+    /// The whole process is confined from here on, as in each test that is: nextest gives each its own.
     #[test]
     fn it_reads_its_file_and_the_systems_libraries_and_nothing_else() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
@@ -240,15 +240,9 @@ mod tests {
         done == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     }
 
-    /// Does this in a thread that is held by the list of calls alone, as by a kernel whose Landlock is of its first version.
-    fn held<T: Send>(does: impl FnOnce() -> T + Send) -> T {
-        std::thread::scope(|threads| {
-            let held = threads.spawn(|| {
-                assert!(calls().hold());
-                does()
-            });
-            held.join().unwrap()
-        })
+    /// Holds this process, from here on, by the list of calls alone, as a kernel does whose Landlock is of its first version.
+    fn is_held() {
+        assert!(calls().hold());
     }
 
     /// Asks that this process be sent a signal when a socket has something to read, and gives it something. Says which of
@@ -270,14 +264,13 @@ mod tests {
 
     #[test]
     fn a_socket_of_its_own_sends_no_other_process_a_signal() {
+        // Without the list another process is ended so.
         let mut other = Command::new("/usr/bin/sleep").arg("60").spawn().unwrap();
-        let refused = held(|| signals(other.id()));
-        let ended = other.try_wait().unwrap();
-        // Without the list it is ended so.
-        let before = signals(other.id());
-        let signal = other.wait().unwrap().signal();
-        assert_eq!((refused, ended), ([true; 3], None));
-        assert_eq!((before, signal), ([false; 3], Some(libc::SIGTERM)));
+        assert_eq!(signals(other.id()), [false; 3]);
+        let ended = other.wait().unwrap().signal();
+        assert_eq!(ended, Some(libc::SIGTERM));
+        is_held();
+        assert_eq!(signals(std::process::id()), [true; 3]);
     }
 
     #[test]
@@ -288,19 +281,17 @@ mod tests {
         let named = UnixDatagram::bind_addr(&name).unwrap();
         named.set_nonblocking(true).unwrap();
         let (by, _other) = UnixDatagram::pair().unwrap();
-        let refused = held(|| {
-            let sent = by.send_to_addr(b"held", &name).map_err(|it| it.kind());
-            let pair = UnixDatagram::pair().map(drop).map_err(|it| it.kind());
-            (sent, pair)
-        });
         let mut heard = [0; 8];
-        let came = named.recv(&mut heard).map_err(|it| it.kind());
         // Without the list it arrives.
         by.send_to_addr(b"free", &name).unwrap();
         assert_eq!(named.recv(&mut heard).unwrap(), 4);
+        is_held();
+        let sent = by.send_to_addr(b"held", &name).map_err(|it| it.kind());
+        let pair = UnixDatagram::pair().map(drop).map_err(|it| it.kind());
+        let came = named.recv(&mut heard).map_err(|it| it.kind());
         let no = ErrorKind::PermissionDenied;
-        let refusals = (Err(no), Err(no));
-        assert_eq!((refused, came), (refusals, Err(ErrorKind::WouldBlock)));
+        assert_eq!((sent, pair), (Err(no), Err(no)));
+        assert_eq!(came, Err(ErrorKind::WouldBlock));
     }
 
     #[test]
@@ -311,30 +302,27 @@ mod tests {
         let shared = (libc::MAP_SHARED | libc::MAP_ANONYMOUS).into();
         let private = (libc::MAP_PRIVATE | libc::MAP_ANONYMOUS).into();
         let given = |a: i64, b: i64| [a, b, 0, 0, 0, 0];
-        let refused = held(|| {
-            [
-                // Memory that no limit counts.
-                is_refused(libc::SYS_mmap, [0, page, 0, shared, -1, 0]),
-                // A lock on a file that others have open too, and a larger pipe.
-                is_refused(libc::SYS_fcntl, given(socket, libc::F_SETLK.into())),
-                is_refused(libc::SYS_fcntl, given(socket, libc::F_SETPIPE_SZ.into())),
-                // Itself opened, to be looked into.
-                is_refused(libc::SYS_prctl, given(libc::PR_SET_PTRACER.into(), -1)),
-                is_refused(libc::SYS_prctl, given(libc::PR_SET_DUMPABLE.into(), 1)),
-                // The limits of another process, a signal to one, and a new one.
-                is_refused(libc::SYS_prlimit64, given(1, 0)),
-                is_refused(libc::SYS_tgkill, given(1, 1)),
-                is_refused(libc::SYS_clone, given(libc::CLONE_VM.into(), 0)),
-            ]
-        });
+        is_held();
+        let refused = [
+            // Memory that no limit counts.
+            is_refused(libc::SYS_mmap, [0, page, 0, shared, -1, 0]),
+            // A lock on a file that others have open too, and a larger pipe.
+            is_refused(libc::SYS_fcntl, given(socket, libc::F_SETLK.into())),
+            is_refused(libc::SYS_fcntl, given(socket, libc::F_SETPIPE_SZ.into())),
+            // Itself opened, to be looked into.
+            is_refused(libc::SYS_prctl, given(libc::PR_SET_PTRACER.into(), -1)),
+            is_refused(libc::SYS_prctl, given(libc::PR_SET_DUMPABLE.into(), 1)),
+            // The limits of another process, a signal to one, and a new one.
+            is_refused(libc::SYS_prlimit64, given(1, 0)),
+            is_refused(libc::SYS_tgkill, given(1, 1)),
+            is_refused(libc::SYS_clone, given(libc::CLONE_VM.into(), 0)),
+        ];
         assert_eq!(refused, [true; 8]);
-        let refused = held(|| {
-            [
-                is_refused(libc::SYS_mmap, [0, page, 0, private, -1, 0]),
-                is_refused(libc::SYS_fcntl, given(socket, libc::F_GETFL.into())),
-                is_refused(libc::SYS_prlimit64, given(own, 0)),
-            ]
-        });
+        let refused = [
+            is_refused(libc::SYS_mmap, [0, page, 0, private, -1, 0]),
+            is_refused(libc::SYS_fcntl, given(socket, libc::F_GETFL.into())),
+            is_refused(libc::SYS_prlimit64, given(own, 0)),
+        ];
         assert_eq!(refused, [false; 3]);
     }
 }
