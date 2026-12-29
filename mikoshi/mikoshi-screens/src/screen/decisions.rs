@@ -120,6 +120,8 @@ pub(super) struct Cards {
     begins: Option<CallNumber>,
     /// What all of it was laid out by in the last frame, and the view that they had by that.
     room: Option<(LaidBy, Rect)>,
+    /// Whether that changed in this frame, so that lines may break elsewhere.
+    is_laid_anew: bool,
     /// Whether the end of the last of them was in view, where more of the session stands under it.
     pub(super) shows_end: bool,
 }
@@ -195,12 +197,23 @@ impl Cards {
     /// and would lie over its title.
     pub(super) fn fit(&mut self, by: LaidBy, view: Rect, has_come: bool) -> bool {
         let was = self.room.replace((by, view));
+        // Another height breaks no line elsewhere.
+        let is_same = |it: LaidBy| (it.0.0, it.1, it.2) == (by.0.0, by.1, by.2);
+        self.is_laid_anew = was.is_some_and(|it| !is_same(it.0));
         let is_other = was.is_some_and(|it| it.0 != by && it.1 != view);
         let Some(call) = self.begins.filter(|_| is_other && !has_come) else {
             return false;
         };
         (self.brought, self.share) = (Some(call), Some(0.0));
         true
+    }
+
+    /// Whether lines may break elsewhere in this frame, by what it [fits](Self::fit).
+    ///
+    /// That is a session's half of one question: whether what is read stays where it is in the window, or goes with the view. For a file
+    /// `arrange_item` answers it by its own means, and one owner for both is issue 407.
+    pub(super) fn is_laid_anew(&self) -> bool {
+        self.is_laid_anew
     }
 
     /// Where the one is that was brought into view, or is still to be, from the top of them all, and how much of it is to show
