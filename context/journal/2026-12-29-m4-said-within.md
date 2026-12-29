@@ -17,3 +17,22 @@ finds, and the stand-in for the service. The state's part goes in together with 
 | The call and the cleaning | `chat::what_was_said_is_looked_for_by_words_and_a_context`, `a_passage_reads_as_what_was_said_does`, `the_words_that_were_looked_for_are_marked_where_they_stand` and `the_stand_in_finds_what_was_said_as_the_service_does` in `mikoshi-domain`, by eight builds with planted faults |
 | The real service at d9cb1e7, started apart, with chats made up for it | A test that wasn't kept: a word in a long answer, in Japanese, in a context and beneath it, and 23 turns over three pages, each once |
 | Whether a service can | `live::what_was_said_is_found_or_the_service_is_known_to_be_older`, which only reads: this experiment's own is older and is told so, and the one at d9cb1e7 finds |
+
+## The state's part (branch `m4-said-state`, which goes in with the screens)
+
+- **What was said is asked once the names have answered, also where they failed.** It is kept beside them with the words it was asked by.
+  An answer to other words is dropped, and what the words before found stays until the names of the new ones show, marked by its own words.
+- **What can't be looked for is told once and is no error:** a service without the route (not asked again until another may have come), a
+  search that took too long (a person may try again; the client doesn't by itself), and a word of one character.
+- **A chat that is deleted or renamed while an answer is on its way** has that answer read once more. A turn that is added has nothing read
+  again, since that would be a search for each.
+- **A found turn opens its chat with the turn to go to,** `State::turn_sought`, with a number that is another at each press.
+- **An end to every list.** 1,000 turns are kept. A page that brings nothing new ends the list, so a service that goes in circles does too.
+  The list's owner had read on by itself without a limit over empty pages, for every list; now one empty page stops it.
+- **After the review of 421:** a turn is named by its chat and its number, where the chat alone had named several. The stand-in cuts a passage
+  as the service does. Its test claimed a comparison with the service that isn't kept: it is now
+  `the_stand_in_finds_what_was_said_the_latest_first_and_cuts_it`. A redirected message was right already, as a service shows one, and has
+  a test. 1,000 letters of stars, quotes, brackets and other marks take 0.3 ms at most to clean, by 48 passages run once.
+
+Evidence: the 12 tests of `said` in `mikoshi-state`, by ten builds with planted faults. One of them hung where the limit on what is kept was
+gone; it ends now.
