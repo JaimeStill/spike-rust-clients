@@ -244,7 +244,7 @@ pub enum Region {
     CardHead,
     /// What there is to do about it.
     CardMore,
-    /// What is to be known of a recording as it plays, beneath its bar.
+    /// What is to be known of a recording as it plays, over its bar.
     CardNote,
     /// Which search led a person to that item.
     FoundBy,
