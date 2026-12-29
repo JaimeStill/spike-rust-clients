@@ -45,7 +45,7 @@ pub use button::{
 };
 pub use choice::{check, check_size, choice, choice_height, choice_height_of, chosen_place};
 pub use contents::Contents;
-pub use entry::{Entries, EntryList};
+pub use entry::{Ends, Entries, EntryList};
 pub use field::{Prompt, area_height, field, field_height, named_height};
 pub use flow::flow;
 pub use grips::{Grip, declare_grips, show_grips};

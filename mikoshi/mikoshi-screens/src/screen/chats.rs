@@ -14,7 +14,7 @@ use mikoshi_state::kit::list::Rest;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
-use native_components::{Asks, Entries, Row, Theme, Tone, glyph_button_size, mark_button};
+use native_components::{Asks, Ends, Entries, Row, Theme, Tone, glyph_button_size, mark_button};
 use native_interface::aria::Role;
 use native_interface::{Control, Many};
 use native_surface::{Job, Point, Rect};
@@ -304,22 +304,27 @@ impl<F: Feed> Screen<F> {
         };
         let (_, instead) = self.before(rest, is_instead);
         self.declare_controls(page, instead, leave);
+        if !is_beside {
+            if let Some(rows) = self.chat_rows() {
+                self.declare_rows(page, rows);
+            }
+            return;
+        }
         let places = self.chat_places();
-        let rows = places.and_then(|it| Rows::new((self.feed.state(), self.now), it, is_beside));
+        let rows = places.and_then(|it| Rows::new((self.feed.state(), self.now), it, true));
         if let Some(rows) = rows {
-            page.open(
-                Id::Region(Region::Chats),
-                self.region(Region::Chats),
-                Vec::new(),
-            );
-            let list = if is_beside {
-                &self.chats
-            } else {
-                &self.here.items
-            };
-            list.declare(page, rows);
+            let chats = Region::Chats;
+            page.open(Id::Region(chats), self.region(chats), Vec::new());
+            self.chats.declare(page, rows);
             page.close();
         }
+    }
+
+    /// The chats as the rows of a list in the main view, where that has it.
+    pub(super) fn chat_rows(&self) -> Option<Rows<'_>> {
+        let state = self.feed.state();
+        let places = self.chat_places().filter(|_| !state.lists_chats_beside())?;
+        Rows::new((state, self.now), places, false)
     }
 
     /// Shows them in the side pane, under where a new one begins.
@@ -360,19 +365,22 @@ impl<F: Feed> Screen<F> {
         if let Some(own) = places.and_then(|it| Rows::new((self.feed.state(), self.now), it, true))
         {
             ui.place(&Id::Region(Region::Chats), rows);
-            self.chats.show(ui, &theme, (rows, space.xs), &own);
+            let place = (rows, space.xs);
+            self.chats.show(ui, &theme, place, &own, Ends::default());
         }
     }
 
-    /// Shows them in the main view.
-    pub(super) fn show_chats(&mut self, ui: &mut Ui<'_, Id>, theme: &Theme, place: Rect) {
-        let margin = self.margin();
-        let places = self.chat_places();
-        if let Some(rows) =
-            places.and_then(|it| Rows::new((self.feed.state(), self.now), it, false))
-        {
-            self.here.items.show(ui, theme, (place, margin), &rows);
-        }
+    /// Shows them in the main view, and returns where they start and end in the window.
+    pub(super) fn show_chats(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        place: (Rect, f32),
+        ends: Ends,
+    ) -> Option<(f32, f32)> {
+        let places = self.chat_places()?;
+        let rows = Rows::new((self.feed.state(), self.now), places, false)?;
+        Some(self.here.items.show(ui, theme, place, &rows, ends))
     }
 
     /// Finds the place of everything in the view of the chats, from the top left of `inside` down: the list, or what stands
@@ -404,22 +412,16 @@ impl<F: Feed> Screen<F> {
             top += words.height + space.xs;
             placed.says(ui, Region::ChooseChat, at, words);
         }
-        if has_list {
-            let free = inside.height() - top;
-            let room = self.room_of_rows(theme, inside, free);
-            let places = self.chat_places();
-            if let Some(rows) =
-                places.and_then(|it| Rows::new((self.feed.state(), self.now), it, false))
-            {
-                let high = self.here.items.fit(ui, theme, room, &rows);
-                let place = Rect::sized(Point::new(-room.2, top), room.0, high);
-                top = place.bottom;
-                placed.stands(ui, Region::Chats, place);
-                placed.items = Some(place);
-            }
-        }
         placed.bottom = top;
-        placed
+        if !has_list {
+            return placed;
+        }
+        let parts = (placed, Placed::default());
+        self.arrange_rows(ui, (theme, inside), parts, |it, ui, room| {
+            let places = it.chat_places()?;
+            let rows = Rows::new((it.feed.state(), it.now), places, false)?;
+            Some(it.here.items.fit(ui, theme, room, &rows))
+        })
     }
 
     /// Finds the place of what stands over the list: the field that narrows it, with what empties that and where a new chat

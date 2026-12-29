@@ -23,7 +23,7 @@ use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::view::View;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
-    Contents, InPlayer, Over, RowLaid, Scrolled, Sheet, StepMark, Theme, area_height, busy,
+    Contents, Ends, InPlayer, Over, RowLaid, Scrolled, Sheet, StepMark, Theme, area_height, busy,
     field_height, hint_all, link, mark_button, ring, said, step, tab, tab_size,
 };
 use native_interface::{Control, Kind as Does};
@@ -355,7 +355,10 @@ impl Placed {
         region(Region::Picture, self.picture.as_ref().map(|it| &it.0));
         region(Region::Beside, self.beside.as_ref().map(|it| &it.0));
         let listed = self.content();
-        region(Region::Listed, listed.or(self.items).as_ref());
+        for own in [Region::Listed, Region::Chats] {
+            // The page has one of the two, by what the list is of.
+            region(own, listed.or(self.items).as_ref());
+        }
         if let Some(place) = &listed {
             say(&Id::View(InView::Top), place);
         }
@@ -387,6 +390,7 @@ impl Placed {
         let said = other.said.into_iter();
         self.said
             .extend(said.map(|(at, words)| (at.moved(0.0, down), words)));
+        self.lines.extend(other.lines.into_iter().map(moved));
         let regions = other.regions.into_iter();
         self.regions
             .extend(regions.map(|(id, place)| (id, place.moved(0.0, down))));
@@ -463,6 +467,7 @@ impl Placed {
                 let (place, parts) = self.around.as_ref()?;
                 let has = |it: &Self| it.place(id).or_else(|| it.place_beside(id)).is_some();
                 let is_whole = *id == TALK || *id == Id::Region(Region::Pages);
+                let is_whole = is_whole || is_row(id);
                 let is_in =
                     is_whole || matches!(id, Id::Link(_) | Id::Fold(_)) || parts.iter().any(has);
                 is_in.then_some(*place)
@@ -569,6 +574,16 @@ impl<F: Feed> Screen<F> {
         } else {
             self.arrange(ui, &theme, inside, tools)
         };
+        let is_list = self.has_list();
+        let head = &mut self.here.head;
+        if over > 0.0 && is_list {
+            // What holds atop the view is higher than the rest then, and scrolls with the page. A list under it scrolls by itself, so that
+            // whoever is on a row or on what is under them keeps it in view as that comes.
+            head.is_to_scroll = false;
+        }
+        if head.is_to_scroll != head.scrolls {
+            ui.backend.wake();
+        }
         let placed = self.with_heading(ui, (&theme, inside.width()), placed);
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
@@ -619,7 +634,9 @@ impl<F: Feed> Screen<F> {
             }
             if let Some((place, parts)) = &placed.around {
                 let view = place.moved(inside.left, top);
-                if it.pdf().is_some() {
+                if it.has_rows() {
+                    it.show_rows(ui, &theme, view, Some(parts));
+                } else if it.pdf().is_some() {
                     let room = place.height().max(inside.height() - place.top);
                     it.show_pages(ui, &theme, (view, room), parts);
                 } else {
@@ -627,14 +644,7 @@ impl<F: Feed> Screen<F> {
                 }
             }
             if let Some(place) = placed.items {
-                let place = place.moved(inside.left, top);
-                if it.has_chats() {
-                    it.show_chats(ui, &theme, place);
-                } else if it.has_search() {
-                    it.show_matches(ui, &theme, place);
-                } else {
-                    it.show_items(ui, &theme, place);
-                }
+                it.show_rows(ui, &theme, place.moved(inside.left, top), None);
             }
         });
         if let Some((top, strip)) = &strip {
@@ -671,9 +681,48 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// Shows the rows of a list in their place, with what scrolls with them over them and under them, where that does.
+    fn show_rows(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        view: Rect,
+        around: Option<&[Placed; 2]>,
+    ) {
+        let region = Id::Region(self.region_of_rows());
+        ui.place(&region, view);
+        let ends = around.map_or_else(Ends::default, |[over, under]| Ends {
+            over: over.bottom,
+            under: under.bottom,
+            focus: focused_beside(
+                theme,
+                ui.focus(),
+                (&region, self.here.items.span()),
+                ([over, under], view.height()),
+            ),
+        });
+        let place = (view, self.margin());
+        let span = if self.has_chats() {
+            self.show_chats(ui, theme, place, ends)
+        } else if self.has_search() {
+            self.show_matches(ui, theme, place, ends)
+        } else {
+            self.show_items(ui, theme, place, ends)
+        };
+        let (Some((top, bottom)), Some([over, under])) = (span, around) else {
+            return;
+        };
+        // Its words begin where all else in the view does, while the rows go to its edges.
+        let inside = view.inset(self.margin(), 0.0);
+        ui.within(view, |ui| {
+            self.show_session(ui, theme, over, (inside, top - over.bottom));
+            self.show_session(ui, theme, under, (inside, bottom));
+        });
+    }
+
     /// The same with a place for the heading and for the context's path, where nothing on the screen stands for them, since the
     /// tree or the list beside has them marked and named: the first line there is.
-    fn with_heading(
+    pub(super) fn with_heading(
         &self,
         ui: &Ui<'_, Id>,
         (theme, width): (&Theme, f32),
@@ -1166,7 +1215,9 @@ impl<F: Feed> Screen<F> {
         }
         for (id, place, row) in &placed.rows {
             ui.place(id, at(place));
-            row.show(ui, theme, (id, at(place), inside.right), false);
+            // As far out at its right as at its left.
+            let right = inside.right - place.left;
+            row.show(ui, theme, (id, at(place), right), false);
         }
         for (id, place) in &placed.links {
             link(ui, theme, id, at(place));
@@ -1453,29 +1504,38 @@ pub(super) fn sheet(
     (whole, (top, bottom)): (&Id, (f32, f32)),
     ([over, under], high): ([&Placed; 2], f32),
 ) -> Sheet {
-    let reach = theme.focus_reach;
-    let focus = focus.and_then(|id| {
-        if id == whole {
-            // Its beginning is enough.
-            return Some(Focused::Rows(FIRST));
-        }
-        let under = || {
-            let place = under.place_to_read(id, reach, high);
-            let place = place.or_else(|| under.place_beside(id))?;
-            Some(place.moved(0.0, over.bottom + bottom - top))
-        };
-        let place = over.place(id).or_else(under)?;
-        Some(Focused::Part(place.top - reach, place.bottom + reach))
-    });
     Sheet {
         under: under.bottom,
-        inset: reach,
+        inset: theme.focus_reach,
         around: Around {
             height: over.bottom + under.bottom,
-            focus,
+            focus: focused_beside(theme, focus, (whole, (top, bottom)), ([over, under], high)),
         },
         ..Sheet::default()
     }
+}
+
+/// Where what has the focus is in what scrolls: `whole`, which was in this span, and what stands over it and under it, in a view this
+/// high.
+fn focused_beside(
+    theme: &Theme,
+    focus: Option<&Id>,
+    (whole, (top, bottom)): (&Id, (f32, f32)),
+    ([over, under], high): ([&Placed; 2], f32),
+) -> Option<Focused> {
+    let reach = theme.focus_reach;
+    let id = focus?;
+    if id == whole {
+        // Its beginning is enough.
+        return Some(Focused::Rows(FIRST));
+    }
+    let under = || {
+        let place = under.place_to_read(id, reach, high);
+        let place = place.or_else(|| under.place_beside(id))?;
+        Some(place.moved(0.0, over.bottom + bottom - top))
+    };
+    let place = over.place(id).or_else(under)?;
+    Some(Focused::Part(place.top - reach, place.bottom + reach))
 }
 
 /// How high what scrolls by itself within the view is: the `room` there is for it, but `least`, where that itself shows

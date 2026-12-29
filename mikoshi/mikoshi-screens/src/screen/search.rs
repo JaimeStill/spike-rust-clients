@@ -21,7 +21,7 @@ use mikoshi_state::kit::load::Load;
 use mikoshi_state::request::Found;
 use mikoshi_state::state::State;
 use mikoshi_state::view::{SearchView, View};
-use native_components::{Asks, Entries, Marked, Row, Theme, hint_all, in_lines, line};
+use native_components::{Asks, Ends, Entries, Marked, Row, Theme, hint_all, in_lines, line};
 use native_interface::aria::Role;
 use native_interface::{Control, Many};
 use native_surface::{Job, Point, Rect};
@@ -288,26 +288,29 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// Declares the matches that show, in a region of their own.
+    /// The matches that show, as the rows of a list.
+    pub(super) fn matches(&self) -> Option<Rows<'_>> {
+        Rows::new(self.feed.state(), self.results()?)
+    }
+
+    /// Declares the matches that show.
     pub(super) fn declare_matches<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
-        let results = self.results();
-        let rows = results.and_then(|it| Rows::new(self.feed.state(), it));
-        if let Some(rows) = rows {
-            let listed = Region::Listed;
-            page.open(Id::Region(listed), self.region(listed), Vec::new());
-            self.here.items.declare(page, rows);
-            page.close();
+        if let Some(rows) = self.matches() {
+            self.declare_rows(page, rows);
         }
     }
 
-    /// Shows them in their place.
-    pub(super) fn show_matches(&mut self, ui: &mut Ui<'_, Id>, theme: &Theme, place: Rect) {
-        ui.place(&Id::Region(Region::Listed), place);
-        let margin = self.margin();
-        let results = self.results();
-        if let Some(rows) = results.and_then(|it| Rows::new(self.feed.state(), it)) {
-            self.here.items.show(ui, theme, (place, margin), &rows);
-        }
+    /// Shows them in their place, and returns where they start and end in the window.
+    pub(super) fn show_matches(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        place: (Rect, f32),
+        ends: Ends,
+    ) -> Option<(f32, f32)> {
+        let results = self.results()?;
+        let rows = Rows::new(self.feed.state(), results)?;
+        Some(self.here.items.show(ui, theme, place, &rows, ends))
     }
 
     /// What the matches that show say, made once for each answer they come in.
@@ -365,17 +368,12 @@ impl<F: Feed> Screen<F> {
         let shows = self.searched().filter(|it| it.found().is_some());
         let shows = shows.map(|it| Shows::Answer(it.edition()));
         self.here.turn_to(shows);
-        let results = self.results();
-        if let Some(rows) = results.and_then(|it| Rows::new(self.feed.state(), it)) {
-            let free = inside.height() - top;
-            let room = self.room_of_rows(theme, inside, free);
-            let high = self.here.items.fit(ui, theme, room, &rows);
-            let place = Rect::sized(Point::new(-room.2, top), room.0, high);
-            top = place.bottom;
-            placed.items = Some(place);
-        }
         placed.bottom = top;
-        placed
+        let parts = (placed, Placed::default());
+        self.arrange_rows(ui, (theme, inside), parts, |it, ui, room| {
+            let rows = Rows::new(it.feed.state(), it.results()?)?;
+            Some(it.here.items.fit(ui, theme, room, &rows))
+        })
     }
 
     /// Finds the place of how the search stands, which shows without its filters that a tool is told with it, or of why it failed, and returns its bottom.

@@ -154,6 +154,49 @@ fn no_part_of_a_view_is_drawn_over_another() {
     }
 }
 
+/// A list and what stands over it and under it have one scroll bar between them at every height, on the way down and up again, for
+/// whether they scroll as one goes by how the frame before was laid out. Where they do, the wheel and the keys turn all of it.
+#[test]
+fn a_list_never_has_a_scroll_bar_beside_another() {
+    for path in [
+        format!("/contexts/{SHARE}"),
+        format!("/contexts/{SHARE}/chat"),
+    ] {
+        let mut window = opened(&path, 900.0, false);
+        let mut heights: Vec<u16> = (360..=900).step_by(20).collect();
+        heights.extend(heights.clone().into_iter().rev());
+        for height in heights.into_iter().rev() {
+            window.resize((390.0, f32::from(height)));
+            rest(&mut window);
+            let screen = window.screen();
+            let bars = screen.iter().filter(|out| {
+                matches!(out.what, Ink::Fill(at, _) if at.left > 370.0 && at.right > 385.0
+                    && at.width() < 10.0 && at.height() >= 28.0)
+            });
+            assert_eq!(bars.count(), 1, "{path} at {height}");
+        }
+        window.resize((390.0, 500.0));
+        rest(&mut window);
+        // Over the tabs, which are no part of the list.
+        let tab = Id::View(InView::Chat);
+        let before = support::extent(&window, &tab).top;
+        window.point(support::shows(&window, &tab).center());
+        window.wheel(Wheel {
+            points: -20.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        assert_eq!(support::extent(&window, &tab).top, before - 20.0, "{path}");
+        tab_to(&mut window, &tab);
+        assert_eq!(support::extent(&window, &tab).top, before, "{path}");
+        press(&mut window, Key::Down);
+        assert!(
+            support::extent(&window, &tab).top < before,
+            "{path}: by a key"
+        );
+    }
+}
+
 #[test]
 fn a_banner_stays_unless_it_would_take_more_than_half_of_the_room() {
     let banner = Id::Region(Region::ReadOnly);

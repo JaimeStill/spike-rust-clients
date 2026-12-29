@@ -544,9 +544,6 @@ impl<F: Feed> Screen<F> {
         // What is said on the strip now has no part in it, or the content would jump as that comes.
         let is_low = left - may_say - top < least;
         self.here.head.is_to_scroll = is_low && could_stay;
-        if self.here.head.is_to_scroll != is_one {
-            ui.backend.wake();
-        }
         let reach = theme.focus_reach;
         // It begins at the view's own edge then, over which the ring around the first of the tabs has room as before.
         let (top, from) = if is_one {

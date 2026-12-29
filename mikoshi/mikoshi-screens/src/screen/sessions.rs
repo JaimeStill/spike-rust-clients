@@ -55,7 +55,9 @@ impl<F: Feed> Screen<F> {
         if !rows.is_empty() {
             let listed = Region::Listed;
             page.open(Id::Region(listed), self.region(listed), Vec::new());
-            self.here.listed.declare(page);
+            if !self.here.head.scrolls {
+                self.here.listed.declare(page);
+            }
             self.declare_controls(page, rows, leave);
             page.close();
         }
@@ -69,6 +71,7 @@ impl<F: Feed> Screen<F> {
         inside: Rect,
         tools: Vec<Id>,
     ) -> Placed {
+        self.here.head.is_to_scroll = false;
         let (width, space) = (inside.width(), theme.space);
         let (mut placed, tools) = self.masthead(ui, width, tools);
         let title = |ui: &mut Ui<'_, Id>, id: &Id| {
@@ -159,6 +162,7 @@ impl<F: Feed> Screen<F> {
         {
             top = self.put_under(ui, theme, id, (top, width), &mut placed);
         }
+        let mut is_low = false;
         if !rows.is_empty() {
             // From one edge of the view to the other, beside the scroll bar.
             let margin = self.margin();
@@ -175,11 +179,23 @@ impl<F: Feed> Screen<F> {
             listed.bottom = end;
             let row = line + theme.small(theme.muted).line + 2.0 * space.xs3;
             let least = (LEAST * row).min(listed.bottom);
-            let room = fit(theme.focus_reach, inside, inside.height() - top, least);
-            let place = Rect::sized(Point::new(-margin, top), whole, room);
-            top = place.bottom;
-            placed.listed = Some((place, Rc::new(listed)));
+            let free = inside.height() - top;
+            is_low = free < least;
+            if self.here.head.scrolls {
+                // The view scrolls all of it, with the message over it, so there is no scroll bar beside another.
+                let own = |(id, place, row): (Id, Rect, _)| (id, place.moved(-margin, top), row);
+                placed.rows.extend(listed.rows.into_iter().map(own));
+                let place = Rect::sized(Point::new(-margin, top), whole, end);
+                placed.stands(ui, Region::Listed, place);
+                top = place.bottom;
+            } else {
+                let room = fit(theme.focus_reach, inside, free, least);
+                let place = Rect::sized(Point::new(-margin, top), whole, room);
+                top = place.bottom;
+                placed.listed = Some((place, Rc::new(listed)));
+            }
         }
+        self.here.head.is_to_scroll = is_low;
         placed.bottom = top;
         placed
     }

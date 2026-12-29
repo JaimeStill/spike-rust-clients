@@ -19,17 +19,17 @@ use mikoshi_state::request::Covered;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
-use native_components::{Asks, Entries, Row, Theme, mark_button_size, stepper_inline_size};
+use native_components::{Asks, Ends, Entries, Row, Theme, mark_button_size, stepper_inline_size};
 use native_interface::aria::Role;
 use native_interface::{Control, Many};
 use native_surface::{Job, Point, Rect, Segment};
-use native_view::{Page, Ui, width_inside};
+use native_view::{Page, Ui};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// How many lines the items show at the least, as many as two of them have on a phone. Where the window is
-/// too low for them between the head and the foot, all of it scrolls as one, as a session does.
-const LEAST: f32 = 6.0;
+/// How many lines the rows of a list have at the least, about as many as two of them take on a phone with the largest letters. Where the
+/// window is too low for that between the head and the foot, those scroll with the rows, under one scroll bar.
+const LEAST: f32 = 8.0;
 /// The arrows to the page before and the one after.
 const ARROWS: [&[Segment]; 2] = [octicons::CHEVRON_LEFT, octicons::CHEVRON_RIGHT];
 
@@ -190,26 +190,73 @@ impl<F: Feed> Screen<F> {
         covered(self.feed.state())
     }
 
-    /// Declares the items that show, in a region of their own.
-    pub(super) fn declare_items<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
-        let listing = self.listing();
-        let rows = listing.and_then(|it| Rows::new(self.feed.state(), it));
-        if let Some(rows) = rows {
-            let listed = Region::Listed;
-            page.open(Id::Region(listed), self.region(listed), Vec::new());
-            self.here.items.declare(page, rows);
-            page.close();
+    fn rows(&self) -> Option<Rows<'_>> {
+        Rows::new(self.feed.state(), self.listing()?)
+    }
+
+    /// Whether the main view is for a list of rows, however many there are: a context's items, a search's matches, or the chats.
+    pub(super) fn is_for_rows(&self) -> bool {
+        self.has_items() || self.has_search() || self.has_chats()
+    }
+
+    /// Whether such a list has any row that shows there.
+    pub(super) fn has_rows(&self) -> bool {
+        if self.has_chats() {
+            self.chat_rows().is_some()
+        } else if self.has_search() {
+            self.matches().is_some()
+        } else {
+            self.rows().is_some()
         }
     }
 
-    /// Shows them in their place.
-    pub(super) fn show_items(&mut self, ui: &mut Ui<'_, Id>, theme: &Theme, place: Rect) {
-        ui.place(&Id::Region(Region::Listed), place);
-        let margin = self.margin();
-        let listing = self.listing();
-        if let Some(rows) = listing.and_then(|it| Rows::new(self.feed.state(), it)) {
-            self.here.items.show(ui, theme, (place, margin), &rows);
+    /// The region of those rows, where what stands over them and under them scrolls with them.
+    pub(super) fn one_region(&self) -> Option<Region> {
+        (self.here.head.scrolls && self.is_for_rows()).then(|| self.region_of_rows())
+    }
+
+    pub(super) fn region_of_rows(&self) -> Region {
+        if self.has_chats() {
+            Region::Chats
+        } else {
+            Region::Listed
         }
+    }
+
+    /// Declares the items that show.
+    pub(super) fn declare_items<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
+        if let Some(rows) = self.rows() {
+            self.declare_rows(page, rows);
+        }
+    }
+
+    /// Declares the rows of a list, in a region of their own, or in the one that is open for them and all that scrolls with them.
+    pub(super) fn declare_rows<'a>(
+        &'a self,
+        page: &mut Page<'a, Id, Command>,
+        rows: impl Entries<Id, Command> + 'a,
+    ) {
+        if self.one_region().is_some() {
+            self.here.items.declare_rows(page, rows);
+            return;
+        }
+        let region = self.region_of_rows();
+        page.open(Id::Region(region), self.region(region), Vec::new());
+        self.here.items.declare(page, rows);
+        page.close();
+    }
+
+    /// Shows them in their place, and returns where they start and end in the window.
+    pub(super) fn show_items(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        place: (Rect, f32),
+        ends: Ends,
+    ) -> Option<(f32, f32)> {
+        let listing = self.listing()?;
+        let rows = Rows::new(self.feed.state(), listing)?;
+        Some(self.here.items.show(ui, theme, place, &rows, ends))
     }
 
     /// What the items that show say, made once for each answer they come in.
@@ -256,40 +303,57 @@ impl<F: Feed> Screen<F> {
         let page = self.covered().map(|it| (it.number(), it.page.size));
         self.here
             .turn_to(page.map(|(number, size)| Shows::Page(number, size)));
-        let (foot, foot_height) = if has(InView::PageSize) {
-            self.arrange_foot(ui, theme, width)
-        } else {
-            (Placed::default(), 0.0)
-        };
-        let listing = self.listing();
-        if let Some(rows) = listing.and_then(|it| Rows::new(self.feed.state(), it)) {
-            // As high as its items, so that the foot follows a short list, as in the web client.
-            let free = inside.height() - top - foot_height;
-            let room = self.room_of_rows(theme, inside, free);
-            let high = self.here.items.fit(ui, theme, room, &rows);
-            let place = Rect::sized(Point::new(-room.2, top), room.0, high);
-            top = place.bottom;
-            placed.items = Some(place);
-        }
-        placed.append(foot, top);
-        placed.bottom = top + foot_height;
-        placed
+        let foot = has(InView::PageSize).then(|| self.arrange_foot(ui, theme, width));
+        let foot = foot.unwrap_or_default();
+        placed.bottom = top;
+        self.arrange_rows(ui, (theme, inside), (placed, foot), |it, ui, room| {
+            let rows = Rows::new(it.feed.state(), it.listing()?)?;
+            Some(it.here.items.fit(ui, theme, room, &rows))
+        })
     }
 
-    /// How wide a list is and how high at the most, where this much is `free` for it, and how far its words keep off its edges.
-    /// It goes from one edge of the view to the other, while its words begin where all else in the view does.
-    pub(super) fn room_of_rows(&self, theme: &Theme, inside: Rect, free: f32) -> (f32, f32, f32) {
-        let margin = self.margin();
+    /// Finds the place of a list between what stands over it and what stands under it. `fit` says how high it is, up to a room this wide
+    /// and this high, its words this far off the edges; there may be no row of it. Where the window leaves it too little, all three
+    /// scroll as one, for a person can't tell which of two scroll bars their finger turns.
+    pub(super) fn arrange_rows(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        (theme, inside): (&Theme, Rect),
+        (over, under): (Placed, Placed),
+        fit_in: impl FnOnce(&mut Self, &mut Ui<'_, Id>, (f32, f32, f32)) -> Option<f32>,
+    ) -> Placed {
+        let (top, reach) = (over.bottom, theme.focus_reach);
+        let free = inside.height() - top - under.bottom;
         let least = LEAST * theme.reading(theme.ink).line;
-        let room = fit(theme.focus_reach, inside, free, least);
+        let is_one = self.here.head.scrolls;
+        self.here.head.is_to_scroll = free < least && self.has_rows();
+        // It goes from one edge of the view to the other, while its words begin where all else in the view does.
+        let margin = self.margin();
         let whole = inside.width() + 2.0 * margin;
-        // Where the view scrolls too, its bar has the edge.
-        let wide = if room > free {
-            width_inside(whole)
-        } else {
-            whole
-        };
-        (wide, room, margin)
+        if is_one {
+            // It begins at the view's own edge, over which the ring around the first control has room as before.
+            let place = Rect::sized(Point::new(-margin, -reach), whole, inside.height() + reach);
+            let over = self.with_heading(ui, (theme, inside.width()), over);
+            let mut own = Placed::default();
+            own.append(over, reach);
+            own.bottom = top + reach;
+            return Placed {
+                around: Some((place, Rc::new([own, under]))),
+                bottom: place.bottom,
+                ..Placed::default()
+            };
+        }
+        let mut placed = over;
+        // As high as its rows, so that what is under them follows a short list, as in the web client.
+        let room = fit(reach, inside, free, least);
+        let high = fit_in(self, ui, (whole, room, margin));
+        if let Some(high) = high {
+            placed.items = Some(Rect::sized(Point::new(-margin, top), whole, high));
+        }
+        let (top, high) = (top + high.unwrap_or_default(), under.bottom);
+        placed.append(under, top);
+        placed.bottom = top + high;
+        placed
     }
 
     /// Finds the place of what is said over the list, and returns its bottom.
@@ -326,8 +390,8 @@ impl<F: Feed> Screen<F> {
         bottom
     }
 
-    /// Finds the place of what stands beneath the list, from its own top, and how high it is.
-    fn arrange_foot(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> (Placed, f32) {
+    /// Finds the place of what stands beneath the list, from its own top.
+    fn arrange_foot(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Placed {
         let space = theme.space;
         let gap = space.xs2;
         let mut foot = Placed::default();
@@ -381,7 +445,8 @@ impl<F: Feed> Screen<F> {
         let place = put(step.0, step.1);
         foot.marks
             .push((Id::View(InView::NextPage), ARROWS[1], place));
-        (foot, line.bottom.max(first.bottom) + space.s)
+        foot.bottom = line.bottom.max(first.bottom) + space.s;
+        foot
     }
 
     /// The number of the page, as its field has it.

@@ -1327,6 +1327,14 @@ pub trait Painter<I> {
     fn is_whole(&self) -> bool {
         false
     }
+    /// How high what scrolls with the rows is, over them and under them: [`Rows::lead`].
+    fn lead(&self) -> (f32, f32) {
+        (0.0, 0.0)
+    }
+    /// Where in that and the rows what has the focus is, where no row has it: [`Around::focus`].
+    fn focus_beside(&self) -> Option<Focused> {
+        None
+    }
 }
 
 impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
@@ -1360,6 +1368,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         painter: &dyn Painter<K, Laid = T>,
     ) -> f32 {
         self.follow_many(look, many, painter);
+        self.set_lead(ui, painter.lead(), Vec::new(), look);
         self.fit_rows(ui, most, look, &mut lay_by(many, painter))
     }
 
@@ -1412,6 +1421,18 @@ impl<K: Clone + PartialEq + Hash, C, T> Rows<K> for Controls<'_, K, C, T> {
 
     fn parts(&mut self) -> Laying<'_, K, Option<Rc<T>>, impl LayRow<K, Option<Rc<T>>>> {
         (self.list, lay_by(self.many, self.painter))
+    }
+
+    fn lead(&self) -> (f32, f32) {
+        self.painter.lead()
+    }
+
+    fn around(&self) -> Around {
+        let (over, under) = self.painter.lead();
+        Around {
+            height: over + under,
+            focus: self.painter.focus_beside(),
+        }
     }
 
     fn wanted(&mut self, ui: &mut Ui<'_, K>) -> Option<Wanted<Target<Option<Rc<T>>>>> {

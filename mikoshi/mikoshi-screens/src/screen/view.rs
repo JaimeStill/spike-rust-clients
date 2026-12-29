@@ -99,18 +99,29 @@ impl<F: Feed> Screen<F> {
         let (top, rest) = self.before(controls, |id| {
             !matches!(id, Id::View(InView::Undo | InView::Top))
         });
+        // What scrolls with a list is in the list's region, or the keys that scroll would turn nothing from there.
+        let one = self.one_region();
+        let (undo, top) = self.before(top, |id| one.is_some() && *id == Id::View(InView::Top));
+        self.declare_controls(page, undo, leave);
+        if let Some(region) = one {
+            page.open(Id::Region(region), self.region(region), Vec::new());
+            self.here.items.declare_around(page);
+        }
         self.declare_controls(page, top, leave);
         let is_in_a_context = !matches!(
             state.view(),
             View::Chats | View::Signals(_) | View::Unknown(_)
         );
+        // An item says it where its own region begins, with what scrolls there.
+        let is_item = matches!(state.view(), View::Item(_));
+        let is_of_item = is_item && self.here.head.scrolls;
         self.declare_said(
             page,
             [
                 (Region::Empty, self.is_nowhere()),
                 (
                     Region::Path,
-                    is_in_a_context && !self.here.head.scrolls && self.has_path_over(),
+                    is_in_a_context && !is_of_item && self.has_path_over(),
                 ),
             ],
         );
@@ -122,6 +133,9 @@ impl<F: Feed> Screen<F> {
             View::Item(_) => self.declare_item(page, rest, leave),
             View::Signals(_) => self.declare_signals(page, rest, leave),
             View::Unknown(_) => self.declare_controls(page, rest, leave),
+        }
+        if one.is_some() {
+            page.close();
         }
     }
 

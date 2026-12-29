@@ -113,13 +113,16 @@ impl<F: Feed> Screen<F> {
     fn fit_actions(&mut self, backend: &mut dyn Backend) {
         let window = Rect::sized(Point::ZERO, self.wide, self.high);
         let room = self.inside_view(self.rooms(backend, window).view).width();
+        // Only what scrolls takes the head along, so where the last row of a list has just gone it stands as before.
+        let lacks_rows = self.is_for_rows() && !self.has_rows();
         let head = &mut self.here.head;
-        head.scrolls = head.is_to_scroll;
+        head.scrolls = head.is_to_scroll && !lacks_rows;
         // By whether the head scrolls in this frame, for the next one may never come.
         self.fit_details(room);
         let head = &self.here.head;
-        // It stands beside the content's scroll bar then.
-        let room = if head.scrolls {
+        // It stands beside the content's scroll bar then. Another view has the bar at its own edge.
+        let is_item = matches!(self.feed.state().view(), View::Item(_));
+        let room = if head.scrolls && is_item {
             width_inside(room)
         } else {
             room
