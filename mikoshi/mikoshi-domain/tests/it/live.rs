@@ -341,7 +341,8 @@ fn a_session_that_went_with_its_context_is_gone() {
 fn chats_are_found_by_a_word_or_the_service_is_known_to_be_older() {
     let sessions = Sessions::new(client(Access::ReadOnly));
     let sought = Sought::new("a", None).unwrap();
-    let read = sessions.all(&sought, &PageRequest::default());
+    let first = PageRequest::default();
+    let read = sessions.all(&sought, &first);
     // An older one is known by the shape of its refusal alone, by which all chats show and a person is told why.
     match runtime().block_on(read) {
         Ok(found) => println!("it finds: {:?} chats", found.total),
