@@ -1114,7 +1114,9 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// start shows, with a [ring](EDGE) over it.
     fn space_around(&self, high: f32) -> f32 {
         let room = (self.view.height() - high) / 2.0;
-        self.space().min(if room < 0.0 { EDGE } else { room })
+        // What whoever shows the list made just as high as the view is that, whatever its places were rounded to.
+        self.space()
+            .min(if room < -0.05 { EDGE } else { room.max(0.0) })
     }
 
     /// Brings a part of a row into view, from its own top, with some space around it. `None` is all of it, or

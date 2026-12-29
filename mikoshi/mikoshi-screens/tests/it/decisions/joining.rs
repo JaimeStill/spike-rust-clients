@@ -1588,8 +1588,6 @@ struct Count {
     back: usize,
     /// How often a key brought back a choice that has the focus.
     brought: usize,
-    /// How often Space was for a button that still showed in that frame, of a call that had gone before.
-    late: usize,
 }
 
 /// A walk that is there for what it meets: its seed, that in words, and how often it met it.
@@ -1954,10 +1952,6 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     };
                     let is_region = matches!(focus, Some(Id::Region(_)));
                     let scrolls = by == By::Key(Key::Space) && is_region;
-                    // Of a call that had gone before the key, by which it may go too.
-                    let is_late = by == By::Key(Key::Space)
-                        && matches!(&focus, Some(Id::View(InView::Approve(call) | InView::Deny(call)))
-                            if window.app().app.state().shown_chat().unwrap().numbered(*call).is_none());
                     match by {
                         By::Key(key) => window.key(key, Modifiers::NONE, true),
                         By::Finger => window.finger(at, true),
@@ -1966,8 +1960,6 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     // Space scrolls the region that has the focus. And the first key that does something to a control that is
                     // scrolled away brings that back. A key that does nothing there, as Enter on a choice, brings nothing.
                     watch.frame(&mut window, scrolls || brings_back || opens);
-                    let is_shown = focus.as_ref().is_some_and(|it| is_there(&window, it));
-                    count.late += usize::from(is_late && !is_shown);
                     if brings_back {
                         // Or the frame would be excused for nothing.
                         let is_out = |id: &Id| {
