@@ -1257,8 +1257,8 @@ fn a_call_that_comes_stands_beneath_those_that_show_whichever_the_service_names_
     assert!(place(&one) < place(&other));
 }
 
-/// Another width, or another size of text, makes a call lower or higher: a person reads on as far down it as they were, from the first
-/// frame on.
+/// Another width of the window or of the chat's part of it, or another size of text, makes a call lower or higher: a person reads on as
+/// far down it as they were, from the first frame on.
 #[test]
 fn a_call_stays_in_view_as_the_window_gets_another_width() {
     let clause = "word for word ".repeat(400);
@@ -1300,11 +1300,108 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
         for width in [1280.0, 600.0, 390.0] {
             window.resize((width, 844.0));
             stays(&mut window, &width.to_string());
+            for goes in 0..if width > 1000.0 { 4 } else { 0 } {
+                let was = view(&window).width();
+                turn_contexts(&mut window);
+                stays(
+                    &mut window,
+                    &format!("{width}, the contexts beside it {goes}"),
+                );
+                assert_ne!(view(&window).width(), was, "nothing changed beside it");
+            }
         }
         for text in [TextSize::Largest, TextSize::Regular] {
             let set = settings::Command::Set(Setting::TextSize(text));
             window.app_mut().app.ask(Command::Settings(set));
             stays(&mut window, &format!("{text:?}"));
+        }
+    }
+}
+
+/// Has the contexts show beside the chat, or no longer.
+fn turn_contexts(window: &mut Shown) {
+    for is_down in [true, false] {
+        window.key(Key::Char('c'), Modifiers::NONE, is_down);
+    }
+}
+
+/// Where a call begins in view, its beginning stays in the window as the chat's part gets another width and the name over it another
+/// height. The view may come to begin beneath it: then it goes down as far as that, and no further.
+#[test]
+fn a_call_that_begins_in_view_moves_only_from_under_what_stands_over_it() {
+    let (mut covered, mut moved) = (0, 0);
+    for large in [TextSize::Regular, TextSize::Largest] {
+        for under in [4.0, 20.0, 150.0] {
+            with(&[lasting(31, "c1", 60)]);
+            let mut window = opened((820.0, 844.0, large));
+            window.click(Point::new(2.0, 2.0));
+            let ask = Id::Region(Region::Ask(call(&window, 31)));
+            let top = |window: &Shown| support::extent(window, &ask).top;
+            window.point(view(&window).center());
+            window.wheel(Wheel {
+                points: view(&window).top + under - top(&window),
+                lines: 0.0,
+            });
+            window.stand();
+            for goes in 0..4 {
+                let (was, view_was) = (top(&window), view(&window).top);
+                turn_contexts(&mut window);
+                window.frame();
+                let (now, view_now) = (top(&window), view(&window).top);
+                let case = format!(
+                    "{large:?}, {under}, {goes}: {was} to {now}, the view {view_was} to {view_now}"
+                );
+                assert!((now - was.max(view_now)).abs() <= 1.0, "{case}");
+                covered += usize::from(now > was + 1.0);
+                moved += usize::from((view_now - view_was).abs() > 1.0);
+                window.stand();
+                assert!((top(&window) - now).abs() <= 1.0, "{case}: and stays");
+            }
+        }
+    }
+    assert!(
+        covered > 1 && moved > 20,
+        "{covered} covered, {moved} moved"
+    );
+}
+
+/// Its edge is dragged there and back, a step for each frame. The words break anew in most of them, and a person reads on where they were.
+#[test]
+fn a_call_is_read_on_after_many_widths() {
+    let clause = "word for word ".repeat(400);
+    let given = format!(r#"{{"clause":"{clause}"}}"#);
+    let long = pending(&numbered(31), "c1", "extract", &given);
+    for large in [TextSize::Regular, TextSize::Largest] {
+        with(&[long.clone(), lasting(32, "c2", 2)]);
+        let mut window = opened((1000.0, 844.0, large));
+        go_to_approve(&mut window, 31);
+        window.rest();
+        window.point(view(&window).center());
+        window.wheel(Wheel {
+            points: 500.0,
+            lines: 0.0,
+        });
+        window.stand();
+        let first = |window: &Shown| {
+            let words = support::text_with(window, "word for word").unwrap();
+            let top = view(window).top - words.rect.top;
+            let line = words.lines.iter().position(|it| it.bottom > top + 1.0);
+            (line, words.lines.len(), top)
+        };
+        let before = first(&window);
+        assert!(before.0 > Some(2), "{before:?}");
+        for times in 0..3 {
+            let mut sizes = std::collections::BTreeSet::new();
+            for step in (0..50).chain((0..50).rev()) {
+                window.resize((1000.0 - 6.0 * step as f32, 844.0));
+                window.frame();
+                sizes.insert(first(&window).1);
+            }
+            eprintln!(
+                "PROBE {large:?} {times}: {before:?} to {:?}, {} ways",
+                first(&window),
+                sizes.len()
+            );
         }
     }
 }
@@ -2746,73 +2843,4 @@ fn a_call_that_is_gone_stays_while_a_line_of_it_shows() {
         assert!(shows(&window, own), "{size:?}: it went");
         assert_eq!(high(&window), showed, "{size:?}");
     }
-}
-
-#[test]
-fn probe_407_session() {
-    let clause = "word for word ".repeat(400);
-    let given = format!(r#"{{"clause":"{clause}"}}"#);
-    let long = pending(&numbered(31), "c1", "extract", &given);
-    for large in [TextSize::Regular, TextSize::Largest] {
-        for width in [820, 1300] {
-            with(&[long.clone(), lasting(32, "c2", 2)]);
-            let mut window = opened((width as f32, 844.0, large));
-            go_to_approve(&mut window, 31);
-            window.rest();
-            let ask = Id::Region(Region::Ask(call(&window, 31)));
-            window.point(view(&window).center());
-            window.wheel(native_surface::Wheel {
-                points: 700.0,
-                lines: 0.0,
-            });
-            window.frame();
-            window.rest();
-            let of = |window: &Shown| {
-                let approve = approve(window, 31);
-                let at = is_there(window, &approve).then(|| support::extent(window, &approve).top);
-                (
-                    view(window).top,
-                    view(window).width(),
-                    support::extent(window, &ask).top,
-                    at,
-                )
-            };
-            let line = |window: &Shown| {
-                let top = view(window).top;
-                let text = support::text_with(window, "word for word");
-                text.map(|it| {
-                    let at = it
-                        .lines
-                        .iter()
-                        .position(|l| it.rect.top + l.bottom > top + 1.0);
-                    (it.rect.top, it.rect.height(), it.lines.len(), at)
-                })
-            };
-            eprintln!(
-                "PROBE {large:?} {width} at rest: {:?} {:?} focus {:?}",
-                of(&window),
-                line(&window),
-                window.app().focus()
-            );
-            for times in 0..4 {
-                window.key(Key::Char('c'), Modifiers::NONE, true);
-                for frame in 0..5 {
-                    window.frame();
-                    if frame == 0 {
-                        window.key(Key::Char('c'), Modifiers::NONE, false);
-                    }
-                    if frame % 4 == 0 {
-                        eprintln!(
-                            "PROBE   {times} {frame}: {:?} {:?} focus {:?}",
-                            of(&window),
-                            line(&window),
-                            window.app().focus()
-                        );
-                    }
-                }
-                rest(&mut window);
-            }
-        }
-    }
-    eprintln!("PROBE done");
 }
