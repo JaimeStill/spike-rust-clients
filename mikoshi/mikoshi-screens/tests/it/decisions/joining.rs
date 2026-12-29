@@ -2112,11 +2112,16 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
     (0..40).for_each(|seed| walk(seed, 60, &mut count));
     // What few walks meet has one of its own, kept for that. One that doesn't meet it any more, as where Tab has another stop, makes
     // way for a seed that does: `Count` of each of the first few hundred says which.
-    let named: [Named; 3] = [
+    let named: [Named; 4] = [
         (78, "the notices lie over the way to the next call", |it| {
             it.covered
         }),
-        (313, "the drawer lies over it", |it| it.in_drawer),
+        (230, "it chooses though the window turns under it", |it| {
+            it.turned
+        }),
+        (275, "a larger window brings a choice into view", |it| {
+            it.larger
+        }),
         (170, "a key brings back the choice with the focus", |it| {
             it.brought
         }),
@@ -2129,9 +2134,9 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
             "{seed} no longer meets this: {what}: {own:?}"
         );
     }
-    // The first forty meet the rest, a choice that a larger window brings into view and a press that leads back to a side among it.
+    // The first forty meet the rest, the drawer over that way and a press that leads back to a side among it.
     let sent = count.sent > 2 && count.sent_more > 1;
-    let has_met = count.larger > 0 && count.back > 0;
+    let has_met = count.in_drawer > 0 && count.back > 0;
     assert!(
         sent && has_met && count.chose > 5 && count.for_nothing > 5,
         "{count:?}"
