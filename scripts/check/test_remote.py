@@ -94,7 +94,7 @@ class Remote(unittest.TestCase):
         run = self.begin(*words)
         said, told = run.communicate(timeout=60)
         # Each with a sign that no commit's id has, since what is told names one.
-        for name in ("far-away", "192.0.2.7", "db8::"):
+        for name in ("far-away", "192.0.2.7", "2001:db8"):
             self.assertNotIn(name, told)
         return run.returncode, said, told
 
