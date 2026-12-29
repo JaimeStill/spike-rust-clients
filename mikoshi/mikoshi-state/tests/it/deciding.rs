@@ -57,7 +57,7 @@ use std::time::Duration;
 
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::{Decided, Decision, Pending};
-use mikoshi_domain::events::{self, Happening};
+use mikoshi_domain::events::{self, Happening, Put};
 use mikoshi_domain::id::{ContextId, SubagentId};
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::SHARE as IN;
@@ -79,7 +79,7 @@ use crate::support::chat::{
     the_events, took, waiting, waits,
 };
 use crate::support::walk::{Draw, walks};
-use crate::support::{Frame, PSYOPS, SHARE, TOUR, World, context, gave_up, refusal, silence};
+use crate::support::{Frame, PSYOPS, ROOT, SHARE, TOUR, World, context, gave_up, refusal, silence};
 
 /// Whether it is for the end of the time that decisions are held for.
 fn is_hold(wait: &Wait) -> bool {
@@ -194,6 +194,8 @@ enum Theirs {
     Back,
     /// The sub-agent works over another context.
     Move,
+    /// The context that both are beneath, or may be, is called something else, or what it was called before.
+    Rename,
     /// It asks once more, of which the service tells nobody. The call has the name of one that may wait already, or its own.
     Ask {
         same: bool,
@@ -230,8 +232,8 @@ const NEXT: [Next; 4] = [
 ];
 
 thread_local! {
-    /// What the rest of the world answers, which doesn't change.
-    static WORLD: RefCell<(World, Vec<(Request, Answer)>)> = RefCell::new((World::new(), Vec::new()));
+    /// What the rest of the world answers, which changes by nothing but what a context is called.
+    static WORLD: RefCell<(World, Vec<(&'static str, Request, Answer)>)> = RefCell::new((World::new(), Vec::new()));
     /// How often the service took a decision for a call that the person hadn't chosen on, since nobody had told the client.
     static BLIND: Cell<usize> = const { Cell::new(0) };
     /// How often decisions went with nothing that the client hadn't heard of, and how often while it heard nothing.
@@ -262,6 +264,8 @@ struct Home {
     side: Vec<Vec<String>>,
     /// What the sub-agent works over.
     target: ContextId,
+    /// What the context is called that the main agent's is in.
+    share: &'static str,
     calls: Vec<Call>,
     queued: Vec<(u32, String)>,
 }
@@ -353,6 +357,13 @@ struct Life {
     sent: u32,
     /// Whether something had changed as they went that the client couldn't know of.
     was_untold: bool,
+    /// When what a context is called last changed, whether the client has still to be told of that, and whether it had as they
+    /// went. The calls are read again before they go, and what contexts are called is read only as an event tells of it.
+    renamed: u32,
+    /// When the client last read a name, once one had changed.
+    named: u32,
+    is_unnamed: bool,
+    was_unnamed: bool,
     next: u32,
     /// Which of the [`ENDINGS`] it comes to: with an even one the client hears, and from the third on the way is slow.
     ending: usize,
@@ -390,14 +401,25 @@ fn own_name(name: &str) -> &str {
     name.strip_prefix("call-5/").unwrap()
 }
 
-fn path_of(of: ContextId) -> &'static str {
-    [(SHARE, "share"), (TOUR, "tour"), (PSYOPS, "share/psyops")]
-        .into_iter()
-        .find_map(|(number, path)| (context(number) == of).then_some(path))
-        .unwrap()
+/// The path of a context, where that one is called `share`.
+fn path_of(of: ContextId, share: &str) -> String {
+    match of {
+        _ if of == context(SHARE) => share.to_owned(),
+        _ if of == context(TOUR) => "tour".to_owned(),
+        _ if of == context(PSYOPS) => format!("{share}/psyops"),
+        _ => panic!("{of:?}"),
+    }
 }
 
 impl Home {
+    /// What it was called before, or is next.
+    fn other_share(&self) -> &'static str {
+        match self.share {
+            "share" => "shared",
+            _ => "share",
+        }
+    }
+
     fn new() -> Self {
         let tour = context(TOUR);
         let main = vec![
@@ -414,6 +436,7 @@ impl Home {
             main: vec![main],
             side: vec![side],
             target: tour,
+            share: "share",
             calls: vec![starts(SHARE), call(32, SIDE, "list", "{}", Some(paused()))],
             queued: Vec::new(),
         }
@@ -546,6 +569,10 @@ impl Life {
             changed: 0,
             sent: 0,
             was_untold: false,
+            renamed: 0,
+            named: 0,
+            is_unnamed: false,
+            was_unnamed: false,
             next: 100,
             ending: 0,
             trail: Vec::new(),
@@ -717,7 +744,10 @@ impl Life {
             let Some(wait) = waits.into_iter().find(|it| !is_its(it)) else {
                 break;
             };
-            let answer = elsewhere(&wait.request);
+            if matches!(wait.request, Request::Path(_)) && self.renamed > 0 {
+                self.named = self.now;
+            }
+            let answer = elsewhere(self.home.share, &wait.request);
             self.state.answer(&wait, answer);
         }
         let before = std::mem::take(&mut self.asked);
@@ -810,7 +840,7 @@ impl Life {
             }
         }
         if self.run.is_none() {
-            use self::Theirs::{self as Other, Back, Decide, Drop, Move, Next, Swap, Twin};
+            use self::Theirs::{self as Other, Back, Decide, Drop, Move, Next, Rename, Swap, Twin};
             if self.gone.is_some() {
                 steps.push(Theirs(Back));
             }
@@ -818,7 +848,7 @@ impl Life {
                 steps.extend(NEXT.map(|next| Theirs(Next(next))));
             } else {
                 steps.extend(NEXT.map(|next| Theirs(Next(next))));
-                steps.extend([Decide, Swap, Drop].map(Theirs));
+                steps.extend([Decide, Swap, Drop, Rename].map(Theirs));
                 if self.home.calls.len() < 3 {
                     steps.extend(
                         [Twin, Other::Ask { same: true }, Other::Ask { same: false }].map(Theirs),
@@ -1197,12 +1227,14 @@ impl Life {
                 (self.ears, self.told, self.pressed) = (Ears::Waiting, None, None);
                 self.said = None;
                 self.slow = None;
+                self.is_unnamed = false;
             }
             Step::Tell => {
                 let events = the_events(&self.state);
                 let told = std::mem::take(&mut self.news).into_iter().map(happened);
                 hear(&mut self.state, &events, told);
                 self.told = Some(self.now);
+                self.is_unnamed = false;
             }
             Step::Gap | Step::Connect => {
                 let missed = step == Step::Gap || self.ears == Ears::Waiting;
@@ -1212,6 +1244,7 @@ impl Life {
                 self.news.clear();
                 self.ears = Ears::Open;
                 self.told = Some(self.now);
+                self.is_unnamed = false;
             }
             Step::Cut => {
                 let events = the_events(&self.state);
@@ -1280,6 +1313,18 @@ impl Life {
                     TOUR
                 };
                 home.target = context(to);
+            }
+            Theirs::Rename => {
+                let home = Rc::make_mut(&mut self.home);
+                home.share = home.other_share();
+                self.renamed = self.now;
+                self.is_unnamed = true;
+                self.news.push(Happening::ContextPut {
+                    context: context(SHARE),
+                    parent: Some(ROOT),
+                    how: Put::Renamed,
+                });
+                return;
             }
         }
         self.changes();
@@ -1485,6 +1530,7 @@ impl Life {
         // an event told of it, and only then.
         let is_untold = !self.hears() || !self.news.is_empty() || self.quiet > self.read;
         self.was_untold = self.changed > self.read && is_untold;
+        self.was_unnamed = self.is_unnamed;
         SENT.set(SENT.get() + 1);
         SURE.set(SURE.get() + usize::from(!self.was_untold));
         DEAF.set(DEAF.get() + usize::from(!self.hears()));
@@ -1590,8 +1636,13 @@ impl Life {
                 // A rule comes of an approval for always alone. A denial adds none, though its box is ticked still.
                 let adds_rule = *taken == Decision::Approve { always: true };
                 let is_told = own.adds.as_ref().is_some_and(|said| {
-                    let [label, adds] = rule_of(call, &self.home);
-                    said[0] == label && said[1].starts_with(&adds)
+                    let by = |share| {
+                        let [label, adds] = rule_of(call, &self.home, share);
+                        said[0] == label && said[1].starts_with(&adds)
+                    };
+                    // It is the same rule by whichever name, so a name that they couldn't know of excuses that and nothing else.
+                    let is_new = self.was_unnamed || self.renamed > self.sent;
+                    by(self.home.share) || is_new && by(self.home.other_share())
                 });
                 *taken == decision(&own.chosen) && (is_told || !adds_rule)
             });
@@ -1854,7 +1905,7 @@ impl Life {
             let ticked = self.made[own].ticked;
             hold!(
                 self,
-                self.changed > ticked,
+                self.changed.max(self.named) > ticked,
                 "always is taken back, and nothing has changed"
             );
             let own = &mut self.made[own];
@@ -1958,13 +2009,13 @@ impl Life {
 }
 
 /// What an approval for always of `call` adds at the service: what it allows, and where.
-fn rule_of(call: &Call, home: &Home) -> [String; 2] {
+fn rule_of(call: &Call, home: &Home, share: &str) -> [String; 2] {
     let tool = &call.ask.call.name;
     let only = call.ask.target().filter(|_| tool == "start_subagent");
     let only = only.map_or(String::new(), |it| {
-        format!(" when target is {}", path_of(it))
+        format!(" when target is {}", path_of(it, share))
     });
-    let on = path_of(call.by.map_or(context(PSYOPS), |_| home.target));
+    let on = path_of(call.by.map_or(context(PSYOPS), |_| home.target), share);
     [
         format!("Always allow \u{201c}{tool}{only}\u{201d}"),
         format!("Adds a rule to {on} and everything below it."),
@@ -1989,13 +2040,17 @@ fn committed() -> Heard {
     })
 }
 
-fn elsewhere(request: &Request) -> Answer {
+/// What is answered where a context is called `share`.
+fn elsewhere(share: &'static str, request: &Request) -> Answer {
     WORLD.with_borrow_mut(|(world, known)| {
-        if let Some((_, answer)) = known.iter().find(|(asked, _)| asked == request) {
+        let is_it = |it: &&(_, _, _)| it.0 == share && it.1 == *request;
+        if let Some((.., answer)) = known.iter().find(is_it) {
             return answer.clone();
         }
+        let contexts = &world.store.contexts;
+        contexts.rename(&context(SHARE).to_string(), share).unwrap();
         let answer = world.answer(request).unwrap();
-        known.push((request.clone(), answer.clone()));
+        known.push((share, request.clone(), answer.clone()));
         answer
     })
 }
@@ -2259,11 +2314,12 @@ fn a_denial_goes_as_it_was_made_whatever_its_box_would_add_by_then() {
     let mut life = both_of_the_sub_agent();
     life.does_each(&[
         Step::Press(1, Press::Deny),
+        Step::Press(1, Press::Note),
         Step::Press(1, Press::Always),
         Step::Theirs(Theirs::Move),
         Step::Press(0, Press::Approve),
     ]);
-    let note = String::new();
+    let note = "no".to_owned();
     let [approved, denied] = [Decision::Approve { always: false }, Decision::Deny { note }];
     assert_eq!(life.reads_and_sends(), Some(vec![approved, denied]));
     life.does(Step::Arrive);
@@ -2274,7 +2330,7 @@ fn a_denial_goes_as_it_was_made_whatever_its_box_would_add_by_then() {
 /// The same where the call is approved: its rule would go somewhere else than the person was told as they ticked the box. The read
 /// that the press waits for shows that, whether or not the client knows yet what a rule would do there. So nothing goes, the box is empty
 /// with a word, and what goes by the next press adds no rule. So it is where they had denied it first, and turned that round after the
-/// move.
+/// move, and where the press that sends them denies the other call.
 #[test]
 fn an_approval_for_always_never_goes_with_a_rule_for_a_place_that_nobody_was_told_of() {
     use Press::{Always, Approve, Deny};
@@ -2307,7 +2363,7 @@ fn an_approval_for_always_never_goes_with_a_rule_for_a_place_that_nobody_was_tol
             press(0, Approve),
         ],
     ];
-    let unknown: [&[Step]; 3] = [
+    let unknown: [&[Step]; 4] = [
         &[
             press(1, Approve),
             press(0, Always),
@@ -2320,6 +2376,7 @@ fn an_approval_for_always_never_goes_with_a_rule_for_a_place_that_nobody_was_tol
             moves,
             press(0, Approve),
         ],
+        &[press(1, Approve), press(1, Always), moves, press(0, Deny)],
         &[
             press(1, Deny),
             press(1, Always),
