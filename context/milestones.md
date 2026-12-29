@@ -521,6 +521,9 @@ the standard, and the factory that built them ([factory](factory.md)), with what
 way.
 Adopting either is Jaime's decision.
 
+Last come the one-page designs, one for each of the five things that the experiment tests and then the overview, if the trial of the first held up. What each
+shows, and in what order they are made, is in [reports](reports.md).
+
 Drawing a thing to try it before it is built ([leading](leading.md)) is a candidate for the guidelines for interfaces.
 
 ## After the spike: the web client follows

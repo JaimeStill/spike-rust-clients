@@ -91,7 +91,7 @@ The first four rows compare one pull request with a second one that was made to 
 small differences mean nothing. Some of the full runs before the change ended in a failure, which may have made them shorter. The runs are listed in the [journal](../../context/journal/2026-12-29-m4-testing-page.md).
 
 - **On Windows and macOS, most of the saving comes from running less before a merge.** The tests of the app's screens now run there only at night, and that is about 95% of the test time
-  saved on Windows and all of it on macOS. Of the time saved on building, a quarter to two fifths comes from cheaper builds. On Linux everything still runs before a merge except the tests of a
+  saved on Windows and all of it on macOS, counted over all threads. Of the time saved on building, at least a quarter to two fifths comes from cheaper builds. On Linux everything still runs before a merge except the tests of a
   second way of drawing and some repeated ones. If a test that waits for the night finds a fault, we hear about it up to a day later, which is why we are counting them.
 - **A full run costs about as much as it did.** We save by running it once a day and not after every merge.
 - **Half of the test time went to one check.** It tries every control on a screen, and it ran on 137 states of the app's screens, although most of what it proved was the same on all of them. The tests
