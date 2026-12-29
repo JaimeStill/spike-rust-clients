@@ -150,8 +150,8 @@ pub enum Error {
     /// It took longer than [`SLOWEST`].
     TooSlow,
     /// The process was ended by the system, or ended itself without an answer, as one does that needs more than
-    /// [`HEAVIEST`].
-    TooHeavy,
+    /// this many bytes of memory: [`HEAVIEST`], or fewer where the person gave the app fewer.
+    TooHeavy(usize),
     /// The system doesn't confine the process, which so read nothing of the file. On Windows nothing does, and this isn't said.
     Unconfined,
     /// The process couldn't be started, or what it said made no sense, for this reason, which is the system's or for whoever
@@ -187,7 +187,7 @@ impl Error {
             | Self::Shapeless
             | Self::Unreadable => true,
             Self::TooSlow
-            | Self::TooHeavy
+            | Self::TooHeavy(_)
             | Self::Unconfined
             | Self::Failed(_)
             | Self::Unwanted => false,
@@ -218,8 +218,8 @@ impl fmt::Display for Error {
                 let most = SLOWEST.as_secs();
                 write!(f, "It takes longer to draw than {most} seconds.")
             }
-            Self::TooHeavy => {
-                let most = HEAVIEST >> 20;
+            Self::TooHeavy(most) => {
+                let most = most >> 20;
                 write!(
                     f,
                     "The program that draws it ended early, as it does where {most} MB of memory aren't enough."
