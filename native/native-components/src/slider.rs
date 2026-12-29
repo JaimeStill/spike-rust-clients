@@ -13,7 +13,7 @@ const TRACK: f32 = 0.375;
 const LEAST: f32 = 24.0;
 /// How far the bars are from each other on a track that has the shape of a sound, in em; how much of the slider's height the
 /// loudest takes; and how wide the thumb is there.
-const APART: f32 = 0.2;
+const APART: f32 = 0.25;
 const HIGH: f32 = 0.9;
 const THUMB: f32 = 0.3;
 

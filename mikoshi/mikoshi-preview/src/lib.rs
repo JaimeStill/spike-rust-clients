@@ -28,7 +28,8 @@
 //! size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many contexts there are, and
 //! `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a context three pages
 //! down its parent's children. `BENCH_COPIES` puts that many answers, which differ from each other, before the
-//! last, and `BENCH_CALLS` has that many calls wait for a decision. `PREVIEW_BOXES` shows the boxes of the layouts, with their names.
+//! last, and `BENCH_CALLS` has that many calls wait for a decision. `PREVIEW_BOXES` shows the boxes of the layouts, with their names,
+//! and `PREVIEW_STILL` has a person want less motion.
 //!
 //! `BENCH` measures: `live` while an answer streams beside the tree, `scroll` from the first message to the last,
 //! `changes` around each change of width, text size, and scheme while an answer streams, `tree`, `dialog`, and, in a

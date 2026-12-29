@@ -133,7 +133,8 @@ fn passing<I: Clone + PartialEq + Hash>(
             theme.outline
         };
         let color = color.faded(FAINTEST + (1.0 - FAINTEST) * near);
-        bar_at(ui, (left, middle.y), (apart, high), *height, color);
+        let left = left + apart * (1.0 - THICK) / 2.0;
+        bar_at(ui, (left, middle.y), (apart * THICK, high), *height, color);
     }
     if let Some(from) = unknown {
         flat(ui, theme, (from, left_of(count)), middle.y);
@@ -150,14 +151,19 @@ pub(crate) fn bars<I: Clone + PartialEq + Hash>(
     (place, apart): (Rect, f32),
     coming: Color,
 ) {
+    // They stand still, so each has whole pixels of the display: else some look wider than others.
+    let scale = ui.scale();
+    let snapped = |length: f32| (length * scale).round() / scale;
+    let apart = snapped(apart).max(2.0 / scale);
+    let wide = snapped(apart * THICK).max(1.0 / scale);
     let count = (place.width() / apart).floor().max(1.0);
-    let apart = place.width() / count;
+    let from = snapped(place.left + (place.width() - count * apart) / 2.0);
     let each = length / f64::from(count);
     let heights = loudness(0.0, each, count as usize);
     let middle = place.center().y;
     let mut unknown: Option<f32> = None;
     for (bar, height) in heights.iter().enumerate() {
-        let left = place.left + bar as f32 * apart;
+        let left = from + bar as f32 * apart;
         let Some(height) = height else {
             unknown.get_or_insert(left);
             continue;
@@ -170,7 +176,7 @@ pub(crate) fn bars<I: Clone + PartialEq + Hash>(
         } else {
             coming
         };
-        bar_at(ui, (left, middle), (apart, place.height()), *height, color);
+        bar_at(ui, (left, middle), (wide, place.height()), *height, color);
     }
     if let Some(from) = unknown {
         flat(ui, theme, (from, place.right), middle);
@@ -193,15 +199,14 @@ fn flat<I: Clone + PartialEq + Hash>(
 fn bar_at<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     (left, middle): (f32, f32),
-    (apart, high): (f32, f32),
+    (wide, high): (f32, f32),
     height: f32,
     color: Color,
 ) {
-    let wide = apart * THICK;
     // The root, the same for every sound: speech that was recorded low is seen as well as music, and what stands stays as more
     // of the sound is read.
     let high = (height.clamp(0.0, 1.0).sqrt() * high).max(wide);
-    let corner = Point::new(left + (apart - wide) / 2.0, middle - high / 2.0);
+    let corner = Point::new(left, middle - high / 2.0);
     ui.backend
         .fill(Rect::sized(corner, wide, high), wide / 2.0, color);
 }

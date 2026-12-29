@@ -297,7 +297,7 @@ impl<F: Feed> Screen<F> {
         // Over the picture of a video, whose place is as high as all that is said there.
         let most = self.most_watched(theme, room);
         let stage = most.map(|it| (inner * 9.0 / 16.0).min(it).round());
-        let stage = stage.or_else(|| self.wave_height(theme, room));
+        let stage = stage.or_else(|| self.wave_height(theme, inner, room));
         let watched = has(Region::Picture).map(Part::open);
         let place = Part::column().height(stage.unwrap_or_default());
         let told = told.align_self(Align::Center);

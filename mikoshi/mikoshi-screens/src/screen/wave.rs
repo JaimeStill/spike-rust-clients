@@ -13,8 +13,8 @@ use native_surface::Rect;
 use native_view::Ui;
 use std::time::Duration;
 
-/// How high the place of the wave is at the most, in em. A sound has no shape of its own.
-const HIGH: f32 = 26.0;
+/// How high the place of the wave is at the most, in em and as a share of how wide it is. A sound has no shape of its own.
+const HIGH: (f32, f32) = (26.0, 0.9);
 /// How soon a frame shows what has been read meanwhile of a sound that is paused.
 const READ: Duration = Duration::from_millis(100);
 
@@ -47,11 +47,16 @@ impl<F: Feed> Screen<F> {
         })
     }
 
-    /// How high the place of the wave is in its card, of which so much shows at once. It is so before the sound is fetched, and
+    /// How high the place of the wave is in its card, which is so wide inside, and of which so much shows at once. It is so before the sound is fetched, and
     /// where there is no wave, so that nothing moves as one comes.
-    pub(super) fn wave_height(&self, theme: &Theme, room: f32) -> Option<f32> {
+    pub(super) fn wave_height(&self, theme: &Theme, wide: f32, room: f32) -> Option<f32> {
         let has = self.is_recording() && !self.is_video();
-        has.then(|| in_card(theme, room).min(theme.em(HIGH)).round())
+        has.then(|| {
+            in_card(theme, room)
+                .min(theme.em(HIGH.0))
+                .min(wide * HIGH.1)
+                .round()
+        })
     }
 
     /// Shows the wave, where there is one.
