@@ -115,20 +115,23 @@ jobs:
             mikoshi -> ../target
       - if: env.WORK == 'true'
         run: printf '%s\n' "$PLAN" >"$RUNNER_TEMP/plan"
-      - if: env.WORK == 'true'
+      - id: lint
+        if: env.WORK == 'true'
         run: scripts/check/layered.sh lint "$RUNNER_TEMP/plan"
       # What is drawn at random is drawn anew each night, by the date, which a failure names (STANDARDS C10g).
       - if: github.event_name != 'pull_request' && env.WORK == 'true'
         run: echo "PROPTEST_RNG_SEED=$(date -u +%Y%m%d)" >>"$GITHUB_ENV"
+      # Before the tests, so that a broken page is told of in the first minutes and not after them all.
       - if: env.WORK == 'true'
+        run: scripts/check/layered.sh docs "$RUNNER_TEMP/plan"
+      # After a broken page too, as the step after it: that hides no result of theirs so. The job fails by it all the same.
+      - if: env.WORK == 'true' && !cancelled() && steps.lint.outcome == 'success'
         run: scripts/check/layered.sh test "$RUNNER_TEMP/plan" --no-fail-fast
       # Adds an authority to what the runner trusts, and takes it out again. A tool of the system's that waits for a person
       # is ended here.
-      - if: env.WORK == 'true'
+      - if: env.WORK == 'true' && !cancelled() && steps.lint.outcome == 'success'
         timeout-minutes: 10
         run: scripts/check/trust.sh "$RUNNER_TEMP/plan"
-      - if: env.WORK == 'true'
-        run: scripts/check/layered.sh docs "$RUNNER_TEMP/plan"
 
   # The stress tests, of load, scale and endurance (STANDARDS C10), once a night, in release. Not required:
   # it doesn't run on a pull request. A job for each workspace, since both in one took over its hour (2026-12-26): each

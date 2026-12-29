@@ -14,7 +14,7 @@ use native_lifecycle::child::{Child, bare};
 
 use crate::child::{CUT, PANICKED, UNCONFINED, UNLIMITED};
 use crate::words::{Work, read_drawn, read_sizes};
-use crate::{Ask, Drawn, Error, LONGEST, Outline, SLOWEST};
+use crate::{Ask, Drawn, Error, HEAVIEST, LONGEST, Outline, SLOWEST};
 
 /// How often it is asked whether the work is still wanted.
 const TICK: Duration = Duration::from_millis(10);
@@ -120,11 +120,20 @@ impl Program {
             Some((Some(UNCONFINED), _)) => Error::Unconfined,
             Some((Some(CUT), _)) => Error::Failed("the file couldn't be read whole".to_owned()),
             // Rust ends a process that has no memory by a signal, and on Windows by a code of the system's.
-            Some((None, true)) => Error::TooHeavy,
-            Some((Some(code), _)) if !(0..256).contains(&code) => Error::TooHeavy,
+            Some((None, true)) => Error::TooHeavy(most()),
+            Some((Some(code), _)) if !(0..256).contains(&code) => Error::TooHeavy(most()),
             _ => Error::Failed("what draws it gave no answer that makes sense".to_owned()),
         })
     }
+}
+
+/// The memory that a process has which this one starts.
+fn most() -> usize {
+    #[cfg(target_os = "linux")]
+    let most = usize::try_from(native_lifecycle::child::room(HEAVIEST as u64)).unwrap_or(HEAVIEST);
+    #[cfg(not(target_os = "linux"))]
+    let most = HEAVIEST;
+    most
 }
 
 /// Whether it ended itself by a signal, as Rust does without memory and at the end of a stack.
