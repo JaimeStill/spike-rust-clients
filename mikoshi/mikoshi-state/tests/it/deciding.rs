@@ -231,9 +231,12 @@ const NEXT: [Next; 4] = [
     },
 ];
 
+/// What was answered where that context was called so.
+type Known = (&'static str, Request, Answer);
+
 thread_local! {
     /// What the rest of the world answers, which changes by nothing but what a context is called.
-    static WORLD: RefCell<(World, Vec<(&'static str, Request, Answer)>)> = RefCell::new((World::new(), Vec::new()));
+    static WORLD: RefCell<(World, Vec<Known>)> = RefCell::new((World::new(), Vec::new()));
     /// How often the service took a decision for a call that the person hadn't chosen on, since nobody had told the client.
     static BLIND: Cell<usize> = const { Cell::new(0) };
     /// How often decisions went with nothing that the client hadn't heard of, and how often while it heard nothing.
