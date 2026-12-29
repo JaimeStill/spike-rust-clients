@@ -276,19 +276,7 @@ impl<F: Feed> Screen<F> {
         };
         page.open(Id::Region(region), self.region(region), Vec::new());
         match part {
-            Part::Header => {
-                // After the ways, where the title stands.
-                let is_way = |id: &Id| {
-                    matches!(
-                        id,
-                        Id::Header(InHeader::Contexts | InHeader::Back | InHeader::Forward)
-                    )
-                };
-                let (ways, rest) = self.before(&controls, |id| !is_way(id));
-                self.declare_controls(page, ways, leave);
-                self.declare_said(page, [(Region::NotUpdating, state.unreachable().is_some())]);
-                self.declare_controls(page, rest, leave);
-            }
+            Part::Header => self.declare_header(page, &controls, leave),
             Part::Areas | Part::Notices => self.declare_controls(page, &controls, leave),
             Part::Pane => self.declare_pane(page, &controls, leave),
             Part::View => self.declare_view(page, &controls, leave),
@@ -405,10 +393,8 @@ impl<F: Feed> Screen<F> {
             },
             // Each says which message it is about.
             Focus::View(InView::Unsent(id, _)) => Some(self.unsent_text(*id)?),
-            // Its keys aren't drawn beside it: the hint has them.
-            Focus::Header(way @ (InHeader::Back | InHeader::Forward | InHeader::Home)) => {
-                self.keys_of(Bound::Header(*way))
-            }
+            // Where its keys aren't drawn beside it, the hint has them.
+            Focus::Header(own) if !self.has_key_beside(*own) => self.keys_of(Bound::Header(*own)),
             // The line says what it takes back, which whoever comes to the button alone has not heard.
             Focus::View(InView::Undo) => {
                 let key = self.keys_of(Bound::Undo);

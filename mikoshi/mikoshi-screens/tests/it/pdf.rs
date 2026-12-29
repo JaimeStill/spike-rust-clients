@@ -329,7 +329,7 @@ fn a_window_that_is_dragged_low_and_high_again_leaves_the_place_in_the_page_that
         let picture = pictures(window).first().map(|it| it.top - listed.top);
         (read(window), picture.map(f32::round))
     };
-    let down = [560.0, 480.0, 420.0, 400.0, 340.0];
+    let down = [480.0, 400.0, 340.0, 320.0, 260.0];
     let up = down.iter().rev().copied();
     let starts_high: Vec<f32> = down.into_iter().chain(up.clone()).collect();
     let starts_low: Vec<f32> = up.chain(down).collect();
@@ -637,10 +637,6 @@ fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
         for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
             let mut stood = [0, 0];
             for height in (300_u16..=900).step_by(20).map(f32::from) {
-                if text == TextSize::Largest && width < 400.0 && height < 320.0 {
-                    // The header alone leaves the view less than the strip is high.
-                    continue;
-                }
                 let mut window = nine((width, height), text);
                 let case = format!("{width} by {height}, {text:?}");
                 let shows = shows_whole(&window, &line).map(|_| ());
@@ -661,10 +657,10 @@ fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
                 let ends = shown.map(|it| it.bottom).fold(0.0, f32::max);
                 assert!(ends <= top, "{case}: {ends} over {top}");
             }
-            // Only a very low window has it scroll, so with regular letters the lowest here at the most.
+            // Only the largest letters have it scroll here.
             let is_right = match text {
                 TextSize::Largest => stood.iter().all(|it| *it > 0),
-                _ => stood[0] <= 1,
+                _ => stood[0] == 0,
             };
             assert!(is_right, "{width}, {text:?}: {stood:?}");
         }

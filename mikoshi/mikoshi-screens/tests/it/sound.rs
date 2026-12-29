@@ -164,7 +164,7 @@ fn from_play_to_the_bar_the_card_stands_still_and_holds_it_all() {
             // The bar stands on a whole point, to be sharp, and the margin on a phone may end on part of one.
             let off = (own.left - play.left).abs().max((own.top - play.top).abs());
             assert!(
-                off < 0.5,
+                off < 0.1,
                 "{case}: the bar's own button comes where Play was: {own:?}, {play:?}"
             );
             support::apart(&window, &case);
