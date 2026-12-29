@@ -25,7 +25,7 @@ restored their whole cache on every system.
 ## The step for certificates: a cost of the cuts themselves, mended
 
 `trust.sh` runs one test. Before the cuts it took 6 s on Windows and 4 s on macOS (369, run 52399402304). When pull requests stopped building the screens' tests on those two
-systems, it was the one step that still built them, for itself: 268 to 364 s on Windows and 360 to 500 s on macOS, in each of the ten runs of that evening that reached it
+systems, it was the one step that still built them, for itself: 268 to 364 s on Windows and 360 to 500 s on macOS, in each of the eleven runs of that evening that reached it
 with a narrowed plan (373, 377, 380, 381, 382, 384, 385 and 386). Pull request 386 mended it ([its record](2026-12-28-m4-trust-build.md)): 5 s and 2 s (52429669321).
 
 So 386 gives back what the cuts had cost, and saves nothing against the time before them. It was told as a saving at first. Two things to keep: **a gain is measured against
