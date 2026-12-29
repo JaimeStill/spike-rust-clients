@@ -19,7 +19,7 @@ impl State {
     /// don't, they are as they were.
     ///
     /// A service that is older than this client can't list them. Then what [follows](crate::kit::list::Growing::rest) says so by
-    /// [`Error::Lacks`](mikoshi_domain::error::Error::Lacks), and everything else goes on.
+    /// [`Error::Lacks`], and everything else goes on.
     pub fn conversations(&self) -> Option<&List> {
         self.conversations.list()
     }
