@@ -962,6 +962,21 @@ fn a_list_longer_than_a_page_shows_whole_until_it_is_read_again_as_far() {
     );
 }
 
+/// Else a service whose every page is empty and names a next one is asked without end, with nobody there.
+#[test]
+fn a_list_that_is_read_again_stops_at_a_page_that_brings_nothing() {
+    let mut list: Growing<u32, ServiceError> = Growing::reading();
+    list.settle(&PageRequest::default(), Ok(page(0, 250, None)));
+    list.restart(again(250, 20, 100));
+    for (count, next) in [(100, "a"), (0, "b")] {
+        let asked = list.awaited().unwrap().clone();
+        list.settle(&asked, Ok(page(1, count, Some(next))));
+    }
+    assert_eq!(list.awaited(), None);
+    assert_eq!(list.entries(), Vec::from_iter(1..=100));
+    assert!(list.has_more(), "a person may ask for more");
+}
+
 /// As a person looks for something else in it: the first page is enough to show, however long the one before was.
 #[test]
 fn another_list_takes_the_place_of_one_with_its_first_page_or_as_it_fails() {
