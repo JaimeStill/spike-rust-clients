@@ -13,8 +13,9 @@
 # The frames are timed in a release build, three times by turns: each beside the other's, never beside another day's.
 #
 # The commit is measured by this work's places.rs, or by its own where only the imports differ.
-# The commit gets a worktree in .agent/scratch/places-base, which goes at the end; both are built in target/. What was
-# found is in a new folder in .state/places/ each time. It takes the build lock for each build, and for each side; what is timed takes both lanes.
+# The commit gets a worktree in .agent/scratch/places-base, which goes at the end. It builds in .state/places/t, which
+# stays, and this work in target/. What was found is in a new folder in .state/places/ each time. It takes the build
+# lock for each build, and for each side; what is timed takes both lanes.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
@@ -55,15 +56,16 @@ if ! [ -f "$base/$own/places.rs" ] ||
 fi
 grep -q '^mod places;' "$base/$own/lib.rs" || printf '\n#[cfg(test)]\nmod places;\n' >>"$base/$own/lib.rs"
 
-export CARGO_TARGET_DIR="$root/target" TMPDIR="$root/.agent/tmp"
+unset CARGO_TARGET_DIR
+export TMPDIR="$root/.agent/tmp"
 bounded="$root/.agent/scripts/bounded.sh"
 profile=() lane=()
 if [ "$what" = frames ]; then
   profile=(--release) lane=(--alone)
 fi
-# Builds a side's tests, and says where the program of them is.
+# Builds a side's tests in a target folder of its own, and says where the program of them is.
 build() {
-  (cd "$1/mikoshi" && "$bounded" cargo test --locked "${profile[@]}" -p mikoshi-preview --lib --no-run \
+  (cd "$1/mikoshi" && CARGO_TARGET_DIR=$2 "$bounded" cargo test --locked "${profile[@]}" -p mikoshi-preview --lib --no-run \
     --message-format=json 2>"$out/build.log") |
     python3 -I -c 'import json, sys
 for line in sys.stdin:
@@ -98,9 +100,9 @@ for screen in "$@"; do
     PREVIEW_TEXT=$text PLACES_TO=$to run where_everything_stands "$to.log" || true
   done
 done'
-program_of() { build "$1" || { echo "look-places: $1 doesn't build" >&2; tail -n 30 "$out/build.log" >&2; return 1; }; }
-base_program=$(program_of "$base")
-here_program=$(program_of "$root")
+program_of() { build "$@" || { echo "look-places: $1 doesn't build" >&2; tail -n 30 "$out/build.log" >&2; return 1; }; }
+base_program=$(program_of "$base" "$root/.state/places/t")
+here_program=$(program_of "$root" "$root/target")
 [ -n "$base_program" ] && [ -n "$here_program" ] || { tail -n 30 "$out/build.log" >&2; exit 1; }
 turns=1
 [ "$what" = places ] || turns=3
