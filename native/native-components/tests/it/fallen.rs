@@ -14,6 +14,7 @@ use native_view::{Page, Ui};
 
 on_egui!(
     a_key_for_what_has_gone_presses_nothing_that_the_focus_fell_to,
+    space_for_what_has_gone_scrolls_nothing,
     a_key_presses_nothing_that_the_program_sent_the_focus_to_unseen,
     the_second_of_two_presses_in_a_frame_is_not_for_what_the_first_brought,
     a_key_presses_what_a_person_went_to_in_that_frame,
@@ -179,7 +180,7 @@ fn launch<D: Driver<Two>>(is: Is, has_first: bool) -> D {
     };
     let mut text = Transcript::document("text", names, "Then".to_owned());
     let message = text.add(Speaker::Answer);
-    text.push(message, "A line of it.");
+    text.push(message, &"A line of it.\n\n".repeat(20));
     let two = Two {
         is,
         has_first,
@@ -221,6 +222,22 @@ fn a_key_for_what_has_gone_presses_nothing_that_the_focus_fell_to<D: Driver<Two>
         let mut window: D = open(case.0);
         window.app_mut().app.has_first = false;
         waits_to_be_seen(&mut window, case);
+    }
+}
+
+/// It was to press a button that goes as they press, or that they saw go, and no page of the text to read was meant. The keys that
+/// say where to scroll do, and so does Space once a frame has shown the button gone.
+fn space_for_what_has_gone_scrolls_nothing<D: Driver<Two>>() {
+    for (key, scrolls) in [(Key::Space, false), (Key::PageDown, true)] {
+        let mut window: D = open(Is::Text);
+        window.app_mut().app.has_first = false;
+        for scrolls in [scrolls, true] {
+            tap(&mut window, key);
+            window.frame();
+            let by = window.app().app.text.scrolled();
+            assert_eq!(by.is_some(), scrolls, "{key:?}: {by:?}");
+            window.rest();
+        }
     }
 }
 

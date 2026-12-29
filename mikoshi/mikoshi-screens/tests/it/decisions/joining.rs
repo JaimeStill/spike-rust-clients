@@ -1874,7 +1874,10 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
     (0..40).for_each(|seed| walk(seed, 60, &mut count));
     // Each of these is walked for what it meets, which few do. One that doesn't any more, as where Tab has another stop, makes way
     // for a seed that does: `Count` of each of the first few hundred says which.
-    let named: [Named; 5] = [
+    let named: [Named; 6] = [
+        (191, "Space is for a choice that has just gone", |it| {
+            it.chose
+        }),
         (78, "the notices lie over the way to the next call", |it| {
             it.covered
         }),

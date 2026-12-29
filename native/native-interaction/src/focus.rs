@@ -165,6 +165,12 @@ impl<I> Focus<I> {
         !self.is_put && self.seen == self.landing || self.has_come
     }
 
+    /// Whether it has just fallen to where it is, or was sent there, and no frame has shown that yet. What a person presses
+    /// is for the control that had it before.
+    pub fn is_unshown(&self) -> bool {
+        self.seen != self.landing && !self.has_come
+    }
+
     /// Whether the window put it there, and nobody has met it yet.
     pub fn is_put(&self) -> bool {
         self.is_put
