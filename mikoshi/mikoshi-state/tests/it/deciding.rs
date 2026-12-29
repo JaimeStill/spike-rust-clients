@@ -239,6 +239,9 @@ thread_local! {
     static DEAF: Cell<usize> = const { Cell::new(0) };
     /// An excuse and no good sign: of those, the ones where the client heard everything, and the service told nobody (S18).
     static QUIET: Cell<usize> = const { Cell::new(0) };
+    /// An excuse and no good sign: how often a walk's end was refused once, as the calls had changed after the read that counted, and
+    /// the client heard nothing.
+    static LATE: Cell<usize> = const { Cell::new(0) };
     /// How often decisions were sent.
     static SENT: Cell<usize> = const { Cell::new(0) };
 }
@@ -934,8 +937,8 @@ impl Life {
             "{:?} shows",
             self.shown()
         );
-        // The first time can find that they have changed.
-        for _ in 0..2 {
+        // The first time can find that they have changed, and so can the service once.
+        for _ in 0..3 {
             if self.shown().is_empty() {
                 return;
             }
@@ -946,17 +949,27 @@ impl Life {
                 return;
             }
             self.decides();
-            if self.on_its_way().is_some() {
-                break;
+            if self.on_its_way().is_none() {
+                continue;
+            }
+            let is_unheard = !self.hears() && self.changed > self.read;
+            self.does(Step::Arrive);
+            if self.run.as_ref().is_some_and(|it| it.is_theirs) {
+                return;
+            }
+            // They changed after the read that these went by, which a client that hears nothing learns by that alone.
+            hold!(self, is_unheard && self.run.is_none(), "it was refused");
+            LATE.set(LATE.get() + 1);
+            hold!(
+                self,
+                self.trouble().is_some(),
+                "it was refused, and nobody is told"
+            );
+            while !self.asked.is_empty() {
+                self.does(Step::Read);
             }
         }
-        hold!(self, self.on_its_way().is_some(), "it never goes");
-        self.does(Step::Arrive);
-        hold!(
-            self,
-            self.run.as_ref().is_some_and(|it| it.is_theirs),
-            "it was refused"
-        );
+        hold!(self, false, "it never goes");
     }
 
     fn is_all_shown(&self) -> bool {
@@ -2075,9 +2088,9 @@ fn walk_long(count: u32, steps: usize) {
         walk_on(&beginnings[way / ENDINGS], way % ENDINGS, draws);
     });
     let (sent, sure, deaf) = (SENT.get(), SURE.get(), DEAF.get());
-    let (blind, quiet) = (BLIND.get(), QUIET.get());
+    let (blind, quiet, late) = (BLIND.get(), QUIET.get(), LATE.get());
     println!(
-        "{sent} went, {sure} sure, {deaf} deaf; {blind} unknown calls, {quiet} told to nobody"
+        "{sent} went, {sure} sure, {deaf} deaf; {blind} unknown calls, {quiet} told to nobody; {late} ends refused once"
     );
     assert!(sent > count as usize, "only {sent} were sent");
     // Nearly all had nothing to excuse as they went. The rest changed after the service had answered the read. What is let go
