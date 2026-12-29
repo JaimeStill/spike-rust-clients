@@ -10,6 +10,7 @@ use mikoshi_state::settings::TextSize;
 use native_components::InPlayer;
 use native_contract::Driver;
 use native_surface::{Point, Wheel};
+use std::collections::HashMap;
 
 const LISTED: Id = Id::Region(Region::Listed);
 const NAME: Id = Id::View(InView::Top);
@@ -71,11 +72,14 @@ fn at_no_height_does_the_page_scroll_beside_the_content() {
         (pdf::nine((390.0, 960.0), largest), 480..=960),
     ] {
         let step = 8;
+        let mut rooms = HashMap::new();
         let down = highs.clone().rev().step_by(step);
         for high in down.chain(highs.step_by(step)) {
             window.resize((390.0, f32::from(high)));
             rest(&mut window);
-            let before = support::extent(&window, &LISTED).top;
+            let own = support::extent(&window, &LISTED);
+            let room = *rooms.entry(high).or_insert(own.height());
+            assert_eq!(own.height(), room, "at {high}, as on the way down");
             // Over the name, where nothing but the page has a use for the wheel.
             window.point(support::shows(&window, &NAME).center());
             for points in [-5000.0, 5000.0] {
@@ -84,7 +88,7 @@ fn at_no_height_does_the_page_scroll_beside_the_content() {
                     ..Wheel::default()
                 });
                 rest(&mut window);
-                assert_eq!(support::extent(&window, &LISTED).top, before, "at {high}");
+                assert_eq!(support::extent(&window, &LISTED).top, own.top, "at {high}");
             }
         }
     }
