@@ -25,6 +25,8 @@
 #   --help prints this, and waits for nothing.
 #   Each run adds a line to mikoshi-runs.tsv beside the locks: when it asked, its lane, the seconds it waited, the
 #   seconds it ran, or nothing where it never did, and its exit. The last 10,000 or so are kept.
+#   A target folder serves one tree. Where CARGO_TARGET_DIR names one that another tree's build is in, it doesn't run, with
+#   exit 2. A folder named only within COMMAND isn't seen.
 #   exit 75: it didn't run, for the lock was held or too little memory was free. 124: the time ran out.
 #   Otherwise the command's own; 137 when the command itself was killed, mostly for its memory.
 set -euo pipefail
@@ -44,6 +46,26 @@ if [ "${1:-}" = --limit ]; then
   shift 2
 fi
 [ $# -gt 0 ] || { usage >&2; exit 2; }
+
+# Cargo tells one tree's crates from another's by their dates alone: in one target folder, a build may take the other
+# tree's crate for its own. The tree at hand is the nearest folder above with Cargo's settings, as a copy has no git of
+# its own. A tree's own target/ is known by where it stands, and any other folder by the name of its tree in it.
+tree=$(pwd -P)
+while [ "$tree" != / ] && [ ! -f "$tree/.cargo/config.toml" ]; do tree=$(dirname "$tree"); done
+builds=$(realpath -m "${CARGO_TARGET_DIR:-$tree/target}")
+keep_to_one_tree() {
+  local of=${builds%/target}
+  [ "$tree" != / ] || return 0
+  if [ ! -f "$of/.cargo/config.toml" ]; then
+    [ -d "$builds" ] || return 0
+    [ -s "$builds/built-from" ] || echo "$tree" >"$builds/built-from"
+    of=$(<"$builds/built-from")
+  fi
+  [ "$of" = "$tree" ] && return
+  echo "bounded: $builds holds the build of $of, whose crates Cargo could take for those of $tree; give this tree a CARGO_TARGET_DIR of its own; it didn't run" >&2
+  return 2
+}
+keep_to_one_tree
 [ -z "${BOUNDED:-}" ] || exec timeout --kill-after=10 "$limit" "$@"
 
 locks="$(git rev-parse --path-format=absolute --git-common-dir)"
@@ -79,10 +101,12 @@ fi
 # The scope is named by the lock, so whoever holds the lock may end what is left in it, by a run that was itself killed.
 unit_of() { echo "mikoshi-build-$(sha256sum <<<"$1" | cut -c1-12).scope"; }
 unit=$(unit_of "$lock")
+# Again, since another tree may have built there while this one waited.
+keep_to_one_tree
 end() { timeout 20 systemctl --user stop "$unit" 2>/dev/null || true; }
 end
 teller=
-trap 'note; end; [ -z "$teller" ] || kill "$teller" 2>/dev/null || true' EXIT
+trap 'note; keep_to_one_tree 2>/dev/null || true; end; [ -z "$teller" ] || kill "$teller" 2>/dev/null || true' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 

@@ -54,7 +54,7 @@ class Bounded(unittest.TestCase):
             (self.top / name).write_text(text)
             (self.top / name).chmod(0o755)
         self.env = {name: value for name, value in os.environ.items()
-                    if not name.startswith("GIT_") and name != "BOUNDED"}
+                    if not name.startswith("GIT_") and name not in ("BOUNDED", "CARGO_TARGET_DIR")}
         self.env |= {"PATH": f"{self.top}:{os.environ['PATH']}", "SAID": str(self.said), "SHOWN": str(self.shown),
                      "BOUNDED_MEMORY": "1", "BOUNDED_MEMINFO": str(self.meminfo), "BOUNDED_TRIES": "0",
                      "UNITS": str(self.top / "units")}
@@ -149,6 +149,59 @@ class Bounded(unittest.TestCase):
     def bounds(self, *words):
         run = subprocess.run([str(ASKED), *words, "true"], cwd=self.top, env=self.env, capture_output=True, timeout=20)
         return run.returncode, self.said.read_text()
+
+    def in_tree(self, tree, target, *command, **more):
+        """How a run in a tree ends that builds into the target folder named, or into the tree's own."""
+        env = self.env | more | ({"CARGO_TARGET_DIR": str(target)} if target else {})
+        run = subprocess.run([str(ASKED), *command], cwd=tree, env=env, capture_output=True, text=True, timeout=20)
+        return run.returncode, run.stderr
+
+    def trees(self):
+        """Two trees, the second within the first as a copy is, each with a folder to run in."""
+        for tree in (one := self.top / "one", two := one / ".agent/tmp/two"):
+            (tree / ".cargo").mkdir(parents=True)
+            (tree / ".cargo/config.toml").touch()
+            (tree / "native").mkdir()
+        return one / "native", two / "native"
+
+    def test_a_target_folder_serves_one_tree(self):
+        one, two = self.trees()
+        beside = self.top / "beside"
+        self.assertEqual(self.in_tree(one, beside, "mkdir", beside), (0, ""), "the first to build there makes it")
+        for more in ({}, {"BOUNDED": "1"}):
+            with self.subTest(more=more):
+                code, why = self.in_tree(two, beside, "touch", self.top / "ran", **more)
+                self.assertEqual((code, str(one.parent) in why, str(two.parent) in why), (2, True, True), why)
+                self.assertFalse((self.top / "ran").exists())
+                self.assertEqual(self.in_tree(one, "../../beside", "true", **more), (0, ""), "relative, as Cargo takes it")
+        # What stood before folders were marked is the next builder's.
+        (self.top / "unmarked").mkdir()
+        self.assertEqual(self.in_tree(two, self.top / "unmarked", "true"), (0, ""))
+        self.assertEqual(self.in_tree(one, self.top / "unmarked", "true")[0], 2)
+
+    def test_a_trees_own_target_folder_is_no_other_trees(self):
+        one, two = self.trees()
+        for tree in (one, two):
+            (tree.parent / "target").mkdir()
+            self.assertEqual(self.in_tree(tree, None, "true"), (0, ""))
+            self.assertEqual(list((tree.parent / "target").iterdir()), [], "it needs no mark")
+        self.assertEqual(self.in_tree(two, one.parent / "target", "true")[0], 2)
+
+    def test_a_target_folder_is_looked_at_again_after_the_wait(self):
+        one, two = self.trees()
+        beside = self.top / "beside"
+        first = self.start()
+        self.assertTrue(self.has_begun(first, 10))
+        waits = subprocess.Popen([str(ASKED), "touch", self.top / "ran"], cwd=two, stderr=subprocess.DEVNULL,
+                                 env=self.env | {"CARGO_TARGET_DIR": str(beside)})
+        self.addCleanup(waits.wait, 10)
+        self.addCleanup(waits.terminate)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            waits.wait(0.5)
+        beside.mkdir()
+        (beside / "built-from").write_text(f"{one.parent}\n")
+        first.communicate(None, 10)
+        self.assertEqual((waits.wait(10), (self.top / "ran").exists()), (2, False))
 
     def test_the_light_lane_is_small_whatever_it_is_asked(self):
         code, said = self.bounds("--light", "--limit", "900")
