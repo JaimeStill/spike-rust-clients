@@ -7,7 +7,6 @@
 use super::icons::icon_of;
 use super::item::Far;
 use super::page::Leave;
-use super::recording::is_playing;
 use super::session::{Piece, Placed};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
@@ -197,8 +196,8 @@ impl<F: Feed> Screen<F> {
     pub(super) fn file_said(&self, region: &Region) -> Option<String> {
         match region {
             Region::Card | Region::CardHead => Some(self.file_card()?.heading),
-            // A tool isn't told of each byte that comes.
             Region::CardNote => self.recording_note(),
+            // A tool isn't told of each byte that comes.
             Region::CardMore if self.is_recording() => {
                 Some(self.recording_card(Far::Quarters)?.more)
             }
@@ -221,7 +220,7 @@ impl<F: Feed> Screen<F> {
     pub(super) fn declare_file(
         &self,
         page: &mut Page<'_, Id, Command>,
-        (play, ingest): (&[Focus], &[Focus]),
+        ingest: &[Focus],
         leave: Leave<'_>,
     ) {
         page.open(CARD, self.region(Region::Card), Vec::new());
@@ -235,9 +234,6 @@ impl<F: Feed> Screen<F> {
             (Region::CardMore, has_more),
         ];
         self.declare_said(page, said);
-        self.declare_controls(page, play, leave);
-        self.declare_bar(page);
-        self.declare_said(page, [(Region::CardNote, self.recording_note().is_some())]);
         page.close();
         for region in [
             Region::FoundBy,
@@ -289,18 +285,17 @@ impl<F: Feed> Screen<F> {
         if let Some(more) = has(Region::CardMore) {
             told = told.with([more_of(&card.more).key(more)]);
         }
-        // As high as the highest of what may stand there, so that the button beneath keeps its place.
+        // As high as the highest of what may stand there, so that nothing beneath it moves.
         let sayings = self.recording_sayings().into_iter();
         let others = sayings.map(|(head, more)| {
             let other = Part::column().with([over(), middle_of(&head, title()), more_of(&more)]);
             other.hidden(true)
         });
         let words_all = Part::stack().with([told]).with(others);
-        let button = self.lay_button(ui, theme, page.ids());
         let told = Part::column().align_items(Align::Center);
-        let told = told.with([words_all]).with(button);
+        let told = told.with([words_all]);
         // Over the picture of a video, whose place is as high as all that is said there.
-        let most = self.most_watched(ui, theme, (inner, room));
+        let most = self.most_watched(theme, room);
         let stage = most.map(|it| (inner * 9.0 / 16.0).min(it).round());
         let watched = has(Region::Picture).map(Part::open);
         let place = Part::column().height(stage.unwrap_or_default());
@@ -311,11 +306,6 @@ impl<F: Feed> Screen<F> {
             .with(watched)
             .with([told]);
         own = own.with([parts]);
-        own = own.with(self.lay_playing(ui, theme, page.ids(), inner));
-        // Beside what it is of. It comes with the bar, or as the sound server goes.
-        let quiet = theme.small(theme.muted);
-        let note = has(Region::CardNote).map(|id| middle(ui, &id, quiet, words));
-        own = own.with(note.map(|it| it.margin_top(space.xs)));
 
         let quote = theme.width.thick + space.s;
         let passage = self.passage();
@@ -406,7 +396,6 @@ fn is_here(id: &Id) -> bool {
             Region::Card
                 | Region::CardHead
                 | Region::CardMore
-                | Region::CardNote
                 | Region::Picture
                 | Region::FoundBy
                 | Region::AsRead
@@ -414,5 +403,5 @@ fn is_here(id: &Id) -> bool {
                 | Region::Unwhole
         )
     );
-    is_said || is_playing(id) || is_ingest(id)
+    is_said || is_ingest(id)
 }

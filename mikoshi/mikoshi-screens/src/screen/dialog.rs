@@ -454,6 +454,7 @@ impl<F: Feed> Screen<F> {
             came,
             find: &find,
             pieces: &|each| inside.each(reach, each),
+            apart: &[],
         };
         self.show_body(Which::Dialog, ui, theme, place, scrolled, |it, ui, top| {
             let top = top + reach;

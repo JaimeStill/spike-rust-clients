@@ -259,6 +259,13 @@ fn the_foot_follows_a_short_list() {
         let foot = support::whole(&window, &Id::View(InView::PageSize));
         assert!(foot.top >= last.bottom, "{size:?}: {last:?} {foot:?}");
         assert!(foot.top < last.bottom + 60.0, "{size:?}: {last:?} {foot:?}");
+        // A line sets it apart from them.
+        let rule = window.app().app.theme().rule;
+        let is_line = |mark: &Mark| {
+            matches!(mark, Mark::Fill(at, ink) if *ink == rule && at.height() < 2.0
+                && at.top > last.bottom && at.bottom < foot.top && at.width() > 300.0)
+        };
+        assert!(window.app().marks().iter().any(is_line), "{size:?}");
     }
 }
 
