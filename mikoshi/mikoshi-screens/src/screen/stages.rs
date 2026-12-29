@@ -154,7 +154,11 @@ impl<F: Feed> Screen<F> {
     /// What is said of a stage, in order.
     fn parts_of(&self, at: usize, stage: &Stage) -> Vec<(StagePart, String)> {
         // One that goes on failed before.
-        let reason = stage.reason.as_ref().map(|why| match stage.standing {
+        // Where that all of it failed is why the step before did, it's said once, with that.
+        let is_said = |steps: [Stage; 5]| at == 4 && steps[2].reason == stage.reason;
+        let is_said = self.steps().is_some_and(is_said);
+        let reason = stage.reason.as_ref().filter(|_| !is_said);
+        let reason = reason.map(|why| match stage.standing {
             Standing::Active => format!("The attempt before failed: {why}"),
             _ => why.clone(),
         });

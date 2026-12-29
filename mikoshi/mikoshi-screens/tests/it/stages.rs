@@ -502,8 +502,10 @@ fn a_reading_that_failed_says_at_which_step_and_leads_to_why() {
             press(&mut window, Key::Enter);
             assert!(state(&window).shows_details(), "{size:?}");
             assert_eq!(window.app().focus(), Some(&TABS), "{size:?}");
-            let last = stages(&window).pop().unwrap();
-            assert!(last.contains("no model | at 0"), "{last}");
+            let said = stages(&window).join("\n");
+            let mut why = said.lines().filter(|it| it.contains("no model | at 0"));
+            assert!(why.next().is_some_and(|it| it.starts_with("Processing")));
+            assert_eq!(why.next(), None, "it is said once: {said}");
         }
     }
 }
