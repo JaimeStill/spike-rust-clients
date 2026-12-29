@@ -16,8 +16,9 @@ The lead session also reads [`context/leading.md`](context/leading.md): how work
 - **What is small goes by `bounded.sh --light`,** a lane of its own that doesn't queue behind builds: one crate's tests,
   Clippy or docs, within the two minutes and the memory that its usage names. A run that is ended there belongs in the
   other. What measures time takes `--alone`.
-- **A long run of tests goes by `.agent/scripts/remote.sh COMMAND`** to another machine, on the pushed
-  commit, two at once. Without that machine's name it says so, and the build lane takes it.
+- **Tests of more than about three minutes go by `.agent/scripts/remote.sh COMMAND`** to another machine, on the pushed
+  commit, two at once. Push the branch for it early, without a pull request: on 2026-12-29 the same tests took three
+  minutes there and over twenty in the lane here. Without that machine's name it says so, and the build lane takes it.
 - `mise run check` runs every gate CI runs, by the step scripts in `scripts/check/`. CI is where it runs: a pull request's
   draft starts it.
 - `mise run check:fast` is the check while working: what the diff against `origin/main` touches; `--own` leaves out the
