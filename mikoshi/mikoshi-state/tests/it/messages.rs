@@ -456,8 +456,8 @@ struct Tally {
     told: usize,
 }
 
-/// Goes through `order`. What the client refuses for a second after a message came back rests on the clock, so a meeting that
-/// took longer than that says nothing, and is gone through again.
+/// Goes through `order`. What became of the messages is asserted however long it takes. How often an act goes through isn't, for
+/// the client refuses words that came back for a second by the clock: a meeting that takes longer is counted by another.
 fn meets(shared: &Shared, was_said: bool, fate: &[Part], order: &[Step], is_taken: bool) -> Tally {
     let what =
         format!("{order:?}, the last before the act taken in: {is_taken}, said before: {was_said}");
