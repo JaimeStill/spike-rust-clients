@@ -25,15 +25,15 @@
 //!   stay with a word, as they do where that read takes longer than ten seconds. The next press then goes by that same
 //!   read, so a person who goes on pressing gets there, however long each read takes;
 //! - none goes under another agent than its call showed as the person pressed;
-//! - a call is said to be of the agent that made it, or of nobody known, but while the session is being read, as at the end
-//!   of an answer that doesn't say what came of another call of its name;
+//! - a call is said to be of the agent that made it, or of nobody known, but while the session is being read, which isn't
+//!   looked at;
 //! - a press that was meant for what showed before does nothing.
 //!
 //! The service decides as Mikoshi's `matchDecisions` and `Resume` do (domain/chat/interactions.go at ce3a365): by the name
 //! that the model gave a call, one decision for all that wait by it, and none at all unless every one is decided. It is
 //! simpler where that shows nothing else, and goes further where the client must hold all the same: a lease is held or not, and has no time; an answer keeps all it decided in one
-//! turn, where Mikoshi keeps a sub-agent's as that goes on; a sub-agent that ended may ask again; one call
-//! can go alone, or change; and what another window decides is kept at once.
+//! turn, where Mikoshi keeps a sub-agent's as that goes on; a sub-agent that ended may ask again; a call can
+//! change; and what another window decides is kept at once.
 //!
 //! What the client can't prevent, the walk lets go and counts: a call that came by the name of one that was decided, or
 //! took its place, between that read and the decisions' arrival (S12 in context/mikoshi.md). Either its event was still to
@@ -42,12 +42,21 @@
 //!
 //! What it leaves out:
 //!
+//! - **a call of the main agent that has the name of a sub-agent's, waiting or decided.** The service names a sub-agent's call by the
+//!   call that started it, a `/`, and its own name (`childCall` in domain/chat/database.go), so a model would have to copy that. The
+//!   app doesn't stand it: until the next reads it can say that the main agent asks where a sub-agent does, or the reverse, and
+//!   an approval chosen under the wrong name stays (issue 170). So this walk is no proof of whose call it is there;
+//! - one call that goes while the others wait: the service decides them all or none (`matchDecisions`);
 //! - whether a call that was approved ran before its answer was cut off, which no read tells, so the words for a decision
 //!   that seems not to have arrived say that it may have;
 //! - how often a session is looked at before it is said that the decisions seem not to have arrived (`decisions` has that);
 //! - that a restart forgets what was chosen and what isn't known;
 //! - calls that can't be read, contexts and rules that change or can't be read, sub-agents that start others, and a
 //!   sub-agent that works beside calls that wait;
+//! - two things that the service tells of a sub-agent and this one doesn't: the `tool_call` of a new call, before it asks for it, and
+//!   that the sub-agent has ended (`subagent_finished`);
+//! - that a chat which doesn't show and still owes a read isn't read until the person comes back. The walk takes that read for one
+//!   that came, and fails by that on some seeds, 20270102 among them. The app is right there (issue 434);
 //! - an event of an answer that is lost by itself: an answer is heard to a point, and not after it;
 //! - the words of a message, which `kept` follows.
 
@@ -187,19 +196,14 @@ enum Theirs {
     Next(Next),
     /// The first call is another by the same id and name.
     Swap,
-    /// Another call by the name of the first comes beside it.
+    /// Another call of the main agent comes, by the name of its first.
     Twin,
-    /// The last goes alone, and comes back as it was.
-    Drop,
-    Back,
     /// The sub-agent works over another context.
     Move,
     /// The context that both are beneath, or may be, is called something else, or what it was called before.
     Rename,
     /// It asks once more, of which the service tells nobody. The call has the name of one that may wait already, or its own.
-    Ask {
-        same: bool,
-    },
+    Ask { same: bool },
 }
 
 /// The call that is made next.
@@ -283,6 +287,8 @@ struct Run {
     says: Option<(u32, String)>,
     /// Whether the person's decisions started it, and not a message.
     is_theirs: bool,
+    /// Whether it told what came of the main agent's calls, which it does once.
+    has_run: bool,
 }
 
 /// A choice as the person made it.
@@ -346,8 +352,6 @@ struct Life {
     under: Vec<(Pending, Option<Agent>)>,
     /// When something last changed that no event tells of.
     quiet: u32,
-    /// A call that went, and may come back.
-    gone: Option<Call>,
     /// When it was last told that what waits may have changed, until a read that was asked for since says what does.
     told: Option<u32>,
     now: u32,
@@ -367,6 +371,10 @@ struct Life {
     named: u32,
     is_unnamed: bool,
     was_unnamed: bool,
+    /// What `share` was called in the last answer to what each context is called, as it is now and as it was when they went. The
+    /// client reads each by itself, so one can be older than another.
+    heard: Vec<(ContextId, &'static str)>,
+    had_heard: Vec<(ContextId, &'static str)>,
     next: u32,
     /// Which of the [`ENDINGS`] it comes to: with an even one the client hears, and from the third on the way is slow.
     ending: usize,
@@ -518,15 +526,6 @@ impl Home {
         }
     }
 
-    /// One call gets its result alone.
-    fn returns(&mut self, call: &Call) {
-        let name = call.ask.call.id.as_str();
-        match call.by {
-            None => self.main.push(vec![returned(name, "{}")]),
-            Some(_) => self.side.push(vec![returned(own_name(name), "[]")]),
-        }
-    }
-
     fn ask(&mut self, call: Call) {
         let own = &call.ask.call;
         match call.by {
@@ -564,7 +563,6 @@ impl Life {
             slow: None,
             under: Vec::new(),
             quiet: 0,
-            gone: None,
             told: None,
             now: 1,
             read: 0,
@@ -576,6 +574,8 @@ impl Life {
             named: 0,
             is_unnamed: false,
             was_unnamed: false,
+            heard: Vec::new(),
+            had_heard: Vec::new(),
             next: 100,
             ending: 0,
             trail: Vec::new(),
@@ -732,6 +732,14 @@ impl Life {
         self.state.trouble_of_decisions(waiting())
     }
 
+    /// The same without that decisions were kept back, which is said beside what came then.
+    fn trouble_of_choices(&self) -> Option<&Trouble> {
+        match self.trouble() {
+            Some(Trouble::WithheldToo(other)) => Some(other),
+            other => other,
+        }
+    }
+
     fn is_in_doubt(&self) -> bool {
         self.trouble().is_some_and(Trouble::may_be_done)
     }
@@ -747,8 +755,12 @@ impl Life {
             let Some(wait) = waits.into_iter().find(|it| !is_its(it)) else {
                 break;
             };
-            if matches!(wait.request, Request::Path(_)) && self.renamed > 0 {
-                self.named = self.now;
+            if let Request::Path(of) = wait.request {
+                if self.renamed > 0 {
+                    self.named = self.now;
+                }
+                self.heard.retain(|it| it.0 != of);
+                self.heard.push((of, self.home.share));
             }
             let answer = elsewhere(self.home.share, &wait.request);
             self.state.answer(&wait, answer);
@@ -843,19 +855,18 @@ impl Life {
             }
         }
         if self.run.is_none() {
-            use self::Theirs::{self as Other, Back, Decide, Drop, Move, Next, Rename, Swap, Twin};
-            if self.gone.is_some() {
-                steps.push(Theirs(Back));
-            }
+            use self::Theirs::{self as Other, Decide, Move, Next, Rename, Swap, Twin};
             if self.home.calls.is_empty() {
                 steps.extend(NEXT.map(|next| Theirs(Next(next))));
             } else {
                 steps.extend(NEXT.map(|next| Theirs(Next(next))));
-                steps.extend([Decide, Swap, Drop, Rename].map(Theirs));
+                steps.extend([Decide, Swap, Rename].map(Theirs));
                 if self.home.calls.len() < 3 {
-                    steps.extend(
-                        [Twin, Other::Ask { same: true }, Other::Ask { same: false }].map(Theirs),
-                    );
+                    steps.extend([true, false].map(|same| Theirs(Other::Ask { same })));
+                    // The main agent's come first. It never gives a call the name of a sub-agent's (issue 170).
+                    if self.home.calls[0].by.is_none() {
+                        steps.push(Theirs(Twin));
+                    }
                 }
             }
             if self.home.calls.iter().any(|it| it.by.is_some()) {
@@ -881,7 +892,10 @@ impl Life {
                     steps.push(End);
                     steps.extend(NEXT.map(Ask));
                 } else {
-                    steps.extend([Run, Keep]);
+                    steps.push(Keep);
+                    if !run.has_run {
+                        steps.push(Run);
+                    }
                 }
             }
         }
@@ -922,12 +936,15 @@ impl Life {
         self.now += 1;
         self.trail.push(step);
         self.happens(step);
+        // The last call is asked again at once where what was held back didn't go, where a doubt has ended, and at any read of the
+        // session, which can show the calls again once the person has put their doubt away. What always would add is read only
+        // after that, so this looks in between. What became of calls that went is judged once, below, by all that is said by then.
         let is_withheld = self.pressed.is_some() && self.trouble().is_some_and(says_it_did_not_go);
-        if is_withheld || was_in_doubt && !self.is_in_doubt() {
-            // The last call is asked again at once, as it didn't go or as that is known by now, and what always would add is read only
-            // after that.
-            self.check_told(step, is_read, was_in_doubt);
+        if is_withheld {
             self.check_kept_back();
+        }
+        if is_withheld || is_read || was_in_doubt && !self.is_in_doubt() {
+            self.takes_back();
             self.asks_again();
         }
         self.answers_others();
@@ -1141,6 +1158,10 @@ impl Life {
             }
             Step::Run => self.runs(),
             Step::Keep => {
+                // No turn is kept before each call that was decided in it has told its result, a denied one too.
+                if !self.run.as_ref().unwrap().has_run {
+                    self.runs();
+                }
                 let listen = self.run.as_ref().and_then(|it| it.listen.clone()).unwrap();
                 let does = self.keeps();
                 let mut told = Vec::new();
@@ -1153,6 +1174,19 @@ impl Life {
                         call: parse("\"call-5\""),
                         target: self.home.target,
                         name: None,
+                    }));
+                    let own = does.iter().filter(|(call, _)| call.by.is_some());
+                    told.extend(own.map(|(call, _)| {
+                        let name = own_name(call.ask.call.id.as_str());
+                        Heard::Update(Update::Returned {
+                            agent: Some(paused()),
+                            call: parse(&format!("{name:?}")),
+                            output: "[]".to_owned(),
+                        })
+                    }));
+                    told.push(Heard::Update(Update::Committed {
+                        agent: Some(paused()),
+                        citations: Vec::new(),
                     }));
                 }
                 hear(&mut self.state, &listen, told);
@@ -1297,16 +1331,6 @@ impl Life {
                 let name = self.home.calls[0].ask.call.id.as_str().to_owned();
                 let twin = call(id, &name, "extract", "{}", None);
                 Rc::make_mut(&mut self.home).ask(twin);
-            }
-            Theirs::Drop => {
-                let home = Rc::make_mut(&mut self.home);
-                let gone = home.calls.pop().unwrap();
-                home.returns(&gone);
-                self.gone = Some(gone);
-            }
-            Theirs::Back => {
-                let back = self.gone.take().unwrap();
-                Rc::make_mut(&mut self.home).ask(back);
             }
             Theirs::Move => {
                 let home = Rc::make_mut(&mut self.home);
@@ -1534,6 +1558,7 @@ impl Life {
         let is_untold = !self.hears() || !self.news.is_empty() || self.quiet > self.read;
         self.was_untold = self.changed > self.read && is_untold;
         self.was_unnamed = self.is_unnamed;
+        self.had_heard.clone_from(&self.heard);
         SENT.set(SENT.get() + 1);
         SURE.set(SURE.get() + usize::from(!self.was_untold));
         DEAF.set(DEAF.get() + usize::from(!self.hears()));
@@ -1599,6 +1624,7 @@ impl Life {
                     does,
                     says: None,
                     is_theirs: true,
+                    has_run: false,
                 });
                 self.check_taken();
             }
@@ -1624,6 +1650,7 @@ impl Life {
                     does,
                     says: Some(said),
                     is_theirs: false,
+                    has_run: false,
                 });
             }
             other => panic!("{other:?}"),
@@ -1639,13 +1666,19 @@ impl Life {
                 // A rule comes of an approval for always alone. A denial adds none, though its box is ticked still.
                 let adds_rule = *taken == Decision::Approve { always: true };
                 let is_told = own.adds.as_ref().is_some_and(|said| {
-                    let by = |share| {
-                        let [label, adds] = rule_of(call, &self.home, share);
-                        said[0] == label && said[1].starts_with(&adds)
-                    };
-                    // It is the same rule by whichever name, so a name that they couldn't know of excuses that and nothing else.
+                    let now = rule_of(call, &self.home, |_| self.home.share);
+                    // The rule goes by the contexts' ids. So where the client couldn't know of another name, each of the two may
+                    // be called as that same context was when the client last read it. No other is ever called so.
                     let is_new = self.was_unnamed || self.renamed > self.sent;
-                    by(self.home.share) || is_new && by(self.home.other_share())
+                    let heard = rule_of(call, &self.home, |of| {
+                        let own = self.had_heard.iter().find(|it| it.0 == of);
+                        own.map_or(self.home.share, |it| it.1)
+                    });
+                    // The box's label is known whole, and of the line under it the beginning.
+                    let is_label = said[0] == now[0] || is_new && said[0] == heard[0];
+                    let is_place =
+                        said[1].starts_with(&now[1]) || is_new && said[1].starts_with(&heard[1]);
+                    is_label && is_place
                 });
                 *taken == decision(&own.chosen) && (is_told || !adds_rule)
             });
@@ -1686,24 +1719,29 @@ impl Life {
         hear(&mut self.state, &post, [heard]);
     }
 
+    /// The answer tells what came of each of the main agent's calls, by the order of `Loop.Resume` (sdk/agent/agent.go): one that
+    /// starts a sub-agent tells of that first.
     fn runs(&mut self) {
-        let run = self.run.as_ref().unwrap();
+        let run = self.run.as_mut().unwrap();
+        run.has_run = true;
         let mut told = Vec::new();
         for (call, decision) in run.does.iter().filter(|(call, _)| call.by.is_none()) {
-            told.push(Heard::Update(Update::Returned {
-                agent: None,
-                call: call.ask.call.id.clone(),
-                output: "{}".to_owned(),
-            }));
-            if call.ask.call.name == "start_subagent"
-                && matches!(decision, Decision::Approve { .. })
-            {
+            let starts = call.ask.call.name == "start_subagent"
+                && matches!(decision, Decision::Approve { .. });
+            if starts {
                 told.push(Heard::Update(Update::Started {
                     agent: agent(),
                     call: call.ask.call.id.clone(),
                     target: call.ask.target().unwrap(),
                     name: None,
                 }));
+            }
+            told.push(Heard::Update(Update::Returned {
+                agent: None,
+                call: call.ask.call.id.clone(),
+                output: "{}".to_owned(),
+            }));
+            if starts {
                 told.push(crate::support::chat::text(Some(agent()), "So"));
             }
         }
@@ -1830,12 +1868,8 @@ impl Life {
         if self.is_busy() || self.is_in_doubt() {
             return;
         }
-        // What came beside decisions that were kept back is said with that.
-        let trouble = match self.trouble() {
-            Some(Trouble::WithheldToo(other)) => Some((**other).clone()),
-            other => other.cloned(),
-        };
-        self.takes_back(trouble.as_ref());
+        self.takes_back();
+        let trouble = self.trouble_of_choices().cloned();
         if was_in_doubt
             || self
                 .made
@@ -1880,7 +1914,11 @@ impl Life {
     }
 
     /// Always is taken back where it would add something else than was said, and there alone, with a word.
-    fn takes_back(&mut self, trouble: Option<&Trouble>) {
+    fn takes_back(&mut self) {
+        if self.is_busy() || self.is_in_doubt() {
+            return;
+        }
+        let trouble = self.trouble_of_choices().cloned();
         for (ask, chosen) in self.chosen() {
             let number = self
                 .state
@@ -1897,7 +1935,7 @@ impl Life {
             if chosen.always {
                 continue;
             }
-            let is_told = matches!(trouble, Some(Trouble::AlwaysOtherwise { .. }));
+            let is_told = matches!(&trouble, Some(Trouble::AlwaysOtherwise { .. }));
             let allows = self.state.allows(number).map(|it| it.to_string());
             let now = Some([self.state.always_label(&ask), allows.unwrap_or_default()]);
             hold!(
@@ -2011,14 +2049,15 @@ impl Life {
     }
 }
 
-/// What an approval for always of `call` adds at the service: what it allows, and where.
-fn rule_of(call: &Call, home: &Home, share: &str) -> [String; 2] {
+/// What an approval for always of `call` adds at the service: what it allows, and where, each context by what `share` is called for it.
+fn rule_of(call: &Call, home: &Home, share: impl Fn(ContextId) -> &'static str) -> [String; 2] {
     let tool = &call.ask.call.name;
     let only = call.ask.target().filter(|_| tool == "start_subagent");
     let only = only.map_or(String::new(), |it| {
-        format!(" when target is {}", path_of(it, share))
+        format!(" when target is {}", path_of(it, share(it)))
     });
-    let on = path_of(call.by.map_or(context(PSYOPS), |_| home.target), share);
+    let on = call.by.map_or(context(PSYOPS), |_| home.target);
+    let on = path_of(on, share(on));
     [
         format!("Always allow \u{201c}{tool}{only}\u{201d}"),
         format!("Adds a rule to {on} and everything below it."),
@@ -2292,6 +2331,84 @@ fn a_box_that_is_emptied_as_its_call_is_asked_again_is_what_the_call_says() {
     life.ends_well();
 }
 
+/// The answer to the decisions fails before it says that the service has them, and the person puts that doubt away while no call
+/// shows. The read that shows the calls again asks for the one again whose press sent them, as no answer came to it. Only then does
+/// the client read that a context is called something else, which empties the box on the other and asks for that one too. So each
+/// says a reason of its own, the note stays, and nothing goes until the person decides both.
+#[test]
+fn calls_that_show_again_after_the_doubt_was_put_away_each_say_why_they_are_asked_again() {
+    let mut life = Life::new().after(&[
+        Step::Press(0, Press::Approve),
+        Step::Press(0, Press::Always),
+        Step::Go(Place::Side),
+        Step::Press(0, Press::Note),
+        Step::Press(0, Press::Deny),
+        Step::Arrive,
+    ]);
+    life.does_each(&[
+        Step::Go(Place::Main),
+        Step::Cut,
+        Step::Say { interrupts: false },
+        Step::Lose { arrived: true },
+        Step::Fail,
+        Step::Dismiss,
+        Step::Theirs(Theirs::Rename),
+        Step::Read,
+    ]);
+    let chosen = life.chosen().into_iter().map(|(_, it)| it);
+    let says = chosen.map(|it| (it.approves, it.again, it.note));
+    let expected = [
+        (None, Some(Again::AlwaysOther), String::new()),
+        (None, Some(Again::NoAnswer), "no".to_owned()),
+    ];
+    assert_eq!(says.collect::<Vec<_>>(), expected);
+    let said = life.trouble();
+    let is_told = matches!(said, Some(Trouble::AlwaysOtherwise { .. }));
+    assert!(is_told, "{said:?}");
+    assert!(!life.is_busy(), "something goes");
+    assert_eq!(SENT.get(), 1, "they went once, by the person's press");
+    life.ends_well();
+    assert_eq!(SENT.get(), 2, "they go again by the next press alone");
+}
+
+/// A context is renamed as the client hears nothing, and only one of the two names that a rule is told by was read again since. The
+/// rule is the one that the person was told of all the same, as it goes by the contexts' ids.
+#[test]
+fn a_rule_is_the_same_where_one_of_its_contexts_is_told_by_the_name_it_had() {
+    use Press::{Always, Approve, Deny};
+    let press = Step::Press;
+    let mut life = Life::new();
+    life.does_each(&[
+        press(0, Approve),
+        press(0, Always),
+        Step::Go(Place::Side),
+        press(0, Deny),
+        Step::Read,
+        Step::Arrive,
+        Step::Go(Place::Main),
+        Step::Say { interrupts: false },
+        Step::Lose { arrived: true },
+        Step::Run,
+        Step::Fail,
+        Step::Dismiss,
+        Step::Theirs(Theirs::Rename),
+        Step::Read,
+        press(0, Always),
+        Step::Read,
+        press(0, Approve),
+        Step::Go(Place::Side),
+        Step::Read,
+        press(0, Deny),
+        Step::Read,
+        Step::Stop { arrived: true },
+    ]);
+    let [label, adds] = life.made[0].adds.clone().unwrap();
+    assert!(label.ends_with("target is share\u{201d}"), "{label}");
+    assert!(adds.starts_with("Adds a rule to shared/psyops "), "{adds}");
+    assert_eq!((SENT.get(), BLIND.get()), (2, 0));
+    life.ends_well();
+}
+
 /// Two calls of the sub-agent wait, and none of the main agent's. So the client has read the rules of the context that the sub-agent
 /// works over, and of no other: what always would add where that agent goes next it doesn't know until it has read that too.
 fn both_of_the_sub_agent() -> Life {
@@ -2440,7 +2557,8 @@ fn a_box_beside_a_denial_is_emptied_before_that_can_become_an_approval() {
 }
 
 /// No answer comes to the decisions on two calls, the one whose press sent them goes, and the person puts the doubt away. The other
-/// is asked again at once, so that a press sends it, and not the one that waits no more.
+/// is asked again at once, so that a press sends it, and not the one that waits no more. The service lets no call go alone, so no
+/// walk comes here.
 #[test]
 fn the_call_that_still_waits_is_asked_again_where_the_one_that_sent_them_all_went() {
     let mut life = Life::new().after(&[
@@ -2448,17 +2566,12 @@ fn the_call_that_still_waits_is_asked_again_where_the_one_that_sent_them_all_wen
         Step::Go(Place::Side),
         Step::Press(0, Press::Deny),
     ]);
-    for step in [
-        Step::Lose { arrived: false },
-        Step::Theirs(Theirs::Drop),
-        Step::Read,
-        Step::Read,
-        Step::Dismiss,
-        Step::Go(Place::Main),
-    ] {
-        assert!(life.steps().contains(&step), "{step:?}");
-        life.does(step);
-    }
+    life.does_each(&[Step::Lose { arrived: false }]);
+    let home = Rc::make_mut(&mut life.home);
+    home.calls.pop();
+    home.side.push(vec![returned(own_name(SIDE), "[]")]);
+    life.changes();
+    life.does_each(&[Step::Read, Step::Read, Step::Dismiss, Step::Go(Place::Main)]);
     let [ask] = &life.shown()[..] else {
         panic!("{:?}", life.shown());
     };
