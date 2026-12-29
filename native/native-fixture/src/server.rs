@@ -393,10 +393,10 @@ pub fn json_and_stay(stream: &mut TcpStream, body: &str) {
     );
 }
 
-/// Opens an event stream that goes on until [`end`], or breaks when the connection closes first.
+/// Opens an event stream that goes on until [`end`], or breaks when the connection closes first. It says that the connection
+/// ends with it, as it does: a client that kept it would lose its next request there now and then.
 pub fn open_events(stream: &mut TcpStream) {
-    let head =
-        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n";
+    let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n";
     write(stream, head);
 }
 
