@@ -7,12 +7,16 @@ use mikoshi_domain::signals::Job;
 use super::chats::{CHATS, IN_VIEW, NEW_CHAT, OfChats};
 use super::{AGAIN, CONTEXT_TASKS, Control, InView, PROCESS_AGAIN, context_label, path_label};
 use crate::command::{Change, Command, Refusal, Task};
+use crate::details::Tab;
 use crate::kit::controls::{Key, Kind, SelectOption, Short, node_id};
 use crate::location::Location;
 use crate::request::Names;
 use crate::signals::{NO_JOB, SignalsView};
 use crate::state::State;
 use crate::view::{ItemView, Lead, SearchView, View};
+
+/// What the button says that leads from that a file couldn't be read to what the service says of it.
+const SEE_WHY: &str = "See why";
 
 impl State {
     /// What can be done with the selected context from here. In a layout with areas that belongs to the files, and not to a new
@@ -63,7 +67,7 @@ impl State {
                     InView::OpenCopy,
                     InView::Delete,
                 ]);
-                controls.extend([InView::Retry, InView::Reload]);
+                controls.extend([InView::Why, InView::Retry, InView::Reload]);
                 controls.extend([InView::Fetch, InView::FetchBelow]);
                 let leads = view.leads().into_iter().map(|(lead, _)| lead);
                 let (about, from): (Vec<_>, Vec<_>) =
@@ -265,6 +269,10 @@ impl State {
             | InView::TryPage
             | InView::Fetch
             | InView::FetchBelow => self.content_control(view, control)?,
+            InView::Why => {
+                view.failed_at()?.1.reason?;
+                self.button(SEE_WHY, Command::ShowTab(Tab::Events))
+            }
             InView::Retry if view.ingest()?.is_retryable() => self.button(
                 PROCESS_AGAIN,
                 Command::Change(Change::RetryIngest(view.id())),

@@ -30,6 +30,10 @@
 //! first. So where an event of the service's own is kept from before a job's `queued`, all that the service told of that job
 //! is kept as well. The item's making alone proves nothing: it can be of this week, over content that was ingested long ago.
 //! Where the same job goes on after a retry, what it committed before that counts too.
+//!
+//! The two streams have clocks of their own. So a [`Stage`] that says when it began and when it ended has both from one of them,
+//! which is Bunrei's: it tells of the queue, of each attempt and of the job's end. Where it is only the service that tells of an
+//! end, that stands without a beginning.
 
 use std::collections::BTreeSet;
 
@@ -185,9 +189,18 @@ struct Run {
     attempt: Option<Attempt>,
     /// Why the attempt before failed.
     failed_before: Option<String>,
-    worked: Option<(Moment, Result<(), String>)>,
+    worked: Option<(Moment, Work)>,
     committed: BTreeSet<u64>,
     ended: Option<(Moment, IngestState, Option<String>)>,
+}
+
+/// How the job ended.
+#[derive(Debug, Clone, PartialEq)]
+enum Work {
+    Done,
+    /// Why, where that is said.
+    Failed(Option<String>),
+    Cancelled,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -204,7 +217,7 @@ pub struct Stage {
     pub name: &'static str,
     /// How it stands.
     pub standing: Standing,
-    /// When it began, for a stage that takes time.
+    /// When it began, for a stage that takes time, by the same clock as its end.
     pub began: Option<Timestamp>,
     /// When it ended.
     pub ended: Option<Timestamp>,
@@ -212,7 +225,8 @@ pub struct Stage {
     pub note: Option<String>,
     /// The number of the attempt, for the processing.
     pub attempt: Option<u32>,
-    /// Why it failed, or why the attempt before did.
+    /// Why it failed, or why the attempt before did, in the service's own words. Where that is why the stage before failed too,
+    /// it is that one's alone.
     pub reason: Option<String>,
     /// Whether what the service told of it is no longer kept.
     pub is_unkept: bool,
@@ -229,6 +243,8 @@ pub enum Standing {
     Complete,
     /// It ended in a failure.
     Failed,
+    /// It came as far as its note says, and no further, since the ingest failed.
+    Partly,
     /// The ingest is over without being complete, and nothing that is kept says how far this came.
     Unknown,
 }
@@ -273,12 +289,6 @@ impl Stages {
         if self.run.ended.is_some() || self.run.worked.is_some() {
             self.begin_again();
         }
-    }
-
-    /// Why the ingest ended as it did, where the service says that.
-    pub fn reason(&self) -> Option<&str> {
-        let (.., reason) = self.run.ended.as_ref()?;
-        reason.as_deref()
     }
 
     /// The run that a step of `job` counts for, if any does.
@@ -390,21 +400,28 @@ impl Stages {
         let over = run.ended.as_ref();
         let (end, reason) = match over {
             Some((at, IngestState::Completed, _)) => (Some((*at, Standing::Complete)), None),
-            Some((at, outcome, reason)) => {
-                let plain = || format!("The ingest ended {}.", outcome.as_str());
-                let reason = reason.clone().unwrap_or_else(plain);
-                (Some((*at, Standing::Failed)), Some(reason))
-            }
+            Some((at, _, reason)) => (Some((*at, Standing::Failed)), reason.clone()),
             None => (None, None),
-        };
-        let committing = match (over, run.first_start) {
-            (Some(_), _) => Standing::Complete,
-            (None, Some(_)) if outcome.is_none() => Standing::Active,
-            _ => untold,
         };
         let count = run.committed.len();
         // That there are none is known only once it is over.
         let is_counted = count > 0 || is_whole && over.is_some();
+        let committing = match over {
+            Some((_, IngestState::Completed, _)) => Standing::Complete,
+            Some(_) if is_counted => Standing::Partly,
+            Some(_) => Standing::Unknown,
+            None if run.first_start.is_some() && outcome.is_none() => Standing::Active,
+            None if count > 0 && untold == Standing::Unknown => Standing::Partly,
+            None => untold,
+        };
+        let (began, committed) = match (committing, &run.worked) {
+            (Standing::Active, _) => (run.first_start, None),
+            (Standing::Complete, Some((at, Work::Done))) => (run.first_start, over.and(Some(*at))),
+            (Standing::Complete, _) => (None, over.map(|(at, ..)| *at)),
+            _ => (None, None),
+        };
+        let processing = run.processing(end, reason.as_ref(), untold);
+        let is_said = processing.standing == Standing::Failed && processing.reason == reason;
         let batches = match count {
             0 => "No batches committed".to_owned(),
             1 if is_whole => "1 batch committed".to_owned(),
@@ -422,15 +439,15 @@ impl Stages {
                 is_unkept: run.lacks_queued() && passed(is_queued) != Standing::Pending,
                 ..plain("Queued", passed(is_queued), run.queued)
             },
-            run.processing(end, reason.as_ref(), untold),
+            processing,
             Stage {
                 note: is_counted.then_some(batches),
-                began: run.first_start.flatten(),
+                began: began.flatten(),
                 is_unkept: count == 0 && !is_whole && committing != Standing::Pending,
-                ..plain("Batches committed", committing, over.map(|(at, ..)| *at))
+                ..plain("Batches committed", committing, committed)
             },
             Stage {
-                reason,
+                reason: reason.filter(|_| !is_said),
                 ..plain(
                     "Ingested",
                     end.map_or(untold, |(_, standing)| standing),
@@ -472,23 +489,19 @@ impl Run {
                 });
             }
             Step::AttemptFailed(reason) if self.worked.is_none() => {
-                self.failed_before =
-                    Some(reason.unwrap_or_else(|| "The attempt failed.".to_owned()));
+                self.failed_before = told(reason);
             }
-            Step::Completed => self.work_ends(time, Ok(())),
-            Step::Failed(reason) => {
-                let reason = reason.unwrap_or_else(|| "The job failed.".to_owned());
-                self.work_ends(time, Err(reason));
-            }
-            Step::Cancelled => self.work_ends(time, Err("The job was cancelled.".to_owned())),
+            Step::Completed => self.work_ends(time, Work::Done),
+            Step::Failed(reason) => self.work_ends(time, Work::Failed(told(reason))),
+            Step::Cancelled => self.work_ends(time, Work::Cancelled),
             Step::Committed(sequence) => _ = self.committed.insert(sequence),
             Step::Ingested => self.ends(time, IngestState::Completed, None),
-            Step::Ended { outcome, reason } => self.ends(time, outcome, reason),
+            Step::Ended { outcome, reason } => self.ends(time, outcome, told(reason)),
             Step::AttemptFailed(_) | Step::Uploaded | Step::Retried | Step::Unknown => {}
         }
     }
 
-    fn work_ends(&mut self, time: Moment, how: Result<(), String>) {
+    fn work_ends(&mut self, time: Moment, how: Work) {
         self.worked.get_or_insert((time, how));
     }
 
@@ -503,7 +516,7 @@ impl Run {
 
     /// Whether this may be a run that ended so, as far as it is told.
     fn may_end(&self, outcome: &IngestState) -> bool {
-        let has_failed = matches!(self.worked, Some((_, Err(_))));
+        let has_failed = matches!(self.worked, Some((_, Work::Failed(_) | Work::Cancelled)));
         match &self.ended {
             Some((_, own, _)) => own == outcome,
             None => !has_failed || *outcome != IngestState::Completed,
@@ -520,8 +533,19 @@ impl Run {
     ) -> Stage {
         let is_told = self.attempt.is_some() || self.worked.is_some();
         let (standing, ended, reason) = match (&self.worked, end) {
-            (Some((at, Ok(()))), _) => (Standing::Complete, *at, None),
-            (Some((at, Err(reason))), _) => (Standing::Failed, *at, Some(reason.clone())),
+            (Some((at, Work::Done)), _) => (Standing::Complete, *at, None),
+            (Some((at, Work::Failed(own))), _) => {
+                (Standing::Failed, *at, own.as_ref().or(reason).cloned())
+            }
+            // The service has a job stopped where it ends the ingest itself, and says why.
+            (Some((at, Work::Cancelled)), _) => {
+                let plain = || "The job was cancelled.".to_owned();
+                (
+                    Standing::Failed,
+                    *at,
+                    reason.cloned().or_else(|| Some(plain())),
+                )
+            }
             (None, Some((_, Standing::Complete))) => (Standing::Complete, None, None),
             (None, Some((at, standing))) => (standing, at, reason.cloned()),
             (None, None) if untold == Standing::Pending && self.attempt.is_some() => {
@@ -532,10 +556,12 @@ impl Run {
         let attempt = self.attempt.as_ref();
         let replica = attempt.and_then(|attempt| attempt.replica.clone());
         let is_awaited = matches!(standing, Standing::Pending | Standing::Active);
+        let began = attempt.and_then(|attempt| attempt.started);
         Stage {
             name: "Processing",
             standing,
-            began: attempt.and_then(|attempt| attempt.started),
+            // The end that the service tells of is by another clock.
+            began: began.filter(|_| self.worked.is_some() || ended.is_none()),
             ended,
             note: replica.or_else(|| is_awaited.then(|| "No replica yet".to_owned())),
             attempt: attempt.and_then(|attempt| attempt.number),
@@ -543,4 +569,9 @@ impl Run {
             is_unkept: !is_told && self.lacks_queued() && standing != Standing::Pending,
         }
     }
+}
+
+/// A reason that says something: the service may send an empty one.
+fn told(reason: Option<String>) -> Option<String> {
+    reason.filter(|it| !it.trim().is_empty())
 }

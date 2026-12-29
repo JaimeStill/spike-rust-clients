@@ -301,6 +301,11 @@ fn a_double_click_opens_the_details_that_come_over_the_button() {
         window.click(at);
         rest(&mut window);
         assert!(state(&window).shows_details(), "{size:?}, {fit:?}");
+        if fit == Fit::Whole {
+            // There is no ground on a phone: the second lands on the panel's words, which nothing can be done with.
+            let panel = Id::Region(Region::Panel);
+            assert!(support::extent(&window, &panel).contains(at));
+        }
         // One of its own does what it is for.
         if fit == Fit::Drawer {
             support::let_click_pass(&mut window);
@@ -315,11 +320,18 @@ fn a_double_click_opens_the_details_that_come_over_the_button() {
 #[test]
 fn a_press_beside_the_drawer_closes_it_and_does_nothing_else() {
     let (size, _) = WINDOWS[2];
+    // One as soon after they came as the second of a double click may be is for nothing, also where a key opened them.
+    let (mut window, _) = reading(size);
+    tab_to(&mut window, &BUTTON);
+    press(&mut window, Key::Enter);
+    let own = support::extent(&window, &DETAILS);
+    window.click(Point::new(own.left / 2.0, own.center().y));
+    rest(&mut window);
+    assert!(state(&window).shows_details(), "as they had just come");
     for (down_on_it, up_on_it) in [(true, true), (true, false), (false, true), (false, false)] {
         let (mut window, _) = reading(size);
         tab_to(&mut window, &BUTTON);
         press(&mut window, Key::Enter);
-        // One as quick as the second of a double click would be for nothing.
         support::let_click_pass(&mut window);
         let own = support::extent(&window, &DETAILS);
         // On the panel's ground, and on a button of the item's that it dims.

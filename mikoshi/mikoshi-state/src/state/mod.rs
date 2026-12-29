@@ -770,7 +770,7 @@ impl State {
             Command::TryPage(page) => self.try_page(page),
             Command::Recording(playing) => self.do_playing(playing),
             Command::ToggleDetails => self.toggle_details(),
-            Command::ShowTab(tab) => self.details.tab = tab,
+            Command::ShowTab(tab) => self.show_tab(tab),
             Command::FitDetails(fit) => self.details.take_room(fit),
             Command::ShowJob(job) => self.show_job(&job),
             Command::TogglePrompt => self.toggle_prompt(),

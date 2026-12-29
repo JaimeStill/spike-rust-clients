@@ -251,6 +251,15 @@ impl State {
         }
     }
 
+    /// Shows this tab of the details, and leads there: whoever asked from elsewhere means to read it.
+    pub(super) fn show_tab(&mut self, tab: Tab) {
+        if !self.shows_details() {
+            self.toggle_details();
+        }
+        self.details.tab = tab;
+        self.request_focus(Focus::Details(InDetails::Tabs));
+    }
+
     /// Whether the side pane shows, beside the view or as the open drawer.
     pub fn shows_contexts(&self) -> bool {
         match self.pane {

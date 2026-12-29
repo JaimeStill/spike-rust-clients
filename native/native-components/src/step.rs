@@ -25,13 +25,15 @@ pub enum StepMark {
     Failed,
     /// Nobody can say how it stands: a question mark. It isn't one that waits, whose number says that it is still to come.
     Unknown,
+    /// It came only so far: a dash, as of a box that is checked in part.
+    Partly,
 }
 
 impl StepMark {
     /// Its color, where a step has begun.
     fn scale(self, theme: &Theme) -> Option<&Scale> {
         match self {
-            Self::Waiting(_) | Self::Unknown => None,
+            Self::Waiting(_) | Self::Unknown | Self::Partly => None,
             Self::Active => Some(&theme.accent),
             Self::Done => Some(&theme.success),
             Self::Failed => Some(&theme.danger),
@@ -73,6 +75,7 @@ pub fn step<I: Clone + PartialEq + Hash>(
     match (mark, scale) {
         (StepMark::Waiting(number), _) => ring(ui, theme, place, &number.to_string()),
         (StepMark::Unknown, _) => ring(ui, theme, place, "?"),
+        (StepMark::Partly, _) => ring(ui, theme, place, "\u{2013}"),
         (StepMark::Active, Some(scale)) => {
             ui.backend.edge(place, round, thick, scale.stroke);
             let half = (size * DOT / 2.0).round();

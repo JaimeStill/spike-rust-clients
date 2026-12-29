@@ -37,6 +37,8 @@ pub(crate) enum Ingest {
     HalfKept,
     /// The same of one that failed after its job had done its part.
     HalfKeptFailed,
+    /// Its job did its part, and the service couldn't keep what that made.
+    Unsaved,
 }
 
 const JOB: &str = "01a2a0c0-0000-7000-8000-00000000000a";
@@ -52,9 +54,13 @@ const LONG: &str = "embedding batch 3 of 41: POST https://models.example/v1/embe
      \"Lagervereinbarungen-und-Zusatzvereinbarungen-für-Gefahrgut-im-Nordhafen\" and is not cut, since the chunker \
      found no place to break it";
 
-/// This many seconds after it was uploaded.
+const UNSAVED: &str =
+    "the follow failed its final attempt, 5: ingest: follow job: no space left on device";
+
+/// This many seconds after it was uploaded, which is when the item says that it was made.
 fn at(seconds: u32, job: Option<&str>, step: Step) -> Heard {
-    let time = format!("2026-12-19T16:{:02}:{:02}Z", 3 + seconds / 60, seconds % 60);
+    let since = 28 + seconds;
+    let time = format!("2026-12-19T16:{:02}:{:02}Z", 3 + since / 60, since % 60);
     Heard::Stage(Told::Event(Ok(Progress {
         time: time.parse().ok(),
         job: job.map(str::to_owned),
@@ -79,7 +85,7 @@ impl Ingest {
     pub fn read(self) -> IngestState {
         match self {
             Self::Untold | Self::Queued => IngestState::Pending,
-            Self::Failed | Self::HalfKeptFailed => IngestState::Failed,
+            Self::Failed | Self::HalfKeptFailed | Self::Unsaved => IngestState::Failed,
             Self::Cancelled => IngestState::Cancelled,
             Self::Completed | Self::Unkept | Self::HalfKept => IngestState::Completed,
             _ => IngestState::Running,
@@ -148,6 +154,11 @@ impl Ingest {
                 told.extend(goes);
                 told.push(own(31, Step::Completed));
                 told.push(own(32, Step::Ingested));
+            }
+            Self::Unsaved => {
+                told.extend(goes);
+                told.push(own(31, Step::Completed));
+                told.push(own(42, ended(IngestState::Failed, Some(UNSAVED))));
             }
             Self::RetriedSame => {
                 told.extend(goes);

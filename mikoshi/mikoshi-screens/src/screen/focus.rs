@@ -116,7 +116,9 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         // The page is drawn again.
         Id::View(InView::TryPage) => vec![Id::Region(Region::Pages)],
         // As the ingest starts again, the line beside it says so. A second press on the same key is to do nothing.
-        Id::View(InView::Retry) => vec![Id::Region(Region::Unwhole), Id::View(InView::Details)],
+        Id::View(InView::Why | InView::Retry) => {
+            vec![Id::Region(Region::Unwhole), Id::View(InView::Details)]
+        }
         // It goes as the ingest is complete, and the button that has more of it stays.
         Id::Region(Region::Unwhole) => vec![Id::View(InView::Details)],
         // They close as the window gives them more room or less, and as a person closes them.
