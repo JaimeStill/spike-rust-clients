@@ -36,6 +36,8 @@ pub(super) type Leave<'l> = Option<&'l Command>;
 
 /// What a banner says while nothing tells of what others change, whether or not the service answers a read. It stays the same
 /// while that holds, so that it is told once; why is its description.
+/// What a tool is told of the button that says "See why", which names nothing.
+const OF_READING: &str = "Why not all of this file was read";
 const STOPPED: &str =
     "Live updates have stopped. The client tries again by itself; what shows may be out of date.";
 /// The same in the header, and what pressing that does, as a tool is told it: the alert says the rest once.
@@ -459,6 +461,7 @@ impl<F: Feed> Screen<F> {
         let tries = label == TRYING;
         let hint = match (at, field) {
             _ if tries => Some(BEING_READ.to_owned()),
+            (Focus::View(InView::Why), _) => Some(OF_READING.to_owned()),
             (Focus::Dialog(InDialog::Filter(InFilter::Value(index))), _) => {
                 self.condition_hint(*index)
             }

@@ -270,7 +270,7 @@ impl State {
             | InView::Fetch
             | InView::FetchBelow => self.content_control(view, control)?,
             InView::Why => {
-                view.why_it_failed()?;
+                view.failed_at()?.1.reason?;
                 self.button(SEE_WHY, Command::ShowTab(Tab::Events))
             }
             InView::Retry if view.ingest()?.is_retryable() => self.button(

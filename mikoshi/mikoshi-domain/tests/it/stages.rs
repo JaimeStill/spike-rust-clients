@@ -99,6 +99,7 @@ fn letters_of(stages: &[Stage; 5]) -> String {
         Standing::Complete => 'c',
         Standing::Failed => 'f',
         Standing::Unknown => 'u',
+        Standing::Partly => 'o',
     };
     stages.iter().map(|it| letter(it.standing)).collect()
 }
@@ -148,10 +149,10 @@ fn the_stages_follow_the_ingest() {
             IngestState::Pending,
         ),
         (&[Ingested(J1)], "ccccc", IngestState::Pending),
-        (&failed, "ccfcf", IngestState::Pending),
+        (&failed, "ccfof", IngestState::Pending),
         (
             &[Ended(None, "failed", None)],
-            "ccfcf",
+            "ccfof",
             IngestState::Pending,
         ),
         (
@@ -209,7 +210,7 @@ fn after_a_retry_the_old_jobs_events_count_once_it_is_known_to_go_on() {
         (&[Ingested(J1)], "ccccc"),
         (&[Started(J1, 2), Batch(J1, 3)], "ccaap"),
         (&[Started(J1, 2), Batch(J1, 3), Completed(J1)], "cccap"),
-        (&[Completed(J1), Ended(Some(J1), "failed", None)], "ccccf"),
+        (&[Completed(J1), Ended(Some(J1), "failed", None)], "cccuf"),
     ];
     for (events, expected) in cases {
         let events = [&ended[..], events].concat();
@@ -340,13 +341,105 @@ fn they_tell_the_attempt_its_machine_the_batches_and_why_it_failed() {
     ]);
     let [.., processing, batches, ingested] = going(&after(&events));
     assert_eq!(processing.reason.as_deref(), Some("out of tries"));
-    assert_eq!(batches.standing, Standing::Complete);
-    assert_eq!(
-        ingested.reason.as_deref(),
-        Some("The ingest ended incomplete.")
-    );
+    let batches = (batches.standing, batches.note.as_deref());
+    assert_eq!(batches, (Standing::Partly, Some("2 batches committed")));
+    assert_eq!(ingested.reason, None, "nobody says why");
     let [.., nothing, _, _] = going(&after(&[]));
     assert_eq!(nothing.note.as_deref(), Some("No replica yet"));
+}
+
+/// Why it failed is said by the job, by the end of the ingest, or by both. It is said once, with the first of the steps that failed,
+/// and a reason with nothing in it is none.
+#[test]
+fn why_it_failed_is_said_once_by_whoever_says_it() {
+    let own = |why: &str| Some(why.to_owned());
+    let failed = |why| Step::Failed(own(why));
+    let ended = |reason| {
+        let outcome = IngestState::Failed;
+        Step::Ended { outcome, reason }
+    };
+    let (model, space) = (Some("no model"), Some("no space"));
+    let cases = [
+        (
+            vec![failed("no model"), ended(own("no model"))],
+            [model, None],
+        ),
+        (vec![failed("no model"), ended(None)], [model, None]),
+        (vec![failed("no model")], [model, None]),
+        (vec![failed("\n"), ended(own("no space"))], [space, None]),
+        (
+            vec![failed("no model"), ended(own("no space"))],
+            [model, space],
+        ),
+        (vec![failed(" "), ended(own("\n"))], [None, None]),
+        (vec![Step::Completed, ended(own("no space"))], [None, space]),
+        (vec![ended(own("no space"))], [space, None]),
+        // The service ends the ingest, and has the job stopped for that.
+        (vec![ended(own("no space")), Step::Cancelled], [space, None]),
+        (
+            vec![Step::Cancelled, ended(None)],
+            [Some("The job was cancelled."), None],
+        ),
+    ];
+    for (steps, expected) in cases {
+        let mut stages = Stages::default();
+        for step in [Step::Queued].iter().chain(&steps) {
+            stages.take(Progress {
+                time: None,
+                job: own(J1),
+                step: step.clone(),
+            });
+        }
+        let each = stages.each(&IngestState::Failed);
+        let [_, _, processing, _, ingested] = &each;
+        let said = [processing, ingested].map(|it| it.reason.as_deref());
+        assert_eq!(said, expected, "{steps:?}");
+    }
+}
+
+/// Bunrei's clock is another than the service's, by any time. What a step took is what one of them says.
+#[test]
+fn what_a_step_took_is_by_one_clock() {
+    use Told::{Batch, Completed, Ended, Failed, Ingested, Queued, Started};
+    let begun = [Queued(J1), Started(J1, 1), Batch(J1, 1)];
+    // How the job ended, and then the ingest; and whether how long is known of the job's work and of the batches.
+    let cases: [(&[Told], [bool; 2]); 5] = [
+        (&[Completed(J1), Ingested(J1)], [true, true]),
+        (&[Ingested(J1)], [false, false]),
+        (
+            &[Failed(J1, "no model"), Ended(Some(J1), "failed", None)],
+            [true, false],
+        ),
+        (&[Ended(Some(J1), "failed", None)], [false, false]),
+        (
+            &[Completed(J1), Ended(Some(J1), "failed", None)],
+            [true, false],
+        ),
+    ];
+    for (ends, is_known) in cases {
+        let events = [&begun[..], ends].concat();
+        let read = match ends.last() {
+            Some(Ingested(_)) => IngestState::Completed,
+            _ => IngestState::Failed,
+        };
+        let took = |apart: i32| {
+            let sent = told(PDF, &events).into_iter().enumerate();
+            let sent = sent.map(|(index, event)| {
+                let is_theirs = event.contains(r#""type":"bunrei"#);
+                let second = i32::try_from(index).unwrap();
+                let there = 20 + second + if is_theirs { apart } else { 0 };
+                let time = |second: i32| format!("16:03:{second:02}Z");
+                event.replace(&time(second), &time(there))
+            });
+            let [.., processing, batches, _] = after_sent(sent.collect()).each(&read);
+            [processing, batches].map(|it| Some(it.ended?.since(it.began?)))
+        };
+        let expected = took(0);
+        assert_eq!(expected.map(|it| it.is_some()), is_known, "{events:?}");
+        for apart in [-9, 9] {
+            assert_eq!(took(apart), expected, "{events:?}, {apart} s apart");
+        }
+    }
 }
 
 /// The place a feed was at can be forgotten. It starts over, and everything comes again, though it came before.

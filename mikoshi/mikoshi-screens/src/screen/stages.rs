@@ -8,6 +8,7 @@ use super::session::{Piece, Placed};
 use super::{Command, Id, Region, Screen, StagePart};
 use crate::Feed;
 use mikoshi_domain::items::IngestState;
+use mikoshi_domain::legible;
 use mikoshi_domain::signals::duration_text;
 use mikoshi_domain::stages::{Stage, Standing};
 use mikoshi_domain::time::Timestamp;
@@ -23,26 +24,46 @@ const PART_UNKEPT: &str =
 const NO_TIME: &str = "Its time is no longer kept";
 /// What a tool is told once all of it is read.
 const READ: &str = "Mikoshi has read all of this file.";
+/// Where the job did its part and the service couldn't keep what it made.
+const UNSAVED: &str = "It was processed, but it couldn't be saved for search.";
 const READING: &str = "Reading the stages\u{2026}";
 /// What is said while the stream of them is opened again.
 const REAWAITED: &str = "Reconnecting\u{2026}";
 /// What is said once nothing more is heard of it.
 const UNHEARD: &str = "What happens from here on isn't heard. Open the file again to go on.";
 
-/// How a stage stands, in the web client's words.
-fn standing(stage: &Stage) -> &'static str {
-    match stage.standing {
+/// How many letters show of why a step failed, which can hold a whole answer of another service, and of a worker's name.
+const MOST_OF_WHY: usize = 2000;
+const MOST_OF_NAME: usize = 100;
+
+/// The step after the job's own work, in which what that read is kept for search.
+const INGESTED: usize = 4;
+
+/// How a stage stands, in the web client's words, and none of one that came only so far: what it says of itself is all that is so.
+fn standing(stage: &Stage) -> Option<&'static str> {
+    Some(match stage.standing {
         Standing::Pending => "Pending",
         Standing::Active => "In progress",
         Standing::Complete => "Complete",
         Standing::Failed => "Failed",
         Standing::Unknown => "Not known",
-    }
+        Standing::Partly => return None,
+    })
 }
 
 /// The number of an attempt that isn't the first.
 fn again(stage: &Stage) -> Option<u32> {
     stage.attempt.filter(|attempt| *attempt > 1)
+}
+
+/// How long it took, and where it was tried again how long the last attempt did, which is all that its times are of.
+fn took(stage: &Stage) -> Option<String> {
+    let (began, ended) = stage.began.zip(stage.ended)?;
+    let took = (began <= ended).then(|| duration_text(ended.since(began)))?;
+    Some(match again(stage) {
+        Some(attempts) => format!("the last of {attempts} attempts took {took}"),
+        None => format!("took {took}"),
+    })
 }
 
 /// The mark of the stage in this place.
@@ -53,7 +74,19 @@ fn mark(at: usize, stage: &Stage) -> StepMark {
         Standing::Active => StepMark::Active,
         Standing::Complete => StepMark::Done,
         Standing::Failed => StepMark::Failed,
+        Standing::Partly => StepMark::Partly,
     }
+}
+
+/// What the service was told by others, with what would hide or turn a letter shown by its number, and how much more there is than the
+/// first `most` letters.
+fn quoted(text: &str, most: usize) -> String {
+    let text = legible::plain(text.trim());
+    let Some((end, _)) = text.char_indices().nth(most) else {
+        return text.into_owned();
+    };
+    let left = text[end..].chars().count();
+    format!("{}\u{2026} ({left} more letters don't show.)", &text[..end])
 }
 
 /// Where the reading isn't whole, what that means for who searches. Nothing of a state that this client doesn't know.
@@ -84,13 +117,18 @@ impl<F: Feed> Screen<F> {
     /// What is said beneath the item's actions for as long as not all of it is read. Where it failed it names the step at which it
     /// did, as that is called among the events, where the service's own words are.
     pub(super) fn unwhole(&self) -> Option<String> {
-        let own = reading(&self.item()?.ingest()?)?;
-        let at = self.item()?.why_it_failed().and_then(|_| {
-            let steps = self.steps()?;
-            let failed = steps.iter().find(|it| it.standing == Standing::Failed)?;
-            Some(failed.name)
-        });
-        Some(at.map_or_else(|| own.to_owned(), |at| format!("{own} It stopped at {at}.")))
+        let ingest = self.item()?.ingest()?;
+        let own = reading(&ingest)?;
+        // One that is incomplete or was stopped says so itself.
+        let at = self
+            .item()?
+            .failed_at()
+            .filter(|_| ingest == IngestState::Failed);
+        Some(match at {
+            None => own.to_owned(),
+            Some((INGESTED, _)) => format!("{own} {UNSAVED}"),
+            Some((_, stage)) => format!("{own} It stopped at {}.", stage.name),
+        })
     }
 
     /// The same as a tool is told it: with the stage that is under way, and once all of it is read that too, which is seen as the
@@ -108,22 +146,18 @@ impl<F: Feed> Screen<F> {
 
     /// When the file was read, and in how long since it was queued for that.
     pub(super) fn took(&self) -> Option<String> {
-        let (steps, state) = (self.steps()?, self.feed.state());
-        let ended = steps.last()?;
-        let ended = ended
-            .ended
-            .filter(|_| ended.standing == Standing::Complete)?;
-        // It may have been read again long after it was uploaded.
-        let began = steps[1].ended?;
-        let took = (began <= ended).then(|| ended.since(began))?;
-        let day = ended.local(state.zone()).date_in_words();
-        Some(format!("Processed in {} on {day}", duration_text(took)))
-    }
-
-    /// When it was uploaded: by the event of that, or else as the item says, which is kept for as long as that.
-    fn uploaded(&self, stage: &Stage) -> Option<Timestamp> {
-        let made = || self.detail().map(|it| it.item.created);
-        stage.ended.or_else(made)
+        let [_, queued, processing, _, ingested] = self.steps()?;
+        if ingested.standing != Standing::Complete {
+            return None;
+        }
+        // The queue and the job's end are told by one clock, and that all was saved by another. It may have been read again long after it
+        // was uploaded.
+        let own = queued.ended.zip(processing.ended);
+        let took = own.filter(|(began, ended)| began <= ended);
+        let took = took.map(|(began, ended)| format!(" in {}", duration_text(ended.since(began))));
+        let day = processing.ended.or(ingested.ended)?;
+        let day = day.local(self.feed.state().zone()).date_in_words();
+        Some(format!("Processed{} on {day}", took.unwrap_or_default()))
     }
 
     /// When the file was uploaded, since when a stage goes on, or how long one took, or when it ended where that isn't known. The
@@ -133,7 +167,9 @@ impl<F: Feed> Screen<F> {
         let said = |time: Timestamp| time.local(zone).in_words_to_the_second();
         if at == 0 {
             let is_there = stage.standing == Standing::Complete;
-            return self.uploaded(stage).filter(|_| is_there).map(said);
+            // The item's own, which is kept for as long as that, and stands among its facts too.
+            let made = self.detail().map(|it| it.item.created);
+            return made.filter(|_| is_there).map(said);
         }
         if stage.is_unkept {
             return Some(NO_TIME.to_owned());
@@ -142,9 +178,7 @@ impl<F: Feed> Screen<F> {
             return stage.began.map(|began| format!("since {}", said(began)));
         }
         let ended = stage.ended?;
-        let began = stage.began.filter(|began| *began <= ended);
-        let took = began.map(|began| format!("took {}", duration_text(ended.since(began))));
-        Some(match took {
+        Some(match took(stage) {
             Some(took) if stage.standing == Standing::Complete => took,
             Some(took) => format!("{}, {took}", said(ended)),
             None => said(ended),
@@ -154,25 +188,28 @@ impl<F: Feed> Screen<F> {
     /// What is said of a stage, in order.
     fn parts_of(&self, at: usize, stage: &Stage) -> Vec<(StagePart, String)> {
         // One that goes on failed before.
-        // Where that all of it failed is why the step before did, it's said once, with that.
-        let is_said = |steps: [Stage; 5]| at == 4 && steps[2].reason == stage.reason;
-        let is_said = self.steps().is_some_and(is_said);
-        let reason = stage.reason.as_ref().filter(|_| !is_said);
+        let reason = stage.reason.as_ref().map(|it| quoted(it, MOST_OF_WHY));
         let reason = reason.map(|why| match stage.standing {
             Standing::Active => format!("The attempt before failed: {why}"),
-            _ => why.clone(),
+            _ => why,
         });
+        let when = self.when(at, stage);
+        // Where it is said how long the last one took, so is which that was.
+        let attempt = again(stage).filter(|_| took(stage).is_none());
         let parts = [
             (StagePart::Name, Some(stage.name.to_owned())),
-            (StagePart::Standing, Some(standing(stage).to_owned())),
-            (StagePart::When, self.when(at, stage)),
+            (StagePart::Standing, standing(stage).map(str::to_owned)),
+            (StagePart::When, when),
             (
                 StagePart::Attempt,
-                again(stage).map(|attempt| format!("Attempt {attempt}")),
+                attempt.map(|attempt| format!("Attempt {attempt}")),
             ),
             // Why comes before which machine it was: that is what a person came for.
             (StagePart::Reason, reason),
-            (StagePart::Note, stage.note.clone()),
+            (
+                StagePart::Note,
+                stage.note.as_ref().map(|it| quoted(it, MOST_OF_NAME)),
+            ),
         ];
         let parts = parts.into_iter();
         parts.filter_map(|(part, it)| Some((part, it?))).collect()

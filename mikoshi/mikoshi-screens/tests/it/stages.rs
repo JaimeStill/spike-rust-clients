@@ -30,6 +30,7 @@ use native_surface::Wheel;
 
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
 const JOB: &str = "01a2a0c0-0000-7000-8000-00000000000a";
+const MADE: &str = "2026-12-19T16:00:00Z";
 const SIZES: [(f32, f32); 2] = [(1280.0, 720.0), (390.0, 844.0)];
 const DETAILS: Id = Id::View(InView::Details);
 const LINE: Id = Id::Region(Region::Unwhole);
@@ -57,6 +58,8 @@ impl support::Service for Files {
                 let mut detail: mikoshi_domain::items::ItemDetail =
                     serde_json::from_str(&own).unwrap_or_else(|it| panic!("{it}"));
                 detail.item.ingest = self.ingest.clone();
+                // As the event of it says, which the service sends as it makes the item.
+                detail.item.created = MADE.parse().unwrap_or_else(|it| panic!("{it}"));
                 Some(Answer::Item(Box::new(Ok(detail))))
             }
             Request::Change(Change::RetryIngest(_), _) => {
@@ -153,7 +156,9 @@ fn stands(window: &mut Window, ingest: IngestState) {
 
 /// Has it end like this, by its own events and by the read that follows.
 fn finish(window: &mut Window, outcome: IngestState, reason: &str) {
-    tell(window, [step(40, ended(outcome.clone(), reason))]);
+    let work = (outcome == IngestState::Completed).then(|| step(31, Step::Completed));
+    let end = step(40, ended(outcome.clone(), reason));
+    tell(window, work.into_iter().chain([end]));
     stands(window, outcome);
 }
 
@@ -249,7 +254,143 @@ fn what_is_said_of_the_reading_goes_as_that_succeeds_and_the_details_stay() {
         assert!(!says(&window, READ), "nothing is drawn of it");
         assert!(state(&window).shows_details(), "a person has them open");
         assert_eq!(stages(&window).len(), 5);
-        assert!(says(&window, "Processed in 39s on Dec 19, 2026"));
+    }
+}
+
+/// How long is said of the ingest that the item stands by, by the events of its job alone: the service's clock is another.
+#[test]
+fn how_long_it_took_is_said_of_the_last_ingest_and_of_its_last_attempt() {
+    let first = [
+        step(1, Step::Queued),
+        step(2, started(1)),
+        step(3, Step::Failed(Some("no answer".to_owned()))),
+        step(4, ended(IngestState::Failed, "no answer")),
+        step(100, Step::Retried),
+    ];
+    let again = [
+        step(101, Step::Queued),
+        step(102, started(1)),
+        step(110, Step::AttemptFailed(Some("no answer".to_owned()))),
+        step(120, started(2)),
+        step(125, Step::Completed),
+    ];
+    let done = || step(300, Step::Ingested);
+    for (told, whole, processing) in [
+        (
+            [&first[..], &again[..], &[done()]].concat(),
+            "Processed in 24s on Dec 19, 2026",
+            "Processing | Complete | the last of 2 attempts took 5s | replica-2",
+        ),
+        // Without its job's own end there is no saying how long.
+        (
+            [&first[..], &again[..4], &[done()]].concat(),
+            "Processed on Dec 19, 2026",
+            "Processing | Complete | Attempt 2 | replica-2",
+        ),
+    ] {
+        let mut window = at(IngestState::Completed, SIZES[0]);
+        let connected = Heard::Stage(Told::Connected { missed: true });
+        tell(&mut window, [connected].into_iter().chain(told));
+        assert!(
+            says(&window, whole),
+            "{:?}",
+            support::declared(&window, Region::Took)
+        );
+        assert_eq!(stages(&window)[2], processing);
+    }
+}
+
+/// What the line over the content says of a failure, and whether there is a way to why, is what the steps say, whoever told them and
+/// whatever is no longer kept.
+#[test]
+fn the_line_and_the_way_to_why_are_what_the_steps_say() {
+    let failed = |why: &str| Step::Failed(Some(why.to_owned()));
+    let over = |why: &str| ended(IngestState::Failed, why);
+    let stopped = Some("It stopped at Processing.");
+    let unsaved = Some("It was processed, but it couldn't be saved for search.");
+    for (steps, more, why) in [
+        (
+            vec![failed("no model"), over("no model")],
+            stopped,
+            Some((2, "no model")),
+        ),
+        // The job alone says why, and after a week it alone says anything.
+        (
+            vec![failed("no model"), over("")],
+            stopped,
+            Some((2, "no model")),
+        ),
+        (vec![failed("no model")], stopped, Some((2, "no model"))),
+        (
+            vec![Step::Completed, over("no space")],
+            unsaved,
+            Some((4, "no space")),
+        ),
+        (vec![over("\n")], stopped, None),
+        // What is told is of another run than the one that the item stands by.
+        (vec![ended(IngestState::Incomplete, "2 of 3")], None, None),
+        (vec![Step::Completed, Step::Ingested], None, None),
+    ] {
+        let mut window = at(IngestState::Failed, SIZES[0]);
+        let case = format!("{steps:?}");
+        let begun = [
+            Heard::Stage(Told::Connected { missed: true }),
+            step(0, Step::Uploaded),
+            step(1, Step::Queued),
+            step(2, started(1)),
+            step(3, Step::Committed(1)),
+        ];
+        let steps = steps.into_iter().map(|it| step(9, it));
+        tell(&mut window, begun.into_iter().chain(steps));
+        pause(&mut window);
+        let own = "Mikoshi couldn't read all of this file, so a search may miss what is in it.";
+        let said = Vec::from_iter([own].into_iter().chain(more)).join(" ");
+        assert_eq!(line(&window), Some(said), "{case}");
+        assert_eq!(support::is_gone(&window, &WHY), why.is_none(), "{case}");
+        let each = stages(&window);
+        let tells = |it: &&String| it.contains(" | no ") || it.contains("2 of 3");
+        let telling: Vec<_> = each.iter().filter(tells).collect();
+        assert_eq!(
+            telling.len(),
+            usize::from(why.is_some()),
+            "{case}: {each:?}"
+        );
+        if let Some((at, why)) = why {
+            assert!(each[at].contains("Failed | Dec 19, 2026, 4:00:09\u{a0}PM"));
+            assert!(each[at].contains(why), "{case}: {each:?}");
+        }
+        // It came that far, and nothing about it is complete.
+        let batches = &each[3];
+        assert!(
+            batches == "Batches committed | 1 batch committed"
+                || more.is_none() && batches.starts_with("Batches committed | Not known"),
+            "{case}: {batches}"
+        );
+    }
+}
+
+/// Why is what another service answered, a page of it or a name with letters that turn the rest.
+#[test]
+fn a_long_reason_says_how_much_of_it_is_left_out_and_hides_nothing() {
+    let reason = format!("a\u{202e}b {}", "word ".repeat(1000));
+    for size in SIZES {
+        let mut window = at(IngestState::Running, size);
+        tell(
+            &mut window,
+            [Heard::Stage(Told::Connected { missed: true })],
+        );
+        let replica = Some("w".repeat(150));
+        let attempt = Some(1);
+        tell(&mut window, [step(2, Step::Started { attempt, replica })]);
+        finish(&mut window, IngestState::Failed, &reason);
+        let said = &stages(&window)[2];
+        assert!(said.contains("| a\\u202eb word word"), "{said}");
+        assert!(said.contains("(3008 more letters don't show.)"), "{said}");
+        assert!(
+            said.ends_with("w\u{2026} (50 more letters don't show.)"),
+            "{said}"
+        );
+        support::apart(&window, "its stages");
     }
 }
 
@@ -432,7 +573,7 @@ fn where_nothing_is_known_of_them_or_no_more_is_heard_that_is_said() {
         // When the item was made, which is no event.
         assert_eq!(
             known[0],
-            "Uploaded | Complete | Dec 19, 2026, 4:03:28\u{a0}PM"
+            "Uploaded | Complete | Dec 19, 2026, 4:00:00\u{a0}PM"
         );
         let rest = ["Queued", "Processing", "Batches committed", "Ingested"];
         let rest = rest.map(|name| format!("{name} | Complete | Its time is no longer kept"));
@@ -488,6 +629,8 @@ fn a_reading_that_failed_says_at_which_step_and_leads_to_why() {
         let name = |id| support::heard(&window, id).unwrap().label;
         assert_eq!(name(&WHY).as_deref(), Some("See why"));
         assert_eq!(name(&RETRY).as_deref(), Some("Process again"));
+        let of = support::heard(&window, &WHY).unwrap().description;
+        assert_eq!(of.as_deref(), Some("Why not all of this file was read"));
 
         // Also where another tab shows beside the content already, and by the keyboard.
         for opens_first in [false, true] {
@@ -645,7 +788,7 @@ fn what_is_no_longer_kept_of_an_ingest_that_is_over_is_said_so() {
                 "Processing | Complete | took 29s | replica-1",
             ];
             let plain = [
-                "Uploaded | Complete | Dec 19, 2026, 4:03:28\u{a0}PM".to_owned(),
+                "Uploaded | Complete | Dec 19, 2026, 4:00:00\u{a0}PM".to_owned(),
                 kept[0].to_owned(),
                 kept[1].to_owned(),
                 format!("Batches committed | {stands} | Its time is no longer kept"),
