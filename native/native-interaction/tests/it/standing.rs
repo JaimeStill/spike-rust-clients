@@ -4,6 +4,9 @@
 //! What an accessibility tool asks for isn't in it: a tool names the control that it means, so the half second doesn't hold it, which
 //! was decided with the rule (A28 in `context/questions.md`), and `a_tool_names_what_it_means` in `native-components` has it.
 //!
+//! [`DOUBLE_CLICK`] is another on macOS and Windows than on Linux. With theirs set on Linux every other test of both workspaces passed on
+//! 2026-12-28, so only this property rests on it.
+//!
 //! [`may_act`] says the rule from the frames that were shown, all of them, and knows nothing of how the crate keeps count.
 
 use native_interaction::{Drawn, Interaction, Next, Page, Part, RING, Room, Wrote};

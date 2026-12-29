@@ -29,10 +29,18 @@
 //! - **Does it do something else?** Its [meaning](native_interface::Control::meaning), which the program says.
 //! - **Is it another by the same name,** as after a navigation? The [generation](Page::generation) of a region around it.
 //! - **Has a frame shown it there?** To the pointer, what was shown last; to a key, `Focus`. Before that no key scrolls either.
-//! - **Has it stood there for long enough?** `Standing`, of what [can't be taken back](native_interface::Control::is_final).
+//! - **Has it stood there for long enough?** `Standing`, of what [can't be taken back](native_interface::Control::is_final). It asks
+//!   none of the others again.
+//!
+//! A key also asks whether the control shows: any of it, or all of what can't be taken back. Else the key brings it into view.
 //!
 //! [`Which`](native_interface::Which) keeps the first two. Two limits stand, as an event has no time of its own: a click made while a
 //! question was still being drawn is for the question, and so is the second press of a double click, unless that can't be taken back.
+//!
+//! # Before a change here is pushed
+//!
+//! Run the tests of `mikoshi-preview` too, which `check:fast -- --own` leaves out: they hold every screen to the contract, and find
+//! what no crate beneath them shows.
 
 mod again;
 mod alternates;
