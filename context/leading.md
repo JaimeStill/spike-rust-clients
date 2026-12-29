@@ -123,6 +123,7 @@ A drawing that worked had:
 - At each checkpoint's end the folders of merged branches go (`mise run worktree:done`), and in those that stay
   `rm -r target/debug`, while nothing is built there: on
   2026-12-28 twenty-three old folders stood there, and one build folder had grown to 340 GB in eight days.
+- **What differs by system is linted for macOS and Windows before its push,** tests included: `.agent/scripts/bounded.sh --light scripts/check/targets.sh CRATE`. On 2026-12-29 `native-pdf` took 26 s for both with nothing built, and 3 s after that.
 - `/tmp` is held in memory. Downloads and logs go one or two at a time, to files, not all at once.
 
 ## Keeping the way of working good

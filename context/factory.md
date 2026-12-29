@@ -181,6 +181,7 @@ Each change, who made it, what prompted it, and what it did. A change that didn'
 | 2026-12-25 | A small program that isn't the client is written on the crates by who would build the next screen | The design review | It met six difficulties in the crates that three readers hadn't | `native-components/examples/notes`; the contract runs over it |
 | 2026-12-25 | A cause is set against the runs that passed before it is told | The lead, from its own mistake | The simulator's lost typing was laid to a burst that eight passing runs had too | The review of the mend |
 | 2026-12-20 | A page of horizons: concepts out of scope worth a follow-on, and a lookout for them | Jaime | Native systems work beyond a thin client | [Horizons](horizons.md) |
+| 2026-12-28 | CI builds the pages right after lint and before the tests | The lead's question after a lost job | Two jobs failed by a broken link in a page after all their tests, at 12 and 25 minutes | The step takes 16 to 25 s, and the tests still run after it fails ([journal](journal/2026-12-28-m4-pdf-locked.md)) |
 
 ## In Jaime's words
 

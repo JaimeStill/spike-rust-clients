@@ -3,8 +3,8 @@
 /// Holds this process to what is open to it already: from here on it opens no file, reaches no network, starts no program
 /// and touches no other process. It computes, on threads of its own, reads its input and writes its output.
 ///
-/// A child calls it after [`begin`](super::begin), before it starts a thread, and before it reads what a stranger made. Where
-/// it is `false` the system doesn't hold it, and it reads none of that. It is so on Windows, where nothing of ours confines
+/// It holds the threads that the process has already, too. A child calls it after [`begin`](super::begin), and before it reads
+/// what a stranger made. Where it is `false` the system doesn't hold it, and it reads none of that. It is so on Windows, where nothing of ours confines
 /// a child yet, and on every system but Linux and macOS.
 #[must_use = "where it is false, nothing holds"]
 pub fn confine() -> bool {
@@ -52,17 +52,26 @@ fn sandboxed_by(name: &std::ffi::CStr) -> bool {
 #[cfg(target_os = "linux")]
 #[must_use = "where it is false, nothing holds"]
 pub fn limit(memory: u64) -> bool {
-    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    use rustix::process::{Resource, Rlimit, setrlimit};
     let limit = |to| Rlimit {
         current: Some(to),
         maximum: Some(to),
     };
-    // One that has less room already keeps that, since it can't be raised.
-    let most = getrlimit(Resource::Data)
-        .maximum
-        .map_or(memory, |it| it.min(memory));
     // Not the address space, of which each thread takes much and uses little.
-    setrlimit(Resource::Data, limit(most)).is_ok() && setrlimit(Resource::Core, limit(0)).is_ok()
+    setrlimit(Resource::Data, limit(room(memory))).is_ok()
+        && setrlimit(Resource::Core, limit(0)).is_ok()
+}
+
+/// How much of `memory` this process may ask for, by the limits that it was started with, and so what [`limit`] leaves a child of it:
+/// a person who gave the app less gave its children no more.
+#[cfg(target_os = "linux")]
+pub fn room(memory: u64) -> u64 {
+    use rustix::process::{Resource, getrlimit};
+    let own = getrlimit(Resource::Data);
+    [own.current, own.maximum]
+        .into_iter()
+        .flatten()
+        .fold(memory, u64::min)
 }
 
 #[cfg(all(test, target_os = "macos"))]

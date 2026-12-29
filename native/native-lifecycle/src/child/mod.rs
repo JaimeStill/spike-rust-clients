@@ -15,7 +15,7 @@ use std::process::{ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 pub use calls::{Calls, Where};
 pub use confine::confine;
 #[cfg(target_os = "linux")]
-pub use confine::limit;
+pub use confine::{limit, room};
 
 /// What starts the program at `path` with nothing of ours: no variable of the environment, where a key may be, and no
 /// window. What it says of its errors is lost. What is left open to it, a program of ours closes by [`begin`]. Whoever calls this says what its input and its output are.
