@@ -533,7 +533,7 @@ impl<F: Feed> Screen<F> {
         let is_low = over.height() + said - top < least;
         let is_one = self.here.head.scrolls;
         self.here.head.is_to_scroll =
-            is_low && stays && details.is_none() && over.height() - mast >= few;
+            is_low && stays && details.is_none() && over.height() + said - mast >= few;
         if self.here.head.is_to_scroll != is_one {
             ui.backend.wake();
         }
