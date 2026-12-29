@@ -167,6 +167,78 @@ fn words_that_were_cut_off_show_until_the_next_answer_starts() {
     view.look(&thread);
 }
 
+/// Nothing that stands over a call goes away while a person may be deciding on it, nor as the last call is decided. Another
+/// client's answer can keep a turn meanwhile, and so can the service keep the very turn that was cut off here, after a first
+/// read that came too early for that. Then its words show once, in that turn.
+#[test]
+fn words_that_were_cut_off_stay_over_a_call_that_waits_and_show_once() {
+    // What the second turn says, if there is one, how many turns there are, and which calls wait.
+    let read = |second: &str, turns: u32, waits: &[u32]| -> Transcript {
+        let turns = (1..=turns).map(|seq| match seq {
+            2 => turn(seq, &[answered(second)]),
+            _ => turn(seq, &[asked("And?"), answered("So.")]),
+        });
+        // Whose they are isn't known, so they show on the main agent's side.
+        let calls = waits.iter();
+        let calls = calls.map(|it| pending(&numbered(*it), &format!("c/{it}"), "list", "{}"));
+        parse(&transcript(
+            SESSION,
+            &Held {
+                turns: turns.collect(),
+                pending: calls.collect(),
+                ..Held::default()
+            },
+        ))
+    };
+    // What is read after the cut: how many turns, what waits, and whether the cut-off words still show beside the turns.
+    type Read = (u32, &'static [u32], bool);
+    let other = "Something else.";
+    let same = "half a word and the rest";
+    let cases: [(&str, &[Read]); 7] = [
+        // Another's turn while calls wait. The words are still there once none does, however often it is read.
+        (
+            other,
+            &[
+                (1, &[31], true),
+                (2, &[32], true),
+                (3, &[], true),
+                (4, &[], true),
+            ],
+        ),
+        (other, &[(1, &[31], true), (2, &[], true), (2, &[], true)]),
+        // The turn that they were of.
+        (same, &[(1, &[31], true), (2, &[31], false)]),
+        (same, &[(1, &[31], true), (3, &[], false)]),
+        (same, &[(2, &[31], false)]),
+        // Where nothing waited they go with any turn that is newer.
+        (other, &[(1, &[], true), (2, &[31], false)]),
+        (other, &[(1, &[31], true), (1, &[], true), (2, &[], false)]),
+    ];
+    for (second, case) in cases {
+        let mut thread = Thread::new(read(second, 1, &[]));
+        thread.take(text(None, "half a"));
+        thread.take(Update::Ended(Ending::Cut(None)));
+        for (at, (turns, waits, stays)) in case.iter().enumerate() {
+            let edition = thread.edition();
+            thread.renew(read(second, *turns, waits));
+            let case = format!("{second}: {case:?}, read {at}");
+            let lane = thread.lane(None).unwrap();
+            let shows = (lane.is_cut(), !lane.arriving().is_empty());
+            assert_eq!(shows, (*stays, *stays), "{case}");
+            let kept = lane.turns().iter().flatten().flat_map(|it| &it.parts);
+            let all = kept.flatten().chain(lane.arriving());
+            let times = all
+                .filter(|it| matches!(it, Part::Said { text, .. } if text.starts_with("half a")));
+            assert!(times.count() <= 1, "{case}: they show twice");
+            assert!(*stays || thread.edition() != edition, "{case}");
+        }
+        // What is said here next takes their place.
+        thread.take(text(None, "New."));
+        assert!(!thread.lane(None).unwrap().is_cut());
+        assert_eq!(thread.lane(None).unwrap().arriving().len(), 1);
+    }
+}
+
 #[test]
 fn an_update_that_cannot_be_read_costs_its_own_words_until_the_session_is_read() {
     let steps = answer();

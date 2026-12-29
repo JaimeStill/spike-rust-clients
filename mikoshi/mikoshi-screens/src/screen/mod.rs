@@ -413,6 +413,8 @@ pub enum AskedPart {
     Later,
     /// Why it can't be decided at all.
     Twice,
+    /// What the buttons that decide it do, or what was chosen by them.
+    Line,
     /// That it no longer waits.
     Gone,
 }
@@ -724,10 +726,12 @@ impl<F: Feed> native_frame::App for Screen<F> {
         self.say_of_left();
         self.settle();
         // What shows as gone was there for this, and goes after it.
+        let chat = self.feed.state().shown_chat();
+        let waits = chat.is_some_and(|it| it.count_waiting() > 0);
         let here = &mut self.here;
         here.turned
             .asks
-            .see(input, &here.cards, here.focus.as_ref());
+            .see(input, &here.cards, (here.focus.as_ref(), waits));
         self.now = self.feed.now();
         self.checks_since = self
             .is_checking()
