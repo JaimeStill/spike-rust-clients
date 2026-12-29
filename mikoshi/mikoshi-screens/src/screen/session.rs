@@ -1263,7 +1263,10 @@ impl<F: Feed> Screen<F> {
         let under = decisions.map_or(0.0, |it| it.bottom);
         let has_come = self.turn_to_calls(ui, theme, view);
         let by = (view.width(), theme.em(1.0), ui.backend.fonts());
-        let stays = self.here.stays(by, view.top);
+        if self.here.stays(by, view.top) {
+            // What stands over the view takes another row or one less as the calls change, or scrolls with the rest from now on.
+            self.here.transcript.outstay();
+        }
         self.here.cards.shows_end = false;
         let Some(decisions) = decisions else {
             self.here.transcript.show(ui, theme, view);
@@ -1284,10 +1287,6 @@ impl<F: Feed> Screen<F> {
         let transcript = &mut self.here.transcript;
         if has_come {
             transcript.bring_part();
-        }
-        if stays {
-            // What stands over the view takes another row or one less as the calls change, which moves none in view.
-            transcript.outstay();
         }
         let sheet = Sheet {
             under,
