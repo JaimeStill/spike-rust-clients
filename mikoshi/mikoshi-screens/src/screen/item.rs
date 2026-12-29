@@ -23,6 +23,15 @@ use std::rc::Rc;
 
 /// How many lines of the content show at the least over a strip that stays in view.
 const SEEN: f32 = 4.0;
+
+/// Whether an item's name and what can be done with it scroll with its content, for want of room for both. The page says so before
+/// anything is laid out, so what a frame finds holds from the next on.
+#[derive(Default)]
+pub(super) struct Heading {
+    pub(super) scrolls: bool,
+    /// What the last frame found.
+    pub(super) is_to_scroll: bool,
+}
 /// Over why, where what was read shows on.
 const UNREAD_AGAIN: &str = "Couldn't load this artifact again.";
 
@@ -118,7 +127,6 @@ impl<F: Feed> Screen<F> {
                 )
             )
         };
-        let has_pages = self.pdf().is_some();
         let is_strip = |id: &Id| matches!(id, Id::View(InView::Play | InView::TryPage));
         let (controls, strip) = self.before(controls, is_strip);
         let (tabs, own) = self.before(controls, |id| !is_tab(id));
@@ -134,6 +142,9 @@ impl<F: Feed> Screen<F> {
         let (after, _) = self.before(rest, |id| {
             matches!(id, Id::View(InView::Origin(_) | InView::Prompt))
         });
+        if self.here.head.scrolls {
+            self.open_listed(page);
+        }
         self.declare_controls(page, tabs, leave);
         self.declare_controls(page, name, leave);
         self.declare_path_under(page);
@@ -143,14 +154,8 @@ impl<F: Feed> Screen<F> {
         let is_told = self.copying_said(Far::Exact).is_some();
         let is_saved = self.saving_said().is_some();
         self.declare_said(page, [(Region::Saved, is_saved), (Region::Copied, is_told)]);
-        let listed = Region::Listed;
-        page.open(Id::Region(listed), self.region(listed), Vec::new());
-        if self.has_text() {
-            self.here.transcript.declare_around(page);
-        } else if has_pages {
-            self.here.leaves.declare_around(page);
-        } else {
-            self.here.listed.declare(page);
+        if !self.here.head.scrolls {
+            self.open_listed(page);
         }
         if has_card {
             self.declare_file(page);
@@ -171,6 +176,19 @@ impl<F: Feed> Screen<F> {
         } else {
             self.declare_page_read(page);
             self.declare_controls(page, strip, leave);
+        }
+    }
+
+    /// Opens what scrolls.
+    fn open_listed(&self, page: &mut Page<'_, Id, Command>) {
+        let listed = Region::Listed;
+        page.open(Id::Region(listed), self.region(listed), Vec::new());
+        if self.has_text() {
+            self.here.transcript.declare_around(page);
+        } else if self.pdf().is_some() {
+            self.here.leaves.declare_around(page);
+        } else {
+            self.here.listed.declare(page);
         }
     }
 
@@ -506,7 +524,12 @@ impl<F: Feed> Screen<F> {
         // Where the item's head would leave the content too little, the two scroll as one: the content has all that the strip leaves of
         // the view, and the head goes away over it. So there is one scroll bar, and not one of the page beside one of the content.
         let is_low = over.height() + said - top < least;
-        let is_one = is_low && stays && details.is_none() && over.height() - mast >= few;
+        let is_one = self.here.head.scrolls;
+        self.here.head.is_to_scroll =
+            is_low && stays && details.is_none() && over.height() - mast >= few;
+        if self.here.head.is_to_scroll != is_one {
+            ui.backend.wake();
+        }
         let (top, from) = if is_one {
             (mast, beneath_head)
         } else {

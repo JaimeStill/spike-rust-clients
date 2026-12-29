@@ -113,6 +113,8 @@ impl<F: Feed> Screen<F> {
         let window = Rect::sized(Point::ZERO, self.wide, self.high);
         let room = self.inside_view(self.rooms(backend, window).view).width();
         self.fit_details(room);
+        let head = &mut self.here.head;
+        head.scrolls = head.is_to_scroll;
         let own = self.feed.state().order_in(Of::View);
         let all: Vec<_> = own.iter().filter_map(|at| self.action(at)).collect();
         let is_kept = |it: &&Action<Id>| matches!(&it.id, Id::View(at) if is_kept(at));

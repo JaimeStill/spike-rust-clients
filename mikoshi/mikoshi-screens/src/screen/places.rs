@@ -5,6 +5,7 @@
 
 use super::body::{BESIDE, DETAILS, ITEMS, LISTED, TEXT, VIEW};
 use super::decisions::Cards;
+use super::item::Heading;
 use super::pdf::Typed;
 use super::whole::Turned;
 use super::{Id, Region, Screen};
@@ -81,6 +82,8 @@ pub(super) struct Place {
     pub(super) items: EntryList<Id>,
     /// How wide an item's view was, and where what scrolls in it began beneath its name.
     pub(super) began: Option<(f32, f32)>,
+    /// Whether an item's head scrolls with what is in it.
+    pub(super) head: Heading,
     /// What the items are: others start at their top.
     shows: Option<Shows>,
     /// The control of the view that has the focus, or had it as the place was left; none while the focus is elsewhere,
@@ -121,6 +124,7 @@ impl Place {
             listed: Body::new(LISTED),
             beside: Body::new(BESIDE),
             details: DETAILS.map(Body::new),
+            head: Heading::default(),
             last_beside: None,
             items: EntryList::new(ITEMS),
             began: None,
