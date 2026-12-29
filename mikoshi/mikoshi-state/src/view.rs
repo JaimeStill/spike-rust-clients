@@ -652,6 +652,14 @@ impl View {
         }
     }
 
+    /// Whether it lists what can be opened from it.
+    pub fn is_list(&self) -> bool {
+        match self {
+            Self::Context(_) | Self::Search(_) | Self::Chats | Self::Sessions(_) => true,
+            Self::Item(_) | Self::Session(_) | Self::Signals(_) | Self::Unknown(_) => false,
+        }
+    }
+
     pub(crate) fn location(&self, context: ContextId) -> Location {
         match self {
             Self::Context(_) => Location::Context(context),

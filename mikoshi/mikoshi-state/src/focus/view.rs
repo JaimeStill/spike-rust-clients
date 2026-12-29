@@ -6,40 +6,53 @@ use mikoshi_domain::signals::Job;
 
 use super::chats::{CHATS, IN_VIEW, NEW_CHAT, OfChats};
 use super::{AGAIN, CONTEXT_TASKS, Control, InView, context_label, path_label};
-use crate::command::{Change, Command, Refusal, Task};
+use crate::command::{Change, Command, ListRow, Refusal, Task};
 use crate::kit::controls::{Key, Kind, SelectOption, Short, node_id};
 use crate::location::Location;
 use crate::request::Names;
 use crate::signals::{NO_JOB, SignalsView};
 use crate::state::State;
-use crate::view::{ItemView, Lead, SearchView, View};
+use crate::view::{ContextView, ItemView, Lead, SearchView, View};
 
 impl State {
     /// What can be done with the selected context from here. In a layout with areas that belongs to the files, and not to a new
     /// chat about it; without them its name stands over both, with one set of actions.
     ///
     /// A list of one context's chats would be neither: whoever adds it to a layout with areas decides that for it.
-    fn context_tasks(&self) -> &'static [Task] {
-        match self.view() {
+    fn context_tasks(&self, view: &View) -> &'static [Task] {
+        match view {
             View::Context(_) => &CONTEXT_TASKS,
             View::Sessions(_) if !self.has_areas() => &CONTEXT_TASKS,
             _ => &[],
         }
     }
 
+    /// The controls of the main pane: all that belong to what it shows, but for those that the list beside it has.
     pub(super) fn view_controls(&self) -> Vec<InView> {
+        let mut controls = self.controls_of(self.view());
+        controls.retain(|it| !self.is_of_list(it) || self.has_own_heading(it));
+        controls
+    }
+
+    pub(super) fn list_controls(&self) -> Vec<InView> {
+        let mut controls = self.controls_of(self.listing());
+        controls.retain(|it| self.is_of_list(it));
+        controls
+    }
+
+    fn controls_of(&self, view: &View) -> Vec<InView> {
         let mut controls = vec![InView::Top, InView::Context, InView::Chat];
         if self.has_areas() {
             // The ways to the areas lead there, and the tree beside.
             controls.truncate(1);
-        } else if matches!(self.view(), View::Item(_) | View::Session(_)) {
+        } else if matches!(view, View::Item(_) | View::Session(_)) {
             // Its name stands with what can be done with it, beneath the tabs.
             controls.rotate_left(1);
         }
         // The line that it is in stands over the view.
         controls.insert(0, InView::Undo);
-        controls.extend(self.context_tasks().iter().copied().map(InView::Begin));
-        match self.view() {
+        controls.extend(self.context_tasks(view).iter().copied().map(InView::Begin));
+        match view {
             // They are beside it, with the way to a new one over them.
             View::Chats if self.lists_chats_beside() => {}
             View::Chats => {
@@ -87,20 +100,58 @@ impl State {
     }
 
     pub(super) fn view_control(&self, control: &InView) -> Option<Control> {
+        if self.has_own_heading(control) {
+            return Some(Control {
+                label: NEW_CHAT.to_owned(),
+                kind: Kind::Inert,
+            });
+        }
+        let is_here = !self.is_of_list(control);
+        is_here.then(|| self.control_of(self.view(), control))?
+    }
+
+    pub(super) fn list_control(&self, control: &InView) -> Option<Control> {
+        let is_here = self.is_of_list(control);
+        is_here.then(|| self.control_of(self.listing(), control))?
+    }
+
+    /// Whether this is the heading over what begins a chat, beside the list of those there are.
+    fn has_own_heading(&self, control: &InView) -> bool {
+        let is_new = self.keeps_list() && matches!(self.view(), View::Sessions(_));
+        is_new && *control == InView::Top
+    }
+
+    /// What a row of a list is. Where the list stays, a click only has it opened beside, and Enter goes into that.
+    pub(super) fn list_row(&self, label: String, row: ListRow, leads: Command) -> Control {
+        let kind = if self.keeps_list() {
+            Kind::Row {
+                activate: Some(Ok(Command::Look(row))),
+                moves: Vec::new(),
+                acts: vec![(Key::Enter, Ok(Command::GoInto(row)))],
+            }
+        } else {
+            Kind::Link(self.offer(leads))
+        };
+        Control { label, kind }
+    }
+
+    fn control_of(&self, view: &View, control: &InView) -> Option<Control> {
         let top = |label: &str| Control {
             label: label.to_owned(),
             kind: Kind::Inert,
         };
         // The way down failing is every view's trouble too, and says why, as a tree's failed row does.
         let reload = || {
-            let mut button = self.again(AGAIN, self.view_tries_again())?;
-            if let Some(error) = self.path().error() {
+            let mut button = self.again(AGAIN, self.tries_again_in(view))?;
+            let path = self.path().error();
+            // Over the list it is said once.
+            if let Some(error) = path.filter(|_| self.list().is_none() || view.is_list()) {
                 button.label = format!("{}. {error}", button.label);
             }
             Some(button)
         };
-        match (self.view(), control) {
-            (_, InView::Begin(task)) if self.context_tasks().contains(task) => {
+        match (view, control) {
+            (_, InView::Begin(task)) if self.context_tasks(view).contains(task) => {
                 Some(self.button(context_label(*task)?, Command::Begin(*task)))
             }
             (_, InView::Undo) => self.altered().map(|_| self.button("Undo", Command::Undo)),
@@ -133,7 +184,7 @@ impl State {
                 Some(self.link("Go to the root context", Location::HOME))
             }
             (View::Signals(view), control) => self.signals_control(view, control),
-            (View::Context(_), control) => self.list_control(control),
+            (View::Context(view), control) => self.items_control(view, control),
             (View::Item(view), control) => self.item_control(view, control),
             (View::Search(view), control) => self.search_control(view, control),
             _ => None,
@@ -185,10 +236,7 @@ impl State {
         })
     }
 
-    pub(super) fn list_control(&self, control: &InView) -> Option<Control> {
-        let View::Context(view) = self.view() else {
-            return None;
-        };
+    fn items_control(&self, view: &ContextView, control: &InView) -> Option<Control> {
         let paging = view.paging()?;
         let page = |label, number: Option<NonZeroU64>| {
             let command = number.map(Command::ShowPage);
@@ -208,7 +256,8 @@ impl State {
                     .flatten()
                     .find(|item| item.id == *id)?;
                 let context = self.selected();
-                self.link(&item.name, Location::Item { context, item: *id })
+                let to = Location::Item { context, item: *id };
+                self.list_row(item.name.clone(), ListRow::Item(*id), Command::Open(to))
             }
             InView::PreviousPage => page("Previous page", paging.previous()),
             InView::PageNumber => Control {
@@ -289,10 +338,8 @@ impl State {
                 let mut found = found.filter(|it| (it.text_sha256, it.item) == (*text, *item));
                 let found = found.next()?;
                 let name = found.name.clone().unwrap_or_else(|| item.to_string());
-                Control {
-                    label: name,
-                    kind: Kind::Link(self.offer(Command::OpenMatch(*text, *item))),
-                }
+                let leads = Command::OpenMatch(*text, *item);
+                self.list_row(name, ListRow::Match(*text, *item), leads)
             }
             _ => return None,
         })

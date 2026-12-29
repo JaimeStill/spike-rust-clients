@@ -23,10 +23,7 @@ impl<L> Default for History<L> {
 impl<L> History<L> {
     /// Leaves `from` for somewhere new, after which there is nothing ahead.
     pub fn leave(&mut self, from: L) {
-        self.behind.push(from);
-        if self.behind.len() > LIMIT {
-            self.behind.remove(0);
-        }
+        self.put_behind(from);
         self.ahead.clear();
     }
 
@@ -44,6 +41,19 @@ impl<L> History<L> {
     /// The place just behind.
     pub fn last(&self) -> Option<&L> {
         self.behind.last()
+    }
+
+    /// Puts a place just behind the one that shows, without going anywhere: what is ahead stays.
+    pub fn put_behind(&mut self, place: L) {
+        self.behind.push(place);
+        if self.behind.len() > LIMIT {
+            self.behind.remove(0);
+        }
+    }
+
+    /// Takes the place just behind out again, where it `is_it`.
+    pub fn take_behind(&mut self, is_it: impl FnOnce(&L) -> bool) -> Option<L> {
+        self.behind.pop_if(|place| is_it(place))
     }
 
     /// The places up to `reach` steps away, each way.

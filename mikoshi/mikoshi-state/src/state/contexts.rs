@@ -194,7 +194,7 @@ impl State {
     pub(super) fn context_created(&mut self, context: &Context, from: Origin) {
         self.tree.put(context);
         if from == Origin::ClosedDialog {
-            self.view.read_again();
+            self.read_shown_again();
         } else {
             self.lead(Location::Context(context.id()));
         }
@@ -203,7 +203,7 @@ impl State {
     pub(super) fn context_altered(&mut self, after: &Context) {
         self.tree.put(after);
         self.path.again();
-        self.view.read_again();
+        self.read_shown_again();
     }
 
     /// Opens the deleted context's parent in its place, when what shows was in it.
@@ -218,7 +218,7 @@ impl State {
             let left = was_in.or(parent).unwrap_or(ContextId::ROOT);
             self.show(Location::Context(left));
         } else {
-            self.view.read_again();
+            self.read_shown_again();
         }
     }
 }

@@ -21,8 +21,8 @@ use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Order, Reached};
 use mikoshi_state::area::Areas;
 use mikoshi_state::command::{
-    Change, Choice, Command, Field, FilterEdit, Kind, NoticeKey, Pick, Playing, Refusal, RuleEdit,
-    Task,
+    Change, Choice, Command, Field, FilterEdit, Kind, ListRow, NoticeKey, Pick, Playing, Refusal,
+    RuleEdit, Task,
 };
 use mikoshi_state::disk::{Left, Noted};
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
@@ -112,6 +112,8 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             false,
         ),
         (Command::SetWide(true), false),
+        (Command::Look(ListRow::Item(item(FAILED))), false),
+        (Command::GoInto(ListRow::Chat(quiet())), false),
         (Command::EditSearch, false),
         (Command::LeaveSearch, false),
         (Command::Expand(TreeId::Side, share), false),
@@ -216,6 +218,8 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         match command {
             Command::Open(_)
             | Command::OpenMatch(..)
+            | Command::Look(_)
+            | Command::GoInto(_)
             | Command::Back
             | Command::Forward
             | Command::Reload

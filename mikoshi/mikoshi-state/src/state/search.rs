@@ -13,7 +13,7 @@ use crate::view::View;
 impl State {
     pub(super) fn take_found(&mut self, found: Result<Found, Error>) {
         let edition = self.next_turn();
-        if let View::Search(view) = &mut self.view
+        if let View::Search(view) = self.listing_mut()
             && let Some(asked) = &mut view.asked
         {
             if found.as_ref().ok() != asked.found.shown() {
@@ -24,12 +24,12 @@ impl State {
     }
 
     pub(super) fn check_begin_filters(&self) -> Result<(), Refusal> {
-        let is_search = matches!(self.view, View::Search(_));
+        let is_search = matches!(self.listing(), View::Search(_));
         is_search.then_some(()).ok_or(Refusal::NotThere)
     }
 
     pub(super) fn begin_filters(&mut self) -> Result<(), Refusal> {
-        let View::Search(view) = &self.view else {
+        let View::Search(view) = self.listing() else {
             return Err(Refusal::NotThere);
         };
         self.ask(Dialog::FilterSearch {

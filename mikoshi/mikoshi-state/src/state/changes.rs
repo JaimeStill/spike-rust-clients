@@ -448,7 +448,7 @@ impl State {
             _ => return,
         };
         let mut topics = self.branches(around);
-        topics.extend([Topic::Path, Topic::View]);
+        topics.extend([Topic::Path, Topic::List, Topic::View]);
         self.touch(&topics);
     }
 }

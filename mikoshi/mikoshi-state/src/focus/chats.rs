@@ -6,7 +6,7 @@ use native_core::page::At;
 
 use super::{Control, InView, Offer};
 use crate::area::Area;
-use crate::command::{Command, Field, Refusal, Task};
+use crate::command::{Command, Field, ListRow, Refusal, Task};
 use crate::conversations::List;
 use crate::handed;
 use crate::kit::controls::Kind;
@@ -158,7 +158,11 @@ impl State {
                     session: id,
                     agent: None,
                 };
-                self.link(self.chat_listed(id)?.name, to)
+                self.list_row(
+                    self.chat_listed(id)?.name,
+                    ListRow::Chat(id),
+                    Command::Open(to),
+                )
             }
             OfChats::More => match self.conversations()?.rest() {
                 Rest::More(_) => self.button(MORE, Command::ReadMoreConversations),
@@ -197,6 +201,9 @@ impl State {
         }
         let first = list.entries().iter().flatten().next();
         let session = &first.ok_or(Refusal::NotThere)?.session;
+        if self.keeps_list() {
+            return self.offer(Command::GoInto(ListRow::Chat(session.id)));
+        }
         self.offer(Command::Open(Location::Session {
             context: session.context,
             session: session.id,

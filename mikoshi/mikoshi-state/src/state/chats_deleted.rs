@@ -26,7 +26,7 @@ impl State {
     pub(super) fn known_session(&self, context: ContextId, session: SessionId) -> Option<&Session> {
         let own = self.chat(session).and_then(|chat| chat.thread.shown());
         let own = own.map(Thread::session);
-        let listed = match &self.view {
+        let listed = match self.listing() {
             View::Sessions(view) => {
                 let mut entries = view.sessions.entries().iter().flatten();
                 entries.find(|it| it.id == session)
@@ -130,7 +130,7 @@ impl State {
     /// has happened in it.
     pub(super) fn chat_altered(&mut self, now: &Session, waits: bool) {
         self.conversations.see(now, waits);
-        if let View::Sessions(view) = &mut self.view {
+        if let View::Sessions(view) = self.listing_mut() {
             let listed = view.sessions.entries_mut().iter_mut().flatten();
             for session in listed.filter(|it| it.id == now.id) {
                 *session = now.clone();
@@ -145,8 +145,8 @@ impl State {
 
     /// Reads a session again wherever it shows.
     pub(super) fn read_chat_everywhere(&mut self, context: ContextId, session: SessionId) {
-        let lists = matches!(self.view, View::Sessions(_)) && self.selected == context;
-        let topics = lists.then_some(Topic::View).into_iter();
+        let lists = matches!(self.listing(), View::Sessions(_)) && self.selected == context;
+        let topics = lists.then_some(Topic::List).into_iter();
         let topics = topics.chain([Topic::Chat(session)]);
         let topics: Vec<_> = topics.chain(self.topic_of_conversations()).collect();
         self.touch(&topics);
@@ -156,7 +156,7 @@ impl State {
     /// and not sent is kept where it was, with a notice that leads to it.
     pub(super) fn chat_deleted(&mut self, context: ContextId, session: SessionId) {
         self.conversations.take_out(session);
-        if let View::Sessions(view) = &mut self.view {
+        if let View::Sessions(view) = self.listing_mut() {
             view.sessions.take_out(|entry| match entry {
                 Ok(own) => own.id == session,
                 Err(unreadable) => unreadable.id == Some(session),
@@ -187,7 +187,7 @@ impl State {
             self.notices.clear(key);
         }
         if self.shows(session) {
-            self.show(if self.has_areas {
+            self.leave_opened(if self.has_areas() {
                 Location::Chats
             } else {
                 Location::Sessions(context)

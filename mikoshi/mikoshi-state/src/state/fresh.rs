@@ -31,8 +31,10 @@ pub(super) enum Topic {
     Way(ContextId),
     /// One context's children in a tree.
     Branch(TreeId, ContextId),
-    /// What the main pane shows.
+    /// What the main pane shows, but for a list.
     View,
+    /// The list, as the view or [beside](State::list) it.
+    List,
     /// A session.
     Chat(SessionId),
     /// The list of every context's chats.
@@ -159,7 +161,12 @@ impl State {
             Topic::Branch(tree, context) => {
                 self.with_tree(tree, |tree| tree.read_branch_again(context));
             }
+            // Each by what it is and not by where it stands: what is owed to a list while it is the view is the list's once
+            // something from it is.
+            Topic::View if self.view.is_list() => {}
             Topic::View => self.view.read_again(),
+            Topic::List if self.listing().is_list() => self.listing_mut().read_again(),
+            Topic::List => {}
             Topic::Chat(session) => self.read_chat_again(session),
             Topic::Conversations => self.conversations.read_again(),
             Topic::Rules(context) => {
@@ -203,10 +210,10 @@ impl State {
                 topic == Topic::Way(*id) || topic == Topic::Path && *id == self.selected
             }
             Request::Children(tree, context, _) => topic == Topic::Branch(*tree, *context),
-            Request::Covered(..)
-            | Request::Item(_)
-            | Request::Search(_)
-            | Request::Sessions(..) => topic == Topic::View,
+            Request::Covered(..) | Request::Search(_) | Request::Sessions(..) => {
+                topic == Topic::List
+            }
+            Request::Item(_) => topic == Topic::View,
             Request::Names(..) => {
                 let own = match topic {
                     Topic::View => self.view.waits_for(self.selected),
@@ -317,7 +324,7 @@ impl State {
 
     /// Everything that shows.
     fn all(&self) -> Vec<Topic> {
-        let mut topics = vec![Topic::Path, Topic::View, Topic::Losers];
+        let mut topics = vec![Topic::Path, Topic::List, Topic::View, Topic::Losers];
         let ruled = self.doubts.ruled().chain(self.rules_open());
         let ruled = ruled.chain(self.always.contexts());
         let ruled: BTreeSet<ContextId> = ruled.collect();
@@ -375,7 +382,8 @@ impl State {
     }
 
     fn concerns(&self, what: &Happening) -> Vec<Topic> {
-        let is_list = matches!(self.view, View::Context(_));
+        let is_list = matches!(self.listing(), View::Context(_));
+        let list = |concerns: bool| concerns.then_some(Topic::List);
         let view = |concerns: bool| concerns.then_some(Topic::View);
         let chat = |session| {
             let chat = self.chat(session).filter(|chat| self.concerns_anyone(chat));
@@ -394,9 +402,8 @@ impl State {
                 let branches: BTreeSet<_> = parent.iter().copied().chain(was_in).collect();
                 let mut topics = self.branches(branches);
                 topics.extend(self.is_on_path(*context).then_some(Topic::Path));
-                topics.extend(view(
-                    is_list && *how != Put::Made || self.origin_names(*context),
-                ));
+                topics.extend(list(is_list && *how != Put::Made));
+                topics.extend(view(self.origin_names(*context)));
                 topics.extend(self.ways(Some(*context)));
                 topics.extend(self.telling().filter(|_| *how != Put::Made));
                 let loses = self.removal().is_some_and(|it| it.names(*context));
@@ -416,7 +423,8 @@ impl State {
                 let was_in: BTreeSet<_> = was_in.collect();
                 let mut topics = self.branches(was_in);
                 topics.extend(self.is_on_path(*context).then_some(Topic::Path));
-                topics.extend(view(is_list || self.origin_names(*context)));
+                topics.extend(list(is_list));
+                topics.extend(view(self.origin_names(*context)));
                 topics.extend(self.ways(Some(*context)));
                 topics.extend(self.telling());
                 let shows = self.rules_show(*context, Put::Renamed);
@@ -433,18 +441,23 @@ impl State {
             }
             Happening::Placed { item, .. } | Happening::ItemDeleted(item) => {
                 let shows = matches!(&self.view, View::Item(view) if view.id == *item || view.names_item(*item));
-                view(is_list || shows).into_iter().collect()
+                list(is_list).into_iter().chain(view(shows)).collect()
             }
-            Happening::Ingest(sha256) => view(self.shows_content(*sha256)).into_iter().collect(),
+            Happening::Ingest(sha256) => {
+                let lists = list(self.lists_content(*sha256));
+                let shows = view(self.shows_content(*sha256));
+                lists.into_iter().chain(shows).collect()
+            }
             Happening::Turn { context, session }
             | Happening::SessionPut { context, session }
             | Happening::SessionDeleted { context, session } => {
-                let lists = matches!(self.view, View::Sessions(_)) && self.selected == *context;
+                let lists =
+                    matches!(self.listing(), View::Sessions(_)) && self.selected == *context;
                 let all = self.topic_of_conversations();
                 // It may be the new name that is in doubt.
                 let own = Keep::Session(*context, *session);
                 let doubts = self.doubts.kept().filter(|it| *it == own);
-                view(lists)
+                list(lists)
                     .into_iter()
                     .chain(chat(*session))
                     .chain(all)
@@ -534,6 +547,13 @@ impl State {
                 let detail = view.detail.current();
                 detail.is_none_or(|detail| detail.item.sha256 == sha256)
             }
+            _ => false,
+        }
+    }
+
+    /// The same of the page of items that shows.
+    fn lists_content(&self, sha256: Sha256) -> bool {
+        match self.listing() {
             View::Context(view) => {
                 let read = view.covered.current();
                 read.is_none_or(|covered| {

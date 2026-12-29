@@ -72,9 +72,9 @@ impl State {
         self.forget_saved_answer(item);
         match &self.view {
             View::Item(view) if view.id == item => {
-                self.show(Location::Context(self.selected));
+                self.leave_opened(Location::Context(self.selected));
             }
-            _ => self.view.read_again(),
+            _ => self.read_shown_again(),
         }
     }
 

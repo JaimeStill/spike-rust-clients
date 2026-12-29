@@ -273,7 +273,7 @@ impl State {
             removal.drop_news();
         }
         if matches!(trouble, Trouble::PlacedAnew { .. }) {
-            self.view.read_again();
+            self.read_shown_again();
         }
         self.ask_again(false);
         true

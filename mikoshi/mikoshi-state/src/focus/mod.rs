@@ -68,6 +68,9 @@ pub enum Focus {
     Area(Area),
     /// In the side pane.
     Pane(InPane),
+    /// In the list that stays while something from it is open in the main pane, where the layout has both. They are those that it
+    /// has as the main pane.
+    List(InView),
     /// In the main pane.
     View(InView),
     /// In the chats beside the main pane, where the layout has both. They are those that they have as the main pane.
@@ -89,6 +92,8 @@ pub enum Part {
     Areas,
     /// The side pane, while it shows.
     Pane,
+    /// The list that stays, where the layout has one.
+    List,
     /// The main pane.
     View,
     /// The chats beside it, where the layout has both.
@@ -100,11 +105,12 @@ pub enum Part {
 impl Part {
     /// Every part, in reading order: the one list that says which parts there are and which comes first. What
     /// declares the page and what Tab follows both go through it.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Header,
         Self::Notices,
         Self::Areas,
         Self::Pane,
+        Self::List,
         Self::View,
         Self::Chat,
         Self::Dialog,
@@ -672,6 +678,7 @@ impl State {
             Focus::Area(area) => self.has_areas().then(|| self.area_control(*area)),
             Focus::Pane(control) if self.shows_contexts() => self.pane_control(*control),
             Focus::Pane(_) => None,
+            Focus::List(control) => self.list_control(control),
             Focus::View(control) => self.view_control(control),
             Focus::Chat(control) => self.beside_control(control),
             Focus::Notices(control) if self.shows_notices() => self.notice_control(control),
@@ -699,7 +706,10 @@ impl State {
     pub fn is_heading(&self, focus: &Focus) -> bool {
         matches!(
             focus,
-            Focus::View(InView::Top) | Focus::Chat(InView::Top) | Focus::Dialog(InDialog::Top)
+            Focus::List(InView::Top)
+                | Focus::View(InView::Top)
+                | Focus::Chat(InView::Top)
+                | Focus::Dialog(InDialog::Top)
         )
     }
 
@@ -753,6 +763,7 @@ impl State {
                 let pane = std::iter::once(Focus::Pane(InPane::Close));
                 pane.chain(rows(TreeId::Side)).collect()
             }
+            Part::List => self.list_controls().into_iter().map(Focus::List).collect(),
             Part::View => self.view_controls().into_iter().map(Focus::View).collect(),
             Part::Chat => {
                 let controls = self.beside_controls().into_iter();
@@ -798,12 +809,15 @@ impl State {
         } else if matches!(
             focus,
             Focus::Pane(InPane::FindChat)
+                | Focus::List(InView::FindChat)
                 | Focus::View(InView::FindChat)
                 | Focus::Chat(InView::FindChat)
         ) && !self.chats_typed().is_empty()
         {
             Some(Ok(Command::Write(Field::Chats, String::new())))
-        } else if self.beside().is_some() && !matches!(focus, Focus::Chat(_)) {
+        } else if matches!(focus, Focus::List(_))
+            || self.beside().is_some() && !matches!(focus, Focus::Chat(_))
+        {
             // What a person leaves there isn't the chat, whose answer goes on beside it.
             None
         } else {
@@ -874,9 +888,15 @@ impl State {
     }
 
     /// Whether all that failed of what shows is [tried again](crate::kit::load::Load::tries_again) already, or `None` where
-    /// nothing failed: in the view, whatever covers it.
+    /// nothing failed: in the view and the list beside it, whatever covers them.
     pub(crate) fn view_tries_again(&self) -> Option<bool> {
-        let own = match self.view() {
+        let list = self.list().and_then(|list| self.tries_again_in(list));
+        all_try([self.tries_again_in(self.view()), list])
+    }
+
+    /// The same of one of them.
+    fn tries_again_in(&self, view: &View) -> Option<bool> {
+        let own = match view {
             View::Context(view) => view.covered().tries_again(),
             View::Item(view) => view.detail().tries_again(),
             View::Search(view) => view.asked().and_then(|asked| asked.found.tries_again()),
@@ -884,7 +904,12 @@ impl State {
             View::Session(_) => return self.chat_tries_again(),
             View::Chats | View::Sessions(_) | View::Unknown(_) => return None,
         };
-        all_try([self.path().tries_again(), own])
+        // The way down is said over the list.
+        let path = self.path().tries_again();
+        all_try([
+            path.filter(|_| self.list().is_none() || view.is_list()),
+            own,
+        ])
     }
 
     /// The same of the session that shows, wherever it stands.
@@ -949,7 +974,7 @@ impl State {
 
     /// Searches the selected context, under the conditions that already narrow the search that shows.
     fn search(&self) -> Offer {
-        let conditions = match self.view() {
+        let conditions = match self.listing() {
             View::Search(view) => view.conditions().clone(),
             _ => Default::default(),
         };

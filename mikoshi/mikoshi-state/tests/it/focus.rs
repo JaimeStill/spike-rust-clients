@@ -291,6 +291,10 @@ fn a_click_is_what_enter_or_space_does_on_every_control_in_every_state() {
             };
             let key = match place.kind {
                 Does::Check { .. } => Key::Space,
+                // Enter goes into what such a row leads to.
+                Does::Row { ref acts, .. } if acts.iter().any(|it| it.0 == Key::Enter) => {
+                    Key::Space
+                }
                 _ => Key::Enter,
             };
             let pressed = press(&state, &focus, &Press::from(key));
@@ -705,6 +709,7 @@ fn in_hand(state: &State) -> impl PartialEq + use<> {
         state.chats_within().map(|it| it.id),
         (state.location().to_string(), state.view_place()),
         state.beside(),
+        state.list_step(),
     )
 }
 
@@ -817,7 +822,8 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                     Some(Areas::Tabs),
                     Some(Areas::OneAtATime),
                     Some(Areas::Both),
-                ][dice.roll(4)]
+                    Some(Areas::List),
+                ][dice.roll(5)]
                 {
                     None => state.set_wide(dice.roll(2) == 0),
                     Some(areas) => {
@@ -825,8 +831,9 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                             Focus::Elsewhere,
                             Focus::View(InView::Message),
                             Focus::Chat(InView::Message),
+                            Focus::List(InView::Top),
                         ];
-                        let focus = at[dice.roll(3)].clone();
+                        let focus = at[dice.roll(4)].clone();
                         assert_eq!(state.run(Command::SetAreas(areas, focus)), Ok(()));
                     }
                 },

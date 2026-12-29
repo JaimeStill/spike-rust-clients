@@ -33,6 +33,12 @@ pub enum Command {
     Open(Location),
     /// Go to an item from the match of a search that this text of it is, which the place then knows.
     OpenMatch(Sha256, ItemId),
+    /// Open what this row leads to beside its list, where that [stays](crate::area::Areas::List), and leave the focus in the list.
+    /// A click on the row sends it, and the UI does once a row has had the focus for a moment, so that a person who goes on down
+    /// the list opens nothing on the way.
+    Look(ListRow),
+    /// Go into what this row leads to, and open that first where it isn't.
+    GoInto(ListRow),
     /// Go back to the place before.
     Back,
     /// Go forward again.
@@ -233,6 +239,8 @@ impl Command {
             ) => true,
             Self::Open(_)
             | Self::OpenMatch(..)
+            | Self::Look(_)
+            | Self::GoInto(_)
             | Self::Back
             | Self::Forward
             | Self::Reload
@@ -354,6 +362,7 @@ impl Command {
             // To any other place, to the very thing, and to the very value.
             Self::Open(place) => node_id(&(kind, place.to_string())),
             Self::OpenMatch(text, item) => node_id(&(kind, text, item)),
+            Self::Look(row) | Self::GoInto(row) => node_id(&(kind, row)),
             Self::Settings(settings::Command::Set(setting)) => node_id(&(kind, setting)),
             Self::Settings(told) => node_id(&(kind, std::mem::discriminant(told))),
             Self::Dismiss(notice) => node_id(&(kind, notice)),
@@ -443,6 +452,8 @@ impl Command {
             | Self::Begin(_)
             | Self::Open(_)
             | Self::OpenMatch(..)
+            | Self::Look(_)
+            | Self::GoInto(_)
             | Self::Back
             | Self::Forward
             | Self::Reload
@@ -535,6 +546,8 @@ impl Command {
             | Self::Begin(_)
             | Self::Open(_)
             | Self::OpenMatch(..)
+            | Self::Look(_)
+            | Self::GoInto(_)
             | Self::Back
             | Self::Forward
             | Self::ToggleContexts
@@ -610,6 +623,8 @@ impl Command {
             | Self::Begin(_)
             | Self::Open(_)
             | Self::OpenMatch(..)
+            | Self::Look(_)
+            | Self::GoInto(_)
             | Self::Back
             | Self::Forward
             | Self::Reload
@@ -650,6 +665,17 @@ impl Command {
             | Self::Save(..) => false,
         }
     }
+}
+
+/// A row of a list, by what it leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ListRow {
+    /// An item, in the list of what a context covers.
+    Item(ItemId),
+    /// A match of a search, by its text and item.
+    Match(Sha256, ItemId),
+    /// A chat, in the list of its context's or of all.
+    Chat(SessionId),
 }
 
 /// What a person does with a recording.

@@ -1,8 +1,9 @@
 //! The two areas, and what the side pane holds of the one that the person is in.
 
 use super::State;
-use crate::area::{Area, Talk};
+use crate::area::{Area, Areas, Talk};
 use crate::location::Location;
+use crate::view::View;
 
 impl State {
     /// The area that what shows is in, or `None` of what is in neither.
@@ -12,13 +13,13 @@ impl State {
 
     /// Whether the layout has a way to each area that always stands there.
     pub fn has_areas(&self) -> bool {
-        self.has_areas
+        matches!(self.areas, Areas::OneAtATime | Areas::Both)
     }
 
     /// Whether the side pane has the chats in the place of the contexts: beside a chat, where the layout shows one area at a time.
     /// A drawer has the contexts always, since the list of the chats is a view of its own where there is one part at a time.
     pub fn pane_has_chats(&self) -> bool {
-        let is_one = self.has_areas && self.beside.is_none();
+        let is_one = self.has_areas() && self.beside.is_none();
         is_one && self.is_wide() && self.area() == Some(Area::Chats)
     }
 
@@ -47,6 +48,7 @@ impl State {
     /// Has the chats read and kept as new as the service while they show, and only then.
     pub(super) fn follow_conversations(&mut self) {
         let lists_them = self.talk() == Some(Talk::All) || self.lists_chats_beside();
+        let lists_them = lists_them || *self.listing() == View::Chats;
         self.show_conversations(lists_them);
     }
 }

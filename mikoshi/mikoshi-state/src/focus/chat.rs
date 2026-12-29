@@ -11,7 +11,7 @@ use crate::agents::{self, AgentName};
 use crate::always::{Allows, Called};
 use crate::area::Talk;
 use crate::chat::{Chat, Standing};
-use crate::command::{Choice, Command, Refusal, Task};
+use crate::command::{Choice, Command, ListRow, Refusal, Task};
 use crate::drafts::{Unsent, UnsentId};
 use crate::kit::controls::{Kind, SelectOption, node_id};
 use crate::kit::list::Rest;
@@ -79,7 +79,7 @@ impl State {
 
     /// A session that the list shows.
     pub fn listed(&self, id: SessionId) -> Option<&Session> {
-        let View::Sessions(view) = self.view() else {
+        let View::Sessions(view) = self.listing() else {
             return None;
         };
         let mut entries = view.sessions().entries().iter().flatten();
@@ -123,7 +123,8 @@ impl State {
             InView::Session(id) => {
                 let mut entries = list.entries().iter().flatten();
                 let session = entries.find(|session| session.id == *id)?;
-                self.link(session.called(self.zone()), self.side(*id, None))
+                let leads = Command::Open(self.side(*id, None));
+                self.list_row(session.called(self.zone()), ListRow::Chat(*id), leads)
             }
             InView::Reload if has_failed && list.entries().is_empty() => {
                 self.button(AGAIN, Command::Reload)

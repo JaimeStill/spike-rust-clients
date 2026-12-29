@@ -8,11 +8,13 @@ use mikoshi_domain::filter::Op;
 use mikoshi_domain::rules::Effect;
 use mikoshi_domain::time::Zone;
 use mikoshi_state::area::Areas;
-use mikoshi_state::command::{Change, Choice, Command, Field, FilterEdit, Kind, RuleEdit, Task};
+use mikoshi_state::command::{
+    Change, Choice, Command, Field, FilterEdit, Kind, ListRow, RuleEdit, Task,
+};
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::handed::{Handed, NotTaken};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Heard, Trouble};
+use mikoshi_state::request::{Heard, Request, Trouble};
 use mikoshi_state::settings::{self, Setting};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::TreeId;
@@ -23,7 +25,7 @@ use super::chat::{
 };
 use super::files::{content, ingest, stages, uploads};
 use super::{
-    ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, TOUR, VIEWS, World, context, item, refusal,
+    ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, TOUR, VIEWS, World, context, gone, item, refusal,
     silence,
 };
 
@@ -218,6 +220,15 @@ pub fn states() -> Vec<(&'static str, State)> {
         );
         state
     };
+    // The list of what is at `path`, with the row that this one leads to open beside it.
+    let in_list = |path: &str, opened: Option<ListRow>| {
+        let mut state = world.open(path);
+        world.run(&mut state, Command::SetAreas(Areas::List, Focus::Elsewhere));
+        if let Some(row) = opened {
+            world.run(&mut state, Command::Look(row));
+        }
+        state
+    };
     let after = |path: &str, commands: Vec<Command>| {
         let mut state = world.open(path);
         for command in commands {
@@ -313,6 +324,28 @@ pub fn states() -> Vec<(&'static str, State)> {
             "both areas, a new chat",
             in_both(Location::Sessions(context(SHARE))),
         ),
+        ("list", in_list(&at(PSYOPS), None)),
+        (
+            "list, an item",
+            in_list(&at(PSYOPS), Some(ListRow::Item(item(ANALYSIS)))),
+        ),
+        (
+            "list, a new chat",
+            in_list(&format!("{}/chat", at(PSYOPS)), None),
+        ),
+        (
+            "list of all chats, a chat",
+            in_list("/chats", Some(ListRow::Chat(waiting()))),
+        ),
+        ("list, nowhere", {
+            let mut state = in_list(&at(PSYOPS), None);
+            run(&mut state, [Command::Look(ListRow::Item(item(ANALYSIS)))]);
+            state.settle_with(|request| match request {
+                Request::Item(_) => Some(request.failed(gone())),
+                _ => world.answer(request),
+            });
+            state
+        }),
     ];
     states.extend(chats(&world));
     states.extend(files(&world));

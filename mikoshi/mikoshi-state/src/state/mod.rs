@@ -27,6 +27,7 @@ mod focus;
 mod fresh;
 mod items;
 mod keep;
+mod list_beside;
 mod overlay;
 mod places;
 mod posts;
@@ -48,7 +49,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crate::always::Always;
-use crate::area;
+use crate::area::{self, Areas};
 use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, Task};
 use crate::conversations::Conversations;
@@ -73,6 +74,7 @@ use crate::view::View;
 use beside::Beside;
 use changes::Sending;
 use fresh::{Pin, Topic};
+use list_beside::ListBeside;
 use overlay::{Overlay, Pane};
 use places::{Called, Kept, Step};
 use posts::Post;
@@ -222,9 +224,11 @@ pub struct State {
     view: View,
     tree: Tree,
     pane: Pane,
-    has_areas: bool,
+    areas: Areas,
     /// What shows of the chats beside the view, where the layout has both.
     beside: Option<Beside>,
+    /// The list that what shows was opened from, where the layout has both.
+    list: Option<ListBeside>,
     /// Where the person was last in each area.
     left: area::Left,
     settings: settings::Model,
@@ -295,7 +299,8 @@ impl State {
             } else {
                 Pane::Drawer { is_open: false }
             },
-            has_areas: false,
+            areas: Areas::Tabs,
+            list: None,
             beside: None,
             left: area::Left::default(),
             settings: settings::Model::new(settings),
@@ -415,7 +420,7 @@ impl State {
     /// Whether something that shows couldn't be read: a person is told that the service is out of reach, or is offered to
     /// have the view read again.
     fn has_unread(&self) -> bool {
-        let again = [Focus::View, Focus::Chat].map(|part| part(InView::Reload));
+        let again = [Focus::View, Focus::List, Focus::Chat].map(|part| part(InView::Reload));
         self.unreachable().is_some() || again.iter().any(|it| self.control(it).is_some())
     }
 
@@ -452,6 +457,7 @@ impl State {
         let path = self.path.is_reading();
         let path = path.then_some(Request::Path(self.selected));
         let view = self.view.waits_for(self.selected);
+        let list = self.list().and_then(|list| list.waits_for(self.selected));
         let trees = [TreeId::Side, TreeId::Target].into_iter();
         let pages = trees.filter_map(|id| Some((id, self.tree(id)?)));
         let pages = pages.flat_map(|(tree, read)| {
@@ -477,7 +483,13 @@ impl State {
         let ways = wanted.into_iter().map(Request::Path);
         let ways = ways.filter(|it| Some(it) != path.as_ref());
         let ways: Vec<Request> = ways.filter(|it| !looks.contains(it)).collect();
-        let reads = path.iter().cloned().chain(looks).chain(ways).chain(view);
+        let reads = path
+            .iter()
+            .cloned()
+            .chain(looks)
+            .chain(ways)
+            .chain(view)
+            .chain(list);
         let reads = reads.chain(pages).chain(dialog);
         let chats: Vec<Request> = self.chat_reads();
         let kept = self.doubts.looks_at_kept().map(Keep::request);
@@ -561,6 +573,7 @@ impl State {
             Command::GoToSetting(control) => self.check_setting(control.clone()),
             Command::GoToMissing => self.missing().map(|_| ()).ok_or(Refusal::NotThere),
             Command::Settings(command) => self.settings.check(command),
+            Command::Look(row) | Command::GoInto(row) => self.check_row_of_list(*row),
             Command::Back => self.check_back(),
             Command::Forward => self.check_forward(),
             Command::ShowPage(number) => self.check_page(*number),
@@ -659,6 +672,8 @@ impl State {
         match command {
             Command::Open(location) => self.open(location),
             Command::OpenMatch(text, item) => self.open_match(text, item),
+            Command::Look(row) => self.look(row),
+            Command::GoInto(row) => self.go_into(row),
             Command::Back => self.go_back(),
             Command::Forward => self.go_forward(),
             Command::Reload => self.reload(),
@@ -683,7 +698,7 @@ impl State {
             Command::LeaveSearch => {
                 self.outbox.push(Event::FocusReturned {
                     from: Focus::Header(InHeader::Search),
-                    to: Focus::View(InView::Top),
+                    to: self.heading(),
                 });
             }
             Command::Expand(tree, id) => self.with_tree(tree, |tree| tree.open(id)),

@@ -431,8 +431,8 @@ impl State {
                 }
                 Event::Placed { context, text } => {
                     self.tell(text);
-                    if matches!(self.view, View::Context(_)) && self.selected == context {
-                        self.touch(&[Topic::View]);
+                    if matches!(self.listing(), View::Context(_)) && self.selected == context {
+                        self.touch(&[Topic::List]);
                     }
                 }
             }

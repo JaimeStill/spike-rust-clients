@@ -195,7 +195,7 @@ impl State {
         page: &PageRequest,
         sessions: Result<Page<Entry<Session, SessionId>>, Error>,
     ) {
-        if let View::Sessions(view) = &mut self.view {
+        if let View::Sessions(view) = self.listing_mut() {
             view.sessions.settle(page, sessions);
             view.sessions.keep_first(|entry| match entry {
                 Ok(session) => Some(session.id),
@@ -205,12 +205,12 @@ impl State {
     }
 
     pub(super) fn check_read_older(&self) -> Result<(), Refusal> {
-        let has_more = matches!(&self.view, View::Sessions(view) if view.sessions.has_more());
+        let has_more = matches!(self.listing(), View::Sessions(view) if view.sessions.has_more());
         has_more.then_some(()).ok_or(Refusal::NotThere)
     }
 
     pub(super) fn read_older(&mut self) {
-        if let View::Sessions(view) = &mut self.view {
+        if let View::Sessions(view) = self.listing_mut() {
             view.sessions.read_on();
         }
     }

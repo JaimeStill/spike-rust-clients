@@ -60,28 +60,44 @@ impl State {
 impl State {
     /// What has the focus in a chat has it in the chat's new place too, so that a person who is typing there types on.
     pub(super) fn set_areas(&mut self, areas: Areas, focus: Focus) {
-        self.has_areas = areas != Areas::Tabs;
-        match (self.beside, areas) {
-            (None, Areas::Both) => {
-                let was_chat = self.talk().is_some();
-                self.show_both();
-                if let Focus::View(control) = focus
-                    && was_chat
-                {
-                    self.request_focus(Focus::Chat(control));
-                }
-            }
-            (Some(beside), Areas::Tabs | Areas::OneAtATime) => match focus {
-                Focus::Chat(control) => {
-                    self.show_the_chat(beside.talk);
-                    self.request_focus(Focus::View(control));
-                }
-                Focus::View(_) => self.show_the_view(beside.talk),
-                _ if beside.is_last => self.show_the_chat(beside.talk),
-                _ => self.show_the_view(beside.talk),
-            },
-            _ => {}
+        if areas == self.areas {
+            return;
         }
+        self.areas = areas;
+        let was = focus.clone();
+        // First there is one part, as in a layout that has room for no more, and then those that this one has.
+        let focus = self.part_from_opened(focus);
+        let focus = self.part_from_beside(focus);
+        self.fit_list();
+        let mut focus = self.part_from_list(focus);
+        if areas == Areas::Both {
+            let was_chat = self.talk().is_some();
+            self.show_both();
+            focus = match focus {
+                Focus::View(control) if was_chat => Focus::Chat(control),
+                focus => focus,
+            };
+        }
+        if focus != was {
+            self.request_focus(focus);
+        }
+    }
+
+    /// Has one of the two stand alone, where both did, and says where the focus is then.
+    fn part_from_beside(&mut self, focus: Focus) -> Focus {
+        let Some(beside) = self.beside else {
+            return focus;
+        };
+        match focus {
+            Focus::Chat(control) => {
+                self.show_the_chat(beside.talk);
+                return Focus::View(control);
+            }
+            Focus::View(_) => self.show_the_view(beside.talk),
+            _ if beside.is_last => self.show_the_chat(beside.talk),
+            _ => self.show_the_view(beside.talk),
+        }
+        focus
     }
 
     /// Has the chats stand beside the view from now on. What shows stays, and the other area shows what a person was at last

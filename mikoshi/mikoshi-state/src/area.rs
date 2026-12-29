@@ -56,6 +56,8 @@ pub enum Areas {
     OneAtATime,
     /// Both at once: the chats, or one of them, stand [beside](crate::state::State::beside) the view.
     Both,
+    /// As the tabs of a list, which [stays](crate::state::State::list) while something from it is open beside it.
+    List,
 }
 
 /// What shows of the area of the chats.

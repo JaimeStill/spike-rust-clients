@@ -228,7 +228,7 @@ impl State {
         }
         let is_there = self.talk() == Some(Talk::New(context));
         if !is_there || self.has_modal() || self.shows_notices() {
-            return self.touch(&[Topic::View]);
+            return self.touch(&[Topic::List]);
         }
         let (from, to) = (Address::New(context), Address::Session(context, id));
         self.drafts.go_along((from, None), (to, None));
@@ -346,7 +346,7 @@ impl State {
         }
         if was_not_made {
             // The list tells whether it was made.
-            self.touch(&[Topic::View]);
+            self.touch(&[Topic::List]);
         }
     }
 
