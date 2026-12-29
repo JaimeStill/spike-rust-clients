@@ -182,6 +182,8 @@ Each change, who made it, what prompted it, and what it did. A change that didn'
 | 2026-12-25 | A cause is set against the runs that passed before it is told | The lead, from its own mistake | The simulator's lost typing was laid to a burst that eight passing runs had too | The review of the mend |
 | 2026-12-20 | A page of horizons: concepts out of scope worth a follow-on, and a lookout for them | Jaime | Native systems work beyond a thin client | [Horizons](horizons.md) |
 | 2026-12-28 | CI builds the pages right after lint and before the tests | The lead's question after a lost job | Two jobs failed by a broken link in a page after all their tests, at 12 and 25 minutes | The step takes 16 to 25 s, and the tests still run after it fails ([journal](journal/2026-12-28-m4-pdf-locked.md)) |
+| 2026-12-29 | "A test that passes with nothing done" joins the faults that reviews look for | Two reviewers and two authors in one night | A test of Approve could pass with no key ever sending, two tries of a confinement were refused by the kernel and not by our list, and a test of a call's place allowed more than the fault it was for | It stands in CLAUDE.md. Each of the three was mended and seen to fail |
+| 2026-12-29 | The lead looks for the owner before asking for a tool | The lead's mistake, found in the review of 405 | A second way to lint for other systems was built beside `targets.sh`, which had done it since 2026-12-25 | None yet: C14 holds for what a brief asks for too |
 
 ## In Jaime's words
 
