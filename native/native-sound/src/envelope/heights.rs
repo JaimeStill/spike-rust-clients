@@ -18,6 +18,8 @@ const GROUP: usize = 64;
 const RARE: u64 = 100;
 /// By how much a quiet sound is lifted at the most, so that the noise of a silent recording doesn't look like speech.
 const LIFTED: f32 = 8.0;
+/// After how many heights a sound that is still read is shown by those: ten minutes, which a slow decoder reads in a second or two.
+const BEGINNING: usize = 60_000;
 
 /// Works out how loud a sound is, a piece at a time.
 #[derive(Debug)]
@@ -66,6 +68,8 @@ pub(super) struct Heights {
     coarse: Vec<u8>,
     /// How many of the fine ones are of each height.
     counts: [u32; 256],
+    /// What the beginning said of the scale, once that was read.
+    early: Option<f32>,
 }
 
 impl Heights {
@@ -77,6 +81,7 @@ impl Heights {
             fine: Vec::with_capacity(most),
             coarse: Vec::with_capacity(most.div_ceil(GROUP)),
             counts: [0; 256],
+            early: None,
         }
     }
 
@@ -98,6 +103,9 @@ impl Heights {
                     Some(known) => *known = height.max(*known),
                     None => known.push(height),
                 }
+            }
+            if self.early.is_none() && self.fine.len() >= BEGINNING {
+                self.early = Some(self.scale_so_far());
             }
         }
     }
@@ -133,7 +141,15 @@ impl Heights {
     }
 
     /// What to multiply each by, so that the sound's own loud places are as high as there is room.
-    pub fn scale(&self) -> f32 {
+    pub fn scale(&self, is_over: bool) -> Option<f32> {
+        if is_over {
+            Some(self.scale_so_far())
+        } else {
+            self.early
+        }
+    }
+
+    fn scale_so_far(&self) -> f32 {
         let heard = self.counts[1..].iter().map(|&count| u64::from(count));
         let mut louder = heard.sum::<u64>() / RARE;
         let loud = (1..=255_u8).rev().find(|&height| {

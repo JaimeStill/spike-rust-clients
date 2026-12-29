@@ -62,6 +62,9 @@
 //! hundredth of the recording, 36 seconds in an hour, is taken for a click. It is seen at its full height even so, but the hum
 //! is lifted with it, by no more than 8.
 //!
+//! While the sound is read there is no such factor, but for that of the first ten minutes once those are, and nothing is drawn
+//! without one.
+//!
 //! # Limits
 //!
 //! | What | At the most | What a person meets past it |

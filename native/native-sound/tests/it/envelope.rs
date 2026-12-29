@@ -186,15 +186,49 @@ fn a_quiet_sound_is_lifted_by_its_own_loud_places_and_silence_isn_t() {
         });
         let envelope = Envelope::read(move || Ok(source));
         eventually("it is read", || envelope.known().until > Duration::ZERO);
-        assert!(near(envelope.scale(), 1.0), "{case}: more may come");
+        assert_eq!(envelope.scale(), None, "{case}: more may come");
         drop(lets_go);
         over(&envelope);
-        assert!(
-            near(envelope.scale(), scale),
-            "{case}: {}",
-            envelope.scale()
-        );
+        let found = envelope.scale().unwrap_or_default();
+        assert!(near(found, scale), "{case}: {found}");
     }
+}
+
+/// It isn't drawn before ten minutes are read, and not anew by each that comes after them.
+#[test]
+fn a_long_sound_has_its_scale_after_ten_minutes_and_once_more_at_its_end() {
+    let (goes_on, may) = mpsc::channel::<()>();
+    let mut minutes = 0;
+    let source = Told::new(move |number| {
+        // It waits before the tenth minute and before the end, to be looked at there.
+        if (minutes == 9 || minutes == 20) && may.try_recv().is_err() {
+            return Ok(Read::Later);
+        }
+        minutes += 1;
+        if minutes > 20 {
+            return Ok(Read::End { number, at: None });
+        }
+        let loud = if minutes <= 10 { 0.25 } else { 0.5 };
+        Ok(Read::Piece(Piece {
+            number,
+            at: (minutes - 1) * 60_000,
+            samples: vec![loud; 60_000],
+        }))
+    });
+    let envelope = Envelope::read(move || Ok(source));
+    let after = |minutes: u64| {
+        // The last hundredth may still rise.
+        let until = Duration::from_secs(minutes * 60) - Duration::from_millis(10);
+        eventually("it is read so far", || envelope.known().until >= until);
+        envelope.scale().map(f32::round)
+    };
+    assert_eq!(after(9), None);
+    goes_on.send(()).unwrap();
+    assert_eq!(after(20), Some(4.0), "by its first ten");
+    assert_eq!(envelope.known().progress, Progress::Reading);
+    goes_on.send(()).unwrap();
+    over(&envelope);
+    assert_eq!(after(20), Some(2.0), "by all of it");
 }
 
 #[test]

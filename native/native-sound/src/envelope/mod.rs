@@ -119,15 +119,15 @@ impl Envelope {
     }
 
     /// What to multiply all of [`loudest`](Self::loudest) by, so that a quiet recording is seen as well as a loud one: its own
-    /// loud places come to 1 then, and one hundredth of a second in a hundred is louder still. It is from 1 to 8, and 1 until no
-    /// more of the sound comes, since only then its loudest is known.
-    pub fn scale(&self) -> f32 {
+    /// loud places come to 1 then, and one hundredth of a second in a hundred is louder still. It is from 1 to 8.
+    ///
+    /// It has two values at the most: that of the first ten minutes once they are read, and that of all of it once no more comes.
+    /// Before the first it is `None`, and nothing is drawn yet: bars that come up at another height would leap to theirs, a quiet
+    /// recording's to eight times as high.
+    pub fn scale(&self) -> Option<f32> {
         let slots = self.shared.slots();
-        if slots.progress == Progress::Reading {
-            1.0
-        } else {
-            slots.heights.scale()
-        }
+        let is_over = slots.progress != Progress::Reading;
+        slots.heights.scale(is_over)
     }
 
     /// The loudest sample of each of so many stretches side by side, each this long, the first from this place on: from 0 to 1,

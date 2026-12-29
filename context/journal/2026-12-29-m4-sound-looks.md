@@ -50,9 +50,11 @@ curve; a paused view is drawn anew ten times a second at the most while the file
 `Envelope` in `native-sound`: a second reading of the file, on threads of its own, asked for the loudest sample of stretches side by side.
 It goes by the `Feed` that the player's source has, so the limits on a file that hangs, lies or panics are the same ones.
 
-- **The time of an hour,** with it: MP3 2.3 s and Opus 8.4 s, the first 10 seconds after 7 and 34 ms, the process 6.4 MB at its most. This is less than the
+- **The time of an hour of made-up sound,** the tone and noise above, with it: MP3 2.3 s and Opus 8.4 s, the first 10 seconds after 7 and 34 ms, the process 6.4 MB at its most. This is less than the
   probe's time, which was run at another moment and by other code; what made the difference wasn't looked for. A frame's
   question takes 1.6 to 1.8 µs for the wave and 5.8 µs for the track of an hour.
+  Real speech takes about as long: 30 minutes of NASA's Apollo 11 were read once in 1.5 s as the Vorbis file that they come as, and written anew in 1.4 s as MP3 and
+  4.2 s as Opus, the first 10 seconds after 22, 11 and 37 ms. The made-up hour took 2.3 and 8.1 s in that same run.
 - **It gives way to the ear,** by two things. On Linux its threads have the lowest priority; on macOS, Windows and Android they are as any
   other (issue 420). And the file's thread works the heights out itself, and reads on for 20 ms before it hands over.
 - **The first form of the stress test couldn't see that the second is needed,** and its "no gap" was reported as more than it was. It holds a player and an
@@ -71,7 +73,7 @@ It goes by the `Feed` that the player's source has, so the limits on a file that
   | 50 µs each, in turns of 20 ms: the test as it is | 0 ms |
   | That at an ordinary priority, as on macOS, Windows and Android | 229 ms |
 
-  **With real files** there was no gap at all, at either priority: the hour of MP3 and that of Opus, each played from its beginning on one core while its envelope was
+  **With files of those kinds** there was no gap at all, at either priority: the made-up hour as MP3 and as Opus, each played from its beginning on one core while its envelope was
   read whole, in 2.2 and 7.8 s. Decoding for the ear takes little of this laptop's core, so that says nothing of a machine so slow that it takes
   most of it. Each was run once. `bounded.sh` gives all it runs a priority of 10, so the lowest, 19, stood against 10 here, and stands against 0 in the app.
 - **Who draws doesn't wait for a thread that seldom gets a turn.** The review of 416 found that the envelope's thread worked a whole piece out with the lock
@@ -95,3 +97,53 @@ two files. They aren't kept, since the files are 29 and 58 MB: one asks an `Enve
 
 Each new test was seen to fail by a fault planted in a copy: `envelope::*`, and `an_envelope_of_*` in `hostile.rs`. The first form of
 `a_stretch_is_as_loud_as_the_loudest_hundredth_that_begins_in_it` missed one: its loud heights were alike, so a lost one didn't show.
+
+## B. The wave, and the track's shape
+
+The wave takes the place in the card where a word and an icon stood, and the slider's track is the same bars, of the whole recording. Both are drawn by
+`native-components`, which know no sound: they ask how loud it is by the place in it, so the same place has the same picture. A sound that is still
+to be fetched, one whose shape isn't known, one of more than 12 hours, and AAC keep the card and the plain track as they were.
+
+- **The slider stays one:** its keys, its value and its name are the same code. On the shape its thumb is an upright, as high as the slider, with a gap
+  at each side, so that where the sound is isn't told by color alone. A disc hid three or four bars at just that place.
+- **Silence is a row of dots, and what isn't read yet is a line.** The two mean different things.
+- **Less motion:** one value given to the screen. Then the whole recording stands still in the card too and the line moves, a pixel at a time. Who sets it
+  is the next small part.
+
+### How high a bar is
+
+It was settled three times, each time by something that was looked at.
+
+1. One fixed curve, the root, for every file. Quiet speech was a row of dots on it.
+2. The recording's own loud places come to the full height. [wavesurfer.js](https://github.com/katspaugh/wavesurfer.js) and
+   [audiowaveform](https://github.com/bbc/audiowaveform) scale to the highest peak. Ours takes the loudness that one hundredth of a second in a hundred exceeds, of
+   those that aren't silent, so that a click doesn't undo it, and lifts by 8 at the most. Those two differences are ours.
+3. **The root went.** Two recordings of NASA's Apollo 11, in the public domain (30 and 17 minutes, archive.org), have a constant hiss under calls of a few seconds. No hundredth
+   of them is silent. The root made the hiss about half as high as the voice, and the track looked even from end to end. By the
+   sound's own height it is a fifth, and each call stands out. The peak of each stretch shows a short call best: by its mean or its power the calls nearly went under.
+
+All the sounds made up for the tests had a silence between the words, so none could show this. `tape-hissing` is one that has none. The recordings themselves are in no commit.
+
+**No bar before its height is known.** While a file is still read its loudest isn't. Drawn at a scale of 1 until then, a quiet recording's bars would leap to eight times as high in one frame, by
+the numbers: it wasn't looked at. So the line of what isn't known stands until the whole file is read, or its first ten minutes, and the bars come up at their height. Of a longer recording the height
+changes once more, by all of it, and as much as the rest differs from its beginning. No clock is in it, so a slow machine waits longer. By the times above, ten minutes take half a second as MP3 and 1.4 s as Opus on this laptop.
+
+### What lies over all of the window
+
+On a phone the details and the contexts cover everything, and the view under them went on asking for every frame while something played. `Screen::show` draws it now
+where nothing shows: it keeps its places, and a tool couldn't reach it before either. An answer, a notice and a sound's end wake the window from their own threads and not from
+the view: that is by reading (`kit/jobs.rs` and `kit/streams.rs` in `mikoshi-state`, by which all three come), and no test shows the wake itself. This touches the
+first of the critical bases, so `decisions/pressed.rs` shows a call come back from under the contexts and take no press before its half second, a held key's among them. The walk in
+`joining.rs` met no drawer any more, since it looked first whether the way to the next call showed. It counts what covers it first now; nothing that it asserts of a press changed.
+Not made better: what is covered is still laid out, in the frames that something else asks for.
+
+### A gate that changed
+
+`native-contract` asked for something round in a slider's place. A dot of a silence passed for a thumb, and an upright didn't. Now a thumb is a disc at least twice as high as all of the track, or an
+upright as high as the slider. It measures by the track, since a slider is never lower than 24 for a finger's sake, however small the letters are, while the disc and the track go by the letters alone, 1 em and 0.375.
+
+### What it costs
+
+**Out of sight it draws nothing.** On a headless sway the window played for 3 seconds, was on a workspace that nobody saw for 5, and came back: no frame in those 5 seconds (one gap of 5,016 ms), and
+62 a second before and after. A window that is only minimized stops by the same means on Wayland, which is that the compositor asks for no picture; it wasn't tried, since sway has none, and neither was another system.
+**In a pause** 5 frames came in the first 0.2 seconds, and none in the 5 after.
