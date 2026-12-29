@@ -256,11 +256,13 @@ impl State {
     pub(super) fn fit_list(&mut self) {
         if !self.keeps_list() {
             if self.begins_beside() {
-                // It is drawn as the list that it is from now on, and wasn't read.
+                // It is drawn as the list that it is from now on, and wasn't read while it stood there.
                 self.view.ask_again();
             }
             if let Some(list) = self.list.take() {
-                self.put_list_behind(list);
+                // Where it was the step behind already, Back passes one of the two.
+                let behind = self.step_of(list, self.selected);
+                self.history.put_behind(behind);
             }
             return;
         }
@@ -280,16 +282,6 @@ impl State {
             }
             None => self.list_for(&place),
         };
-    }
-
-    /// Puts a list one step behind what was opened from it, in a place where it can't stand beside that. A person who came from
-    /// the list itself has it there.
-    fn put_list_behind(&mut self, list: ListBeside) {
-        let last = self.history.last();
-        if last.is_none_or(|it| it.number != list.step) {
-            let behind = self.step_of(list, self.selected);
-            self.history.put_behind(behind);
-        }
     }
 
     /// Has the list stand alone, where a person is in it as the layout loses its place, and says where the focus is then. What was

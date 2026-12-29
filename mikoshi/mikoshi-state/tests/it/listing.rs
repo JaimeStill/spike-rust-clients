@@ -619,6 +619,8 @@ fn a_chat_begun_from_the_list_of_all_leaves_that_where_it_is() {
     assert_eq!(*behind.view(), View::Chats);
     world.run(&mut narrow, stay());
     assert_eq!(shown(&narrow), here);
+    run(&mut narrow, [part(Focus::Elsewhere)]);
+    assert!(asked(&narrow).iter().any(is_list), "what was read is old");
 
     let say = Command::Say(Address::New(on), message("hi"));
     run(&mut state, [say]);
@@ -810,6 +812,16 @@ fn a_list_and_what_is_open_from_it_are_each_read_by_themselves() {
     hear(&mut state, &events, [deleted(PLAIN)]);
     assert_eq!(kinds(&state), (1, vec![Request::Item(item(ANALYSIS))]));
     world.settle(&mut state);
+    // Of the item alone: what a search found is no news of what happens.
+    let mut found = list_at(&world, &format!("{}/search?q=ghost", at(SHARE)));
+    let first = rows(&found)[0].0;
+    let ListRow::Match(_, own) = first else {
+        panic!("{first:?}");
+    };
+    world.run(&mut found, look(first));
+    let events = the_events(&found);
+    hear(&mut found, &events, [happened(Happening::ItemDeleted(own))]);
+    assert_eq!(asked(&found), [Request::Item(own)]);
 
     let mut state = list_at(&world, &at(PSYOPS));
     run(&mut state, [Command::Reload]);
@@ -873,13 +885,16 @@ fn the_list_stays_as_what_is_open_from_it_is_deleted() {
     world.run(&mut state, look(row(ANALYSIS)));
     assert_eq!(state.row_open(), Some(row(ANALYSIS)));
 
-    // With the context the list of its items goes too, and not that of all chats.
+    // With the context the list of its items goes too, and not that of all chats, with a chat that stays for its words beside it or
+    // with an empty one that goes.
+    let new_there = Command::Open(Location::Sessions(context(PSYOPS)));
     for (path, own, stays) in [
-        (at(PSYOPS), row(ANALYSIS), false),
-        ("/chats".to_owned(), ListRow::Chat(plain()), true),
+        (at(PSYOPS), look(row(ANALYSIS)), false),
+        ("/chats".to_owned(), look(ListRow::Chat(plain())), true),
+        ("/chats".to_owned(), new_there, true),
     ] {
         let mut state = list_at(&world, &path);
-        world.run(&mut state, look(own));
+        world.run(&mut state, own);
         run(&mut state, [Command::Reload]);
         let waits = state.waits_for().into_iter();
         let way = |it: &Request| *it == Request::Path(state.selected());
@@ -1019,8 +1034,14 @@ fn a_match_beside_its_search_is_known_by_it() {
 /// no focus, and nothing in the list decides, sends or stops.
 #[test]
 fn a_request_that_comes_while_a_person_goes_down_the_list_takes_no_focus() {
+    for path in ["/chats".to_owned(), chats()] {
+        takes_no_focus_at(&path);
+    }
+}
+
+fn takes_no_focus_at(path: &str) {
     let world = world();
-    let mut state = list_at(&world, "/chats");
+    let mut state = list_at(&world, path);
     let session: SessionId = waiting();
     run(&mut state, [look(ListRow::Chat(session))]);
     world.settle(&mut state);
@@ -1043,7 +1064,10 @@ fn a_request_that_comes_while_a_person_goes_down_the_list_takes_no_focus() {
     assert!(state.control(&Focus::View(InView::Approve(main))).is_some());
 
     // Escape leaves the list, and what goes on beside it goes on.
-    run(&mut state, [look(ListRow::Chat(quiet()))]);
+    run(
+        &mut state,
+        [Command::Open(Location::read(&chat_path(quiet())))],
+    );
     world.settle(&mut state);
     let say = Command::Say(here(quiet()), message("go"));
     run(&mut state, [say]);

@@ -15,10 +15,17 @@ its chats, of a search's matches, or of all chats. `list_beside.rs` owns it, and
 | The list and what is open from it are one step: Back leaves the list. A link in a file is a step of its own | `the_list_with_what_is_open_from_it_is_one_step` |
 | A row that is open isn't read again | `a_row_that_is_open_is_gone_into_and_not_read_again`, `a_match_beside_its_search_is_known_by_it` |
 | As the window narrows and widens, the list is the step behind and is taken back; no step is doubled or lost, those in Forward included | `as_the_window_narrows_and_widens_the_list_is_a_step_behind_and_is_taken_back`, `a_way_that_was_gone_in_one_layout_leads_back_in_the_other` |
+| Of a person in the list, what was open is one step ahead instead, before what was ahead already. Widening opens it again, unless they went back from it or elsewhere | `what_was_open_beside_the_list_is_open_again_as_the_window_widens` |
+| A chat that was left beside its list has that list behind it in every other layout, `split` included | `a_chat_that_is_come_back_to_has_its_list_behind_it_in_every_other_layout` |
+| "New chat" from the list of all chats leaves that list where it is, with the new chat at the right. It becomes the chat that its first message begins, in one step | `a_chat_begun_from_the_list_of_all_leaves_that_where_it_is` |
+| The notice of what went wrong in a chat stays until the person goes into it | `what_went_wrong_in_a_chat_is_noticed_until_a_person_goes_into_it` |
+| What a row said of a chat holds as long as that is open: a later call is told | `a_call_is_told_though_its_chat_was_passed_before_it_was_read` |
 | What is opened by a link from elsewhere has its context's list beside it, as that was left | `what_is_opened_from_elsewhere_has_the_list_of_its_context` |
 | Drafts and what is typed in the search stay as a person goes down the list, and the offer to take a rename back does too | `going_down_a_list_loses_nothing_that_was_written` |
 | An event reads the one that it is about, and what is owed to the list stays owed to it | `a_list_and_what_is_open_from_it_are_each_read_by_themselves` |
-| The list stays as what is open from it is deleted, and goes with its context | `the_list_stays_as_what_is_open_from_it_is_deleted` |
+| A change of the person's own reads only what it is about, by the same table as an event | `a_change_of_ones_own_reads_what_it_is_about` |
+| Where what was open turns out to be gone, the list is read once more after a read of it that was on its way | `a_list_that_may_have_what_is_gone_is_read_again` |
+| The list stays as what is open from it is deleted. A context's own goes with that context, and the list of all chats stays | `the_list_stays_as_what_is_open_from_it_is_deleted` |
 | A request that comes in the chat that is open takes no focus, and no control in the list decides, sends or stops | `a_request_that_comes_while_a_person_goes_down_the_list_takes_no_focus` |
 | Details stay beside each file in turn; the focus goes to the heading there is when what lay over one goes | `the_details_of_what_is_open_go_with_it` |
 
@@ -31,29 +38,30 @@ missing.
 - **What stands over a context stands over the list:** its name, its actions, the tabs, and the offer to undo. A new chat's heading, field and Send stand at the right.
 - **Two commands, `Look` and `GoInto`.** The state knows nothing of the rest of 250 ms before a row opens: the interface times it and then sends `Look`.
 
+- **Passed and gone into.** `State::passes` alone tells them apart, by the step that `Look` opened. `see_chat` is the one place that takes away the notices of what a person sees in a chat, after all that
+  happens, so whoever leaves a notice no longer asks where the person is. I looked for all that opening marks as seen: a failed answer, a message that came back, a message that the main agent took, and
+  words whose chat is gone. Nothing of an item, a search or the signals is marked by opening.
+- **`SeeOpened(step)`** tells that the focus came to what is open, by a click or by moving. One that comes late, with another step's number, does nothing.
+- **A new chat's context** is the one that the list is narrowed to, or else the selected one, as in `places`.
+
 ## Evidence
 
 `mikoshi-state`: 643 of 643 tests pass, 17 are skipped (they need a service), in 54 s in the light lane; Clippy is clean with `--all-targets`. After that run one test grew, and its file ran again: 17 of 17.
 Faults were planted in twelve builds, up to six in one. Each of the 17 tests in `listing.rs` failed in at least one, and so did the walk and the test in `beside.rs`. Where a build had several, which fault a test
 failed by was read from the line it stopped at. Of the test about a request, only the part about Escape was seen to fail: no code asks for the focus there that a fault could be put in.
 
+After the review's points: 652 of 652 pass and 17 are skipped, in 50 s in the light lane; Clippy is clean. Each of the nine new tests failed in one of
+six more builds with planted faults, each by the line that names it. One fault went unseen, a guard against a list that stands behind twice: Back passes the second by itself, so the guard went.
+
 ## Left
 
-The review of 493ea1f1 accepted the state and left these. What is done of them moves up into the page.
+The review of 493ea1f1 accepted the state. Its points about the state are done and in the page above; these are left.
 
 **For the screens, as musts:**
 - `Kind::act` in `native-interface` answers Enter by a row's click before it looks at what the row does by Enter. It has to ask `acts` first, in the slice that draws the list, or Enter only looks.
 - The part at the right changes under a pointer at rest as a person goes down the list. An Approve that comes there begins its half second then. That has its own test in `decisions/`, beside the one for a held key.
 - The screens ask `went_with_list` which controls stand over the list, and don't list them again.
-
-**In the state:**
-1. A person in the list who narrows the window loses what was open. Widening has to bring it back.
-2. From `mail` to `split`, coming back to a chat's step drops its list (`come_back`).
-3. `find_nowhere` reads the list again beside `touch`, which owns that.
-4. `is_said_to_wait` can stay set where a chat was passed before it was read, and then a later call isn't spoken.
-5. A person's own deletion of another row reads the open item again too, and so do two others.
-6. The notice of a failure stays until the person goes into the chat. "Passed" and "gone into" have one place that tells them apart.
-7. "New chat" from the list of all chats leaves that list where it is.
+- They send `SeeOpened` with the state's step as the focus comes to what is open by a click or by moving. Without it a notice stays.
 
 **Elsewhere:**
 - **No other crate was compiled.** `Focus::List` and `Part::List` are new, so the matches in `mikoshi-screens` and `mikoshi-preview` don't compile until the screens name them. The branch goes in with those.
