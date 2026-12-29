@@ -242,12 +242,9 @@ impl Conversations {
     /// Takes a page. It says how many were found, where it is the first of what a person looks for.
     pub(crate) fn settle(
         &mut self,
-        (sought, page): (&Sought, &PageRequest),
+        page: &PageRequest,
         answer: Result<Page<Entry<Conversation, SessionId>>, Error>,
     ) -> Option<u64> {
-        if *sought != self.sought {
-            return None;
-        }
         let answer = match answer {
             Err(error @ Error::Lacks(Lack::FindConversations)) => {
                 self.trouble = Some(Unsought::Lacks(error));

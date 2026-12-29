@@ -859,8 +859,8 @@ impl State {
             (Request::Sessions(_, page), Answer::Sessions(sessions)) => {
                 self.take_sessions(page, sessions);
             }
-            (Request::Conversations(sought, page), Answer::Conversations(read)) => {
-                self.take_conversations((sought, page), read);
+            (Request::Conversations(_, page), Answer::Conversations(read)) => {
+                self.take_conversations(page, read);
             }
             (Request::Session(context, session), Answer::Session(read)) => {
                 // It may have been read for a change in doubt alone, while an answer streams into it.

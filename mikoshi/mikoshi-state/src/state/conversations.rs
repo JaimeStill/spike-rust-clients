@@ -1,6 +1,6 @@
 //! The list of every context's chats: showing it, and reading on in it. What makes it old is in [`super::fresh`].
 
-use mikoshi_domain::chat::{Conversation, Sought};
+use mikoshi_domain::chat::Conversation;
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, SessionId};
@@ -90,6 +90,7 @@ impl State {
 
     pub(super) fn find_chats(&mut self, text: String) {
         if self.conversations.write(text) {
+            // What the read before owes is in this one.
             self.drop_pins();
             self.read_calmly(Topic::Conversations);
         }
@@ -132,16 +133,15 @@ impl State {
             self.close();
         }
         self.conversations.look_within(named);
-        self.drop_pins();
     }
 
     pub(super) fn take_conversations(
         &mut self,
-        asked: (&Sought, &PageRequest),
+        page: &PageRequest,
         read: Result<Page<Entry<Conversation, SessionId>>, Error>,
     ) {
         let before = self.chats_trouble();
-        let found = self.conversations.settle(asked, read);
+        let found = self.conversations.settle(page, read);
         if let Some(why) = self
             .chats_trouble()
             .filter(|it| before.as_ref() != Some(it))
