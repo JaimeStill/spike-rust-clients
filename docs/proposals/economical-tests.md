@@ -101,6 +101,8 @@ are hired and differ, so the minutes are rounded and a small difference says not
 - **The cost was one proof, repeated.** A walk that tries every control of a screen ran on each of 137 states, each time over the whole frame of the
   application: 51% of all test time. The tests that hold most of what guards a
   person's work took 5%.
+- **A cut moved a cost before it saved one.** Once pull requests no longer built some tests on two systems, a later step built them for itself, and took five
+  minutes in place of five seconds. It went unseen for some hours, since everyone looked at the step that had been cut.
 - **What was built around it hid it.** A queue for heavy jobs, a second machine and a planner of what to run were made within a week. In that week nobody
   asked why the walk was slow.
 - **More runs weren't more safety.** The run after each merge was red for hours and nobody saw it, since nobody was asked to look.

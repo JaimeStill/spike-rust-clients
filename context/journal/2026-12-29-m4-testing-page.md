@@ -22,12 +22,14 @@ restored their whole cache on every system.
 - **What this can't say:** each was run once, GitHub's machines differ, and the code had grown by a day, so the second did somewhat more work than 369's code
   would have.
 
-## The step for certificates: no gain
+## The step for certificates: a cost of the cuts themselves, mended
 
-`trust.sh` took 275 s on Windows and 407 s on macOS in pull request 386's first run (52423650874), and 5 s and 2 s at its last (52429669321). That was taken for a saving at
-first. It wasn't one: on `main` before 386 the step took 6 s and 2 s (52427952059), and 6 s and 4 s in 369 (52399402304). 386's own first form had
-changed how four crates are built, so that this step no longer shared the tests' build and made its own; its last form mended that before it merged. **A pull
-request's gain is measured against `main`, not against its own earlier run.**
+`trust.sh` runs one test. Before the cuts it took 6 s on Windows and 4 s on macOS (369, run 52399402304). When pull requests stopped building the screens' tests on those two
+systems, it was the one step that still built them, for itself: 268 to 364 s on Windows and 360 to 500 s on macOS, in each of the ten runs of that evening that reached it
+with a narrowed plan (373, 377, 380, 381, 382, 384, 385 and 386). Pull request 386 mended it ([its record](2026-12-28-m4-trust-build.md)): 5 s and 2 s (52429669321).
+
+So 386 gives back what the cuts had cost, and saves nothing against the time before them. It was told as a saving at first. Two things to keep: **a gain is measured against
+the state before the work began,** and after a cut every step's time is looked at, not only the one that was cut.
 
 ## The night
 
