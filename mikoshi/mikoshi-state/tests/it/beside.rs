@@ -11,7 +11,7 @@ use mikoshi_fixture::answers::SHARE as SHARE_ID;
 use mikoshi_fixture::chat::{self as fixture, numbered};
 use mikoshi_state::area::{Area, Areas};
 use mikoshi_state::chat::Chat;
-use mikoshi_state::command::{Address, Change, Choice, Command, Field, NoticeKey, Task};
+use mikoshi_state::command::{Address, Change, Choice, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog, InView, Part};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
@@ -277,45 +277,31 @@ fn each_press_of_back_shows_something_else_whatever_room_there_was_and_is() {
     }
 }
 
-/// A step that Back passes, since it shows nothing else with room for one, is there still once the room for both is back.
+/// A step that Back passes, since what it had alone shows already beside the view, is there still once there is room for one.
 #[test]
-fn what_back_passed_is_there_again_once_there_is_room_for_it() {
+fn what_back_passed_is_there_again_once_it_shows_something_else() {
     let world = World::new();
-    let mut state = both(&world, chat(waiting()));
+    let mut state = world.open(&of_item(PLAIN));
+    let one = Command::SetAreas(Areas::OneAtATime, Focus::View(InView::Top));
+    world.run(&mut state, one.clone());
     for to in [chat(quiet()), Location::read(&of_item(ANALYSIS))] {
         world.run(&mut state, Command::Open(to));
     }
     run(
         &mut state,
-        [Command::SetAreas(Areas::OneAtATime, Focus::Elsewhere)],
-    );
-    let mut alone = vec![places(&state).0];
-    while state.check(&Command::Back).is_ok() {
-        world.run(&mut state, Command::Back);
-        alone.push(places(&state).0);
-    }
-    let passed = [
-        of_item(ANALYSIS),
-        chat_path(quiet()),
-        chat_path(waiting()),
-        of_item(PLAIN),
-    ];
-    assert_eq!(alone, passed);
-    run(
-        &mut state,
         [Command::SetAreas(Areas::Both, Focus::Elsewhere)],
     );
+    assert_eq!(places(&state), (of_item(ANALYSIS), Some(chat(quiet()))));
+    world.run(&mut state, Command::Back);
+    assert_eq!(places(&state), (of_item(PLAIN), Some(chat(quiet()))));
+    assert_eq!(state.check(&Command::Back), Err(Refusal::NowhereToGo));
+    run(&mut state, [one]);
     let mut seen = Vec::new();
     while state.check(&Command::Forward).is_ok() {
         world.run(&mut state, Command::Forward);
-        seen.push(places(&state));
+        seen.push(places(&state).0);
     }
-    let last = (of_item(ANALYSIS), Some(chat(quiet())));
-    assert_eq!(seen.last(), Some(&last), "{seen:?}");
-    assert!(
-        seen.contains(&(of_item(PLAIN), Some(chat(quiet())))),
-        "{seen:?}"
-    );
+    assert_eq!(seen, [chat_path(quiet()), of_item(ANALYSIS)]);
 }
 
 /// The room changes where a chat stands, and never which one is open or what is written in it.

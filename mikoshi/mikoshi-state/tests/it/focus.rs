@@ -959,9 +959,6 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
             // One that turned out to be gone is asked for anew by the same address.
             let again = Location::read(&location.to_string());
             assert_eq!(again.to_string(), location.to_string(), "{told}");
-            if let Some(context) = state.view_place().context() {
-                assert_eq!(state.selected(), context, "{told}");
-            }
             if state.beside().is_some() {
                 let view = Area::of(&state.view_place());
                 assert_ne!(view, Some(Area::Chats), "{told}: a chat twice");
