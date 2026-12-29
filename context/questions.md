@@ -19,7 +19,7 @@ for an answer.
 
 | # | Decision | Why | Date |
 |---|----------|-----|------|
-| A49 | Whether a person keeps a file open while asking about it: until Jaime says, the layouts are built both ways | It decides between the layouts "Places" and "Side by side" | 2026-12-28 |
+| A49 | Whether a person keeps a file open while asking about it: until Jaime says, the layouts are built both ways | It decides between the layouts "Places" and "Split", which the drawing calls "Side by side" | 2026-12-28 |
 | A51 | Whether what is being processed is shown for everyone's files or a person's own: everyone's, until Jaime says | It is what the service can tell today | 2026-12-28 |
 | A52 | The monospaced font stays in headings and buttons and leaves the lists, until Jaime says | It gives the app some character, and makes long names harder to scan. It changes what row P4 of [parity](parity.md) was judged by, and the choice of type in the settings stays | 2026-12-28 |
 | A53 | In the layout "Places" C goes from the chats to the contexts, with the files that were open there, and so nothing puts the list of chats away while a chat shows. Today's layout has no new button: T leads to all chats from anywhere, and so does "All chats" beside a context's sessions | Jaime chose C for the contexts, wherever a person is. One more button gave the header a third row on a phone | 2026-12-28 |

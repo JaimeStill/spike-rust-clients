@@ -149,7 +149,7 @@ fn a_chat_is_headed_by_its_name_and_says_its_context_once() {
     for (layout, width) in [
         (Layout::Places, WIDE),
         (Layout::Places, NARROW),
-        (Layout::One, NARROW),
+        (Layout::Standard, NARROW),
     ] {
         let mut start = start(chat(), TextSize::default());
         start.left.settings = start.left.settings.with(Setting::Layout(layout));
@@ -270,20 +270,32 @@ fn each_part_has_another_beside_it_or_the_edge() {
     let next = |layout, breadth, from, way, open: fn(Part) -> bool| {
         Arrangement::of(layout, breadth).next(from, way, open)
     };
-    let (one, places) = (Layout::One, Layout::Places);
+    let (usual, places) = (Layout::Standard, Layout::Places);
     let (wide, narrow) = (Breadth::Wide, Breadth::Narrow);
     for (layout, breadth, from, open, around) in [
         (
-            one,
+            usual,
             wide,
             Header,
             all as fn(Part) -> bool,
             [None, None, None, Some(View)],
         ),
-        (one, wide, Pane, all, [None, Some(View), Some(Header), None]),
-        (one, wide, View, all, [Some(Pane), None, Some(Header), None]),
-        (one, wide, View, no_pane, [None, None, Some(Header), None]),
-        (one, narrow, View, all, [None, None, Some(Header), None]),
+        (
+            usual,
+            wide,
+            Pane,
+            all,
+            [None, Some(View), Some(Header), None],
+        ),
+        (
+            usual,
+            wide,
+            View,
+            all,
+            [Some(Pane), None, Some(Header), None],
+        ),
+        (usual, wide, View, no_pane, [None, None, Some(Header), None]),
+        (usual, narrow, View, all, [None, None, Some(Header), None]),
         (
             places,
             wide,
@@ -322,7 +334,7 @@ fn each_part_has_another_beside_it_or_the_edge() {
         (places, narrow, Areas, all, [None, None, Some(View), None]),
         // What lies over all of them is beside none.
         (places, wide, Dialog, all, [None; 4]),
-        (one, narrow, Notices, all, [None; 4]),
+        (usual, narrow, Notices, all, [None; 4]),
     ] {
         let found = [Left, Right, Up, Down].map(|way| next(layout, breadth, from, way, open));
         assert_eq!(found, around, "{layout:?} {breadth:?} {from:?}");

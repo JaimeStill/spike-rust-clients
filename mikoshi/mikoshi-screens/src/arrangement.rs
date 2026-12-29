@@ -30,7 +30,7 @@ pub struct Arrangement {
 static NARROW: Arrangement = Arrangement {
     rows: &[&[Part::Header], &[Part::View]],
 };
-static ONE: Arrangement = Arrangement {
+static STANDARD: Arrangement = Arrangement {
     rows: &[&[Part::Header], &[Part::Pane, Part::View]],
 };
 static AREAS_NARROW: Arrangement = Arrangement {
@@ -44,8 +44,8 @@ impl Arrangement {
     /// That of a layout in a window this broad.
     pub fn of(layout: Layout, breadth: Breadth) -> &'static Self {
         match (layout, breadth == Breadth::Wide) {
-            (Layout::One, true) => &ONE,
-            (Layout::One, false) => &NARROW,
+            (Layout::Standard, true) => &STANDARD,
+            (Layout::Standard, false) => &NARROW,
             (Layout::Places, true) => &AREAS,
             (Layout::Places, false) => &AREAS_NARROW,
         }
