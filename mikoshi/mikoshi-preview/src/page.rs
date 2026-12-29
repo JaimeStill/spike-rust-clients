@@ -22,7 +22,7 @@ use mikoshi_state::area::Area;
 use mikoshi_state::command::{Command as Asked, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::drafts::UnsentId;
-use mikoshi_state::focus::{Act, Focus, InDialog, InPane, InView, Part};
+use mikoshi_state::focus::{Act, Focus, InDetails, InDialog, InPane, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::{Answer, Covered, Request};
@@ -43,6 +43,7 @@ fn region(part: Part) -> Region {
         Part::Pane => Region::Pane,
         // No layout says yet that it shows both areas, so that part is never there.
         Part::View | Part::Chat => Region::View,
+        Part::Details => Region::Details,
         Part::Dialog => Region::Dialog,
     }
 }
@@ -55,6 +56,7 @@ fn named(at: &Focus) -> Option<Id> {
         Focus::Area(at) => Id::Area(*at),
         Focus::Pane(at) => Id::Pane(*at),
         Focus::View(at) => Id::View(at.clone()),
+        Focus::Details(at) => Id::Details(*at),
         Focus::Dialog(at) => Id::Dialog(at.clone()),
         Focus::Notices(at) => Id::Notice(at.clone()),
     })
@@ -101,7 +103,7 @@ type Kind = (Part, &'static str);
 fn kind(state: &State, part: Part) -> Kind {
     let name = match part {
         Part::Pane if state.pane_has_chats() => "the chats",
-        Part::Header | Part::Notices | Part::Areas | Part::Pane | Part::Chat => "",
+        Part::Header | Part::Notices | Part::Areas | Part::Pane | Part::Details | Part::Chat => "",
         Part::View => match state.view() {
             View::Context(_) => "a context's items",
             View::Item(_) => "an item",
@@ -160,6 +162,7 @@ fn overlays() -> Vec<Asked> {
     let mut overlays = vec![
         Asked::ToggleNotices,
         Asked::ToggleContexts,
+        Asked::ToggleDetails,
         Asked::ShowHelp,
         Asked::ShowSettings,
     ];
@@ -177,9 +180,9 @@ fn hold_all(options: &[Options]) {
         for overlay in overlays() {
             client.ask(overlay.clone());
             found.extend(hold(&client, &format!("{told}, then {overlay:?}")));
-            // The contexts beside the view are no layer, and only the same again brings them back.
+            // What stands beside the view is no layer, and only the same again brings it back.
             client.ask(match overlay {
-                Asked::ToggleContexts => overlay,
+                Asked::ToggleContexts | Asked::ToggleDetails => overlay,
                 _ => Asked::Close,
             });
         }
@@ -226,6 +229,7 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
     ];
     let held = [
         Held::Markdown,
+        Held::Details,
         Held::Json,
         Held::Picture,
         Held::Pdf(Paper::Drawn),
@@ -767,9 +771,9 @@ fn cases() -> Vec<Case> {
             open(Open::Item(Held::Analysis(Made::Bound))),
             Part::View,
             within(
-                [view(Save), view(InView::Delete), said(Said::Listed)]
+                [view(Save), view(InView::Details), view(InView::Delete)]
                     .into_iter()
-                    .chain(facts())
+                    .chain([said(Said::Unwhole), said(Said::Listed)])
                     .chain([said(Said::Conversation)])
                     .chain(came_from)
                     .collect(),
@@ -1139,15 +1143,28 @@ fn cases() -> Vec<Case> {
             ]),
         ),
         (
+            "an item's details",
+            open(Open::Item(Held::Details)),
+            Part::Details,
+            [
+                said(Said::Details),
+                Id::Details(InDetails::Tabs),
+                Id::Details(InDetails::Close),
+                said(Said::Panel),
+            ]
+            .into_iter()
+            .chain(facts())
+            .collect(),
+        ),
+        (
             "the beginning of a text",
             open(Open::Item(Held::Long(Shows::Beginning))),
             Part::View,
             within(
-                [view(Save), view(InView::Delete), said(Said::Listed)]
+                [view(Save), view(InView::Details), view(InView::Delete)]
                     .into_iter()
-                    .chain(facts())
+                    .chain([said(Said::Unwhole), said(Said::Listed)])
                     .chain([
-                        view(InView::Stages),
                         said(Said::Standing),
                         view(InView::Fetch),
                         said(Said::Conversation),
@@ -1162,11 +1179,10 @@ fn cases() -> Vec<Case> {
             open(Open::Item(Held::Unshown)),
             Part::View,
             within(
-                [view(Save), view(InView::Delete), said(Said::Listed)]
+                [view(Save), view(InView::Details), view(InView::Delete)]
                     .into_iter()
-                    .chain(facts())
+                    .chain([said(Said::Unwhole), said(Said::Listed)])
                     .chain([Said::Card, Said::CardHead, Said::CardMore].map(said))
-                    .chain([view(InView::Stages)])
                     .collect(),
             ),
         ),
@@ -1175,11 +1191,10 @@ fn cases() -> Vec<Case> {
             open(Open::OldItem(Held::Unshown)),
             Part::View,
             within(
-                [view(Save), view(InView::Delete), said(Said::Listed)]
+                [view(Save), view(InView::Details), view(InView::Delete)]
                     .into_iter()
-                    .chain(facts())
+                    .chain([said(Said::Unwhole), said(Said::Listed)])
                     .chain([Said::Card, Said::CardHead, Said::CardMore].map(said))
-                    .chain([view(InView::Stages)])
                     .chain([said(Said::Failure), view(Reload)])
                     .collect(),
             ),
@@ -1189,10 +1204,10 @@ fn cases() -> Vec<Case> {
             open(Open::OldItem(Held::Long(Shows::Beginning))),
             Part::View,
             within(
-                [view(Save), view(InView::Delete), said(Said::Listed)]
+                [view(Save), view(InView::Details), view(InView::Delete)]
                     .into_iter()
-                    .chain(facts())
-                    .chain([view(InView::Stages), said(Said::Failure)])
+                    .chain([said(Said::Unwhole), said(Said::Listed)])
+                    .chain([said(Said::Failure)])
                     .chain([view(Reload), view(InView::Fetch), said(Said::Conversation)])
                     .chain([said(Said::Below), view(InView::FetchBelow)])
                     .collect(),
@@ -1203,11 +1218,10 @@ fn cases() -> Vec<Case> {
             open(Open::Item(Held::Picture)),
             Part::View,
             within(
-                [Save, OpenCopy, InView::Delete]
+                [Save, InView::Details, OpenCopy, InView::Delete]
                     .map(view)
                     .into_iter()
-                    .chain([said(Said::Listed)])
-                    .chain(facts())
+                    .chain([said(Said::Unwhole), said(Said::Listed)])
                     .chain([said(Said::Picture)])
                     .collect(),
             ),

@@ -5,7 +5,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 use mikoshi_domain::signals::Job;
 
 use super::chats::{CHATS, IN_VIEW, NEW_CHAT, OfChats};
-use super::{AGAIN, CONTEXT_TASKS, Control, InView, context_label, path_label};
+use super::{AGAIN, CONTEXT_TASKS, Control, InView, PROCESS_AGAIN, context_label, path_label};
 use crate::command::{Change, Command, Refusal, Task};
 use crate::kit::controls::{Key, Kind, SelectOption, Short, node_id};
 use crate::location::Location;
@@ -57,9 +57,14 @@ impl State {
             }
             View::Item(view) => {
                 // The same ones in the same order, whatever kind of file it is.
-                controls.extend([InView::Save, InView::OpenCopy, InView::Delete]);
-                controls.extend([InView::Stages, InView::Retry]);
-                controls.extend([InView::Reload, InView::Fetch, InView::FetchBelow]);
+                controls.extend([
+                    InView::Save,
+                    InView::Details,
+                    InView::OpenCopy,
+                    InView::Delete,
+                ]);
+                controls.extend([InView::Retry, InView::Reload]);
+                controls.extend([InView::Fetch, InView::FetchBelow]);
                 let leads = view.leads().into_iter().map(|(lead, _)| lead);
                 let (about, from): (Vec<_>, Vec<_>) =
                     leads.partition(|it| !matches!(it, Lead::Continues | Lead::Cited(..)));
@@ -255,14 +260,15 @@ impl State {
         Some(match control {
             InView::Save
             | InView::OpenCopy
-            | InView::Stages
+            | InView::Details
             | InView::Play
             | InView::TryPage
             | InView::Fetch
             | InView::FetchBelow => self.content_control(view, control)?,
-            InView::Retry if view.ingest()?.is_retryable() => {
-                self.button("Retry", Command::Change(Change::RetryIngest(view.id())))
-            }
+            InView::Retry if view.ingest()?.is_retryable() => self.button(
+                PROCESS_AGAIN,
+                Command::Change(Change::RetryIngest(view.id())),
+            ),
             InView::Delete => self.button("Delete", Command::Begin(Task::DeleteItem)),
             InView::Prompt => {
                 view.origin()?.making.system_prompt()?;

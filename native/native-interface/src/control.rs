@@ -33,7 +33,8 @@ pub struct Control<C> {
     pub is_invalid: bool,
     /// Whether it leads to the page that shows, among those that lead to others: `aria-current="page"`.
     pub is_current: bool,
-    /// Whether it is a button that stays pressed until another is, and is so now: `aria-pressed`. None is no such button.
+    /// Whether it is a button that stays pressed, until it is pressed again or another is, and is so now: `aria-pressed`. None is no
+    /// such button. Its name stays the same.
     pub is_pressed: Option<bool>,
     /// Whether a press on it starts what goes on outside the app, or by itself, as a download. The second press of a double click
     /// on it is then for nothing, also where what the first started is over by then, and it stands there as it did. What a press

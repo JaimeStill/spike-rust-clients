@@ -2,61 +2,102 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{self, press, rest, tab_to};
+use crate::support::{self, rest};
 use crate::{film, pdf, sound};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::focus::InView;
 use mikoshi_state::settings::TextSize;
 use native_components::InPlayer;
 use native_contract::Driver;
-use native_interface::Key;
 use native_surface::{Point, Wheel};
+use std::collections::HashMap;
 
 const LISTED: Id = Id::Region(Region::Listed);
+const NAME: Id = Id::View(InView::Top);
 
-/// In a low window it has the head scroll away, where the content has nothing more to show.
+/// In a low window it has the head scroll away with the content.
 #[test]
 fn the_wheel_over_the_strip_turns_what_is_over_it() {
     let mut window = sound::unasked((390.0, 360.0), TextSize::default());
     let play = support::whole(&window, &Id::View(InView::Play));
-    let before = support::extent(&window, &LISTED).top;
+    let before = support::extent(&window, &NAME).top;
     window.point(play.center().moved(100.0, 0.0));
     window.wheel(Wheel {
         points: -20.0,
         ..Wheel::default()
     });
     rest(&mut window);
-    assert_eq!(support::extent(&window, &LISTED).top, before - 20.0);
+    assert_eq!(support::extent(&window, &NAME).top, before - 20.0);
     assert_eq!(support::whole(&window, &Id::View(InView::Play)), play);
 }
 
-/// The largest letters leave a low phone little room for the content, which scrolls by itself there. Whoever goes to it by the
-/// keyboard reads all that it says of the file, by Page Down alone.
+/// A person never has one scroll bar beside another: where the head leaves the content too little room, it scrolls with that from the
+/// first point on, and where there is room it stays.
 #[test]
-fn all_that_is_said_of_a_file_is_read_by_the_keyboard() {
-    let mut window = sound::unasked((390.0, 420.0), *TextSize::ALL.last().unwrap());
-    let facts = ["Type", "Kind", "Size", "Created"];
-    let mut seen = Vec::new();
-    tab_to(&mut window, &LISTED);
-    for turn in 0..20 {
-        let content = support::shows(&window, &LISTED);
-        for fact in facts {
-            let words = support::texts(&window).find(|it| it.text == fact);
-            let shows = words.is_some_and(|it| it.rect.cut(&content) == it.rect);
-            if shows && !seen.contains(&fact) {
-                seen.push(fact);
+fn the_head_scrolls_with_the_content_or_stays() {
+    let largest = *TextSize::ALL.last().unwrap();
+    for (high, text, scrolls) in [
+        (720.0, largest, true),
+        (360.0, TextSize::default(), true),
+        (844.0, TextSize::default(), false),
+    ] {
+        for (kind, mut window) in [
+            ("a PDF", pdf::nine((390.0, high), text)),
+            ("a sound", sound::unasked((390.0, high), text)),
+        ] {
+            let case = format!("{kind} at {high}, {text:?}");
+            let before = support::extent(&window, &NAME).top;
+            let at = support::shows(&window, &LISTED).center();
+            window.point(at);
+            window.wheel(Wheel {
+                points: -20.0,
+                ..Wheel::default()
+            });
+            rest(&mut window);
+            let by = before - support::extent(&window, &NAME).top;
+            let expected = if scrolls { 20.0 } else { 0.0 };
+            assert!((by - expected).abs() < 0.1, "{case}: {by}");
+        }
+    }
+}
+
+/// Nor does the page scroll by a few points beside the content, at whichever height the one becomes the other.
+#[test]
+fn at_no_height_does_the_page_scroll_beside_the_content() {
+    let largest = *TextSize::ALL.last().unwrap();
+    let sound = sound::unasked((390.0, 640.0), TextSize::default());
+    // On the way down and up again, for whether the head scrolls goes by how the frame before was laid out.
+    for (mut window, highs) in [
+        (sound, 360_u16..=640),
+        (pdf::nine((390.0, 960.0), largest), 480..=960),
+    ] {
+        let step = 8;
+        let mut rooms = HashMap::new();
+        let down = highs.clone().rev().step_by(step);
+        for high in down.chain(highs.step_by(step)) {
+            window.resize((390.0, f32::from(high)));
+            rest(&mut window);
+            let own = support::extent(&window, &LISTED);
+            let room = *rooms.entry(high).or_insert(own.height());
+            assert_eq!(own.height(), room, "at {high}, as on the way down");
+            // Over the name, where nothing but the page has a use for the wheel.
+            window.point(support::shows(&window, &NAME).center());
+            for points in [-5000.0, 5000.0] {
+                window.wheel(Wheel {
+                    points,
+                    ..Wheel::default()
+                });
+                rest(&mut window);
+                assert_eq!(support::extent(&window, &LISTED).top, own.top, "at {high}");
             }
         }
-        assert!(turn > 0 || seen.len() < facts.len(), "all of it shows");
-        press(&mut window, Key::PageDown);
     }
-    assert_eq!(seen, facts);
 }
 
 /// As the wheel does, a finger that draws the content to its end draws the page from there on, without being lifted.
 #[test]
 fn a_finger_goes_on_from_the_end_of_the_content_to_the_page() {
-    let mut window = sound::unasked((390.0, 500.0), *TextSize::ALL.last().unwrap());
+    let mut window = sound::unasked((390.0, 420.0), *TextSize::ALL.last().unwrap());
     let turn = |window: &mut support::Shown, points: f32| {
         window.wheel(Wheel {
             points,
@@ -134,7 +175,13 @@ fn a_viewers_controls_stand_on_one_strip_beneath_the_content() {
                 );
                 assert!(own.bottom <= view.bottom, "{case}: {own:?} in {view:?}");
                 assert!(content.height() >= 20.0, "{case}: {content:?}");
-                for action in [InView::Save, InView::OpenCopy, InView::Delete] {
+                let actions = [
+                    InView::Save,
+                    InView::Details,
+                    InView::OpenCopy,
+                    InView::Delete,
+                ];
+                for action in actions {
                     let at = window.app().extent(&Id::View(action.clone()));
                     let is_on = at.is_some_and(|it| it.bottom > content.bottom);
                     assert!(!is_on, "{case}: {action:?} is among them");
