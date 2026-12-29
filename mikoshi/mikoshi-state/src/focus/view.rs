@@ -43,6 +43,7 @@ impl State {
             View::Chats => {
                 let chats = self.chats_controls(Named {
                     find: InView::FindChat,
+                    clear: InView::ClearChats,
                     new: InView::NewChat,
                     within: InView::ChatsWithin,
                     in_all: InView::ChatsOfAll,
@@ -117,6 +118,7 @@ impl State {
             (_, InView::Chat) => Some(self.link("Chat", Location::Sessions(self.selected()))),
             (View::Chats, InView::Top) => Some(top("Chats")),
             (View::Chats, InView::FindChat) => self.chats_control(OfChats::Find),
+            (View::Chats, InView::ClearChats) => self.chats_control(OfChats::Clear),
             (View::Chats, InView::ChatsWithin) => self.chats_control(OfChats::Within),
             (View::Chats, InView::ChatsOfAll) => self.chats_control(OfChats::InAll),
             (View::Chats, InView::LookInAll) => self.chats_control(OfChats::Instead),

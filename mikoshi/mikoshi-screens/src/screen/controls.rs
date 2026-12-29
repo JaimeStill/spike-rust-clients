@@ -10,7 +10,7 @@ use crate::Feed;
 use mikoshi_domain::chat::Session;
 use mikoshi_state::command::Field;
 use mikoshi_state::focus::{
-    AGAIN, Bound, Focus, InDialog, InHeader, InView, SESSION_AGAIN, TRYING,
+    AGAIN, Bound, FIND_CHAT, Focus, InDialog, InHeader, InView, SESSION_AGAIN, TRYING,
 };
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::state::State;
@@ -129,6 +129,10 @@ impl<F: Feed> Screen<F> {
                 let wide = select_width(ui, theme, id, (width, label));
                 let wide = wide.max(theme.em(least)).min(width);
                 (wide, select_height(ui, theme, id, (wide, label)))
+            }
+            // It says in itself what it is.
+            Does::Field { .. } if field_of(id) == Some(Field::Chats) => {
+                (width, field_height(theme, 1, false))
             }
             Does::Field { .. } | Does::Area { .. } | Does::Lines => {
                 let name = (control.name.as_str(), width);
@@ -316,6 +320,7 @@ impl<F: Feed> Screen<F> {
         let state = self.feed.state();
         match field {
             Field::Search if state.query().is_empty() => Some(state.search_prompt()),
+            Field::Chats if state.chats_typed().is_empty() => Some(FIND_CHAT.to_owned()),
             Field::Message if state.draft().is_empty() => Some(state.message_prompt().to_owned()),
             Field::AnswerName(seq) if self.feed.state().answer_name(seq).is_empty() => {
                 Some(Session::usual_name(seq))
@@ -349,6 +354,7 @@ impl<F: Feed> Screen<F> {
         let is_named = !matches!(
             which,
             Field::Search
+                | Field::Chats
                 | Field::Message
                 | Field::Page
                 | Field::Condition(_)
@@ -370,6 +376,7 @@ impl<F: Feed> Screen<F> {
         let text = match which {
             Field::Page => &number,
             Field::Search => self.feed.state().query(),
+            Field::Chats => self.feed.state().chats_typed(),
             Field::Message => self.feed.state().draft(),
             Field::AnswerName(seq) => self.feed.state().answer_name(seq),
             Field::Note(call) => &note(self.feed.state(), call),

@@ -580,7 +580,7 @@ impl<F: Feed> Screen<F> {
         if !filter.is_empty() {
             self.conditions(ui, &mut inside, filter, width);
         }
-        if self.chosen_in_tree().is_some() {
+        if self.chosen_in_tree().is_some() || self.is_done_by_choice() {
             let high = self.picker_height(ui, room);
             let place = Rect::sized(Point::new(0.0, inside.next(gap)), width, high);
             inside.add(place, Part::Picker);

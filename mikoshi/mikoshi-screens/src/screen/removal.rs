@@ -33,6 +33,11 @@ impl<F: Feed> Screen<F> {
                 (context.to_string(), true),
                 plain(", which hold in the contexts below it too."),
             ],
+            Dialog::LookWithin { .. } => {
+                vec![plain(
+                    "The chats of the context that you choose show, and those of all contexts beneath it.",
+                )]
+            }
             Dialog::Upload { .. } => vec![plain(INTO), (self.chosen_in_tree()?, true)],
             Dialog::Delete(removal) => {
                 vec![plain("Delete "), (removal.name(), true), plain("?")]

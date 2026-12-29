@@ -34,7 +34,7 @@ use crate::view::{Lead, View};
 
 pub use chat::NOTE;
 pub(crate) use chat::cited;
-pub use chats::Listed;
+pub use chats::{FIND_CHAT, Listed};
 use chats::{Named, OfChats};
 
 /// What the button says that reads again what couldn't be read, where why stands beside it.
@@ -341,6 +341,8 @@ impl InHeader {
 pub enum InPane {
     /// The field over the list of the chats, by which a person finds one.
     FindChat,
+    /// Empties it.
+    ClearChats,
     /// The link to where a new chat begins, beside it.
     NewChat,
     /// The button that says in which context the chats are, and has another chosen.
@@ -368,6 +370,8 @@ pub enum InView {
     Undo,
     /// The field over the list of every chat, by which a person finds one.
     FindChat,
+    /// Empties it.
+    ClearChats,
     /// The link to where a new chat begins, in the list of every chat.
     NewChat,
     /// The button that says in which context the chats are, and has another chosen.
@@ -715,6 +719,7 @@ impl State {
             Part::Pane if self.pane_has_chats() => {
                 let chats = self.chats_controls(Named {
                     find: InPane::FindChat,
+                    clear: InPane::ClearChats,
                     new: InPane::NewChat,
                     within: InPane::ChatsWithin,
                     in_all: InPane::ChatsOfAll,
@@ -922,6 +927,7 @@ impl State {
     fn pane_control(&self, control: InPane) -> Option<Control> {
         let of_chats = match control {
             InPane::FindChat => Some(OfChats::Find),
+            InPane::ClearChats => Some(OfChats::Clear),
             InPane::ChatsWithin => Some(OfChats::Within),
             InPane::ChatsOfAll => Some(OfChats::InAll),
             InPane::LookInAll => Some(OfChats::Instead),
@@ -938,6 +944,7 @@ impl State {
         }
         Some(match control {
             InPane::FindChat
+            | InPane::ClearChats
             | InPane::NewChat
             | InPane::ChatsWithin
             | InPane::ChatsOfAll

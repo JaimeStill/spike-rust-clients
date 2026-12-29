@@ -6,7 +6,7 @@ use native_core::page::At;
 
 use super::{Control, Offer};
 use crate::area::Area;
-use crate::command::{Command, Refusal, Task};
+use crate::command::{Command, Field, Refusal, Task};
 use crate::conversations::List;
 use crate::handed;
 use crate::kit::controls::Kind;
@@ -18,7 +18,7 @@ use crate::state::State;
 const MORE: &str = "More chats";
 const READING: &str = "More chats are being read.";
 /// What the field finds a chat by, which it says as long as nothing is typed in it. What was said in one it doesn't find yet.
-const FIND: &str = "Find a chat by name or context";
+pub const FIND_CHAT: &str = "Find a chat by name or context";
 const NOTHING_TYPED: &str = "Type a part of the name of a chat or of its context.";
 const IN_ALL: &str = "Show the chats of all contexts";
 
@@ -26,6 +26,8 @@ const IN_ALL: &str = "Show the chats of all contexts";
 #[derive(Debug, Clone, Copy)]
 pub(super) enum OfChats {
     Find,
+    /// Empties the field, which Escape does too, where there is such a key.
+    Clear,
     New,
     Within,
     InAll,
@@ -38,6 +40,7 @@ pub(super) enum OfChats {
 /// What each of them is where the list stands.
 pub(super) struct Named<T> {
     pub find: T,
+    pub clear: T,
     pub new: T,
     pub within: T,
     pub in_all: T,
@@ -69,7 +72,13 @@ impl State {
         let list = self.conversations().into_iter();
         let entries = list.flat_map(|list| list.entries()).flatten();
         let ids = entries.map(|it| (named.one)(it.session.id));
-        let over = [named.find, named.new, named.within, named.in_all];
+        let over = [
+            named.find,
+            named.clear,
+            named.new,
+            named.within,
+            named.in_all,
+        ];
         let over = over.into_iter().chain(ids);
         over.chain([named.more, named.instead]).collect()
     }
@@ -78,11 +87,16 @@ impl State {
         Some(match control {
             OfChats::Find | OfChats::Within if self.check_find_chats().is_err() => return None,
             OfChats::Find => Control {
-                label: FIND.to_owned(),
+                label: FIND_CHAT.to_owned(),
                 kind: Kind::Field {
                     submit: self.first_found(),
                 },
             },
+            OfChats::Clear if self.chats_typed().is_empty() => return None,
+            OfChats::Clear => {
+                let empty = Command::Write(Field::Chats, String::new());
+                self.button("Clear what is looked for", empty)
+            }
             OfChats::Within => {
                 let within = self.chats_within().map(|it| format!("In {it}"));
                 let within = within.unwrap_or_else(|| "In all contexts".to_owned());
