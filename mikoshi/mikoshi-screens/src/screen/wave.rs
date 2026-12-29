@@ -22,7 +22,9 @@ const READ: Duration = Duration::from_millis(100);
 /// loud it is, and its shape where something is. The wave and the bar both ask here, so they show it alike.
 pub(super) fn loudest(envelope: &Envelope, from: f64, each: f64, count: usize) -> Vec<Option<f32>> {
     let time = |seconds| Duration::try_from_secs_f64(seconds).unwrap_or_default();
-    let scale = envelope.scale();
+    let Some(scale) = envelope.scale() else {
+        return vec![None; count];
+    };
     let heights = envelope.loudest(time(from), time(each), count);
     let scaled = |height: Option<f32>| Some((height? * scale).min(1.0));
     heights.into_iter().map(scaled).collect()

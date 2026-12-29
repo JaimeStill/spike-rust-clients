@@ -367,6 +367,33 @@ fn all_of_the_wave_is_in_view() {
     }
 }
 
+/// How high the bars are that stand in this place, each narrower than this.
+fn bars(window: &Shown, place: Rect, wide: f32) -> Vec<f32> {
+    let marks = window.app().marks().iter().filter_map(|it| match it {
+        native_contract::Mark::Fill(at, _) => Some(*at),
+        _ => None,
+    });
+    let is_bar = |it: &Rect| it.width() < wide && place.contains(it.center());
+    marks.filter(is_bar).map(|it| it.height()).collect()
+}
+
+/// While a quiet sound is read nobody knows yet how far to lift it, and its bars would leap to their height.
+#[test]
+fn no_bar_shows_before_its_height_is_known() {
+    let half = LONG / 2;
+    let quiet = |until| envelope(|_| 0.0625, LONG, until);
+    for (until, shows) in [(half, false), (LONG, true)] {
+        let mut window = unasked(SIZES[0], TextSize::default());
+        window.click(support::whole(&window, &PLAY).center());
+        let sound = Recording::of_sound(Tone::new(LONG, Then::Ends), Quiet::still()).unwrap();
+        give(&mut window, &sound.with_envelope(quiet(until)));
+        rest_playing(&mut window);
+        let wide = window.app().app.theme().em(0.29);
+        let count = bars(&window, support::whole(&window, &CARD), wide).len();
+        assert_eq!(count > 40, shows, "read until {until:?}: {count}");
+    }
+}
+
 /// A quiet recording is lifted by its own loudness, alike in the wave and on the bar.
 #[test]
 fn a_quiet_sound_is_as_high_in_the_wave_as_on_the_bar() {
@@ -377,14 +404,6 @@ fn a_quiet_sound_is_as_high_in_the_wave_as_on_the_bar() {
     let sound = sound.with_envelope(envelope(|_| 0.0625, LONG, LONG));
     give(&mut window, &sound);
     rest_playing(&mut window);
-    let bars = |place: Rect, wide: f32| -> Vec<f32> {
-        let marks = window.app().marks().iter().filter_map(|it| match it {
-            native_contract::Mark::Fill(at, _) => Some(*at),
-            _ => None,
-        });
-        let is_bar = |it: &Rect| it.width() < wide && place.contains(it.center());
-        marks.filter(is_bar).map(|it| it.height()).collect()
-    };
     let theme = window.app().app.theme().clone();
     let (card, place) = (
         support::whole(&window, &CARD),
@@ -393,7 +412,7 @@ fn a_quiet_sound_is_as_high_in_the_wave_as_on_the_bar() {
     // The most that a bar has is 20 em in the wave, or 0.72 of its place, and 0.9 of the slider.
     let most = (0.72 * (card.height() - 2.0 * theme.space.s)).min(theme.em(20.0));
     for (place, most) in [(card, most), (place, 0.9 * place.height())] {
-        let all = bars(place, theme.em(0.29));
+        let all = bars(&window, place, theme.em(0.29));
         let half = |it: &&f32| (**it / most - 0.5).abs() < 0.02;
         let count = all.iter().filter(half).count();
         assert!(count > 40, "{count} of {all:?}, {most}");

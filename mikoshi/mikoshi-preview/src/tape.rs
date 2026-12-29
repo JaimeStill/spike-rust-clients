@@ -159,7 +159,17 @@ impl Reel {
     pub fn duration(self) -> Duration {
         match self.tape {
             Tape::TooLarge => Duration::from_secs(7 * 3600 + 312),
+            // Its bars show once ten minutes are read.
+            Tape::HalfRead => Duration::from_secs(1_500),
             _ => LONG,
+        }
+    }
+
+    /// Where it stands, unless it has only begun.
+    fn at(self) -> Duration {
+        match self.tape {
+            Tape::HalfRead => Duration::from_secs(790),
+            _ => AT,
         }
     }
 
@@ -211,13 +221,14 @@ impl Reel {
             Tape::Uneven => uneven,
             _ => music,
         };
+        let length = self.duration();
         let until = match self.tape {
-            Tape::HalfRead => AT + Duration::from_secs(2),
-            _ => LONG,
+            Tape::HalfRead => self.at() + Duration::from_secs(2),
+            _ => length,
         };
         let has_envelope = self.picture.is_none() && self.tape != Tape::Unread;
-        let envelope = has_envelope.then(|| envelope(loud, LONG, until));
-        let made = Made::sound(LONG);
+        let envelope = has_envelope.then(|| envelope(loud, length, until));
+        let made = Made::sound(length);
         let made = match self.picture {
             Some(size) if self.tape != Tape::Unseen => made.watched(size),
             _ => made,
@@ -286,7 +297,7 @@ impl Reel {
             return;
         }
         if !matches!(self.tape, Tape::Begun | Tape::Waiting) {
-            client.ask(Asked::Recording(Playing::Seek(AT)));
+            client.ask(Asked::Recording(Playing::Seek(self.at())));
         }
         // What says something of its own stands still, so that it can be read and drawn once.
         if matches!(

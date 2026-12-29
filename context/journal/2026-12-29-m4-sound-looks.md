@@ -145,5 +145,6 @@ upright as high as the slider. It measures by the track, since a slider is never
 ### What it costs
 
 **Out of sight it draws nothing.** On a headless sway the window played for 3 seconds, was on a workspace that nobody saw for 5, and came back: no frame in those 5 seconds (one gap of 5,016 ms), and
-62 a second before and after. A window that is only minimized stops by the same means on Wayland, which is that the compositor asks for no picture; it wasn't tried, since sway has none, and neither was another system.
-**In a pause** 5 frames came in the first 0.2 seconds, and none in the 5 after.
+62 a second before and after. **In a pause** 5 frames came in the first 0.2 seconds, and none in the 5 after.
+
+**Not tried:** a minimized window, since sway has none; another system than Linux; and a machine as slow as a phone, on which a long file's bars wait longer.
