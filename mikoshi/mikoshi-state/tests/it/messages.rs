@@ -295,6 +295,15 @@ impl Meeting {
         ran
     }
 
+    /// Has all of `order` come, one after the other. What comes right before the act is taken in by then where `is_taken`.
+    fn after(mut self, order: &[Step], is_taken: bool) -> Self {
+        for (at, step) in order.iter().enumerate() {
+            let is_before = matches!(order.get(at + 1), Some(Step::Acts(_)));
+            self.does(*step, is_taken || !is_before);
+        }
+        self
+    }
+
     fn does(&mut self, step: Step, is_taken: bool) {
         match step {
             Step::Says(part) => {
@@ -380,7 +389,7 @@ fn orders(fate: &[Part], next: Next) -> Vec<(Vec<Step>, bool)> {
 impl Meeting {
     /// Lets all end where the person sees it, and looks at what became of what they sent. It says whether they are told that
     /// something may have arrived.
-    fn ends(mut self, fate: &[Part], what: &str) -> bool {
+    fn ends(&mut self, fate: &[Part], what: &str) -> bool {
         let there = Location::read(&format!("/contexts/{SHARE}/chat/{}", session()));
         if self.app.app.state().location() != there {
             self.app.act(|app| app.run(Command::Open(there))).unwrap();
@@ -427,11 +436,7 @@ fn a_message_goes_once_and_is_never_lost_in_any_order_of_its_answer_the_reads_an
         for next in NEXT {
             for (order, is_taken) in orders(fate, next) {
                 let what = format!("{order:?}, the last before the act taken in: {is_taken}");
-                let mut meeting = Meeting::new();
-                for (at, step) in order.iter().enumerate() {
-                    let is_before = matches!(order.get(at + 1), Some(Step::Acts(_)));
-                    meeting.does(*step, is_taken || !is_before);
-                }
+                let mut meeting = Meeting::new().after(&order, is_taken);
                 told += usize::from(meeting.ends(fate, &what));
                 met += 1;
             }
@@ -439,4 +444,44 @@ fn a_message_goes_once_and_is_never_lost_in_any_order_of_its_answer_the_reads_an
     }
     println!("{met} met, {told} told that it may have arrived");
     assert!(met > 700 && told > 0);
+}
+
+/// What shows of the message once all is over: what is written, and what lies beside it.
+fn left(meeting: &Meeting) -> (String, usize) {
+    let state = meeting.app.app.state();
+    (state.draft().to_owned(), state.unsent().count())
+}
+
+/// The words lie there untaken as the person presses, or they come once nobody listens any more.
+#[test]
+fn a_stop_that_crosses_the_first_words_loses_no_message_and_sends_none_again() {
+    use Part::*;
+    let fate = [Opens, Takes, Word, Ends];
+    let [opens, takes, word, ends] = fate.map(Step::Says);
+    let stop = Step::Acts(Next::Stop);
+    for order in [
+        [Step::Reads, opens, takes, word, stop, ends],
+        [Step::Reads, opens, takes, stop, word, ends],
+    ] {
+        let mut meeting = Meeting::new().after(&order, false);
+        assert!(!meeting.ends(&fate, "a stop"));
+        assert_eq!(left(&meeting), (String::new(), 0), "{order:?}");
+        assert_eq!(meeting.chat.count(FIRST), 1);
+    }
+}
+
+/// The person has seen no word of an answer, and only a look at the session can tell that the message is there.
+#[test]
+fn a_message_that_was_taken_before_the_stream_broke_is_found_there_and_not_sent_again() {
+    for fate in [
+        &[Part::TakesAndBreaks][..],
+        &[Part::Opens, Part::TakesAndBreaks],
+    ] {
+        let says = fate.iter().map(|it| Step::Says(*it));
+        let order: Vec<_> = says.chain([Step::Reads]).collect();
+        let mut meeting = Meeting::new().after(&order, true);
+        assert!(!meeting.ends(fate, "it broke"));
+        assert_eq!(left(&meeting), (String::new(), 0), "{fate:?}");
+        assert_eq!(meeting.chat.count(FIRST), 1);
+    }
 }
