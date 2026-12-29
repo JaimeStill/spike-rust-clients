@@ -488,13 +488,6 @@ fn the_header_says_that_nothing_updates_and_leads_to_why() {
 
         crate::telling::lose(&mut window, "connection refused");
         assert_eq!(places(&window), before, "{case}: the header moved");
-        eprintln!(
-            "{case}: last {:?} why {:?} list {:?} focus {:?}",
-            window.app().whole(&last),
-            window.app().whole(&why),
-            window.app().extent(&Id::Region(Region::Listed)),
-            window.app().focus()
-        );
         assert_eq!(support::is_away(&window, &why), is_away, "{case}");
         support::in_view(&window, &sign);
         assert!(support::says(&window, "Not updating"), "{case}");
