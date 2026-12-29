@@ -487,8 +487,11 @@ impl<F: Feed> Screen<F> {
         tools: Vec<Id>,
     ) -> Placed {
         let width = inside.width();
-        let (mut placed, tools) = self.masthead(ui, width, tools);
-        let head = self.arrange_head(ui, theme, width);
+        // Where it scrolls with the content it stands beside the content's scroll bar.
+        let is_one = self.here.head.scrolls;
+        let beside = if is_one { width_inside(width) } else { width };
+        let (mut placed, tools) = self.masthead(ui, beside, tools);
+        let head = self.arrange_head(ui, theme, beside);
         let mast = placed.under_mast(theme);
         let top = mast + head.bottom + theme.space.xs2;
         let told = head.regions.iter().find(|it| is_told(&it.0));
@@ -532,7 +535,6 @@ impl<F: Feed> Screen<F> {
         // Where the item's head would leave the content too little, all of it scrolls as one: the content has all that the strip leaves of
         // the view, and the head goes away over it. So there is one scroll bar, and not one of the page beside one of the content.
         let is_low = over.height() + said - top < least;
-        let is_one = self.here.head.scrolls;
         self.here.head.is_to_scroll = is_low && stays && details.is_none();
         if self.here.head.is_to_scroll != is_one {
             ui.backend.wake();
@@ -547,10 +549,12 @@ impl<F: Feed> Screen<F> {
         let room = if strip.is_some() && !stays && !is_one {
             fit(reach, inside, 0.0, few)
         } else {
-            let least = match (is_one, is_low && strip.is_some()) {
-                (true, _) => 0.0,
-                (false, true) => over.height(),
-                (false, false) => least,
+            // What is said on the strip for a while takes its room from the content, or the view would scroll beside that.
+            let least = match strip {
+                _ if is_one => 0.0,
+                Some(_) if is_low => over.height(),
+                Some(_) => 0.0,
+                None => least,
             };
             fit(reach, over, over.height() - top, least)
         };
@@ -596,7 +600,7 @@ impl<F: Feed> Screen<F> {
         if self.pdf().is_some() {
             return strip.tops();
         }
-        let always = self.bar_height(ui, width) + theme.space.xs2;
+        let always = self.bar_height(ui, width) + 2.0 * theme.space.xs2;
         (strip.bottom - always).max(0.0)
     }
 
