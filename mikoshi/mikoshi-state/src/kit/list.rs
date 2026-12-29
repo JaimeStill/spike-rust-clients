@@ -42,8 +42,8 @@ pub fn again(held: usize, usual: u16, most: u16) -> PageRequest {
 }
 
 /// Adds a page to `anew`, what was read so far of a list that is read again while its `held` entries show. Gives
-/// the whole once it is as long as they are, once `rest` names no next page, or once a page brought nothing, by which no
-/// number of pages may make it as long. Until then it asks for the next one.
+/// the whole once it is as long as they are, once `rest` names no next page, or once the service gave nothing where it had said
+/// that there was more. Until then it asks for the next one.
 pub fn gather<T, E>(
     anew: &mut Option<Vec<T>>,
     page: Vec<T>,
