@@ -607,8 +607,8 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         show_rows(&mut showing, ui, outer, &look(theme, view.width));
         let own = showing.own();
         if let Some(over) = over {
-            let page = ui.inside(over.region).map(|(id, _)| id);
-            let page = page.take_while(|id| **id != self.names.whole);
+            let page = ui.inside(over.region);
+            let page = page.take_while(|(id, _)| **id != self.names.whole);
             self.over.hold_to(self.list.name(), ui, page);
         }
         if self.is_touched && self.selected().is_some() {

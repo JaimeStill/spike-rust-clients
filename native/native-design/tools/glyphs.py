@@ -44,6 +44,7 @@ ICONS = [
     ("MUTED", "mute", "There is none, and it can be turned on."),
     ("DOWNLOAD", "download", "Saves to this computer."),
     ("OPEN", "link-external", "Opens it in another program."),
+    ("INFO", "info", "What else there is to know of it."),
     ("STOP", "x-circle", "Stops what goes on."),
     ("DOCUMENT", "file", "A document, or a text to read: the page of a file, with two lines of ours on it."),
     ("TABLE", "table", "A table."),

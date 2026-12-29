@@ -36,7 +36,9 @@ pub enum Kind<C> {
     Lines,
     /// One of a few options, such as a group of radio buttons. It has one place in the Tab order, and
     /// the focus is on the option chosen, or on the first while none is. The arrows choose the one before or after that,
-    /// the first after the last and the last before the first. Space chooses the one that has the focus.
+    /// the first after the last and the last before the first. Space chooses the one that has the focus. Where the
+    /// control's [role](crate::Control::role) is [`TabList`](crate::aria::Role::TabList) its options are tabs, whose keys
+    /// are the same, and a tab shows as it gets the focus.
     Choice {
         /// Which option is chosen.
         chosen: Option<usize>,

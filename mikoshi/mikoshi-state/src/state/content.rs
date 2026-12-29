@@ -322,20 +322,6 @@ impl State {
         }
     }
 
-    pub(super) fn check_stages(&self) -> Result<(), Refusal> {
-        let View::Item(view) = &self.view else {
-            return Err(Refusal::NotThere);
-        };
-        let stages = view.stages.as_ref();
-        stages.map(|_| ()).ok_or(Refusal::NotThere)
-    }
-
-    pub(super) fn show_stages(&mut self, shows: bool) {
-        if let View::Item(view) = &mut self.view {
-            view.opens_stages = Some(shows);
-        }
-    }
-
     /// The pauses after which the history of the stages counts as told: a short one since the last of it came, and the
     /// longest that it may take.
     pub(super) fn history_waits(&self) -> impl Iterator<Item = Wait> {
@@ -674,8 +660,6 @@ impl State {
         let View::Item(view) = &mut self.view else {
             return;
         };
-        // Sampled before the read below is asked for: the item says still that its ingest goes on, so they are open as they were.
-        view.had_stages_open = view.shows_stages();
         let (Load::Ready(detail), Some(shown)) = (&view.detail, &mut view.stages) else {
             return;
         };

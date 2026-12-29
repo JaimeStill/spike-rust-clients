@@ -102,6 +102,7 @@ pub mod chat;
 pub mod command;
 pub mod conversations;
 pub mod decisions;
+pub mod details;
 pub mod dialog;
 pub mod disk;
 mod doubt;

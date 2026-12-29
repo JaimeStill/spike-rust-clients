@@ -187,6 +187,7 @@ impl State {
 
     pub(super) fn check_back(&self) -> Result<(), Refusal> {
         let has_back = self.history.has_back(|step| self.shows_else(step));
+        let has_back = has_back || self.has_details_over();
         has_back.then_some(()).ok_or(Refusal::NowhereToGo)
     }
 
@@ -195,7 +196,13 @@ impl State {
         has_forward.then_some(()).ok_or(Refusal::NowhereToGo)
     }
 
+    /// Goes back to the place before, or from the details that lie over an item to that, as from a page of their own: at a phone's
+    /// width they look like one.
     pub(super) fn go_back(&mut self) {
+        if self.has_details_over() {
+            self.details.close_over();
+            return;
+        }
         let mut history = std::mem::take(&mut self.history);
         let to = history.back(self.leave(), |step| self.shows_else(step));
         self.history = history;
@@ -430,8 +437,7 @@ impl State {
         let left = self.address_here();
         // A person who opens something from a list that stays goes nowhere else.
         let at = self.listing().location(self.selected);
-        self.turn_to(context, view);
-        self.list = list;
+        self.turn_to(context, view, list);
         if self.listing().location(self.selected) != at {
             self.undo = None;
         }
@@ -452,8 +458,14 @@ impl State {
         }
     }
 
-    /// Has this be the view, in a context where it is in one. What else follows from that, whoever turns to it says.
-    pub(super) fn turn_to(&mut self, context: Option<ContextId>, view: View) {
+    /// Has this be the view, in a context where it is in one, and `list` stand beside it. What lay over the one before goes with it. What
+    /// else follows, whoever turns to it says.
+    pub(super) fn turn_to(
+        &mut self,
+        context: Option<ContextId>,
+        view: View,
+        list: Option<ListBeside>,
+    ) {
         let is_chat = Talk::read(&view.location(context.unwrap_or(self.selected))).is_some();
         debug_assert!(
             self.beside.is_none() || !is_chat,
@@ -466,7 +478,11 @@ impl State {
             self.path = Load::Reading(None);
             self.tree.go_to(RowKey::Context(context));
         }
-        self.view = view;
+        let was_covered = self.has_details_over() && self.details.close_over();
+        (self.view, self.list) = (view, list);
+        if was_covered {
+            self.request_focus(self.heading());
+        }
         self.begin_signals();
     }
 
@@ -518,18 +534,14 @@ impl State {
     /// [holds a person's words](Self::holds_words) stays with them instead, and says that they can't be sent from there.
     pub(super) fn find_nowhere(&mut self, is_context: bool) {
         self.undo = None;
-        self.view = View::Unknown(self.view_place().lost());
-        // The list may have it still.
-        if let Some(list) = &mut self.list {
+        let mut list = self.list.take().filter(|_| !is_context);
+        if let Some(list) = &mut list {
+            // It may have what is gone still.
             list.view.read_again();
         }
-        if is_context {
-            self.list = None;
-            // What acts on the selected context has one that is there.
-            self.selected = ContextId::ROOT;
-            self.path = Load::Reading(None);
-            self.tree.go_to(RowKey::Context(ContextId::ROOT));
-        }
+        // What acts on the selected context has one that is there.
+        let context = is_context.then_some(ContextId::ROOT);
+        self.turn_to(context, View::Unknown(self.view_place().lost()), list);
         self.visits += 1;
     }
 

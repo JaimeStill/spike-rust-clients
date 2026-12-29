@@ -261,7 +261,7 @@ impl State {
         };
         if let Some(ListBeside { step, view }) = self.list.take() {
             self.leave_doubt();
-            self.turn_to(view.location(self.selected).context(), view);
+            self.turn_to(view.location(self.selected).context(), view, None);
             self.drafts.forget_discarded();
             self.drop_chats();
             self.visits += 1;

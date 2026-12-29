@@ -9,6 +9,7 @@ use mikoshi_domain::events::Happening;
 use mikoshi_domain::id::SessionId;
 use mikoshi_state::area::Areas;
 use mikoshi_state::command::{Address, Change, Command, Field, ListRow, Refusal, Task};
+use mikoshi_state::details::Fit;
 use mikoshi_state::focus::{Focus, InHeader, InView, Part};
 use mikoshi_state::kit::controls::{Key, Kind};
 use mikoshi_state::location::Location;
@@ -586,6 +587,56 @@ fn the_list_stays_as_what_is_open_from_it_is_deleted() {
         state.answer(&wait, wait.request.failed(gone()));
         assert_eq!(state.list().is_some(), stays, "{path}");
     }
+}
+
+/// The details beside an item stay as a person goes down the list. Over it they are closed first, and where the item is deleted
+/// under them, the focus goes to the list's heading: the view has none then.
+#[test]
+fn the_details_of_what_is_open_go_with_it() {
+    let world = world();
+    let mut state = list_at(&world, &at(PSYOPS));
+    let opens = [look(row(ANALYSIS)), Command::ToggleDetails];
+    run_all(&world, &mut state, opens);
+    assert!(state.shows_details());
+    world.run(&mut state, look(row(FAILED)));
+    assert!(state.shows_details());
+    assert_eq!(state.take().focus, None);
+
+    let step = state.list_step().unwrap();
+    let over = [Command::FitDetails(Fit::Drawer), Command::ToggleDetails];
+    run(&mut state, over);
+    assert_eq!(state.check(&look(row(ANALYSIS))), Err(Refusal::Covered));
+    state.take();
+    let events = the_events(&state);
+    let mut deleted = state.clone();
+    let gone_now = happened(Happening::ItemDeleted(item(FAILED)));
+    hear(&mut deleted, &events, [gone_now]);
+    let wait = read_of(&deleted, FAILED);
+    deleted.answer(&wait, wait.request.failed(gone()));
+    assert_eq!(
+        (deleted.shows_details(), deleted.list_step()),
+        (false, Some(step))
+    );
+    assert_eq!(deleted.take().focus, Some(Focus::View(InView::Top)));
+
+    world.run(&mut state, Command::Back);
+    assert_eq!(state.take().focus, None, "the details alone close");
+    assert_eq!(
+        (state.has_details_over(), state.list_step()),
+        (false, Some(step))
+    );
+    // The answer to their own delete comes once they have closed its question and opened the details.
+    let own = Command::Change(Change::DeleteItem(item(FAILED)));
+    let ask = Command::Begin(Task::DeleteItem);
+    world.run(&mut state, ask);
+    for command in [own, Command::Close, Command::ToggleDetails] {
+        assert_eq!(state.run(command.clone()), Ok(()), "{command:?}");
+    }
+    assert!(state.has_details_over());
+    state.take();
+    world.settle(&mut state);
+    assert_eq!((state.list(), state.step()), (None, step));
+    assert_eq!(state.take().focus, Some(Focus::List(InView::Top)));
 }
 
 /// A page of the list is turned while something is open from it, whose row is marked only where it stands.

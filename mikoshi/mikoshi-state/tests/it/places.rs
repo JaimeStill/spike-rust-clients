@@ -12,8 +12,9 @@ use mikoshi_domain::time::Zone;
 use mikoshi_fixture::server::{SOON, Service, runtime};
 use mikoshi_fixture::store::Store;
 use mikoshi_state::command::{Address, Change, Command, Field, FilterEdit, Refusal, Task};
+use mikoshi_state::details::{Fit, Tab};
 use mikoshi_state::disk::{Disk, Left};
-use mikoshi_state::focus::{Focus, InDialog, InView};
+use mikoshi_state::focus::{Focus, InDetails, InDialog, InView};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::location::Location;
@@ -953,26 +954,107 @@ fn an_item_knows_the_match_that_led_to_it_while_that_is_kept() {
     assert_eq!(by(&world.open(&of_item(PLAIN))), None);
 }
 
+/// Beside the content they stay from one file to the next, and over it they close as the file is left.
 #[test]
-fn whether_a_person_opened_the_stages_comes_back_with_the_item() {
-    for steps in [1, 6] {
-        let world = World::new();
-        let mut state = world.open(&of_item(FAILED));
-        let shows = |state: &State| match state.view() {
-            View::Item(view) => view.shows_stages(),
-            other => panic!("{other:?}"),
-        };
-        let was_open = shows(&state);
-        world.run(&mut state, Command::ShowStages(!was_open));
-        for place in 0..steps {
-            go(&world, &mut state, &format!("/nowhere/{place}"));
-        }
-        for _ in 0..steps {
-            assert_eq!(state.run(Command::Back), Ok(()));
-        }
-        world.settle(&mut state);
-        assert_eq!(shows(&state), !was_open, "{steps}");
+fn the_details_stay_beside_the_content_and_leave_with_the_item_that_they_lie_over() {
+    let world = World::new();
+    let mut state = world.open(&of_item(FAILED));
+    assert!(!state.shows_details(), "closed until a person asks");
+    world.run(&mut state, Command::ToggleDetails);
+    assert!(state.shows_details() && !state.has_modal());
+    go(&world, &mut state, &of_item(PLAIN));
+    assert!(state.shows_details());
+    go(&world, &mut state, "/signals");
+    assert!(!state.shows_details(), "there they say nothing");
+    assert_eq!(state.check(&Command::ToggleDetails), Err(Refusal::NotThere));
+    world.run(&mut state, Command::Back);
+    assert!(state.shows_details());
+
+    for fit in [Fit::Drawer, Fit::Whole] {
+        world.run(&mut state, Command::FitDetails(fit));
+        assert!(
+            !state.shows_details(),
+            "{fit:?}: nobody asked for them there"
+        );
+        world.run(&mut state, Command::ToggleDetails);
+        assert!(state.shows_details() && state.has_modal(), "{fit:?}");
+        let at = state.location();
+        world.run(&mut state, Command::Back);
+        assert!(!state.shows_details() && !state.has_modal(), "{fit:?}");
+        assert_eq!(state.location(), at, "{fit:?}: back to the item");
     }
+    world.run(&mut state, Command::FitDetails(Fit::Beside));
+    assert!(state.shows_details(), "as they were left there");
+}
+
+/// Back from them is no step of its own: it is there at the very first place too, and leaves the way forward as it was.
+#[test]
+fn back_from_the_details_that_lie_over_an_item_only_closes_them() {
+    let world = World::new();
+    let mut state = world.open(&of_item(FAILED));
+    assert!(state.run(Command::Back).is_err(), "nothing came before");
+    world.run(&mut state, Command::FitDetails(Fit::Whole));
+    let closes = |state: &mut State| {
+        world.run(state, Command::ToggleDetails);
+        assert!(state.shows_details());
+        world.run(state, Command::Back);
+        assert!(!state.shows_details());
+        assert_eq!(state.location().to_string(), of_item(FAILED));
+    };
+    closes(&mut state);
+    assert!(state.run(Command::Back).is_err(), "nor does it now");
+    go(&world, &mut state, &of_item(PLAIN));
+    world.run(&mut state, Command::Back);
+    closes(&mut state);
+    world.run(&mut state, Command::Forward);
+    assert_eq!(state.location().to_string(), of_item(PLAIN));
+}
+
+/// Whatever takes the item away closes what lay over it, and not a person's own step alone.
+#[test]
+fn details_that_lay_over_an_item_that_another_client_deleted_dont_come_over_the_next() {
+    let world = World::new();
+    let mut state = world.open(&of_item(FAILED));
+    let events = the_events(&state);
+    world.run(&mut state, Command::FitDetails(Fit::Drawer));
+    world.run(&mut state, Command::ToggleDetails);
+    world.store.remove(&item(FAILED).to_string());
+    let told = happened(Happening::ItemDeleted(item(FAILED)));
+    hear(&mut state, &events, [told]);
+    world.settle(&mut state);
+    assert!(matches!(state.view(), View::Unknown(_)));
+    assert!(!state.has_modal());
+    assert_eq!(
+        state.check(&Command::ToggleDetails),
+        Err(Refusal::NotThere),
+        "no file shows"
+    );
+    go(&world, &mut state, &of_item(PLAIN));
+    assert!(!state.has_modal(), "nobody asked for them there");
+}
+
+/// While they lie over the item nothing under them can be used, and what closes them does.
+#[test]
+fn the_details_that_lie_over_an_item_cover_it() {
+    let world = World::new();
+    let mut state = world.open(&of_item(FAILED));
+    world.run(&mut state, Command::FitDetails(Fit::Drawer));
+    world.run(&mut state, Command::ToggleDetails);
+    let (tabs, save) = (Focus::Details(InDetails::Tabs), Focus::View(InView::Save));
+    assert_eq!(state.first_control(), Some(tabs.clone()));
+    assert!(state.covers(&save) && !state.covers(&tabs));
+    // Nor does a dialog open over them, by a key, a script or files that are dropped there.
+    let begins = [Task::CreateContext, Task::Upload, Task::DeleteItem].map(Command::Begin);
+    let asks = [Command::Reload, Command::ShowHelp, Command::ShowSettings];
+    for command in asks.into_iter().chain(begins) {
+        assert_eq!(state.check(&command), Err(Refusal::Covered), "{command:?}");
+    }
+    world.run(&mut state, Command::ShowTab(Tab::Events));
+    assert_eq!(state.details_tab(), Tab::Events);
+    assert_eq!(state.left_by(&tabs), Some(Ok(Command::Close)));
+    world.run(&mut state, Command::Close);
+    assert!(!state.shows_details() && !state.covers(&save));
+    assert_eq!(state.check(&Command::Close), Err(Refusal::NotThere));
 }
 
 #[test]

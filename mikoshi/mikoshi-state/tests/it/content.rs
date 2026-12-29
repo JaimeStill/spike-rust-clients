@@ -417,10 +417,9 @@ fn pauses(state: &State) -> Vec<Wait> {
 }
 
 #[test]
-fn the_stages_open_while_the_ingest_goes_on_or_can_be_retried_and_a_person_says_otherwise() {
+fn a_retry_begins_the_stages_anew_before_any_event_says_so() {
     let world = World::new();
     let mut state = world.open(&of_item(FAILED));
-    assert!(shown(&state).shows_stages(), "it can be retried");
     assert_eq!(shown(&state).steps(), None, "no event tells of it");
     let listen = stages(&state).unwrap();
     for heard in ingest() {
@@ -433,15 +432,11 @@ fn the_stages_open_while_the_ingest_goes_on_or_can_be_retried_and_a_person_says_
     assert_eq!(told[4].standing, Standing::Failed);
     assert_eq!(told[4].reason.as_deref(), Some("no model"));
 
-    // Closing them was for the run before.
-    run(&mut state, [Command::ShowStages(false)]);
-    assert!(!shown(&state).shows_stages());
     let retry = Command::Change(Change::RetryIngest(item(FAILED)));
     world.run(&mut state, retry.clone());
     let named = shown(&state).detail().shown().unwrap().item.name.clone();
     let pending = format!("The ingest of {named} is pending.");
     assert_eq!(state.told(), [pending.as_str()]);
-    assert!(shown(&state).shows_stages());
     // That run is over, though no event says yet that another began.
     let told = shown(&state).steps().unwrap();
     assert!(
@@ -456,16 +451,12 @@ fn the_stages_open_while_the_ingest_goes_on_or_can_be_retried_and_a_person_says_
         [step(Step::Retried), step(Step::Queued)],
     );
     assert_eq!(state.check(&retry), Err(Refusal::NotRetryable));
-    run(&mut state, [Command::ShowStages(false)]);
-    assert!(!shown(&state).shows_stages());
     let outcome = IngestState::Completed;
     let over = Step::Ended {
         outcome,
         reason: None,
     };
-    run(&mut state, [Command::ShowStages(true)]);
     hear(&mut state, &listen, [step(over)]);
-    assert!(shown(&state).shows_stages(), "the person opened them");
 
     let missed = Heard::Stage(Told::Connected { missed: true });
     hear(&mut state, &listen, [missed]);
@@ -566,16 +557,16 @@ fn the_history_counts_as_told_after_a_pause_that_each_event_begins_anew() {
     }
 }
 
-/// Else it comes under the pointer a moment later, and pushes down what stood there.
 #[test]
-fn the_button_for_the_stages_is_there_as_a_person_comes_back_before_anything_is_read() {
+fn the_stages_are_told_again_as_a_person_comes_back() {
     let world = World::new();
     let mut state = world.open(&of_item(PLAIN));
     let before = stages(&state).unwrap();
     world.run(&mut state, Command::Open(Location::read(&of_item(FAILED))));
     run(&mut state, [Command::Back]);
     assert!(shown(&state).detail().is_reading());
-    assert!(state.control(&Focus::View(InView::Stages)).is_some());
+    let button = state.control(&Focus::View(InView::Details));
+    assert!(button.is_some(), "before anything of it is read");
     assert_ne!(stages(&state), Some(before), "it is told all of it again");
 }
 
@@ -583,7 +574,6 @@ fn the_button_for_the_stages_is_there_as_a_person_comes_back_before_anything_is_
 fn only_a_file_has_stages() {
     let state = World::new().open(&of_item(ANALYSIS));
     assert_eq!(stages(&state), None);
-    assert_eq!(state.control(&Focus::View(InView::Stages)), None);
     assert!(content(&state).is_some());
 }
 

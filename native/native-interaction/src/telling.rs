@@ -302,10 +302,16 @@ fn options<I: PartialEq + Hash, C>(
     else {
         return Vec::new();
     };
+    let is_of_tabs = control.aria_role() == Role::TabList;
     let options = options.iter().enumerate().map(|(index, (name, _))| {
-        let mut node = Node::new(Role::Radio);
+        let is_chosen = Some(*chosen == Some(index));
+        let mut node = Node::new(if is_of_tabs { Role::Tab } else { Role::Radio });
         node.label = Some(name.as_str().into());
-        node.checked = Some(*chosen == Some(index));
+        if is_of_tabs {
+            node.selected = is_chosen;
+        } else {
+            node.checked = is_chosen;
+        }
         // Counted from 1, as ARIA counts. The size is the group's.
         node.position = Some(index + 1);
         if control.refused.is_some() {

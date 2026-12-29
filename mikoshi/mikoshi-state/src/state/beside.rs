@@ -119,12 +119,12 @@ impl State {
         match self.kept_at(&left) {
             // As it was, and where it was scrolled to.
             Some((number, view)) => {
-                self.turn_to(left.context(), view);
+                self.turn_to(left.context(), view, None);
                 self.view.ask_again();
                 self.step = number;
             }
             None => {
-                self.turn_to(left.context(), View::at(left));
+                self.turn_to(left.context(), View::at(left), None);
                 self.step = self.visits;
             }
         }
@@ -136,7 +136,7 @@ impl State {
         self.left.note(self.view_place());
         self.beside = None;
         let place = talk.location();
-        self.turn_to(place.context(), View::at(place));
+        self.turn_to(place.context(), View::at(place), None);
         self.visits += 1;
         self.step = self.visits;
     }
