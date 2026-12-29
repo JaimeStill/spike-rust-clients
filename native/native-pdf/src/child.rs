@@ -22,11 +22,16 @@ pub(crate) const PANICKED: i32 = 101;
 pub(crate) const UNLIMITED: i32 = 3;
 /// What it was given made no sense.
 const UNASKED: i32 = 4;
+/// The system doesn't confine it, so it read nothing of the file.
+pub(crate) const UNCONFINED: i32 = 8;
 /// Whoever started it is gone.
 const ALONE: i32 = 5;
 /// The file ended before the length that was said of it.
 pub(crate) const CUT: i32 = 6;
 
+/// The room for what [`Memory`] doesn't count, in bytes: the program's own data and its stacks.
+#[cfg(target_os = "linux")]
+const OWN: u64 = 128 << 20;
 /// The stack to draw on, the same on every system. The deepest nesting that the decoder allows takes less than 2 MB.
 const STACK: usize = 16 << 20;
 
@@ -51,6 +56,10 @@ pub fn answer() {
         use rustix::process::{DumpableBehavior, set_dumpable_behavior};
         _ = set_dumpable_behavior(DumpableBehavior::NotDumpable);
     }
+    // On Windows nothing confines it yet: `docs/decisions/0016-pdf.md`.
+    if cfg!(not(windows)) && !is_confined() {
+        exit(UNCONFINED);
+    }
     let mut input = io::stdin().lock();
     let Some(file) = file(&mut input) else {
         exit(CUT)
@@ -69,6 +78,17 @@ pub fn answer() {
     // Nothing more comes, so this waits until the input closes.
     _ = io::copy(&mut input, &mut io::sink());
     exit(ALONE)
+}
+
+/// Has the system hold this process to its work, before a byte of the file is read. Where it is `false`, it doesn't.
+fn is_confined() -> bool {
+    // By the kernel too, which [`Memory`] is no limit for once the file's own code runs. What the program itself holds, and
+    // its stacks, isn't counted there.
+    #[cfg(target_os = "linux")]
+    if !native_lifecycle::child::limit(HEAVIEST as u64 + OWN) {
+        return false;
+    }
+    native_lifecycle::child::confine()
 }
 
 /// The file, after its length.

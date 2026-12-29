@@ -1,6 +1,7 @@
 //! Each control as a person sees it, by its role, and how much room it takes.
 
 use super::answers::ANALYSIS_NAME;
+use super::decisions::decides;
 use super::dialog::is_row;
 use super::filter::{is_in_filter, is_operator, label_of, removes};
 use super::names::field_of;
@@ -257,6 +258,9 @@ impl<F: Feed> Screen<F> {
                 // Send looks as any other button, as the web's does.
                 let goes_on = *id == Id::Dialog(InDialog::Confirm)
                     && !self.goes_to_missing(&Focus::Dialog(InDialog::Confirm));
+                if decides(id).is_some() {
+                    return self.show_deciding(ui, &theme, (id, control), rect);
+                }
                 let kind = if self.destroys(id) {
                     Kind::Danger
                 } else if goes_on || self.is_first(id) {
@@ -266,9 +270,6 @@ impl<F: Feed> Screen<F> {
                 };
                 let content = self.content(id, &control.name);
                 button_saying(ui, &theme, kind, (id, content), rect.width(), at);
-                if *id == Id::View(InView::Decide) && self.is_checking() {
-                    self.show_checking(ui, &theme, rect);
-                }
             }
             Does::Link(()) => drop(button_within(ui, &theme, Kind::Link, id, rect.width(), at)),
             Does::Check { .. } => {
@@ -378,7 +379,7 @@ impl<F: Feed> Screen<F> {
         let words = (!is_named).then(|| self.prompt(which).unwrap_or_default());
         let key = Bound::Header(InHeader::Search).binding();
         let key = key
-            .filter(|_| which == Field::Search)
+            .filter(|_| which == Field::Search && self.shows_keys())
             .and_then(|it| it.mark());
         let prompt = words.as_deref().map(|words| Prompt {
             words,

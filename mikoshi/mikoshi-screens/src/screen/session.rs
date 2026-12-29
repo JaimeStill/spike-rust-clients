@@ -10,12 +10,12 @@ use super::actions::is_action;
 use super::body::Which;
 use super::card::Sign;
 use super::controls::count;
-use super::decisions::{SEEN, is_decision, waiting};
+use super::decisions::{SEEN, decides, is_decision, waiting};
 use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
 use super::view::{Banner, each_banner, focused_banner};
-use super::{Command, Id, Region, Screen, unsent};
+use super::{AskedPart, Command, Id, Region, Screen, unsent};
 use crate::Feed;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::focus::{Focus, InView};
@@ -293,13 +293,21 @@ impl Placed {
             .map(|(_, place)| *place)
     }
 
-    /// The same with what is to be read before it, in a view this high. What an approval for always adds is said between the
-    /// choice and its box, and is read before that is pressed: the box itself comes first, and of those words as much as there
-    /// is room for over it.
+    /// The same with what is to be read before it, in a view this high: what an approval for always adds stands over its box, and
+    /// what a decision does over its buttons. The control itself comes first, and of those words as much as there is room for
+    /// over it.
     fn place_to_read(&self, id: &Id, reach: f32, high: f32) -> Option<Rect> {
         let mut place = self.place(id)?;
-        if let Id::View(InView::Always(ask)) = id {
-            let words = self.place(&Id::View(InView::Verdict(*ask)))?.bottom;
+        let words = match id {
+            Id::View(InView::Always(call)) => self
+                .place(&Id::Region(Region::Asked(*call)))
+                .map(|it| it.bottom),
+            _ => decides(id).and_then(|call| {
+                let line = Region::AskedPart(call, AskedPart::Line);
+                self.place(&Id::Region(line)).map(|it| it.top)
+            }),
+        };
+        if let Some(words) = words {
             let highest = place.bottom + 2.0 * reach - high;
             place.top = words.max(highest).min(place.top);
         }
@@ -1266,7 +1274,7 @@ impl<F: Feed> Screen<F> {
         let (top, bottom) = self.here.transcript.span();
         let over = bottom - top;
         let reach = theme.focus_reach;
-        let focus = ui.focus().filter(|id| !self.is_left_among_calls(id));
+        let focus = ui.focus().filter(|id| !Self::is_on_all_calls(id));
         let focus = focus.and_then(|id| decisions.place_to_read(id, reach, view.height()));
         let focus = focus.map(|it| Focused::Part(over + it.top - reach, over + it.bottom + reach));
         let came = self
@@ -1367,7 +1375,7 @@ impl<F: Feed> Screen<F> {
             true => Vec::new(),
             false => waiting(theme, under),
         };
-        let focus = ui.focus().filter(|id| !self.is_left_among_calls(id));
+        let focus = ui.focus().filter(|id| !Self::is_on_all_calls(id));
         let whole = (&TALK, (top, bottom));
         let sheet = Sheet {
             came,
@@ -1494,8 +1502,11 @@ fn path_of(ui: &Ui<'_, Id>) -> Option<String> {
     path.map(|it| it.name.to_string())
 }
 
-/// The path is said where the heading has its place.
+/// The path is said where the heading has its place, but where the layout has a place for each.
 fn place_path(ui: &Ui<'_, Id>, places: &Places<Id>, placed: &mut Placed) {
+    if places.get(&Id::Region(Region::Path)).is_some() {
+        return;
+    }
     if let Some(place) = places.get(&Id::View(InView::Top)) {
         placed.stands(ui, Region::Path, place);
     }

@@ -130,6 +130,12 @@ pub enum Id {
     Notice(InNotices),
     /// The button that opens the menu of the actions that have no room in their bar.
     More,
+    /// The one that opens the menu of what has none in the header.
+    HeaderMenu,
+    /// The button that has the search's field take the header's row, where that has no room for it beside the others.
+    ShowSearch,
+    /// The one beside that field, which ends it.
+    EndSearch,
     /// A region, or what says something.
     Region(Region),
     /// A link in the conversation.
@@ -420,6 +426,8 @@ pub enum AskedPart {
     Later,
     /// Why it can't be decided at all.
     Twice,
+    /// What the buttons that decide it do, or what was chosen by them.
+    Line,
     /// That it no longer waits.
     Gone,
 }
@@ -443,6 +451,8 @@ pub enum Command {
     ShowUnreachable,
     /// Goes to what was last done to the context, atop the main view, where Undo's key was pressed and that is out of view.
     ShowAltered,
+    /// Has the header back in its place, where the search had its row.
+    EndSearch,
     /// Leads to this call, which waits out of view. Sending it twice is safe.
     ToCall(CallNumber),
     /// Closes the window.
@@ -483,6 +493,11 @@ pub struct Screen<F> {
     shows_boxes: bool,
     /// What had the focus in a place that has just come back, until the toolkit is asked to give it back.
     returned: Option<Id>,
+    /// The menu that the focus went into with an action that had no more room, and that action. It comes back to that once it
+    /// shows again. One for every bar.
+    left_for_menu: Option<(Id, Id)>,
+    /// How much of the header there is room for.
+    head: header::Head,
     /// Where the screen itself has the focus go, until the toolkit is asked for it.
     goes_to: Option<Effect<Id>>,
     /// What scrolls of the open dialog, or of the last one, by [which](State::dialogs) that is.
@@ -571,6 +586,8 @@ impl<F: Feed> Screen<F> {
             places: Vec::new(),
             shows_boxes: false,
             returned: None,
+            left_for_menu: None,
+            head: header::Head::default(),
             goes_to: None,
             body: (0, Body::new(body::BODY)),
             asks: Vec::new(),
@@ -735,16 +752,18 @@ impl<F: Feed> native_frame::App for Screen<F> {
         self.say_of_left();
         self.settle();
         // What shows as gone was there for this, and goes after it.
+        let chat = self.feed.state().shown_chat();
+        let waits = chat.is_some_and(|it| it.count_waiting() > 0);
         let here = &mut self.here;
         here.turned
             .asks
-            .see(input, &here.cards, here.focus.as_ref());
+            .see(input, &here.cards, (here.focus.as_ref(), waits));
         self.now = self.feed.now();
         self.checks_since = self
             .is_checking()
             .then(|| self.checks_since.unwrap_or(self.now));
         self.look_at_recording();
-        self.fit_actions(backend);
+        self.fit_bars(backend);
     }
 
     fn page(&self) -> Page<'_, Id, Command> {
@@ -774,6 +793,10 @@ impl<F: Feed> native_frame::App for Screen<F> {
                 self.goes_to = Some(Effect::Focus(Id::Region(Region::Unreachable)));
             }
             Command::ShowAltered => self.goes_to = Some(Effect::Focus(Id::Region(Region::Altered))),
+            Command::EndSearch => {
+                self.end_search();
+                self.goes_to = Some(Effect::Focus(Id::ShowSearch));
+            }
             Command::ToCall(call) => {
                 self.here.cards.lead(call);
                 self.goes_to = Some(Effect::Focus(Id::Region(Region::Ask(call))));
@@ -784,7 +807,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
             Command::Focused(id, from) => self.focused(&id, from.as_ref()),
         }
         self.look_at_recording();
-        self.fit_actions(backend);
+        self.fit_bars(backend);
     }
 
     fn events(&mut self) -> Vec<Effect<Id>> {

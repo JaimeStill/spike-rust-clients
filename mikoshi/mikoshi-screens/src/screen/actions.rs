@@ -100,10 +100,16 @@ pub(super) fn instead_of(id: &Id) -> Vec<Id> {
 }
 
 impl<F: Feed> Screen<F> {
-    /// Decides what there is room for beside an item's content, and which actions show and how, in a window as wide as this
+    /// Decides what shows of each bar and how, and what there is room for beside an item's content, in a window as wide as this
     /// frame's, by the settings there are now.
-    pub(super) fn fit_actions(&mut self, backend: &mut dyn Backend) {
+    pub(super) fn fit_bars(&mut self, backend: &mut dyn Backend) {
         self.restyle(self.wide);
+        self.fit_header(backend);
+        self.fit_actions(backend);
+        self.come_back();
+    }
+
+    fn fit_actions(&mut self, backend: &mut dyn Backend) {
         let window = Rect::sized(Point::ZERO, self.wide, self.high);
         let room = self.inside_view(self.rooms(backend, window).view).width();
         self.fit_details(room);
@@ -126,23 +132,30 @@ impl<F: Feed> Screen<F> {
             None => beside_name(&self.theme, room),
         };
         self.actions = Actions::fit(backend, &self.theme, (all, always), room);
-        self.come_back();
     }
 
     /// Takes in that the focus is on this control now, and what it fell from.
     pub(super) fn note_action(&mut self, id: &Id, from: Option<&Id>) {
-        let from = from.filter(|it| *id == Id::More && faces(it).is_some());
-        self.here.left_for_menu = from.cloned();
+        let from = from.filter(|it| match id {
+            Id::More => faces(it).is_some(),
+            Id::HeaderMenu => matches!(it, Id::Header(_)),
+            _ => false,
+        });
+        self.left_for_menu = from.map(|it| (id.clone(), it.clone()));
     }
 
     /// Gives the focus back from the menu to the action that went into it, once that shows again. Whoever has the focus elsewhere by
-    /// then keeps it there, which the toolkit sees to.
+    /// then keeps it there, which the toolkit sees to, and what is remembered goes all the same: they chose another place.
     fn come_back(&mut self) {
-        let shown = self.actions.shown();
-        let is_shown = |left: &mut Id| shown.iter().any(|it| it.id == *left);
-        let left = self.here.left_for_menu.take_if(is_shown);
-        if let Some(to) = left {
-            let from = Id::More;
+        let (own, head) = (&self.actions, &self.head.actions);
+        let is_shown = |(menu, left): &mut (Id, Id)| {
+            let is_it = |it: &Action<Id>| it.id == *left;
+            match menu {
+                Id::HeaderMenu => !head.in_menu().iter().any(is_it),
+                _ => own.shown().iter().any(is_it),
+            }
+        };
+        if let Some((from, to)) = self.left_for_menu.take_if(is_shown) {
             self.goes_to = Some(Effect::Return { from, to });
         }
     }
@@ -192,10 +205,23 @@ impl<F: Feed> Screen<F> {
                 self.declare_control(page, at, leave);
             }
         }
-        let of = |id: &Id| controls.iter().find(|at| name(at).as_ref() == Some(id));
-        let hidden = hidden.iter().filter_map(|action| {
-            let control = self.control(of(&action.id)?)?;
-            let Kind::Button(sends) = control.kind else {
+        let options = self.menu_of(hidden, controls);
+        if !options.is_empty() {
+            page.add(Id::More, Control::new(MORE, Kind::Menu { options }));
+        }
+    }
+
+    /// What the menu of a bar offers: those of its `controls` that are `hidden`, in their order.
+    pub(super) fn menu_of(
+        &self,
+        hidden: &[Action<Id>],
+        controls: &[Focus],
+    ) -> Vec<SelectOption<Command>> {
+        let options = controls.iter().filter_map(|at| {
+            let id = name(at)?;
+            let action = hidden.iter().find(|it| it.id == id)?;
+            let control = self.control(at)?;
+            let (Kind::Button(sends) | Kind::Link(sends)) = control.kind else {
                 return None;
             };
             Some(SelectOption {
@@ -204,10 +230,7 @@ impl<F: Feed> Screen<F> {
                 ..action.option(sends)
             })
         });
-        let options: Vec<_> = hidden.collect();
-        if !options.is_empty() {
-            page.add(Id::More, Control::new(MORE, Kind::Menu { options }));
-        }
+        options.collect()
     }
 
     /// The bar of the actions, beside the `name` of what they are on. Its first line is level with them.

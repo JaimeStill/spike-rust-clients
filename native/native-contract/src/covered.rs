@@ -2,7 +2,8 @@
 //! keeps everything a person does from them.
 
 use super::{
-    Driver, Heard, LINES, Mark, Open, Seen, controls, focus, is_shown_by, settle, start, wait,
+    Driver, Heard, LINES, Mark, Open, Seen, controls, focus, is_shown_by, settle, stand, start,
+    wait,
 };
 use native_frame::App;
 use native_interaction::Part;
@@ -85,6 +86,8 @@ where
         if turns {
             wait(&mut pressed);
         }
+        // The way there may have scrolled it, and what can't be taken back takes no press until it has stood.
+        stand(&mut pressed);
         pressed.press(*key, Modifiers::NONE);
         settle(&mut pressed);
         let (click, press) = (&clicked.app().sent, &pressed.app().sent);

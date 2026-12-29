@@ -123,10 +123,14 @@ pub enum Command {
     /// Stop the answer that streams into a session. What the service has kept of it stays.
     Stop(SessionId),
     /// Choose on a call that waits for a decision, which has to wait still just as this has it: as the person was shown it.
-    /// Nothing is sent before [`Decide`](Self::Decide).
+    /// It is kept until the last of them is decided, and nothing is sent by it: where nothing is left to decide beside it,
+    /// that takes [`Decide`](Self::Decide).
     Choose(SessionId, Pending, Choice),
-    /// Send the decisions on every call a session waits with, and listen to the answer that goes on.
-    Decide(SessionId, Vec<Decided>),
+    /// Choose on the last call that a session waits with: whether it may run. That sends all of these decisions, this one and
+    /// those that were chosen before, and listens to the answer that goes on. They have to be just what is chosen then.
+    Decide(SessionId, Pending, bool, Vec<Decided>),
+    /// Have room to write what a denial of a call tells the agent.
+    AddNote(CallNumber),
     /// Ask the person for files or for a place, which the shell does with the system's own dialog.
     Pick(Pick),
     /// Upload these files into a context. Like a message it isn't a [`Change`], since it can take hours. Only the
@@ -205,6 +209,7 @@ impl Command {
             | Self::Stop(_)
             | Self::Choose(..)
             | Self::Decide(..)
+            | Self::AddNote(_)
             | Self::Pick(Pick::Files(_))
             | Self::Upload(..)
             | Self::Take(_)
@@ -335,11 +340,15 @@ impl Command {
             Self::Write(field, _) => node_id(&(kind, field)),
             Self::Take(_) => node_id(&kind),
             Self::Open(Location::Search { context, .. }) => node_id(&(kind, context)),
-            // Each decision is the person's own, on an ask that they saw. One whose call is gone goes with it, and with a call
-            // that has none yet nothing can be sent.
-            Self::Decide(session, _) => node_id(&(kind, session)),
-            // The ask has a name of its own, by which the service knows it.
-            Self::Choose(session, ask, choice) => node_id(&(kind, session, &ask.id, choice)),
+            // Whether it sends them all is by the others too, and is said where the control is, by `State::meaning`. The ask has a name of its own, by which the service knows it.
+            Self::Choose(session, ask, Choice::Approve) | Self::Decide(session, ask, true, _) => {
+                node_id(&("approves", session, &ask.id))
+            }
+            Self::Choose(session, ask, Choice::Deny) | Self::Decide(session, ask, false, _) => {
+                node_id(&("denies", session, &ask.id))
+            }
+            Self::Choose(session, ask, always) => node_id(&(kind, session, &ask.id, always)),
+            Self::AddNote(call) => node_id(&(kind, call)),
             // Where the system names no folder for it, a person is asked for one.
             Self::Save(item, _) | Self::Pick(Pick::Place(item)) => node_id(&("save", item.id)),
             Self::Pick(Pick::Files(context)) => node_id(&(kind, context)),
@@ -416,6 +425,7 @@ impl Command {
             | Self::CopyUnsent(_)
             | Self::Choose(..)
             | Self::Decide(..)
+            | Self::AddNote(_)
             | Self::Pick(_)
             | Self::Upload(..)
             | Self::Take(_)
@@ -511,6 +521,7 @@ impl Command {
             | Self::PutBack(_)
             | Self::CopyUnsent(_)
             | Self::Choose(..)
+            | Self::AddNote(_)
             | Self::Take(_)
             | Self::LeaveOut(_)
             | Self::LeaveAllOut
@@ -583,6 +594,7 @@ impl Command {
             | Self::PutBack(_)
             | Self::SendAnew(_)
             | Self::CopyUnsent(_)
+            | Self::AddNote(_)
             | Self::Pick(_)
             | Self::Upload(..)
             | Self::Take(_)
@@ -1051,7 +1063,7 @@ impl fmt::Display for Refusal {
             Self::SlowRead => {
                 "Reading the calls again takes long, and goes on. You are told once they are read."
             }
-            Self::ReadSince => "The calls are read now, so you can send your choices.",
+            Self::ReadSince => "The calls are read now, so you can decide.",
             Self::CameBack => "The message has just come back. Why is told beside it.",
             Self::JustMoved => "What stands here has just changed.",
             Self::JustChanged => "What this deletes has only just shown. Read it first.",

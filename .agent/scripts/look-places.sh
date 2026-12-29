@@ -25,6 +25,7 @@ if [ "${1:-}" = --frames ]; then
 fi
 [ $# -gt 0 ] || { sed -n '/^# usage:/,/^set /{/^#/p}' "$0" >&2; exit 2; }
 commit=$(git rev-parse --verify --quiet "$1^{commit}") || { echo "look-places: no commit $1" >&2; exit 2; }
+echo "compared with $commit"
 shift
 if [ $# -gt 0 ]; then
   screens=("$@")

@@ -63,7 +63,7 @@ By the same figures, taken again when it stands: the test-seconds of a full run,
 and what the nights found that a pull request had let through. If a night finds a fault of a critical base, its test comes back before the merge.
 
 Taken from others, with their evidence, by a review of practice on the same day: tests by what they may touch and not by set shares; pairs of factors
-before all of their product, since two together set off [76 to 97% of faults](https://csrc.nist.rip/groups/SNS/acts/documents/TSE-0172-1003-1.pdf) in
+before all of their product, since one or two together set off [70 to 97% of faults](https://csrc.nist.rip/groups/SNS/acts/documents/TSE-0172-1003-1.pdf) in
 four fields; and waiting on time as [the first cause](https://huang.isis.vanderbilt.edu/cs8395/paper/flakytest.pdf) of tests that fail now and then.
 [What was learned from Blood](../../context/from-blood.md) comes in with 4, its first piece. Its third, leaving out a test whose inputs are the same to the byte,
 waits until these cuts are measured, since they may leave little to save.

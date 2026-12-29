@@ -1670,7 +1670,13 @@ fn a_session_shows_on_where_the_failure_may_pass_alone_and_what_is_being_written
         let noted = Command::Write(Field::Note(denied), "not now".to_owned());
         run(
             &mut state,
-            [choice, noted, write("half a"), Command::Reload],
+            [
+                choice,
+                Command::AddNote(denied),
+                noted,
+                write("half a"),
+                Command::Reload,
+            ],
         );
         state.settle_with(|it| match it {
             Request::Session(..) => Some(it.failed(why.clone())),

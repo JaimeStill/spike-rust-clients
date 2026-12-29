@@ -79,6 +79,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
     let share = context(1);
     let unsent = an_unsent(&World::new());
     let held = Box::new(detail(item(FAILED)).item);
+    let open = World::new().open(&chat_path(waiting()));
     let decided = Decided {
         ask: calls()[0],
         call: parse("\"call-9\""),
@@ -165,7 +166,11 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             Command::Choose(quiet(), ask_of(calls()[0]), Choice::Approve),
             true,
         ),
-        (Command::Decide(quiet(), vec![decided]), true),
+        (
+            Command::Decide(quiet(), ask_of(calls()[1]), true, vec![decided]),
+            true,
+        ),
+        (Command::AddNote(number(&open, calls()[0])), true),
         (Command::Pick(Pick::Files(share)), true),
         (Command::Pick(Pick::Place(held.clone())), false),
         (
@@ -252,6 +257,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::Stop(_)
             | Command::Choose(..)
             | Command::Decide(..)
+            | Command::AddNote(_)
             | Command::Pick(_)
             | Command::Upload(..)
             | Command::Take(_)
@@ -488,6 +494,11 @@ fn every_command_means_something_of_its_own() {
     for (one, two) in [
         (say(here(quiet()), "a"), say(here(quiet()), "b")),
         (rename("a"), rename("b")),
+        // Whether it sends them all is by what the person chose on the others.
+        (
+            ask(Choice::Deny),
+            Command::Decide(quiet(), ask_of(calls()[0]), false, Vec::new()),
+        ),
     ] {
         assert_eq!(means(&one), means(&two), "{one:?} and {two:?}");
     }

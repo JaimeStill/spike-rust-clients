@@ -112,9 +112,9 @@ pub(crate) enum Open {
     Away,
     /// Two messages that weren't sent, over a third that is being written.
     Unsent,
-    /// Something chosen on each call that waits: approved for always, and denied with a note.
+    /// Every call but one is decided: a press on that one sends them all.
     Chosen,
-    /// Send was pressed, and the calls are being read again before those choices go.
+    /// It was pressed, and the calls are being read again before the decisions go.
     Checking,
     /// The first call was decided elsewhere as it showed, and one has come.
     Passed,
@@ -451,16 +451,21 @@ impl Client {
                     client.hear(&listen, Heard::Events(Told::Lost(lost.into())));
                 }
             }
-            Open::Chosen | Open::Doubted => client.decide(options.open == Open::Doubted),
+            Open::Chosen => client.decide(),
+            Open::Doubted => {
+                client.decide();
+                client.send_all();
+                client.lose_decisions();
+            }
             Open::Passed => {
                 // They are to have been shown.
                 client.screen.feed_mut().settle();
                 client.reads_again = Some(SHOWN);
             }
             Open::Checking => {
-                client.decide(false);
+                client.decide();
                 client.screen.feed_mut().service.hold_session();
-                client.click(&Focus::View(InView::Decide));
+                client.send_all();
             }
             Open::Side => {
                 client.screen.feed_mut().settle();
@@ -550,9 +555,9 @@ impl Client {
         client
     }
 
-    /// Chooses on each call that waits: the first is approved for always, the others are denied, the second with a note. Then
-    /// that may be sent, and the connection lost.
-    fn decide(&mut self, is_sent: bool) {
+    /// Decides each call that waits but the second: the first is approved for always, and the one of the sub-agent denied. The
+    /// second has a reason written, and a press there sends them all.
+    fn decide(&mut self) {
         self.screen.feed_mut().settle();
         let asks = self.state().shown_chat().map(|chat| {
             let sides = [None, session::SURVEY.parse().ok()];
@@ -562,26 +567,40 @@ impl Client {
         let Some((session, asks)) = asks else {
             return;
         };
-        for (at, ask) in asks.into_iter().enumerate() {
-            let choices: &[Choice] = match at {
-                0 => &[Choice::Approve, Choice::Always(true)],
-                _ => &[Choice::Deny],
-            };
-            for choice in choices {
-                self.ask(Asked::Choose(session, ask.clone(), *choice));
-            }
-            if at == 1 {
-                let note = "Only the first seven clauses.".to_owned();
-                let chat = self.state().shown_chat();
-                if let Some(call) = chat.and_then(|chat| chat.number(&ask)) {
-                    self.ask(Asked::Write(Field::Note(call), note));
-                }
-            }
-        }
-        if !is_sent {
+        let [first, last, beside] = asks.as_slice() else {
             return;
+        };
+        let choices = [
+            (first, Choice::Always(true)),
+            (first, Choice::Approve),
+            (beside, Choice::Deny),
+        ];
+        for (ask, choice) in choices {
+            self.ask(Asked::Choose(session, ask.clone(), choice));
         }
-        self.click(&Focus::View(InView::Decide));
+        let call = self.state().shown_chat().and_then(|chat| chat.number(last));
+        if let Some(call) = call {
+            self.ask(Asked::AddNote(call));
+            let note = "Only the first seven clauses.".to_owned();
+            self.ask(Asked::Write(Field::Note(call), note));
+        }
+    }
+
+    /// Denies the call that is still open where the client shows, which sends all of them.
+    fn send_all(&mut self) {
+        let state = self.state();
+        let last = state.shown_chat().and_then(|chat| {
+            let mut asks = chat.asks(None).into_iter();
+            let open = asks.find(|it| chat.sends_all(it))?;
+            state.decides(chat.id(), open, false).ok()
+        });
+        if let Some(send) = last {
+            self.ask(send);
+        }
+    }
+
+    /// Has the connection be lost as the decisions are on their way.
+    fn lose_decisions(&mut self) {
         let is_post = |it: &Listen| matches!(it.source, Source::Decisions(..));
         if let Some(post) = self.state().listens().into_iter().find(is_post) {
             let lost = ServiceError::Network("the connection was lost".to_owned());

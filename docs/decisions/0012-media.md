@@ -193,7 +193,8 @@ reading `/home`, `/etc/passwd` and `/tmp`, TCP, UDP, starting a program and writ
 the confinement each went through, but for TCP, where nothing listened. Where the kernel can't confine it, it doesn't
 play. Built, both sides of each are a test, TCP's too, and so is a kernel without Landlock.
 
-**The system calls that it may make,** and why. Those in *italics* weren't seen on the development laptop, by `strace` over nine files and a
+**The system calls that it may make,** and why. What every child of ours takes is one list, `native_lifecycle::child::Calls::least`, which the process that reads
+a PDF has alone ([0016](0016-pdf.md)); the helper adds the rest (`confine.rs`). Those in *italics* weren't seen on the development laptop, by `strace` over nine files and a
 seek in each; they are there for another version of the C library, of GLib or of the kernel. What isn't here is answered "not allowed",
 and doesn't end it. Each is looked at by what else its arguments could do, and not only by what we use it for: the filter sees numbers, and never
 what an address points to.

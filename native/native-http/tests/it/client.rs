@@ -11,6 +11,7 @@ use crate::support::{
 };
 use native_core::error::Error;
 use native_core::request::Access;
+use native_fixture::server::{Connection, respond_and_stay};
 use native_http::client::{Client, Options};
 use native_http::events::{EventStream, Follow};
 use native_http::page::Pages;
@@ -330,6 +331,42 @@ fn a_write_is_not_sent_again_when_a_kept_connection_dies() {
             Err(Error::Network(_)) => true,
             missed => {
                 assert_eq!(missed, Ok(1));
+                false
+            }
+        }
+    });
+}
+
+/// As behind a proxy that has just closed a connection it kept. The service never has the write, which nobody here can know.
+#[test]
+fn a_write_into_a_connection_that_is_being_closed_is_told_as_broken_and_not_sent_again() {
+    let runtime = runtime();
+    // A write can miss the kept connection here too.
+    eventually(|| {
+        let service = Service::tearing(
+            |_| None,
+            |_, stream| {
+                respond_and_stay(stream, 200, "1");
+                // It closes once the next request is at the door, unread.
+                _ = stream.peek(&mut [0]);
+                Connection::Closes
+            },
+        );
+        let client = service.client();
+        assert_eq!(runtime.block_on(client.get::<u32>(&["x"], &[])), Ok(1));
+        let posted = runtime.block_on(client.post::<u32>(&["x"], "a", &once()));
+        let arrived = service.arrived().into_iter().skip(1);
+        let arrived: Vec<String> = arrived.map(|it| it.line).collect();
+        match posted {
+            Err(Error::Network(_)) => {
+                assert_eq!(arrived, Vec::<String>::new());
+                true
+            }
+            missed => {
+                assert_eq!(
+                    (missed, &arrived[..]),
+                    (Ok(1), &["POST /api/x".to_owned()][..])
+                );
                 false
             }
         }

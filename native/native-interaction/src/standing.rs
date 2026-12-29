@@ -1,4 +1,5 @@
-//! The controls whose press can't be taken back, and since when each has stood where it is.
+//! The controls whose press can't be taken back, and since when each has stood where it is. What else is asked of a press is
+//! at the top of the crate.
 
 use crate::Used;
 use crate::places::{Drawn, Layers, Part};
@@ -199,8 +200,10 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
             } else if let Some(then) = second_of {
                 own.since = own.since.max(then);
             }
-            // Out of view, it may come back to where it was.
-            own.place = place.or(expected).filter(|_| !is_under);
+            // Out of view, it may come back to where it was. While it stands, it is where it came to stand, so that what moves by
+            // less than that in each frame has moved once it is as far from there.
+            let stands = if has_come { place } else { expected };
+            own.place = stands.or(place).or(expected).filter(|_| !is_under);
             own.showed = part.map_or(0.0, height_in_view);
             own.is_ready = is_ready;
             if !is_ready && is_seen && !is_under {
