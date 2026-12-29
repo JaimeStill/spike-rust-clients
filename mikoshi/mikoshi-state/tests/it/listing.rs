@@ -13,7 +13,7 @@ use mikoshi_state::details::Fit;
 use mikoshi_state::focus::{Focus, InHeader, InView, Part};
 use mikoshi_state::kit::controls::{Key, Kind};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Heard, Request, Wait};
+use mikoshi_state::request::{Answer, Heard, Request, Wait};
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 
@@ -666,17 +666,37 @@ fn the_pages_of_the_list_turn_beside_what_is_open() {
     assert!(marked(&state));
 }
 
-/// A match brings a person to its item with what they looked for, and the next in the same item only goes to that: what was read of
-/// it stays.
+/// A match brings a person to its item with what they looked for, and another in the same item only has it go to that: what was
+/// read of it stays.
 #[test]
 fn a_match_beside_its_search_is_known_by_it() {
     let world = world();
-    let mut state = list_at(&world, &format!("{}/search?q=ghost", at(SHARE)));
-    let found = rows(&state)[0].0;
-    let ListRow::Match(text, _) = found else {
-        panic!("{found:?}");
+    let mut state = world.open("/");
+    let search = format!("{}/search?q=ghost", at(SHARE));
+    let go = Command::Open(Location::read(&search));
+    run(&mut state, [stay(), go]);
+    // The text is found twice, the second time as another.
+    let is_search = |it: &Wait| matches!(it.request, Request::Search(_));
+    let wait = state.waits_for().into_iter().find(is_search).unwrap();
+    let Some(Answer::Search(Ok(mut found))) = world.answer(&wait.request) else {
+        panic!("{wait:?}");
     };
-    world.run(&mut state, look(found));
+    let mut again = found.matches.found[0].clone();
+    again.text_sha256 = "0".repeat(64).parse().unwrap();
+    found.matches.found.push(again);
+    state.answer(&wait, Answer::Search(Ok(found)));
+    world.settle(&mut state);
+    let [first, second] = [0, 1].map(|it| rows(&state)[it].0);
+    let [ListRow::Match(_, one), ListRow::Match(text, other)] = [first, second] else {
+        panic!("{first:?}, {second:?}");
+    };
+    assert_eq!(one, other);
+    world.run(&mut state, look(first));
+    let (step, visits) = (state.step(), state.visits());
+    run(&mut state, [look(second)]);
+    assert_eq!(asked(&state), [], "nothing is read again");
+    assert_eq!((state.step(), state.visits()), (step, visits));
+    assert_eq!(state.row_open(), Some(second));
     let by = |state: &State| {
         state
             .found_by()
