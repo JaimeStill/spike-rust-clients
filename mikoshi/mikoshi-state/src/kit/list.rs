@@ -42,7 +42,8 @@ pub fn again(held: usize, usual: u16, most: u16) -> PageRequest {
 }
 
 /// Adds a page to `anew`, what was read so far of a list that is read again while its `held` entries show. Gives
-/// the whole once it is as long as they are, or once `rest` names no next page. Until then it asks for that one.
+/// the whole once it is as long as they are, once `rest` names no next page, or once a page brought nothing, by which no
+/// number of pages may make it as long. Until then it asks for the next one.
 pub fn gather<T, E>(
     anew: &mut Option<Vec<T>>,
     page: Vec<T>,
@@ -50,8 +51,10 @@ pub fn gather<T, E>(
     rest: &mut Rest<E>,
 ) -> Option<Vec<T>> {
     let mut read = anew.take().unwrap_or_default();
+    let brings_any = !page.is_empty();
     read.extend(page);
     if read.len() < held
+        && brings_any
         && let Rest::More(next) = rest
     {
         *rest = Rest::Reading(next.clone());
@@ -116,6 +119,11 @@ impl<T, E: From<ServiceError>> Growing<T, E> {
         self.is_other = true;
     }
 
+    /// Whether it is read from the start again, and not on from its end.
+    pub fn is_read_again(&self) -> bool {
+        self.anew.is_some()
+    }
+
     /// Whether what is read is another list than the entries are of.
     pub fn is_replaced(&self) -> bool {
         self.is_other
@@ -137,6 +145,13 @@ impl<T, E: From<ServiceError>> Growing<T, E> {
         let mut seen = BTreeSet::new();
         self.entries
             .retain(|entry| key(entry).is_none_or(|key| seen.insert(key)));
+    }
+
+    /// Reads no further, whatever follows.
+    pub fn end(&mut self) {
+        if let Rest::More(_) = self.rest {
+            self.rest = Rest::End;
+        }
     }
 
     /// Takes `page`, when it is the one being read.

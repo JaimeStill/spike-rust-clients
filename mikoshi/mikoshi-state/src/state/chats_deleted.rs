@@ -148,6 +148,7 @@ impl State {
         let lists = matches!(self.view, View::Sessions(_)) && self.selected == context;
         let topics = lists.then_some(Topic::View).into_iter();
         let topics = topics.chain([Topic::Chat(session)]);
+        let topics = topics.chain(self.topic_of_said(session));
         let topics: Vec<_> = topics.chain(self.topic_of_conversations()).collect();
         self.touch(&topics);
     }

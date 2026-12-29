@@ -1,7 +1,7 @@
 //! What was said that a person looks for: the turns that the service found, below the chats that it found by their names, and by the
 //! same words. It is asked for once the names have answered, whatever that answer was, so nothing of theirs moves as it comes.
 
-use mikoshi_domain::chat::{Said, Sought};
+use mikoshi_domain::chat::{Said, SaidId, Sought};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::{Error, Lack};
 use mikoshi_domain::id::{ContextId, SessionId};
@@ -10,8 +10,11 @@ use native_core::page::{Page, PageRequest};
 use crate::kit::list::{Growing, Rest, again};
 use crate::view::PAGE_SIZES;
 
-/// The turns found so far, the latest first, each once, and what follows them.
-pub type List = Growing<Entry<Said, SessionId>, Error>;
+/// How many turns are kept. Whoever has read as many looks for another word.
+const MOST: usize = 1_000;
+
+/// The turns found so far, the latest first, each once, and what follows them: of more than 1,000 nothing.
+pub type List = Growing<Entry<Said, SaidId>, Error>;
 
 /// What was found, and by what: a person may look for something else by now.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,10 +38,8 @@ impl Found {
 /// The turn of a chat that a person has come to by what was said in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TurnSought {
-    /// The chat.
-    pub session: SessionId,
-    /// The [turn](mikoshi_domain::chat::turn::Turn::seq) of its main agent.
-    pub seq: u32,
+    /// The turn.
+    pub id: SaidId,
     /// Another number each time that a person comes to one, the same one again too: once for each, the chat goes there.
     pub number: u64,
 }
@@ -82,9 +83,11 @@ impl Sayings {
             return;
         }
         let is_sent = self.lack.is_none() && sought.finds_said();
-        self.found = is_sent.then(|| Found {
-            by: sought.clone(),
-            list: Growing::reading(),
+        self.found = is_sent.then(|| {
+            let mut list = Growing::reading();
+            list.replace();
+            let by = sought.clone();
+            Found { by, list }
         });
     }
 
@@ -117,25 +120,47 @@ impl Sayings {
         matches!(rest, Some(Rest::Failed(_, error)) if error.is_transient() && !error.took_too_long())
     }
 
-    /// Takes a page.
+    /// Takes a page. It says whether that is the first answer of what `sought` finds.
     pub(crate) fn settle(
         &mut self,
         sought: &Sought,
         page: &PageRequest,
-        answer: Result<Page<Entry<Said, SessionId>>, Error>,
-    ) {
+        answer: Result<Page<Entry<Said, SaidId>>, Error>,
+    ) -> bool {
+        let Some(list) = self.of_mut(sought) else {
+            return false;
+        };
+        let is_first = list.is_replaced();
         if let Err(error @ Error::Lacks(Lack::FindSaid)) = answer {
             self.lack = Some(error);
             self.found = None;
-            return;
+            return is_first;
         }
-        if let Some(list) = self.of_mut(sought) {
-            list.settle(page, answer);
-            list.keep_first(|entry| entry.as_ref().ok().map(|it| (it.session, it.seq)));
+        let reads_on = answer.is_ok() && !list.is_read_again();
+        let held = list.entries().len();
+        list.settle(page, answer);
+        list.keep_first(|entry| match entry {
+            Ok(said) => Some(said.id),
+            Err(unreadable) => unreadable.id,
+        });
+        let now = list.entries().len();
+        // A service that goes in circles, as by a cursor that it gave before, never comes to an end by itself.
+        if now >= MOST || reads_on && now == held {
+            list.end();
         }
+        is_first
     }
 
-    /// Whether what was found may be of this context, or its place may say another name of it.
+    /// Whether something that was found is of this session.
+    pub(crate) fn has(&self, session: SessionId) -> bool {
+        let mut list = self.found.iter().flat_map(|it| it.list.entries());
+        list.any(|entry| match entry {
+            Ok(said) => said.id.session == session,
+            Err(unreadable) => unreadable.id.is_some_and(|it| it.session == session),
+        })
+    }
+
+    /// Whether what was found is of this context, or of one below it.
     pub(crate) fn names(&self, context: ContextId) -> bool {
         let list = self.found.iter().flat_map(|it| it.list.entries());
         list.flatten()
@@ -145,7 +170,7 @@ impl Sayings {
     /// Takes the name that a session has now.
     pub(crate) fn see(&mut self, session: SessionId, name: Option<&String>) {
         let list = self.found.iter_mut().flat_map(|it| it.list.entries_mut());
-        for said in list.flatten().filter(|it| it.session == session) {
+        for said in list.flatten().filter(|it| it.id.session == session) {
             said.name = name.cloned();
         }
     }
@@ -154,8 +179,8 @@ impl Sayings {
     pub(crate) fn take_out(&mut self, gone: SessionId) {
         if let Some(found) = &mut self.found {
             found.list.take_out(|entry| match entry {
-                Ok(said) => said.session == gone,
-                Err(unreadable) => unreadable.id == Some(gone),
+                Ok(said) => said.id.session == gone,
+                Err(unreadable) => unreadable.id.is_some_and(|it| it.session == gone),
             });
         }
     }

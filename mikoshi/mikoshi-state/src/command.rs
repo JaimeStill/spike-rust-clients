@@ -5,7 +5,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use mikoshi_domain::chat::{Decided, NewMessage, Pending, SessionName};
+use mikoshi_domain::chat::{Decided, NewMessage, Pending, SaidId, SessionName};
 use mikoshi_domain::content::pdf::Sight;
 use mikoshi_domain::contexts::{Context, Move, Name, NewContext};
 use mikoshi_domain::digest::Sha256;
@@ -34,7 +34,7 @@ pub enum Command {
     /// Go to an item from the match of a search that this text of it is, which the place then knows.
     OpenMatch(Sha256, ItemId),
     /// Go to a chat at this turn of it, which was found by [what was said](crate::state::State::chats_said) in it.
-    OpenSaid(SessionId, u32),
+    OpenSaid(SaidId),
     /// Go back to the place before.
     Back,
     /// Go forward again.
@@ -237,7 +237,7 @@ impl Command {
             ) => true,
             Self::Open(_)
             | Self::OpenMatch(..)
-            | Self::OpenSaid(..)
+            | Self::OpenSaid(_)
             | Self::Back
             | Self::Forward
             | Self::Reload
@@ -361,7 +361,7 @@ impl Command {
             // To any other place, to the very thing, and to the very value.
             Self::Open(place) => node_id(&(kind, place.to_string())),
             Self::OpenMatch(text, item) => node_id(&(kind, text, item)),
-            Self::OpenSaid(session, seq) => node_id(&(kind, session, seq)),
+            Self::OpenSaid(turn) => node_id(&(kind, turn)),
             Self::Settings(settings::Command::Set(setting)) => node_id(&(kind, setting)),
             Self::Settings(told) => node_id(&(kind, std::mem::discriminant(told))),
             Self::Dismiss(notice) => node_id(&(kind, notice)),
@@ -451,7 +451,7 @@ impl Command {
             | Self::Begin(_)
             | Self::Open(_)
             | Self::OpenMatch(..)
-            | Self::OpenSaid(..)
+            | Self::OpenSaid(_)
             | Self::Back
             | Self::Forward
             | Self::Reload
@@ -546,7 +546,7 @@ impl Command {
             | Self::Begin(_)
             | Self::Open(_)
             | Self::OpenMatch(..)
-            | Self::OpenSaid(..)
+            | Self::OpenSaid(_)
             | Self::Back
             | Self::Forward
             | Self::ToggleContexts
@@ -622,7 +622,7 @@ impl Command {
             | Self::Begin(_)
             | Self::Open(_)
             | Self::OpenMatch(..)
-            | Self::OpenSaid(..)
+            | Self::OpenSaid(_)
             | Self::Back
             | Self::Forward
             | Self::Reload

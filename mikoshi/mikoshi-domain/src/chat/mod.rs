@@ -35,7 +35,7 @@ use given::Given;
 use turn::{CallId, SubagentStatus, Turn};
 
 pub use conversation::{Conversation, Place, Sought};
-pub use said::Said;
+pub use said::{Said, SaidId};
 pub use session::{Lasts, Session, SessionName};
 
 /// A session with everything in it.
@@ -422,7 +422,7 @@ impl Sessions {
         &self,
         sought: &Sought,
         page: &PageRequest,
-    ) -> Result<Page<Entry<Said, SessionId>>, Error> {
+    ) -> Result<Page<Entry<Said, SaidId>>, Error> {
         if !sought.finds_said() {
             let why = "what was said is looked for by a word of two characters or more";
             return Err(Error::Invalid(why.to_owned()));

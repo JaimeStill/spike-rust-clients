@@ -450,6 +450,8 @@ impl State {
             | Happening::SessionDeleted { context, session } => {
                 let lists = matches!(self.view, View::Sessions(_)) && self.selected == *context;
                 let all = self.topic_of_conversations();
+                let is_turn = matches!(what, Happening::Turn { .. });
+                let said = self.topic_of_said(*session).filter(|_| !is_turn);
                 // It may be the new name that is in doubt.
                 let own = Keep::Session(*context, *session);
                 let doubts = self.doubts.kept().filter(|it| *it == own);
@@ -457,6 +459,7 @@ impl State {
                     .into_iter()
                     .chain(chat(*session))
                     .chain(all)
+                    .chain(said)
                     .chain(doubts.map(Topic::Kept))
                     .collect()
             }

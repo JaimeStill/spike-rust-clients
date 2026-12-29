@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use mikoshi_domain::chat::answer::Update;
 use mikoshi_domain::chat::{
-    Conversation, Decided, NewMessage, Queued, Said, Session, Sought, SubagentTranscript,
+    Conversation, Decided, NewMessage, Queued, Said, SaidId, Session, Sought, SubagentTranscript,
     Transcript,
 };
 use mikoshi_domain::content::copy::{Handed, Step};
@@ -271,7 +271,7 @@ pub enum Answer {
     /// For [`Request::Conversations`].
     Conversations(Result<Page<Entry<Conversation, SessionId>>, Error>),
     /// For [`Request::Said`].
-    Said(Result<Page<Entry<Said, SessionId>>, Error>),
+    Said(Result<Page<Entry<Said, SaidId>>, Error>),
     /// For [`Request::Session`].
     Session(Box<Result<Transcript, Error>>),
     /// For [`Request::Subagent`].

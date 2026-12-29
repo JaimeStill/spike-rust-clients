@@ -1,6 +1,9 @@
 //! What was said in a session, as the search over every context's sessions finds it.
 
+use std::fmt;
+
 use serde::{Deserialize, Deserializer};
+use serde_json::{Map, Value};
 
 use super::conversation::Place;
 use super::line;
@@ -9,14 +12,28 @@ use crate::entry::Listed;
 use crate::id::{ContextId, SessionId};
 use crate::time::Timestamp;
 
-/// A turn in which something was said that a person looks for.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Said {
-    /// The session, of which other turns may be found too.
+/// Names a turn among those of every session: a session has several, and each session numbers its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+pub struct SaidId {
+    /// The session.
     #[serde(rename = "session_id")]
     pub session: SessionId,
     /// The [turn](super::turn::Turn::seq) of its main agent.
     pub seq: u32,
+}
+
+impl fmt::Display for SaidId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "turn {} of {}", self.seq, self.session)
+    }
+}
+
+/// A turn in which something was said that a person looks for.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Said {
+    /// What names it. Other turns of its session may be found too.
+    #[serde(flatten)]
+    pub id: SaidId,
     /// When it was kept.
     #[serde(rename = "said_at")]
     pub at: Timestamp,
@@ -42,6 +59,9 @@ fn passage<'de, D: Deserializer<'de>>(read: D) -> Result<String, D::Error> {
 }
 
 impl Listed for Said {
-    type Id = SessionId;
-    const ID: &'static str = "session_id";
+    type Id = SaidId;
+
+    fn id_of(members: Map<String, Value>) -> Option<SaidId> {
+        serde_json::from_value(Value::Object(members)).ok()
+    }
 }

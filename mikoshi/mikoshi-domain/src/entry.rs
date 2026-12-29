@@ -39,6 +39,11 @@ impl<Id: fmt::Debug + fmt::Display> std::error::Error for Unreadable<Id> {}
 pub(crate) trait Listed: DeserializeOwned {
     type Id: DeserializeOwned;
     const ID: &'static str = "id";
+
+    /// What names an entry that can't be read, by the members it has.
+    fn id_of(mut members: Map<String, Value>) -> Option<Self::Id> {
+        serde_json::from_value(members.remove(Self::ID)?).ok()
+    }
 }
 
 pub(crate) struct Row<T: Listed>(Entry<T, T::Id>);
@@ -48,9 +53,8 @@ impl<'de, T: Listed> Deserialize<'de> for Row<T> {
         let json = Box::<RawValue>::deserialize(deserializer)?;
         Ok(Self(serde_json::from_str(json.get()).map_err(|error| {
             let members: Option<Map<String, Value>> = serde_json::from_str(json.get()).ok();
-            let id = members.and_then(|mut members| members.remove(T::ID));
             Unreadable {
-                id: id.and_then(|id| serde_json::from_value(id).ok()),
+                id: members.and_then(T::id_of),
                 reason: error.to_string(),
             }
         })))

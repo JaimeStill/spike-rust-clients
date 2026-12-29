@@ -23,8 +23,8 @@ use mikoshi_domain::rules::{Effect, NewRule, Tool};
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::chat::{
     AGENT, Held, OTHER, SESSION, TIME, answered, asked, by, called, child, child_transcript,
-    committed, conversation, delta, interactions, numbered, pending, queued, result, returned,
-    session, started, took, transcript, turn,
+    committed, conversation, delta, interactions, numbered, pending, queued, reported, result,
+    returned, session, started, took, transcript, turn,
 };
 use mikoshi_fixture::server::{SOON, end, event, open_events, respond, send};
 use mikoshi_fixture::sessions::Kept;
@@ -823,7 +823,7 @@ fn found(passage: &str) -> String {
 #[test]
 fn what_was_said_is_looked_for_by_words_and_a_context() {
     let whole = found("the **pier**");
-    let damaged = whole.replace(r#""seq":3,"#, "");
+    let damaged = whole.replace(r#""seq":3,"context_id""#, r#""seq":2,"was_in""#);
     let newer = whole
         .replace("assistant", "narrator")
         .replace(r#""name":null,"#, "");
@@ -847,7 +847,7 @@ fn what_was_said_is_looked_for_by_words_and_a_context() {
         };
         let whole = whole.as_ref().unwrap();
         assert_eq!(
-            (whole.session, whole.context, whole.seq),
+            (whole.id.session, whole.context, whole.id.seq),
             (id(), share(), 3)
         );
         assert_eq!((&whole.by, &whole.name), (&Author::Agent, &None));
@@ -855,7 +855,8 @@ fn what_was_said_is_looked_for_by_words_and_a_context() {
             (&*whole.passage, &*whole.path[1].name),
             ("the pier", "share")
         );
-        assert_eq!(damaged.as_ref().unwrap_err().id, Some(id()));
+        let own = damaged.as_ref().unwrap_err().id.unwrap();
+        assert_eq!((own.session, own.seq), (id(), 2), "one of several");
         assert!(matches!(newer.as_ref().unwrap().by, Author::Unknown(_)));
         let next = first.following(&read).unwrap().unwrap();
         assert_eq!(sessions.said(&sought, &next).await.unwrap().items, []);
@@ -976,7 +977,7 @@ fn the_words_that_were_looked_for_are_marked_where_they_stand() {
 
 /// The stand-in finds what the service does, as far as the state's tests rest on it.
 #[test]
-fn the_stand_in_finds_what_was_said_as_the_service_does() {
+fn the_stand_in_finds_what_was_said_the_latest_first_and_cuts_it() {
     let store = Store::new(2, |it| it);
     let said = |seq, at: &str, items: &[String]| turn(seq, items).replace(TIME, at);
     let held = |turns: Vec<String>| Held {
@@ -995,6 +996,19 @@ fn the_stand_in_finds_what_was_said_as_the_service_does() {
             &[answered("The pier\n is by the lake.")],
         ),
         said(3, "2026-12-19T13:00:00Z", &[returned("c1", "pier")]),
+        said(
+            4,
+            "2026-12-19T14:00:00Z",
+            &[
+                reported(AGENT, TOUR, PDF, "survey"),
+                asked("redirected").replace("}]}", &format!(r#"}}],"to":"{AGENT}"}}"#)),
+                answered(&format!(
+                    "{}quay {}",
+                    "before ".repeat(50),
+                    "after ".repeat(50)
+                )),
+            ],
+        ),
     ]);
     let second = held(vec![said(1, "2026-12-19T11:00:00Z", &[asked("a pier")])]);
     {
@@ -1012,7 +1026,9 @@ fn the_stand_in_finds_what_was_said_as_the_service_does() {
                 let read = sessions.said(&sought, &page).await?;
                 assert_eq!(read.total, None);
                 let turns = read.items.iter().map(|it| it.as_ref().unwrap());
-                found.extend(turns.map(|it| (it.session.to_string(), it.seq, it.passage.clone())));
+                found.extend(
+                    turns.map(|it| (it.id.session.to_string(), it.id.seq, it.passage.clone())),
+                );
                 match page.following(&read).unwrap() {
                     Some(next) => page = next,
                     None => return Ok::<_, Error>(found),
@@ -1029,6 +1045,16 @@ fn the_stand_in_finds_what_was_said_as_the_service_does() {
     assert_eq!(look("pier", tour).unwrap(), [other]);
     assert_eq!(look("pier", Some(share())).unwrap(), all, "beneath it too");
     assert_eq!(look("lake pier", None).unwrap(), [answer]);
+    let (_, _, cut) = &look("quay", None).unwrap()[0];
+    let words = |it: &str, count| format!("{it} ").repeat(count);
+    let shown = format!(
+        "\u{2026}{}quay {}\u{2026}",
+        words("before", 8),
+        words("after", 22)
+    );
+    assert_eq!(*cut, shown.replace(" \u{2026}", "\u{2026}"));
+    assert_eq!(look("redirected", None).unwrap().len(), 1);
+    assert_eq!(look("survey", None).unwrap(), [], "a sub-agent's");
     let set = |change: fn(&mut mikoshi_fixture::sessions::Sessions)| {
         change(&mut store.sessions.lock().unwrap());
     };

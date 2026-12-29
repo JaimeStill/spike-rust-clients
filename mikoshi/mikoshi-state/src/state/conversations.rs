@@ -1,10 +1,10 @@
 //! The list of every context's chats: showing it, and reading on in it. What makes it old is in [`super::fresh`].
 
-use mikoshi_domain::chat::{Conversation, Said};
+use mikoshi_domain::chat::{Conversation, Said, SaidId};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, SessionId};
-use native_core::page::{At, Page, PageRequest};
+use native_core::page::{Page, PageRequest};
 
 use super::State;
 use super::fresh::Topic;
@@ -190,16 +190,19 @@ impl State {
         if self.chats_typed().trim().is_empty() || self.chats_unsought().is_some() {
             return None;
         }
+        if self.conversations.is_too_short() {
+            return Some(TOO_SHORT.to_owned());
+        }
         if let Some(lack) = self.conversations.said_lack() {
             return Some(lack.to_string());
         }
-        match self.chats_said() {
-            Some(found) => match found.turns().rest() {
-                Rest::Failed(_, error) if error.took_too_long() => Some(TOO_LONG.to_owned()),
-                _ => None,
-            },
-            None if !self.conversations.list()?.is_replaced() => Some(TOO_SHORT.to_owned()),
-            None => None,
+        // What was found by the words before says nothing of these.
+        let found = self
+            .chats_said()
+            .filter(|_| self.conversations.follows_said())?;
+        match found.turns().rest() {
+            Rest::Failed(_, error) if error.took_too_long() => Some(TOO_LONG.to_owned()),
+            _ => None,
         }
     }
 
@@ -211,63 +214,50 @@ impl State {
     pub(super) fn take_said(
         &mut self,
         page: &PageRequest,
-        read: Result<Page<Entry<Said, SessionId>>, Error>,
+        read: Result<Page<Entry<Said, SaidId>>, Error>,
     ) {
         let (before, gone_before) = (self.chats_said_trouble(), self.chats_trouble());
-        let was_new = |found: &Found| found.turns().entries().is_empty();
-        let is_first = page.at == At::First && self.chats_said().is_some_and(was_new);
-        let is_read = read.is_ok();
-        self.conversations.settle_said(page, read);
+        let is_first = self.conversations.settle_said(page, read);
         self.tell_unsought(gone_before.as_ref());
-        if let Some(why) = self
-            .chats_said_trouble()
-            .filter(|it| before.as_ref() != Some(it))
-        {
+        let why = self.chats_said_trouble();
+        if let Some(why) = why.filter(|it| before.as_ref() != Some(it)) {
             self.tell(why);
         }
-        let list = self.conversations.list().map(|it| it.entries().is_empty());
-        let has_none = list == Some(true);
-        let Some(found) = self.chats_said().filter(|_| is_first && is_read) else {
+        if !is_first {
             return;
-        };
-        let count = found.turns().entries().len();
-        let or_more = if found.turns().has_more() {
-            " or more"
-        } else {
-            ""
-        };
-        match count {
-            0 if has_none => self.tell("No chat was found.".to_owned()),
+        }
+        if self.finds_no_chat() {
+            self.tell("No chat was found.".to_owned());
+        }
+        let found = self.chats_said().map(|it| it.turns());
+        let more = found.filter(|it| it.has_more()).map_or("", |_| " or more");
+        match found.map_or(0, |it| it.entries().len()) {
             0 => {}
-            1 => self.tell("It was said once.".to_owned()),
-            count => self.tell(format!("It was said {count} times{or_more}.")),
+            1 => self.tell("It was said in one place.".to_owned()),
+            count => self.tell(format!("It was said in {count} places{more}.")),
         }
     }
 
     /// The context of the chat in which this was said, where it is among what was found.
-    pub(super) fn context_said(&self, session: SessionId, seq: u32) -> Result<ContextId, Refusal> {
+    pub(super) fn context_said(&self, turn: SaidId) -> Result<ContextId, Refusal> {
         let found = self.chats_said().ok_or(Refusal::NotThere)?;
         let mut turns = found.turns().entries().iter().flatten();
-        let own = turns.find(|it| (it.session, it.seq) == (session, seq));
-        own.map(|it| it.context).ok_or(Refusal::NotThere)
+        let own = turns.find(|it| it.id == turn).ok_or(Refusal::NotThere)?;
+        Ok(own.context)
     }
 
     /// Goes to a chat at a turn of it.
-    pub(super) fn open_said(&mut self, session: SessionId, seq: u32) {
-        let Ok(context) = self.context_said(session, seq) else {
+    pub(super) fn open_said(&mut self, id: SaidId) {
+        let Ok(context) = self.context_said(id) else {
             return;
         };
         self.open(Location::Session {
             context,
-            session,
+            session: id.session,
             agent: None,
         });
         let number = self.next_turn();
-        self.turn_sought = Some(TurnSought {
-            session,
-            seq,
-            number,
-        });
+        self.turn_sought = Some(TurnSought { id, number });
     }
 
     /// The turn that the chat that shows is to show, where a person has come to it by what was said there. It is there once the
@@ -280,12 +270,19 @@ impl State {
     pub(super) fn follow_turn_sought(&mut self) {
         let shown = self.session_shown().filter(|(_, it)| it.agent.is_none());
         let shown = shown.map(|(_, it)| it.session);
-        self.turn_sought.take_if(|it| Some(it.session) != shown);
+        self.turn_sought.take_if(|it| Some(it.id.session) != shown);
     }
 
     /// The list, where what happened to a session is worth reading it again for.
     pub(super) fn topic_of_conversations(&self) -> Option<Topic> {
         let follows = self.conversations.follows();
         follows.then_some(Topic::Conversations)
+    }
+
+    /// What was said that was found, where what happened to a session is worth looking for it again. It isn't for each turn: that
+    /// would be a search for each.
+    pub(super) fn topic_of_said(&self, session: SessionId) -> Option<Topic> {
+        let may_have = self.conversations.said_may_have(session);
+        may_have.then_some(Topic::Said)
     }
 }

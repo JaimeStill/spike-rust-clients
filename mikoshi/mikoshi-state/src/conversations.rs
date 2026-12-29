@@ -5,7 +5,7 @@
 //! A person looks for some of them by words and by a context, and the service finds them, so that none is missed for not
 //! having been read yet. What was read before shows until the found ones are there.
 
-use mikoshi_domain::chat::{Conversation, Said, Session, Sought};
+use mikoshi_domain::chat::{Conversation, Said, SaidId, Session, Sought};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::{Error, Lack};
 use mikoshi_domain::id::{ContextId, SessionId};
@@ -298,9 +298,22 @@ impl Conversations {
         Some((&self.sought, page.filter(|_| self.is_shown)?))
     }
 
-    /// Whether what happened to a context may have altered what was said in those that are looked through.
+    /// Whether what happened to a context may have altered what was said in those that are looked through. Of what is awaited
+    /// nobody knows.
     pub(crate) fn said_may_name(&self, context: ContextId) -> bool {
-        self.follows_said() && (self.within.is_some() || self.said.names(context))
+        let is_known = self.awaited_said().is_none() && self.within.is_none();
+        self.follows_said() && (!is_known || self.said.names(context))
+    }
+
+    /// Whether what happened to a session may have altered what was said that was found.
+    pub(crate) fn said_may_have(&self, session: SessionId) -> bool {
+        self.follows_said() && (self.awaited_said().is_some() || self.said.has(session))
+    }
+
+    /// Whether something was looked for among the names whose words are too short to be looked for in what was said.
+    pub(crate) fn is_too_short(&self) -> bool {
+        let is_read = self.shown().is_some_and(|it| !it.is_replaced());
+        is_read && !self.sought.words().is_empty() && !self.sought.finds_said()
     }
 
     pub(crate) fn has_more_said(&self) -> bool {
@@ -319,17 +332,17 @@ impl Conversations {
         }
     }
 
-    /// Takes a page of what was said.
+    /// Takes a page of what was said. It says whether that is the first answer of what a person looks for.
     pub(crate) fn settle_said(
         &mut self,
         page: &PageRequest,
-        answer: Result<Page<Entry<Said, SessionId>>, Error>,
-    ) {
+        answer: Result<Page<Entry<Said, SaidId>>, Error>,
+    ) -> bool {
         if matches!(&answer, Err(error) if error.is_gone()) && self.let_go_of_context() {
-            return;
+            return false;
         }
         self.edition += 1;
-        self.said.settle(&self.sought, page, answer);
+        self.said.settle(&self.sought, page, answer)
     }
 
     /// Looks through all of them, since the context that was chosen is gone. It says whether one was.

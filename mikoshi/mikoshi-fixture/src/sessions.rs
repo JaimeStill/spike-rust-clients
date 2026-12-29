@@ -146,14 +146,41 @@ fn sought(contexts: &Contexts, query: &str) -> Result<(Option<String>, String), 
     Ok((within, words))
 }
 
-/// The first of what was `said` that has one of the words, on one line, and who said it. The service cuts a long one.
+/// The passage of what was `said` that has the most of the words, on one line, and who said it. As the service does, it takes
+/// 200 letters, of which 60 are before the first of those words, and cuts between words where one ends within 20 letters.
 fn passage<'a>(said: &'a [(String, String)], words: &str) -> (&'a str, String) {
-    let has_one = |text: &str| {
-        let text = text.to_lowercase();
-        words.split_whitespace().any(|it| text.contains(it))
-    };
-    let (by, text) = said.iter().find(|it| has_one(&it.1)).unwrap();
-    (by, text.split_whitespace().collect::<Vec<_>>().join(" "))
+    const LONG: usize = 200;
+    const LEAD: usize = 60;
+    const SLACK: usize = 20;
+    let words: Vec<_> = words.split_whitespace().collect();
+    let mut best = (0, "", Vec::new(), 0);
+    for (by, text) in said {
+        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let small = line.to_lowercase();
+        for from in words.iter().filter_map(|it| small.find(it)) {
+            let window: String = small[from..].chars().take(LONG - LEAD).collect();
+            let held = words.iter().filter(|it| window.contains(**it)).count();
+            if held > best.0 {
+                let at = small[..from].chars().count();
+                best = (held, by, line.chars().collect(), at);
+            }
+        }
+    }
+    let (_, by, line, at) = best;
+    let mut from = at.saturating_sub(LEAD).min(line.len().saturating_sub(LONG));
+    let mut to = line.len().min(from + LONG);
+    let (is_cut, goes_on) = (from > 0, to < line.len());
+    if is_cut {
+        let mut near = line[from..at.min(from + SLACK)].iter();
+        from += near.position(|it| *it == ' ').map_or(0, |it| it + 1);
+    }
+    if goes_on {
+        let near = line[to - SLACK..=to].iter();
+        to -= near.rev().position(|it| *it == ' ').unwrap_or_default();
+    }
+    let cut = |it: bool| if it { "\u{2026}" } else { "" };
+    let text: String = line[from..to].iter().collect();
+    (by, format!("{}{text}{}", cut(is_cut), cut(goes_on)))
 }
 
 /// As a service answers that has no such route, or none by this method.
