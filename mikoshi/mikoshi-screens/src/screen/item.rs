@@ -531,10 +531,11 @@ impl<F: Feed> Screen<F> {
                 strip.line = Some((0.0, across));
                 placed.strip = Some(Rc::new(strip));
             }
-            Some(strip) => {
+            Some(mut strip) => {
                 let from = place.bottom + theme.focus_reach;
                 placed.bottom = from + strip.bottom;
-                placed.line = Some((from, across));
+                placed.strip_from = Some(from);
+                strip.line = Some((0.0, across));
                 placed.append(strip, from);
             }
             None => {}

@@ -165,3 +165,27 @@ fn the_tabs_are_gone_through_by_the_arrows_and_heard_as_tabs() {
         }
     }
 }
+
+/// The largest letters leave a low phone little room for the facts. Whoever has them open by the keyboard reads all of them, by Page
+/// Down alone.
+#[test]
+fn all_that_is_said_of_a_file_is_read_by_the_keyboard() {
+    let mut window = crate::sound::unasked((390.0, 420.0), *TextSize::ALL.last().unwrap());
+    let panel = Id::Region(Region::Panel);
+    press(&mut window, Key::Char('i'));
+    let facts: Vec<Id> = (0..20).map(|at| Id::Region(Region::Fact(at))).collect();
+    let is_there = |id: &&Id| !support::is_gone(&window, id);
+    let facts: Vec<Id> = facts.iter().filter(is_there).cloned().collect();
+    assert!(facts.len() > 4, "{facts:?}");
+    let mut seen = Vec::new();
+    tab_to(&mut window, &panel);
+    for _ in 0..20 {
+        for fact in &facts {
+            if window.app().whole(fact).is_some() && !seen.contains(fact) {
+                seen.push(fact.clone());
+            }
+        }
+        press(&mut window, Key::PageDown);
+    }
+    assert_eq!(seen, facts);
+}

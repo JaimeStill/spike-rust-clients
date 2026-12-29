@@ -150,6 +150,8 @@ pub(super) struct Placed {
     pub rule: f32,
     /// The viewer's own controls beneath an item's content, at the end of the view, which the rest scrolls over.
     pub strip: Option<Rc<Placed>>,
+    /// Where they start instead, among the rest, in a window so low that they scroll with it.
+    pub strip_from: Option<f32>,
     /// The line over what stands beneath, and how far to the right it goes.
     pub line: Option<(f32, f32)>,
     /// The place of an item's details beside its content.
@@ -350,7 +352,7 @@ impl Placed {
         }
     }
 
-    /// Takes in what `other` has of controls, words and regions, moved down by `down`.
+    /// Takes in what `other` has of controls, words, regions and its line, moved down by `down`.
     pub(super) fn append(&mut self, other: Self, down: f32) {
         let moved = |(id, place): (Id, Rect)| (id, place.moved(0.0, down));
         self.controls.extend(other.controls.into_iter().map(moved));
@@ -371,6 +373,8 @@ impl Placed {
             .extend(regions.map(|(id, place)| (id, place.moved(0.0, down))));
         let player = other.player.map(|it| it.moved(0.0, down));
         self.player = player.or(self.player);
+        let line = other.line.map(|(top, right)| (top + down, right));
+        self.line = line.or(self.line);
     }
 
     /// Takes in what a part of it has, found from that part's own corner, which goes here.
@@ -549,6 +553,17 @@ impl<F: Feed> Screen<F> {
             self.arrange(ui, &theme, inside, tools)
         };
         let placed = self.with_heading(ui, (&theme, inside.width()), placed);
+        let main = Id::Region(Region::View);
+        ui.place(&main, shown);
+        let strip = placed
+            .strip
+            .clone()
+            .map(|it| (inside.bottom - it.bottom, it));
+        // The rest has what the strip leaves of the view.
+        let shown = Rect {
+            bottom: strip.as_ref().map_or(shown.bottom, |it| it.0),
+            ..shown
+        };
         let focus = ui.focus().and_then(|id| placed.part(id));
         let focus = focus.map(|it| {
             // What is higher than the view shows from its top.
@@ -556,16 +571,6 @@ impl<F: Feed> Screen<F> {
             (over + it.top, over + bottom)
         });
         let focus = focus.or_else(|| focused_banner(ui, banners, reach));
-        let main = Id::Region(Region::View);
-        ui.place(&main, shown);
-        let strip = placed
-            .strip
-            .clone()
-            .map(|it| (inside.bottom - it.bottom, it));
-        let shown = Rect {
-            bottom: strip.as_ref().map_or(shown.bottom, |it| it.0),
-            ..shown
-        };
         let height = over + placed.bottom + 2.0 * reach;
         let pieces = |each: &mut dyn FnMut(&Id, (f32, f32))| {
             each_banner(banners, reach, each);
@@ -586,8 +591,8 @@ impl<F: Feed> Screen<F> {
             let top = top + over;
             details = placed.details.map(|it| it.moved(inside.left, top));
             // A strip that scrolls with the rest.
-            beneath = placed.line.map(|(line, _)| {
-                let place = Rect::new(inside.left, top + line, inside.right, top + placed.bottom);
+            beneath = placed.strip_from.map(|from| {
+                let place = Rect::new(inside.left, top + from, inside.right, top + placed.bottom);
                 place.cut(&shown)
             });
             it.show_session(ui, &theme, &placed, (inside, top));
