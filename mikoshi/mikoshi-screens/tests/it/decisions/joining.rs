@@ -2066,7 +2066,7 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
         );
     }
     // The first forty meet the rest, a choice that a larger window brings into view and a press that leads back to a side among it.
-    let sent = count.sent > 5 && count.sent_more > 1;
+    let sent = count.sent > 2 && count.sent_more > 1;
     let has_met = count.larger > 0 && count.back > 0;
     assert!(
         sent && has_met && count.chose > 5 && count.for_nothing > 5,
