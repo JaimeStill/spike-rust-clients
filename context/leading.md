@@ -123,8 +123,7 @@ A drawing that worked had:
 - At each checkpoint's end the folders of merged branches go (`mise run worktree:done`), and in those that stay
   `rm -r target/debug`, while nothing is built there: on
   2026-12-28 twenty-three old folders stood there, and one build folder had grown to 340 GB in eight days.
-- **What differs by system is linted for the others before its push,** tests included, in some 13 seconds: in `native/`, with `T=x86_64-pc-windows-msvc` or `aarch64-apple-darwin`, `cargo clippy --locked --all-targets --target $T -p CRATE
-  --config "target.$T.aws_lc_0_48_0.rustc-cfg=[\"${T//-/_}\"]" --config "target.$T.aws_lc_0_48_0.include=\"/\"" -- -D warnings`. The settings stand in for the build of a C library, whose name has its version: when that changes, `links` in its `Cargo.toml` says the new one.
+- **What differs by system is linted for macOS and Windows before its push,** tests included: `.agent/scripts/bounded.sh --light scripts/check/targets.sh CRATE`. On 2026-12-29 `native-pdf` took 26 s for both with nothing built, and 3 s after that.
 - `/tmp` is held in memory. Downloads and logs go one or two at a time, to files, not all at once.
 
 ## Keeping the way of working good

@@ -31,6 +31,6 @@ after 12.4 (a link to what only Linux has, this change's own). The step takes 16
 By one run of each order: the pages took the same 12 s on Linux and 18 on macOS, and the tests then built the same 142 and 84 packages. The jobs were 2.2 and 1.1 minutes slower, by how fast those machines were: that build alone took from
 340 to 651 s on Linux, and from 334 to 698 on macOS, in the runs before.
 
-**A change that differs by system can be linted for the others here, tests included.** CI's Windows job found an import that only a test for Unix used. What had stood in the way was a C library beneath `native-http`, which the tests stand on; Cargo can be given what its build script
-would say ([overriding build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html#overriding-build-scripts)), since a lint links nothing. It then found the same import in 13.6 s. Seven crates of the platform took 13 s for Windows and 12 for macOS. The command is in
-[leading](../leading.md), under the machine. Mikoshi's crates weren't tried to the end.
+**A change that differs by system is linted for the others here, tests included,** by `scripts/check/targets.sh`, which takes a crate's name now. CI's Windows job found an import that only a test for Unix used; the script finds the same one in 26 s with nothing built. It has linted
+both workspaces for macOS and Windows since 2026-12-25, past the C library that the tests stand on (`no_c.sh`), and `check:fast` ran it until pull request 368 took it out for its time. This change's author tried Clippy by hand first, met that library, and built a second way past it before
+the first was named in review: the owner was one search away (C14).
