@@ -23,7 +23,7 @@ use mikoshi_fixture::store::Store;
 use mikoshi_state::app::{App, hear};
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::disk::Disk;
-use mikoshi_state::focus::{Focus, InDialog, InPane, InView};
+use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::kit::bell::Bell;
 use mikoshi_state::kit::controls::{Key, Press};
 use mikoshi_state::kit::streams::{Sink, Streams};
@@ -339,7 +339,7 @@ fn delete_share(mut act: impl FnMut(&mut App, Focus)) -> Vec<String> {
         is_first.then(|| Some(problem(409, "no match", r#","descendants":1"#)))
     });
     let mut app = opened(&service, &format!("/contexts/{SHARE}"));
-    act(&mut app, Focus::Pane(InPane::Begin(Task::DeleteContext)));
+    act(&mut app, Focus::View(InView::Begin(Task::DeleteContext)));
     assert!(app.state().dialog().is_some());
     act(&mut app, Focus::Dialog(InDialog::Confirm));
     finished(&mut app, SOON);

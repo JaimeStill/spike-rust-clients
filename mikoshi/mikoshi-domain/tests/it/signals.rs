@@ -761,6 +761,21 @@ fn a_job_is_told_from_another_of_its_name_by_the_time_it_started() {
     assert_eq!(start.local(&Zone::UTC).clock_in_words(), "11:12:05 PM");
 }
 
+/// What was used today says the time, and else the day: which day it is, is by the person's own clock.
+#[test]
+fn a_time_of_today_is_said_without_its_date_and_another_without_its_time() {
+    let at = |zone: &str| {
+        let zone = Zone::named(zone).unwrap();
+        move |time: &str| time.parse::<Timestamp>().unwrap().local(&zone)
+    };
+    let (here, there) = (at("UTC"), at("Asia/Tokyo"));
+    let (used, now) = ("2026-12-22T14:12:05Z", "2026-12-22T23:59:00Z");
+    assert_eq!(here(used).shortly_in_words(here(now)), "2:12 PM");
+    assert_eq!(there(used).shortly_in_words(there(now)), "Dec 22, 2026");
+    let next = here("2026-12-23T00:00:00Z");
+    assert_eq!(here(used).shortly_in_words(next), "Dec 22, 2026");
+}
+
 #[test]
 fn a_time_is_said_in_few_letters() {
     for (micros, said) in [

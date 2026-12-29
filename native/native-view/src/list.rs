@@ -825,7 +825,11 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                     *shift = (*shift + by).max(-top);
                 }
                 Anchor::Under { from, .. } => *from += f64::from(by),
-                _ => {}
+                // At the very top it is what stands there that shows, and it goes with the view.
+                Anchor::Part(offset) if *offset >= self.top + 0.5 => {
+                    *offset = (*offset + f64::from(by)).max(0.0);
+                }
+                Anchor::Part(_) | Anchor::Start | Anchor::End => {}
             }
         }
         let strokes = self.hear_press(ui, rect, false);

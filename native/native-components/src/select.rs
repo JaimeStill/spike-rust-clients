@@ -7,7 +7,7 @@ use crate::glyph::octicons;
 use crate::line::hint_words;
 use crate::{Theme, field_height, glyph, look, ring};
 use native_interface::{Kind, SelectOption};
-use native_surface::{Backend, Job, Laid, Line, Point, Rect};
+use native_surface::{Backend, Color, Job, Laid, Line, Point, Rect};
 use native_view::{GONE, Offer, Opened, Painter, Popup, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
@@ -264,6 +264,20 @@ fn popup<I: Clone + PartialEq + Hash>(
     };
     let widths = (0..rows.offers.len()).map(|index| rows.lay_out(ui.backend, index).width);
     let widest = widths.fold(0.0, f32::max).ceil() + 1.0 + rows.beside();
+    popup_around(ui, theme, (field, false), widest, |width| {
+        Box::new(Rows { width, ..rows })
+    })
+}
+
+/// An open list by the control that it opened from, as wide as the widest of its options where there is room. It ends where the
+/// control does, or begins there. `painter` paints options as wide as it is given.
+pub(crate) fn popup_around<I: Clone + PartialEq + Hash>(
+    ui: &Ui<'_, I>,
+    theme: &Theme,
+    (field, ends_there): (Rect, bool),
+    widest: f32,
+    painter: impl FnOnce(f32) -> Box<dyn Painter<I, Laid = Laid>>,
+) -> Popup<I> {
     let gap = theme.space.xs3;
     let thin = theme.width.thin;
     // Of a list as wide as the words, a part is its edge and its scroll bar.
@@ -275,14 +289,12 @@ fn popup<I: Clone + PartialEq + Hash>(
     Popup {
         field,
         width,
+        ends_there,
         gap,
         look: look(theme, inside),
         ground: theme.bg.base,
         edge: (thin, theme.outline),
-        painter: Box::new(Rows {
-            width: inside,
-            ..rows
-        }),
+        painter: painter(inside),
     }
 }
 
@@ -357,36 +369,47 @@ impl<I> Painter<I> for Rows {
         let at = Point::new(left + size + theme.space.xs3, top);
         ui.backend.text(at, laid, ink);
         if is_gone {
-            // In the room at the end of a line of its name, from the last one up, so that nothing moves.
-            let words = ui.backend.lay(Job::new(GONE, theme.small(theme.muted)));
             let ground = if is_active {
                 theme.primary.solid
             } else {
                 theme.bg.base
             };
-            let right = rect.right - theme.space.xs2;
-            let left = right - words.width.ceil();
-            let most = left - theme.space.xs2 - at.x;
-            let ends = |line: &Line| line.stops.last().map_or(0.0, |(_, x)| *x);
-            let lines = laid.lines();
-            let free = lines.iter().rfind(|line| ends(line) <= most);
-            let Some(line) = free.or(lines.last()) else {
-                return;
-            };
-            if free.is_none() {
-                // None has any, so its name ends early, after a letter.
-                let dots = Job::new("\u{2026}", theme.control(theme.ink));
-                let dots = ui.backend.lay(dots);
-                let mut stops = line.stops.iter().map(|(_, x)| *x);
-                let end = stops.rfind(|x| x + dots.width <= most).unwrap_or(0.0);
-                let (top, bottom) = (at.y + line.top, at.y + line.bottom);
-                let behind = Rect::new(at.x + end, top, rect.right, bottom);
-                ui.backend.fill(behind.cut(&rect), 0.0, ground);
-                ui.backend.text(Point::new(at.x + end, top), &dots, ink);
-            }
-            let middle = at.y + f32::midpoint(line.top, line.bottom);
-            let at = Point::new(left, (middle - words.height / 2.0).round());
-            ui.backend.text(at, &words, ink);
+            gone(ui, theme, (rect, at), laid, (ink, ground));
         }
     }
+}
+
+/// Says of an option that it is gone, over its row, whose words begin `at` there, on this ground: in the room at the end of a
+/// line of them, from the last one up, so that nothing moves.
+pub(crate) fn gone<I>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    (rect, at): (Rect, Point),
+    laid: &Laid,
+    (ink, ground): (Option<Color>, Color),
+) {
+    let words = ui.backend.lay(Job::new(GONE, theme.small(theme.muted)));
+    let right = rect.right - theme.space.xs2;
+    let left = right - words.width.ceil();
+    let most = left - theme.space.xs2 - at.x;
+    let ends = |line: &Line| line.stops.last().map_or(0.0, |(_, x)| *x);
+    let lines = laid.lines();
+    let free = lines.iter().rfind(|line| ends(line) <= most);
+    let Some(line) = free.or(lines.last()) else {
+        return;
+    };
+    if free.is_none() {
+        // None has any, so its name ends early, after a letter.
+        let dots = Job::new("\u{2026}", theme.control(theme.ink));
+        let dots = ui.backend.lay(dots);
+        let mut stops = line.stops.iter().map(|(_, x)| *x);
+        let end = stops.rfind(|x| x + dots.width <= most).unwrap_or(0.0);
+        let (top, bottom) = (at.y + line.top, at.y + line.bottom);
+        let behind = Rect::new(at.x + end, top, rect.right, bottom);
+        ui.backend.fill(behind.cut(&rect), 0.0, ground);
+        ui.backend.text(Point::new(at.x + end, top), &dots, ink);
+    }
+    let middle = at.y + f32::midpoint(line.top, line.bottom);
+    let at = Point::new(left, (middle - words.height / 2.0).round());
+    ui.backend.text(at, &words, ink);
 }
