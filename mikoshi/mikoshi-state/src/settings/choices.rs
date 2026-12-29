@@ -135,7 +135,7 @@ options! {
     Layout {
         /// The contexts beside what is open.
         #[default]
-        One = "one", "Contexts beside";
+        Standard = "standard", "Standard";
         /// A way to the files and one to the chats, each with its list beside what is open.
         Places = "places", "Places";
     }

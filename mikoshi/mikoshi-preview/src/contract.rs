@@ -53,7 +53,7 @@ const fn tree(stock: Stock) -> State {
         talk: Talk::Some,
         is_home: true,
         width: WIDTH,
-        layout: Layout::One,
+        layout: Layout::Standard,
         finals: 0,
     }
 }
@@ -66,7 +66,7 @@ const fn screen(width: f32, open: Open) -> State {
         talk: Talk::Some,
         is_home: false,
         width,
-        layout: Layout::One,
+        layout: Layout::Standard,
         finals: 0,
     }
 }
