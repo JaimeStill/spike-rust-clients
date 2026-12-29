@@ -97,14 +97,23 @@ fn aimed(size: (f32, f32, TextSize), calls: &[String], number: u32) -> (Shown, P
     (window, at)
 }
 
-/// Presses, with the calls changed to these a time before that.
-fn presses(window: &mut Shown, at: Point, by: By, calls: &[String], wait: f64) {
+/// Presses, with the calls changed to these a time before that. Returns whether the press met an Approve that showed.
+fn presses(window: &mut Shown, at: Point, by: By, calls: &[String], wait: f64) -> bool {
     if by == By::Held {
         window.button(at, false, true);
         window.frame();
     }
     become_now(window, calls);
     pass(window, wait);
+    let is_met = window.app().places().any(|(id, place, _)| {
+        let is_approve = matches!(id, Id::View(InView::Approve(_)));
+        let is_there = if matches!(by, By::Key(_)) {
+            window.app().focus() == Some(id) && place.height() >= 1.0
+        } else {
+            place.contains(at)
+        };
+        is_approve && is_there
+    });
     match by {
         By::One => window.click(at),
         By::Two => {
@@ -120,6 +129,7 @@ fn presses(window: &mut Shown, at: Point, by: By, calls: &[String], wait: f64) {
         By::Key(key) => window.press(key, Modifiers::NONE),
     }
     window.frame();
+    is_met
 }
 
 #[test]
@@ -2056,7 +2066,7 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
             it.covered
         }),
         (313, "the drawer lies over it", |it| it.in_drawer),
-        (44, "a key brings back the choice with the focus", |it| {
+        (170, "a key brings back the choice with the focus", |it| {
             it.brought
         }),
     ];
@@ -2565,10 +2575,9 @@ fn a_press_as_the_other_call_has_just_gone_sends_nothing() {
                         choose(&mut window, 32, true);
                         window.stand();
                     }
-                    presses(&mut window, at, by, &calls[..1], wait);
-                    // What says that nothing was sent makes the view lower, which may leave the pointer beside the button.
-                    let shown = support::shows(&window, &approve(&window, 31));
-                    let is_on = matches!(by, By::Key(_)) || shown.contains(at);
+                    // What says that the other went makes the view lower, which may leave the pointer beside the button, or
+                    // the button out of view, where no key presses it until it has come back.
+                    let is_on = presses(&mut window, at, by, &calls[..1], wait);
                     let is_seen = wait > STOOD && by != By::Held && is_on;
                     let sent = posts(&window);
                     assert_eq!(sent.len(), usize::from(is_seen), "{case}");
