@@ -22,8 +22,8 @@ use mikoshi_domain::rules::{Effect, NewRule, Rules};
 use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::app::App;
 use mikoshi_state::chat::Standing;
-use mikoshi_state::command::{Address, Choice, Command, Field, Refusal, Task};
-use mikoshi_state::focus::{Focus, InDialog, InView};
+use mikoshi_state::command::{Address, Change, Choice, Command, Field, Refusal, Task};
+use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::State;
 use native_core::error::Error as ServiceError;
@@ -200,9 +200,9 @@ fn an_answer_whose_save_is_not_heard_of_is_found_and_saved_once() {
         let read = runtime().block_on(sessions.find(on, session)).unwrap();
         read.session.is_saved
     };
-    let keep = Focus::View(InView::Keep);
     for wanted in [true, false] {
-        assert_eq!(app.click(&keep), Some(Ok(())));
+        let save = Change::SaveSession(on, session, wanted);
+        run(&mut app, Command::Change(save));
         finish(&mut app);
         assert_eq!(is_saved(), wanted);
     }

@@ -96,6 +96,11 @@ impl State {
         may.then_some(()).ok_or(Refusal::NotOpened)
     }
 
+    /// Whether this system opens copies in another program at all.
+    pub(crate) fn opens_any(&self) -> bool {
+        self.opens_copies
+    }
+
     /// Whether a copy of its file may be opened in another program, by what it is and by what this system does.
     pub fn may_be_opened(&self, item: &Item) -> bool {
         self.opens_copies && item.may_be_opened()

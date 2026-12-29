@@ -954,6 +954,12 @@ pub enum Refusal {
     NotRetryable,
     /// No change is left that can be taken back.
     NothingToUndo,
+    /// Nothing that was said here cites a source.
+    CitesNothing,
+    /// Nothing was answered here yet that can be saved.
+    NoAnswer,
+    /// What a sub-agent answers isn't saved from its side.
+    MainAnswers,
     /// The message before this one hasn't been answered yet, not even by the start of an answer.
     Sending,
     /// Decisions were sent here, and nobody knows yet whether the service took them.
@@ -1022,6 +1028,9 @@ impl fmt::Display for Refusal {
             Self::Unfinished(detail) => detail,
             Self::NotRetryable => "Only an ingest that ended unfinished can be retried.",
             Self::NothingToUndo => "There is nothing to undo.",
+            Self::CitesNothing => "Nothing here cites a source yet.",
+            Self::NoAnswer => "There is no answer to save yet.",
+            Self::MainAnswers => "Only the main agent's answers can be saved.",
             Self::Sending => "The message before is still being sent.",
             Self::Undecided => {
                 "Whether your decisions arrived isn't known yet. The session is read again to tell."

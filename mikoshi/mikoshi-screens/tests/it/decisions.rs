@@ -1599,7 +1599,7 @@ fn a_call_that_changed_shows_what_it_is_given_now_in_the_width_there_is_now() {
     let shown = text_with(&window, "at all").unwrap();
     let (words, wide) = (shown.text.clone(), shown.rect);
     assert_eq!(words, whole);
-    window.resize((390.0, 720.0));
+    window.resize((390.0, 900.0));
     rest(&mut window);
     let always = Id::View(InView::Always(call(&window, 31)));
     go_to(&mut window, &always);

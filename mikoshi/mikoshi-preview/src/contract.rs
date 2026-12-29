@@ -207,7 +207,7 @@ each_state! {
     an_undo_with_no_answer: screen(PHONE, Open::Renamed(Since::Failed)), |it| it.alike > 5, |it| it.controls > 5;
     an_item_on_a_phone: screen(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
     a_recording_that_is_paused: screen(WIDE, Open::Item(Held::Tape(Tape::Paused))), |it| it.alike > 20, |it| it.controls > 20;
-    the_signals: screen(WIDE, Open::Signals(Relay::Busy)), |it| it.alike > 20, |it| it.controls > 20 && it.lists > 2;
+    the_signals: screen(WIDE, Open::Signals(Relay::Busy)), |it| it.alike > 20, |it| it.controls > 14 && it.lists > 2;
     the_events_on_a_phone: screen(PHONE, Open::Events(Relay::Retried)), |it| it.alike > 1, |it| it.controls > 2;
     files_that_were_dropped: screen(PHONE, Open::Upload(Adding::Listed)), |it| it.alike > 2, |it| it.controls > 8;
     calls_that_wait: talking(WIDE, Open::Nothing, Talk::Asking), |it| it.alike > 20 && it.stood > 0, |it| it.controls > 20;

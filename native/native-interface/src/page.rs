@@ -604,12 +604,11 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
 
     /// The control whose node this is, or one of whose options, as an accessibility tool names what it acts on.
     pub fn named(&self, node: NodeId) -> Option<I> {
-        // The options of a choice or a select name that, which has the focus for each of them.
+        // The options of a choice, a select or a menu name that, which has the focus for each of them.
         let single = self.singles().find(|(id, control, _)| {
             let options = match &control.kind {
                 Kind::Choice { options, .. } => options.len(),
-                Kind::Select { options, .. } => options.len(),
-                _ => 0,
+                kind => kind.opens().map_or(0, |(options, _)| options.len()),
             };
             node_id(*id) == node || (0..options).any(|index| option_id(id, index) == node)
         });

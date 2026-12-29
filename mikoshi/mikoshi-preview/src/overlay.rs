@@ -29,7 +29,7 @@ on_egui!(
     the_notices_are_named_by_what_they_say,
 );
 
-const CREATE: Id = Id::Pane(InPane::Begin(Task::CreateContext));
+const CREATE: Id = Id::View(InView::Begin(Task::CreateContext));
 const NAME: Id = Id::Dialog(InDialog::Name);
 
 fn open<D: Driver<Client>>(size: (f32, f32), open: Open) -> D {
@@ -48,6 +48,16 @@ fn open<D: Driver<Client>>(size: (f32, f32), open: Open) -> D {
     );
     window.rest();
     window
+}
+
+/// A window over what a context holds, beside whose tabs its actions stand.
+fn at_a_context<D: Driver<Client>>() -> D {
+    let context = crate::session::location().and_then(|it| it.context());
+    let options = Options {
+        location: context.map_or(Location::HOME, Location::Context),
+        ..Options::default()
+    };
+    shown(Client::new(options, crate::client::shipped(), "none"))
 }
 
 fn place<D: Driver<Client>>(window: &D, id: &Id) -> Option<Rect> {
@@ -87,7 +97,7 @@ fn says<D: Driver<Client>>(window: &D, words: &str) -> bool {
 
 fn a_context_is_made_by_keys_and_by_clicks<D: Driver<Client>>() {
     let [by_keys, by_clicks] = [true, false].map(|is_by_keys| {
-        let mut window = open::<D>((1280.0, 720.0), Open::Nothing);
+        let mut window = at_a_context::<D>();
         if is_by_keys {
             tab_to(&mut window, &CREATE);
             press(&mut window, Key::Enter);
@@ -103,7 +113,9 @@ fn a_context_is_made_by_keys_and_by_clicks<D: Driver<Client>>() {
             click(&mut window, &Id::Dialog(InDialog::Confirm));
         }
         assert!(window.app().app.state().dialog().is_none(), "it's done");
-        assert_eq!(window.app().focus(), Some(&CREATE), "where it was opened");
+        // The new context shows, and reading begins at its heading.
+        let heading = Id::View(InView::Top);
+        assert_eq!(window.app().focus(), Some(&heading), "where it goes on");
         assert!(says(&window, "Harbors"), "it's in the tree");
         window
     });
@@ -153,15 +165,16 @@ fn a_dialog_higher_than_the_window_scrolls_and_keeps_the_focus_in_view<D: Driver
 }
 
 fn the_drawer_opens_and_closes_and_gives_the_focus_back<D: Driver<Client>>() {
+    let close = Id::Pane(InPane::Close);
     let contexts = Id::Header(InHeader::Contexts);
     let mut window = open::<D>((390.0, 720.0), Open::Nothing);
-    assert!(place(&window, &CREATE).is_none());
+    assert!(place(&window, &close).is_none());
     click(&mut window, &contexts);
-    assert!(place(&window, &CREATE).is_some());
+    assert!(place(&window, &close).is_some());
     let focus = window.app().focus().cloned();
     assert!(matches!(focus, Some(Id::Pane(InPane::Row(_)))), "{focus:?}");
     press(&mut window, Key::Escape);
-    assert!(place(&window, &CREATE).is_none());
+    assert!(place(&window, &close).is_none());
     assert_eq!(window.app().focus(), Some(&contexts));
 }
 
@@ -204,7 +217,7 @@ fn a_sheet_takes_what_is_done_on_it_from_the_conversation_below<D: Driver<Client
 }
 
 fn what_comes_under_a_pointer_that_rests_is_lit<D: Driver<Client>>() {
-    let mut window = open::<D>((1280.0, 720.0), Open::Nothing);
+    let mut window = at_a_context::<D>();
     click(&mut window, &CREATE);
     let close = Id::Dialog(InDialog::Close);
     let Some(at) = place(&window, &close).map(|rect| rect.center()) else {
@@ -412,7 +425,7 @@ fn what_a_dialog_covers_is_told_of_as_it_was<D: Driver<Client>>() {
     ));
     let told = |window: &D| window.told(|heard| heard.nodes.clone());
     let before = told(&window);
-    click(&mut window, &CREATE);
+    click(&mut window, &Id::Header(InHeader::Settings));
     let after = told(&window);
     let is_other = |id| {
         before
@@ -426,7 +439,7 @@ fn what_a_dialog_covers_is_told_of_as_it_was<D: Driver<Client>>() {
 }
 
 fn the_key_that_goes_to_the_search_is_not_typed_there<D: Driver<Client>>() {
-    let mut window = open::<D>((1280.0, 720.0), Open::Nothing);
+    let mut window = at_a_context::<D>();
     click(&mut window, &CREATE);
     press(&mut window, Key::Escape);
     press(&mut window, Key::Char('/'));

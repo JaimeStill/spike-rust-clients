@@ -10,7 +10,7 @@ pub(super) const SMALL: [(f32, f32, TextSize); 2] = [
     (390.0, 500.0, TextSize::Regular),
 ];
 
-const KEEP: Id = Id::View(InView::Keep);
+const DELETE: Id = Id::View(InView::Delete);
 pub(super) const MESSAGE: Id = Id::View(InView::Message);
 
 /// Twenty turns, each with words of its own.
@@ -62,13 +62,23 @@ fn wheel(window: &mut Shown, points: f32) {
 }
 
 /// The first answer that shows whole in the conversation, by its words, and where.
-fn first_read(window: &Shown) -> (String, f32) {
+fn first_read(window: &Shown) -> Option<(String, f32)> {
     let view = support::shows(window, &Id::Region(Region::Conversation));
     let shown = (1..=20).map(|seq| format!("Answer number {seq}."));
     let mut shown = shown.filter_map(|said| Some((support::painted(window, &said)?, said)));
     let found = shown.find(|(at, _)| at.top > view.top && at.bottom < view.bottom);
-    let (at, said) = found.unwrap_or_else(|| panic!("nothing is read in {view:?}"));
-    (said, at.top)
+    found.map(|(at, said)| (said, at.top))
+}
+
+/// Scrolls on until an answer shows whole, where the view is no higher than a question and its answer.
+fn read_one(window: &mut Shown) -> (String, f32) {
+    for _ in 0..20 {
+        if let Some(read) = first_read(window) {
+            return read;
+        }
+        wheel(window, -30.0);
+    }
+    panic!("no answer shows whole");
 }
 
 #[test]
@@ -78,7 +88,7 @@ fn what_a_person_reads_stays_as_calls_come_and_as_the_last_is_decided() {
         let mut window = opened(size);
         assert!(!is_whole(&window));
         wheel(&mut window, -600.0);
-        let (said, top) = first_read(&window);
+        let (said, top) = read_one(&mut window);
         // But for less than a pixel, by which nothing seems to move.
         let stays = |window: &Shown| {
             let now = support::painted(window, &said);
@@ -102,7 +112,7 @@ fn who_reads_the_top_as_calls_come_reads_on_there_as_they_go() {
         let mut window = opened(size);
         wheel(&mut window, -1.0e6);
         turned(&mut window, &two().pending);
-        let (said, top) = first_read(&window);
+        let (said, top) = first_read(&window).unwrap();
         turned(&mut window, &[]);
         let now = support::painted(&window, &said).unwrap().top;
         assert!((now - top).abs() < 1.0, "{size:?}: {now}, not {top}");
@@ -143,7 +153,7 @@ fn what_a_person_reads_stays_as_the_window_crosses_the_bound() {
     let mut window = opened((390.0, 560.0, TextSize::Regular));
     assert!(!is_whole(&window));
     wheel(&mut window, -900.0);
-    let (said, top) = first_read(&window);
+    let (said, top) = first_read(&window).unwrap();
     for (height, whole) in [(530.0, true), (560.0, false), (530.0, true)] {
         window.resize((390.0, height));
         rest(&mut window);
@@ -203,7 +213,7 @@ fn a_call_shows_whole_over_its_buttons_and_the_message_to_send_comes_last() {
 pub(super) fn places(window: &Shown) -> Vec<(Id, Rect)> {
     let drawn = window.app().page();
     let ids = drawn.ids().into_iter().map(|(_, id)| id);
-    let ids = ids.filter(|id| matches!(id, Id::View(_)));
+    let ids = ids.filter(|id| matches!(id, Id::View(_) | Id::More));
     let ids = ids.filter(|id| !support::is_gone(window, id) && !support::is_away(window, id));
     let all = ids
         .map(|id| (support::shows(window, &id), id))
@@ -215,10 +225,10 @@ pub(super) fn places(window: &Shown) -> Vec<(Id, Rect)> {
 /// what it lay on.
 #[test]
 fn nothing_moves_under_a_press_as_calls_come_or_go() {
-    // What it says of itself once it was pressed, since the service answers nothing here.
-    let told = |window: &Shown| {
-        let keep = window.app().page().find(&KEEP).unwrap();
-        (keep.name.to_string(), keep.refused)
+    // The dialog, or the menu where there is no room for the action itself.
+    let is_asked = |window: &Shown| {
+        let mut places = window.app().places().filter(|it| *it.0 == Id::More);
+        support::state(window).dialog().is_some() || places.nth(1).is_some()
     };
     for size in SMALL {
         for comes in [true, false] {
@@ -229,10 +239,13 @@ fn nothing_moves_under_a_press_as_calls_come_or_go() {
             };
             with(before);
             let mut window = opened(size);
-            go_to(&mut window, &KEEP);
+            let asks = match support::actions(&window).0.contains(&DELETE) {
+                true => DELETE,
+                false => Id::More,
+            };
+            go_to(&mut window, &asks);
             window.rest();
-            let was = told(&window);
-            let at = support::shows(&window, &KEEP).center();
+            let at = support::shows(&window, &asks).center();
             let shown = places(&window);
             window.point(at);
             window.button(at, false, true);
@@ -247,14 +260,13 @@ fn nothing_moves_under_a_press_as_calls_come_or_go() {
             let is_at = |held: &(Id, Rect)| shown.iter().any(|it| it.0 == held.0);
             let held = places(&window);
             assert!(held.iter().all(is_at), "{size:?}, {comes}: {held:?}");
-            let keep = |places: &[(Id, Rect)]| places.iter().find(|it| it.0 == KEEP).cloned();
-            assert_eq!(keep(&held), keep(&shown), "{size:?}, {comes}");
+            let own = |places: &[(Id, Rect)]| places.iter().find(|it| it.0 == asks).cloned();
+            assert_eq!(own(&held), own(&shown), "{size:?}, {comes}");
             window.button(at, false, false);
             window.frame();
-            assert_ne!(told(&window), was, "{size:?}, {comes}: it is a click on it");
-            window.click(at);
-            let now = keep(&places(&window));
-            assert_eq!(now, keep(&shown), "{size:?}, {comes}: and so is the next");
+            assert!(is_asked(&window), "{size:?}, {comes}: it is a click on it");
+            press(&mut window, Key::Escape);
+            assert!(!is_asked(&window), "{size:?}, {comes}");
             assert_eq!([31, 32].map(|it| chosen(&window, it)), [None; 2]);
             window.rest();
             assert_eq!(is_whole(&window), comes, "{size:?}: and then it turns");

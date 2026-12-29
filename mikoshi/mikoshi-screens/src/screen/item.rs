@@ -1,24 +1,25 @@
-//! An item as it shows: its name, what there is to say of it, and what is in it, in the web client's order. All of it
-//! scrolls beneath the context's path and tabs. A text scrolls it all, since only what is in view of a long one is laid
+//! An item as it shows: its name and what can be done with it, and beneath that what there is to say of it and what is in it,
+//! which scrolls. A text scrolls it all, since only what is in view of a long one is laid
 //! out.
 
-use super::copying::OPEN;
+use super::actions::is_action;
 use super::page::Leave;
-use super::session::{Placed, fit};
+use super::session::{Piece, Placed, fit};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::content::json::Unlaid;
 use mikoshi_domain::content::kind::{Kind, name_of};
-use mikoshi_domain::content::{Part, Preview, Text, WHOLE_AT_MOST};
+use mikoshi_domain::content::{Part as Shown, Preview, Text, WHOLE_AT_MOST};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::{ItemDetail, ItemType, size_in_words};
 use mikoshi_domain::signals::duration_text;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::state::Saving;
 use mikoshi_state::view::{ItemView, Remainder, View};
-use native_components::{Theme, flow, glyph_button_size, link_size};
+use native_components::layout::{Align, Part};
+use native_components::{Contents, Theme, flow};
 use native_interface::aria::Role;
-use native_surface::{Job, Laid, Level, Picture, Point, Rect, Style};
+use native_surface::{Job, Level, Picture, Point, Rect};
 use native_view::{Page, Ui, width_inside};
 use std::rc::Rc;
 
@@ -141,38 +142,32 @@ impl<F: Feed> Screen<F> {
         leave: Leave<'_>,
     ) {
         let is_tab = |id: &Id| matches!(id, Id::View(InView::Context | InView::Chat));
-        // Where these stand, what is said of the content is over them. The download is one where that has its place.
-        let is_after = |id: &Id| match id {
-            Id::View(
-                InView::Reload
-                | InView::Fetch
-                | InView::FetchBelow
-                | InView::SaveBelow
-                | InView::Origin(_)
-                | InView::Prompt,
-            ) => true,
-            Id::View(InView::Save) => self.says_all(),
-            _ => false,
+        // Where these stand, what is said of the content is over them.
+        let is_after = |id: &Id| {
+            matches!(
+                id,
+                Id::View(
+                    InView::Reload
+                        | InView::Fetch
+                        | InView::FetchBelow
+                        | InView::Origin(_)
+                        | InView::Prompt
+                )
+            )
         };
         // Of a PDF these stand beneath what scrolls.
         let has_pages = self.pdf().is_some();
-        let is_foot = |id: &Id| has_pages && matches!(id, Id::View(InView::TryPage | InView::Save));
+        let is_foot = |id: &Id| has_pages && matches!(id, Id::View(InView::TryPage));
         let (controls, foot) = self.before(controls, is_foot);
         let (tabs, own) = self.before(controls, |id| !is_tab(id));
-        // Within what scrolls, so that the wheel and the keys at it turn that.
         let (name, own) = self.before(own, |id| *id != Id::View(InView::Top));
-        let (delete, rest) = self.before(own, |id| *id != Id::View(InView::Delete));
-        // The row beneath the facts. In a card the copy is with the download.
-        let is_ingest = |id: &Id| {
-            matches!(
-                id,
-                Id::View(InView::Retry | InView::Stages | InView::OpenCopy)
-            )
-        };
-        // In place of what can't be shown there is a card, with the download first.
+        let (actions, rest) = self.before(own, |id| !is_action(id));
+        // The row beneath the facts.
+        let is_ingest = |id: &Id| matches!(id, Id::View(InView::Retry | InView::Stages));
+        // In place of what can't be shown there is a card.
         let has_card = self.has_card();
-        let (save, rest) = self.before(rest, |id| {
-            !has_card || !matches!(id, Id::View(InView::Play | InView::Save | InView::OpenCopy))
+        let (play, rest) = self.before(rest, |id| {
+            !has_card || !matches!(id, Id::View(InView::Play))
         });
         let (ingest, rest) = self.before(rest, |id| !is_ingest(id));
         let (tools, rest) = self.before(rest, is_after);
@@ -183,6 +178,12 @@ impl<F: Feed> Screen<F> {
             matches!(id, Id::View(InView::Origin(_) | InView::Prompt))
         });
         self.declare_controls(page, tabs, leave);
+        self.declare_controls(page, name, leave);
+        self.declare_path_under(page);
+        self.declare_actions(page, actions, leave);
+        let is_told = self.copying_said(Far::Exact).is_some();
+        let is_saved = self.saving_said().is_some();
+        self.declare_said(page, [(Region::Saved, is_saved), (Region::Copied, is_told)]);
         let listed = Region::Listed;
         page.open(Id::Region(listed), self.region(listed), Vec::new());
         if self.has_text() {
@@ -192,17 +193,13 @@ impl<F: Feed> Screen<F> {
         } else {
             self.here.listed.declare(page);
         }
-        self.declare_controls(page, name, leave);
-        self.declare_controls(page, delete, leave);
         self.facts_said(page);
         if has_card {
-            self.declare_file(page, (save, ingest), leave);
+            self.declare_file(page, (play, ingest), leave);
             // Beneath it, that the item couldn't be read again.
             self.declare_said(page, [(Region::Failure, self.content_told(true).is_some())]);
         } else {
             self.declare_controls(page, ingest, leave);
-            let is_told = self.copying_said(Far::Exact).is_some();
-            self.declare_said(page, [(Region::Copied, is_told)]);
             self.declare_stages(page);
             self.declare_controls(page, tools, leave);
             self.content_said(page);
@@ -230,10 +227,6 @@ impl<F: Feed> Screen<F> {
             (Region::Standing, self.content_told(false).is_some()),
             (Region::Failure, self.content_told(true).is_some()),
             (Region::Picture, self.picture().is_some()),
-            (
-                Region::Saved,
-                self.saving_said().is_some() && self.pdf().is_none(),
-            ),
         ] {
             if there {
                 page.add(Id::Region(said), self.region(said));
@@ -274,7 +267,7 @@ impl<F: Feed> Screen<F> {
 
     /// Whether a text shows, and only its beginning.
     fn is_cut(&self) -> bool {
-        matches!(self.preview(), Some(Preview::Text(text)) if text.part != Part::Whole)
+        matches!(self.preview(), Some(Preview::Text(text)) if text.part != Shown::Whole)
     }
 
     /// What a tool is told at the end of a beginning: what it was told over it.
@@ -392,8 +385,8 @@ impl<F: Feed> Screen<F> {
         let all = size_in_words(size);
         let beginning = "Only the beginning shows.";
         Some(match text.part {
-            Part::Whole => return None,
-            Part::Beginning => match content.rest()? {
+            Shown::Whole => return None,
+            Shown::Beginning => match content.rest()? {
                 Remainder::Unasked if text.may_be_heavy => {
                     let more = format!(
                         "The file has {all}. All of it may take more memory than a text may here, and then only this shows."
@@ -414,14 +407,14 @@ impl<F: Feed> Screen<F> {
                 ),
                 Remainder::Reading => ("Reading all of it.", far.said(content.read(), size)),
             },
-            Part::TooLong => {
+            Shown::TooLong => {
                 let most = size_in_words(WHOLE_AT_MOST);
                 let more = format!(
                     "The file has {all}, and at most {most} show here: download it for all of it."
                 );
                 (beginning, more)
             }
-            Part::TooHeavy => {
+            Shown::TooHeavy => {
                 let more = "All of it would take more memory than a text may here: download it for all of it.";
                 (beginning, more.to_owned())
             }
@@ -448,27 +441,16 @@ impl<F: Feed> Screen<F> {
         })
     }
 
-    /// How that looks.
-    pub(super) fn saving_style(&self, theme: &Theme) -> Style {
-        let has_failed = self.saving_said().is_some_and(|it| it.1);
-        theme.small(if has_failed {
+    /// The words beneath the bar that say it.
+    fn lay_saving(&self, theme: &Theme) -> Option<Piece> {
+        let (said, has_failed) = self.saving_said()?;
+        let ink = if has_failed {
             theme.danger.ink
         } else {
             theme.muted
-        })
-    }
-
-    /// The same laid out, this wide.
-    fn lay_saving(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Option<Rc<Laid>> {
-        let (said, _) = self.saving_said()?;
-        let mut job = Job::new(&said, self.saving_style(theme));
-        job.width = width.max(1.0);
-        Some(ui.backend.lay(job))
-    }
-
-    /// Whether what is said of the content stands in its place.
-    pub(super) fn says_all(&self) -> bool {
-        self.says(Far::Exact).is_some_and(|it| it.is_all)
+        };
+        let words = Part::words(Job::new(said, theme.small(ink)));
+        Some(words.key(Id::Region(Region::Saved)))
     }
 
     /// The same as a tool is told it, where it is a trouble or where it isn't.
@@ -477,6 +459,28 @@ impl<F: Feed> Screen<F> {
             .says(Far::Quarters)
             .filter(|it| it.is_trouble == is_trouble)?;
         Some(says.told())
+    }
+
+    /// Finds the place of the item's name, of what can be done with it beside that, and of how that went beneath, at the side
+    /// where it was asked for. That comes and goes, and moves only what is under it.
+    fn arrange_head(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Placed {
+        let page = Contents::of(ui, &Id::Region(Region::View)).only(|id| {
+            let is_told = matches!(id, Id::Region(Region::Saved | Region::Copied));
+            is_told || *id == Id::View(InView::Top) || is_action(id)
+        });
+        let told = [self.lay_saving(theme), self.lay_copying(theme)];
+        let told = told
+            .into_iter()
+            .flatten()
+            .map(|it| it.align_self(Align::End));
+        let head = Part::column()
+            .gap(theme.space.xs3)
+            .with([self.lay_head(theme)]);
+        let measures = &mut self.measures(ui, (width, f32::INFINITY));
+        let places = self.laid(head.with(told), &page, measures, width);
+        let mut placed = Placed::of(&places);
+        placed.outlines = self.outlines(&places).collect();
+        placed
     }
 
     /// Finds the place of everything, from the top left of `inside` down.
@@ -489,11 +493,25 @@ impl<F: Feed> Screen<F> {
     ) -> Placed {
         let width = inside.width();
         let (mut placed, tools) = self.masthead(ui, width, tools);
-        placed
-            .controls
-            .retain(|(id, _)| *id != Id::View(InView::Top));
-        let top = placed.rule + theme.space.xs;
-        let least = 6.0 * theme.reading(theme.ink).line;
+        let head = self.arrange_head(ui, theme, width);
+        let mast = placed.under_mast(theme);
+        let top = mast + head.bottom + theme.space.xs2;
+        let is_told = |it: &&(Id, Rect)| matches!(it.0, Id::Region(Region::Saved | Region::Copied));
+        let told = head.regions.iter().find(is_told);
+        let told = told.map_or(0.0, |it| head.bottom - it.1.top + theme.space.xs3);
+        placed.append(head, mast);
+        // How a download went comes and goes over what a person reads, which stays where it is meanwhile.
+        let here = &mut self.here;
+        let began = here.began.replace((width, top));
+        if began.is_some_and(|it| it.0 == width && it.1 != top) {
+            here.transcript.outstay();
+            here.leaves.outstay();
+            here.listed.outstay();
+        }
+        // What is told for a while takes its room from what scrolls, also where that has the least: else the view would grow by it,
+        // and with that what a person reads would move.
+        let line = theme.reading(theme.ink).line;
+        let least = (6.0 * line - told).max(2.0 * line);
         let has_pages = self.pdf().is_some();
         let foot = has_pages.then(|| self.arrange_page_read(ui, theme, width));
         let high = foot.as_ref().map_or(0.0, |it| it.bottom);
@@ -541,24 +559,7 @@ impl<F: Feed> Screen<F> {
         let across = right - left;
         let room = high;
         let mut own = Placed::default();
-        // The name, and Delete at the row's end.
-        let mut beside = 0.0;
-        let mut high: f32 = 0.0;
-        if let Some(delete) = has(InView::Delete) {
-            let size = glyph_button_size(ui, theme, None);
-            let place = Rect::sized(Point::new(right - size.0, reach), size.0, size.1);
-            own.glyphs.push((delete, place));
-            (beside, high) = (size.0 + space.s, size.1);
-        }
-        let head = Id::View(InView::Top);
-        let name = ui.control(&head).map_or("", |it| it.name.as_str());
-        let mut job = Job::new(name, theme.title(theme.size.xl2));
-        job.width = (across - beside).max(1.0);
-        let words = ui.backend.lay(job);
-        let place = Rect::sized(Point::new(left, reach), words.width.ceil(), words.height);
-        own.controls.push((head, place));
-        own.said.push((place.corner(), words));
-        let mut top = reach + high.max(place.height()) + space.xs2;
+        let mut top = reach;
         let put = |own: &mut Placed, ui: &mut Ui<'_, Id>, id: Id, top: f32| {
             let (wide, high) = self.size(ui, &id, across);
             let place = Rect::sized(Point::new(left, top), wide, high);
@@ -575,56 +576,22 @@ impl<F: Feed> Screen<F> {
             top += card.bottom + space.s;
         }
         // Retry stands last in its row, so that nothing to press takes its place as it goes.
-        let row_of = [InView::Stages, InView::OpenCopy, InView::Retry].map(has);
+        let row_of = [InView::Stages, InView::Retry].map(has);
         let row_of: Vec<_> = row_of.into_iter().flatten().collect();
         if !row_of.is_empty() && !has_card {
             let sizes: Vec<_> = row_of.iter().map(|id| self.size(ui, id, across)).collect();
-            // A place as wide as the widest of what it says, so that Retry stays where it is.
-            let wide = self.open_width(ui, theme, across);
-            let rooms = row_of.iter().zip(&sizes);
-            let rooms = rooms.map(|(id, size)| (if *id == OPEN { wide } else { size.0 }, size.1));
             let row = Rect::new(left, top, right, top);
-            let (places, bottom) = flow(row, (space.s, space.xs), rooms.collect::<Vec<_>>());
-            let places = places.into_iter().zip(&sizes);
-            let places = places.map(|(room, size)| Rect::sized(room.corner(), size.0, size.1));
+            let (places, bottom) = flow(row, (space.s, space.xs), sizes);
             own.controls.extend(row_of.into_iter().zip(places));
             top = bottom + space.s;
-            if let Some(told) = self.arrange_copying(ui, theme, across) {
-                let at = bottom + reach;
-                own.take_in(&told, (left, at));
-                top = at + told.bottom + space.s;
-            }
         }
         if let Some(stages) = self.arrange_stages(ui, theme, across) {
             own.take_in(&stages, (left, top));
             top += stages.bottom + space.s;
         }
         let says = self.says(Far::Exact);
-        // Where there is nothing to show, what is said of that offers the file.
-        let is_all = says.as_ref().is_some_and(|it| it.is_all);
-        let has_pages = self.pdf().is_some();
-        let mut save = has(InView::Save).filter(|_| !has_pages && !has_card);
-        if let Some(save) = save.take_if(|_| !is_all) {
-            let (wide, high) = link_size(ui, theme, &save, across);
-            let place = Rect::sized(Point::new(left, top), wide, high);
-            own.links.push((save, place));
-            top = place.bottom + space.xs;
-            if let Some(words) = self.lay_saving(ui, theme, across) {
-                // Clear of the ring around what was pressed.
-                let at = Point::new(left, place.bottom + theme.focus_reach);
-                top = at.y + words.height + space.xs;
-                let place = Rect::sized(at, words.width, words.height);
-                own.stands(ui, Region::Saved, place);
-                own.said.push((at, words));
-            }
-        }
         if let Some(says) = &says {
-            let inner = across - 2.0 * space.s;
-            let saved = save
-                .as_ref()
-                .and_then(|_| self.lay_saving(ui, theme, inner));
-            let offers = (save, saved);
-            let bottom = say(ui, theme, (top, left, right), (says, offers), &mut own);
+            let bottom = say(ui, theme, (top, left, right), says, &mut own);
             // The page has the one or the other.
             for region in [Region::Failure, Region::Standing] {
                 own.stands(ui, region, Rect::new(left, top, right, bottom));
@@ -648,6 +615,7 @@ impl<F: Feed> Screen<F> {
             own.boxes.push(place);
             top = place.bottom + space.s;
         }
+        let has_pages = self.pdf().is_some();
         let mut under = Placed::default();
         let has_text = self.has_text();
         let is_around = has_text || has_pages;
@@ -656,18 +624,12 @@ impl<F: Feed> Screen<F> {
             top = space.s;
             if let Some(says) = self.says_of_content(Far::Exact).filter(|_| self.is_cut()) {
                 let place = (top, left, right);
-                let bottom = say(ui, theme, place, (&says, (None, None)), &mut under);
+                let bottom = say(ui, theme, place, &says, &mut under);
                 under.stands(ui, Region::Below, Rect::new(left, top, right, bottom));
                 top = bottom + space.xs;
             }
             if let Some(fetch) = has(InView::FetchBelow) {
                 top = put(&mut under, ui, fetch, top);
-            }
-            if let Some(save) = has(InView::SaveBelow) {
-                let (wide, high) = link_size(ui, theme, &save, across);
-                let place = Rect::sized(Point::new(left, top), wide, high);
-                under.links.push((save, place));
-                top = place.bottom + space.xs;
             }
         }
         let last = if is_around { &mut under } else { &mut own };
@@ -735,12 +697,12 @@ impl<F: Feed> Screen<F> {
     }
 }
 
-/// Finds the place of what is said of the content, with what offers the file beneath it and how that stands, and returns its bottom.
+/// Finds the place of what is said of the content, and returns its bottom.
 fn say(
     ui: &mut Ui<'_, Id>,
     theme: &Theme,
     (top, left, right): (f32, f32, f32),
-    (says, (save, saved)): (&Says, (Option<Id>, Option<Rc<Laid>>)),
+    says: &Says,
     own: &mut Placed,
 ) -> f32 {
     let space = theme.space;
@@ -770,21 +732,7 @@ fn say(
         own.said.push((at, words));
         at = next;
     }
-    let mut bottom_of = at.y;
-    if let Some(save) = save {
-        let at = at.moved(0.0, space.xs3);
-        let (wide, high) = link_size(ui, theme, &save, right - pad.0 - at.x);
-        own.links.push((save, Rect::sized(at, wide, high)));
-        bottom_of = at.y + high;
-        if let Some(words) = saved {
-            let at = at.moved(0.0, high + theme.focus_reach);
-            bottom_of = at.y + words.height;
-            let place = Rect::sized(at, words.width, words.height);
-            own.stands(ui, Region::Saved, place);
-            own.said.push((at, words));
-        }
-    }
-    let bottom = bottom_of + pad.1;
+    let bottom = at.y + pad.1;
     if says.is_all {
         own.boxes.push(Rect::new(left, top, right, bottom));
     }

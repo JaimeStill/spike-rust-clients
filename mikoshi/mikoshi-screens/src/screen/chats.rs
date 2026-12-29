@@ -2,11 +2,12 @@
 //! rows are the same in both, each with where it is, when something last happened in it, and whether it waits for a person.
 
 use super::names::offered;
-use super::page::{Leave, refusal};
+use super::page::{Leave, last_used, refusal};
 use super::session::Placed;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::id::SessionId;
+use mikoshi_domain::time::Timestamp;
 use mikoshi_state::conversations::List;
 use mikoshi_state::focus::{Focus, InPane, InView};
 use mikoshi_state::kit::list::Rest;
@@ -18,6 +19,7 @@ use native_interface::{Control, Many};
 use native_surface::{Job, Point, Rect};
 use native_view::{Page, Ui};
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 /// The list in the side pane, by the name that it scrolls under.
@@ -44,16 +46,22 @@ pub(super) struct Rows<'a> {
     places: Rc<Places>,
     /// Whether they stand in the side pane.
     is_beside: bool,
+    now: Timestamp,
 }
 
 impl<'a> Rows<'a> {
     /// `None` where there is no row.
-    fn new(state: &'a State, places: Rc<Places>, is_beside: bool) -> Option<Self> {
+    fn new(
+        (state, now): (&'a State, Timestamp),
+        places: Rc<Places>,
+        is_beside: bool,
+    ) -> Option<Self> {
         let rows = Self {
             state,
             list: state.conversations()?,
             places,
             is_beside,
+            now,
         };
         (rows.count() > 0).then_some(rows)
     }
@@ -138,7 +146,11 @@ impl Many<Id, Command> for Rows<'_> {
             let place = Some(it.place).filter(|it| !it.is_empty());
             let place = place.map(|it| format!("in {it}"));
             let waits = it.waits.then(|| WAITS.to_owned());
-            let all = [waits, place, Some(format!("active {}", it.active))];
+            let all = [
+                waits,
+                place,
+                Some(last_used(self.state, it.active, self.now)),
+            ];
             all.into_iter().flatten().collect::<Vec<_>>().join(", ")
         });
         Control {
@@ -150,7 +162,11 @@ impl Many<Id, Command> for Rows<'_> {
     }
 
     fn version(&self) -> u64 {
-        self.state.conversations_edition()
+        // A row says the time of today alone, so each day has another.
+        let today = self.now.local(self.state.zone()).date_in_words();
+        let mut both = std::hash::DefaultHasher::new();
+        (self.state.conversations_edition(), today).hash(&mut both);
+        both.finish()
     }
 
     fn stop(&self) -> Option<usize> {
@@ -177,8 +193,8 @@ impl Entries<Id, Command> for Rows<'_> {
         };
         let listed = self.state.chat_listed(id).ok_or_else(String::new)?;
         let place = Some(listed.place).filter(|it| !it.is_empty());
-        // The date goes to the next line whole.
-        let active = listed.active.replace(' ', "\u{a0}");
+        // It goes to the next line whole.
+        let active = last_used(self.state, listed.active, self.now).replace(' ', "\u{a0}");
         Ok(Row {
             mark: listed.waits.then(|| (WAITS.to_owned(), Asks::Care)),
             more: place.into_iter().chain([active]).map(Into::into).collect(),
@@ -256,7 +272,7 @@ impl<F: Feed> Screen<F> {
             return;
         }
         let places = self.chat_places();
-        let rows = places.and_then(|it| Rows::new(self.feed.state(), it, is_beside));
+        let rows = places.and_then(|it| Rows::new((self.feed.state(), self.now), it, is_beside));
         if let Some(rows) = rows {
             page.open(
                 Id::Region(Region::Chats),
@@ -298,7 +314,8 @@ impl<F: Feed> Screen<F> {
             ui.backend.text(at, &words, None);
         }
         let places = self.chat_places();
-        if let Some(own) = places.and_then(|it| Rows::new(self.feed.state(), it, true)) {
+        if let Some(own) = places.and_then(|it| Rows::new((self.feed.state(), self.now), it, true))
+        {
             ui.place(&Id::Region(Region::Chats), rows);
             self.chats.show(ui, &theme, (rows, space.xs), &own);
         }
@@ -308,7 +325,9 @@ impl<F: Feed> Screen<F> {
     pub(super) fn show_chats(&mut self, ui: &mut Ui<'_, Id>, theme: &Theme, place: Rect) {
         let margin = self.margin();
         let places = self.chat_places();
-        if let Some(rows) = places.and_then(|it| Rows::new(self.feed.state(), it, false)) {
+        if let Some(rows) =
+            places.and_then(|it| Rows::new((self.feed.state(), self.now), it, false))
+        {
             self.here.items.show(ui, theme, (place, margin), &rows);
         }
     }
@@ -364,7 +383,9 @@ impl<F: Feed> Screen<F> {
             let free = inside.height() - top;
             let room = self.room_of_rows(theme, inside, free);
             let places = self.chat_places();
-            if let Some(rows) = places.and_then(|it| Rows::new(self.feed.state(), it, false)) {
+            if let Some(rows) =
+                places.and_then(|it| Rows::new((self.feed.state(), self.now), it, false))
+            {
                 let high = self.here.items.fit(ui, theme, room, &rows);
                 let place = Rect::sized(Point::new(-room.2, top), room.0, high);
                 top = place.bottom;

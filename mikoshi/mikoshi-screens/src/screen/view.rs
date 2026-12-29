@@ -1,6 +1,7 @@
 //! The main view: what holds atop it, and its controls. One with a conversation is in
 //! `session`, and a context's lists are in `sessions` and `items`.
 
+use super::actions::is_action;
 use super::body::Which;
 use super::decisions::is_decision;
 use super::names::is_below;
@@ -107,7 +108,10 @@ impl<F: Feed> Screen<F> {
             page,
             [
                 (Region::Empty, self.is_nowhere()),
-                (Region::Path, is_in_a_context && state.path_said().is_some()),
+                (
+                    Region::Path,
+                    is_in_a_context && !self.has_path_under() && state.path_said().is_some(),
+                ),
             ],
         );
         match state.view() {
@@ -145,6 +149,8 @@ impl<F: Feed> Screen<F> {
         ];
         let (tabs, tools) = self.before(tools, |id| !is_tab(id));
         self.declare_controls(page, tabs, leave);
+        let (actions, tools) = self.before(tools, |id| !is_action(id));
+        self.declare_actions(page, actions, leave);
         // How it stands comes first, as it is drawn: before what narrows a search, and before what turns the pages too, where
         // there is nothing that can be opened.
         let (by, stands) = said.split_at(2);
@@ -198,7 +204,7 @@ impl<F: Feed> Screen<F> {
         let tools = self.ids(|id| {
             matches!(id, Id::View(_)) && *id != UNDO && {
                 let is_elsewhere = is_chat && (is_below(id) || is_decision(id));
-                !is_elsewhere
+                !is_elsewhere && !is_action(id)
             }
         });
         if is_chat {

@@ -130,7 +130,7 @@ fn may_change(focus: &Focus) -> bool {
         focus,
         Focus::Dialog(
             Confirm | Name | Answer(_) | AnswerName(_) | Filter(InFilter::Value(_)) | RemoveRule(_)
-        ) | Focus::View(InView::Retry | InView::Keep)
+        ) | Focus::View(InView::Retry)
     )
 }
 
@@ -387,7 +387,7 @@ fn escape_closes_what_is_on_top_first() {
     // Where the focus is, the UI says with each press: here, where the dialog opens.
     let escape = |state: &State, at: &Focus| press(state, at, &Press::from(Key::Escape));
     let name = Focus::Dialog(InDialog::Name);
-    let opener = Focus::Pane(InPane::Begin(Task::CreateContext));
+    let opener = Focus::Pane(InPane::Close);
     assert_eq!(escape(&state, &Focus::View(InView::Top)), None);
     run(
         &mut state,

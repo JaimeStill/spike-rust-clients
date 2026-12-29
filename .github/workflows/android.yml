@@ -55,6 +55,8 @@ jobs:
       - run: rustup target add aarch64-linux-android x86_64-linux-android
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          # As in ci.yml: pull requests start from main's, and save none.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: native -> ../bakeoff/egui-android/target
           key: gradle
           cache-directories: ~/.gradle/caches

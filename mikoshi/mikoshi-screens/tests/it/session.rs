@@ -331,7 +331,7 @@ fn a_session_with_nothing_read_says_so_beside_what_reads_it_again() {
             let again = Id::View(InView::Reload);
             let again = page.find(&again).map(|_| support::extent(&window, &again));
             assert_eq!(again.is_some(), said == Region::Failure);
-            let head = again.unwrap_or(support::extent(&window, &Id::View(InView::Chat)));
+            let head = again.unwrap_or(support::extent(&window, &Id::View(InView::Top)));
             let said = support::shows(&window, &Id::Region(said));
             assert!(
                 said.top >= head.bottom && said.top < head.bottom + 60.0,

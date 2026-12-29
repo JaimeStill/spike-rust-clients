@@ -137,7 +137,7 @@ impl<C> Control<C> {
     pub fn aria_role(&self) -> Role {
         self.role.unwrap_or(match &self.kind {
             Kind::Inert => Role::Group,
-            Kind::Button(_) => Role::Button,
+            Kind::Button(_) | Kind::Menu { .. } => Role::Button,
             Kind::Link(_) => Role::Link,
             Kind::Check { .. } => Role::Checkbox,
             Kind::Field { .. } | Kind::Area { .. } | Kind::Lines => Role::Textbox,
@@ -171,6 +171,13 @@ impl<C> Control<C> {
             let chosen = chosen.and_then(|chosen| options.get(chosen));
             node.value = chosen.map(SelectOption::value).map(Text::from);
             // Whether its list is open is for what drives the window to say.
+            node.expanded = Some(false);
+            if self.refused.is_none() {
+                node.actions.extend([Action::Click, Action::Expand]);
+            }
+        }
+        if let Kind::Menu { .. } = &self.kind {
+            node.opens_menu = true;
             node.expanded = Some(false);
             if self.refused.is_none() {
                 node.actions.extend([Action::Click, Action::Expand]);

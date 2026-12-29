@@ -11,7 +11,7 @@ use mikoshi_state::focus::Part;
 use native_components::glyph::{glyph, octicons};
 use native_components::layout::Breadth;
 use native_components::{Theme, ring};
-use native_surface::{Point, Rect, Segment};
+use native_surface::{Backend, Job, Point, Rect, Segment};
 use native_view::Ui;
 
 /// How wide the strip is at the least, and how large an icon in it, in em: layout, not tokens.
@@ -45,6 +45,19 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// How wide the ways to the areas are where they stand beside the rest, and else nothing.
+    pub(super) fn beside_areas(&self, backend: &mut dyn Backend) -> f32 {
+        let is_beside = self.arrangement().are_beside(Part::Areas, Part::View);
+        if !is_beside || !self.feed.state().has_areas() {
+            return 0.0;
+        }
+        let theme = &self.theme;
+        let name = theme.small(theme.ink);
+        let names = Area::ALL.map(|it| backend.lay(Job::new(it.name(), name.clone())).width);
+        let widest = names.into_iter().fold(0.0, f32::max) + 2.0 * theme.space.xs2;
+        widest.max(theme.em(WIDE)).ceil()
+    }
+
     /// Shows the ways to the areas at the edge of this `room` where the layout has them, and returns what is left of it.
     pub(super) fn areas(&self, ui: &mut Ui<'_, Id>, room: Rect) -> Rect {
         let arrangement = self.arrangement();
@@ -59,9 +72,7 @@ impl<F: Feed> Screen<F> {
         let each = Area::ALL.len() as f32;
         let is_beside = arrangement.are_beside(Part::Areas, Part::View);
         let (strip, line, rest) = if is_beside {
-            let names = Area::ALL.map(|it| ui.words(it.name(), name.clone()).width);
-            let widest = names.into_iter().fold(0.0, f32::max) + 2.0 * space.xs2;
-            let right = room.left + widest.max(theme.em(WIDE)).ceil();
+            let right = room.left + self.beside_areas(ui.backend);
             let strip = Rect { right, ..room };
             let line = Rect {
                 left: right - thin,
