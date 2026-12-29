@@ -4,6 +4,7 @@ mod agents;
 mod answers;
 mod app;
 mod areas;
+mod beside;
 mod chat;
 mod content;
 #[cfg(test)]

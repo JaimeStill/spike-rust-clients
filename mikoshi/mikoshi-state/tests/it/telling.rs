@@ -20,6 +20,7 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_domain::rules::{Effect, NewRule};
 use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Order, Reached};
+use mikoshi_state::area::Areas;
 use mikoshi_state::command::{
     Change, Choice, Command, Field, FilterEdit, Kind, NoticeKey, Pick, Playing, Refusal, RuleEdit,
     Task,
@@ -150,7 +151,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::EditFilter(FilterEdit::Add), false),
         (Command::EditRule(RuleEdit::Tool("relay".to_owned())), true),
         (Command::ReadOlder, false),
-        (Command::SetAreas(true), false),
+        (Command::SetAreas(Areas::OneAtATime), false),
         (Command::ReadMoreConversations, false),
         (say(here(quiet()), "hello"), true),
         (Command::SendAgain(unsent), true),

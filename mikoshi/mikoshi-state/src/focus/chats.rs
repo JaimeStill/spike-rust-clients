@@ -13,6 +13,10 @@ use crate::kit::list::Rest;
 use crate::location::Location;
 use crate::state::State;
 
+/// What the list of them is called, and what leads to a new one, whose heading that is too.
+pub(super) const CHATS: &str = "Chats";
+pub(super) const NEW_CHAT: &str = "New chat";
+
 /// What reads more of them, and why it can't while that is under way.
 const MORE: &str = "More chats";
 const READING: &str = "More chats are being read.";
@@ -58,7 +62,7 @@ impl State {
 
     pub(super) fn chats_control(&self, control: OfChats) -> Option<Control> {
         Some(match control {
-            OfChats::New => self.link("New chat", Location::Sessions(self.selected())),
+            OfChats::New => self.link(NEW_CHAT, Location::Sessions(self.selected())),
             OfChats::One(id) => {
                 let list = self.conversations()?;
                 let mut entries = list.entries().iter().flatten();

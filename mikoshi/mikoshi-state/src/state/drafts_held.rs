@@ -7,14 +7,15 @@ use mikoshi_domain::id::{ContextId, SessionId, SubagentId};
 
 use super::State;
 use crate::agents::AgentName;
+use crate::area::Talk;
 use crate::command::{Address, NoticeKey, Refusal};
 use crate::drafts::{Draft, Event, Held, Unsent, UnsentId};
-use crate::focus::{Focus, InView};
+use crate::focus::InView;
 use crate::kit::notices::Notice;
 use crate::location::Location;
 use crate::removal::{Target, Unsent as Fate};
 use crate::request::Trouble;
-use crate::view::{SessionView, View};
+use crate::view::SessionView;
 
 /// What a person is told of what they wrote in a session that is gone, wherever they are.
 const STRANDED: &str = "A chat session is gone. What you wrote there is kept where it was.";
@@ -53,17 +54,19 @@ impl State {
     /// Whether the context that shows is known to be gone while the view stays for its words, so that they can go nowhere
     /// from here.
     pub fn is_cut_off(&self) -> bool {
-        self.here().is_some() && self.path.error().is_some_and(Error::is_gone)
+        // The way down is the selected one's, and a chat beside the view can be of another.
+        let context = self.address_here().map(Address::context);
+        context == Some(self.selected) && self.path.error().is_some_and(Error::is_gone)
     }
 
-    /// Where what a person writes in the view goes, where they can: the one place that says which views those are.
+    /// Where what a person writes goes, in the chat that shows: the one place that says where they can write one.
     pub(crate) fn here(&self) -> Option<Draft> {
-        match &self.view {
-            View::Sessions(_) => Some((Address::New(self.selected), None)),
-            View::Session(SessionView { session, agent }) => {
-                Some((Address::Session(self.selected, *session), *agent))
+        match self.talk()? {
+            Talk::All => None,
+            Talk::New(context) => Some((Address::New(context), None)),
+            Talk::One(context, SessionView { session, agent }) => {
+                Some((Address::Session(context, session), agent))
             }
-            _ => None,
         }
     }
 
@@ -177,7 +180,7 @@ impl State {
     pub(super) fn edit_unsent(&mut self, id: UnsentId) {
         let event = self.drafts.edit(id, &mut self.turns);
         self.take_draft_events(event);
-        self.request_focus(Focus::View(InView::Message));
+        self.request_focus(self.in_chat(InView::Message));
     }
 
     /// Has the draft's own keys not send what is written here as it is, for [`SEEN`](crate::drafts::SEEN).

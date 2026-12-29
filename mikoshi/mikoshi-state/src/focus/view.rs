@@ -4,7 +4,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use mikoshi_domain::signals::Job;
 
-use super::chats::OfChats;
+use super::chats::{CHATS, NEW_CHAT, OfChats};
 use super::{AGAIN, CONTEXT_TASKS, Control, InView, context_label, path_label};
 use crate::command::{Change, Command, Refusal, Task};
 use crate::kit::controls::{Key, Kind, SelectOption, Short, node_id};
@@ -111,11 +111,11 @@ impl State {
             }
             (_, InView::Context) => Some(self.link("Context", Location::Context(self.selected()))),
             (_, InView::Chat) => Some(self.link("Chat", Location::Sessions(self.selected()))),
-            (View::Chats, InView::Top) => Some(top("Chats")),
+            (View::Chats, InView::Top) => Some(top(CHATS)),
             (View::Chats, InView::NewChat) => self.chats_control(OfChats::New),
             (View::Chats, InView::Session(id)) => self.chats_control(OfChats::One(*id)),
             (View::Chats, InView::Older) => self.chats_control(OfChats::More),
-            (View::Sessions(_), InView::Top) if self.has_areas() => Some(top("New chat")),
+            (View::Sessions(_), InView::Top) if self.has_areas() => Some(top(NEW_CHAT)),
             (View::Sessions(_), InView::Top) => Some(top("Chat")),
             (View::Session(_), InView::Top) => Some(top(&self.session_called())),
             (View::Sessions(view), control) => self.sessions_control(view, control),

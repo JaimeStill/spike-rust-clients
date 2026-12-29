@@ -5,7 +5,7 @@
 use super::{Id, PANE, Region, Screen};
 use crate::Feed;
 use crate::arrangement::Arrangement;
-use mikoshi_state::area::Area;
+use mikoshi_state::area::{Area, Areas};
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::focus::Part;
 use native_components::glyph::{glyph, octicons};
@@ -50,7 +50,12 @@ impl<F: Feed> Screen<F> {
     pub(super) fn tell_of_areas(&mut self) {
         let has_areas = self.arrangement().has(Part::Areas);
         if self.feed.state().has_areas() != has_areas {
-            let _ = self.feed.run(Asked::SetAreas(has_areas));
+            let areas = if has_areas {
+                Areas::OneAtATime
+            } else {
+                Areas::Tabs
+            };
+            let _ = self.feed.run(Asked::SetAreas(areas));
         }
     }
 

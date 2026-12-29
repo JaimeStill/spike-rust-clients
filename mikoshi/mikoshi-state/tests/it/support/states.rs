@@ -7,6 +7,7 @@ use mikoshi_domain::content::kind::Kind as Shown;
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::rules::Effect;
 use mikoshi_domain::time::Zone;
+use mikoshi_state::area::Areas;
 use mikoshi_state::command::{Change, Choice, Command, Field, FilterEdit, Kind, RuleEdit, Task};
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::handed::{Handed, NotTaken};
@@ -205,7 +206,7 @@ pub fn states() -> Vec<(&'static str, State)> {
             is_wide,
             ..Start::in_zone(Zone::UTC)
         });
-        world.run(&mut state, Command::SetAreas(true));
+        world.run(&mut state, Command::SetAreas(Areas::OneAtATime));
         state
     };
     let after = |path: &str, commands: Vec<Command>| {
