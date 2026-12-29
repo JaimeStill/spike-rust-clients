@@ -1084,6 +1084,8 @@ impl<F: Feed> Screen<F> {
             let place = at(place);
             ui.place(&Id::Region(Region::Picture), place);
             ui.backend.picture(place, picture);
+            // As a page of a PDF has its edge: with round corners what is in a picture's own would stand outside.
+            ui.backend.edge(place, 0.0, theme.width.thin, theme.rule);
         }
         if let Some(place) = &placed.film {
             self.show_film(ui, at(place));

@@ -646,7 +646,6 @@ impl<F: Feed> Screen<F> {
             let size = (wide as f32 * part, (high as f32 * part).max(1.0));
             let place = Rect::sized(Point::new(left, top), size.0, size.1);
             own.picture = Some((place, picture));
-            own.boxes.push(place);
             top = place.bottom + space.s;
         }
         let has_pages = self.pdf().is_some();
