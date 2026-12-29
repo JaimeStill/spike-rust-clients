@@ -4,12 +4,11 @@
 
 use super::{Id, PANE, Region, Screen};
 use crate::Feed;
-use crate::arrangement::Arrangement;
+use crate::arrangement::{Arrangement, Takes};
 use mikoshi_state::area::{Area, Areas};
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::focus::{Focus, Part};
 use native_components::glyph::{glyph, octicons};
-use native_components::layout::Breadth;
 use native_components::{Theme, ring};
 use native_surface::{Backend, Job, Point, Rect, Segment};
 use native_view::Ui;
@@ -37,18 +36,18 @@ pub(super) struct Rooms {
 impl<F: Feed> Screen<F> {
     /// Which part stands where in this window.
     fn arrangement(&self) -> &'static Arrangement {
-        let state = self.feed.state();
-        let breadth = if state.is_wide() {
-            Breadth::Wide
-        } else {
-            Breadth::Narrow
-        };
-        Arrangement::of(state.settings().layout, breadth)
+        let layout = self.feed.state().settings().layout;
+        Arrangement::of(layout, self.wide / self.theme.em(1.0))
     }
 
-    /// Tells the state what the layout has, as that is chosen or the window has another width.
-    pub(super) fn tell_of_areas(&mut self) {
-        let has_areas = self.arrangement().has(Part::Areas);
+    /// Tells the state what has a place in this window, as the layout, the window's width or the size of the text is another.
+    pub(super) fn tell_of_places(&mut self) {
+        let arrangement = self.arrangement();
+        let is_docked = arrangement.has(Part::Pane);
+        if self.feed.state().is_wide() != is_docked {
+            let _ = self.feed.run(Asked::SetWide(is_docked));
+        }
+        let has_areas = arrangement.has(Part::Areas);
         if self.feed.state().has_areas() != has_areas {
             let areas = if has_areas {
                 Areas::OneAtATime
@@ -63,12 +62,8 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// How wide the ways to the areas are where they stand beside the rest, and else nothing.
-    fn beside_areas(&self, backend: &mut dyn Backend) -> f32 {
-        let is_beside = self.arrangement().are_beside(Part::Areas, Part::View);
-        if !is_beside {
-            return 0.0;
-        }
+    /// How wide the ways to the areas are where they stand beside the rest.
+    fn ways_wide(&self, backend: &mut dyn Backend) -> f32 {
         let theme = &self.theme;
         let name = theme.small(theme.ink);
         let names = Area::ALL.map(|it| backend.lay(Job::new(it.name(), name.clone())).width);
@@ -80,17 +75,19 @@ impl<F: Feed> Screen<F> {
     /// alone decides it: what shows stands there, and what has to fit into the view is given its width before a frame.
     pub(super) fn rooms(&self, backend: &mut dyn Backend, room: Rect) -> Rooms {
         let state = self.feed.state();
-        let beside = self.beside_areas(backend);
+        let arrangement = self.arrangement();
+        let is_beside = arrangement.are_beside(Part::Areas, Part::View);
+        let ways = is_beside.then(|| self.ways_wide(backend));
         let is_docked = state.shows_contexts() && !state.has_drawer();
-        let own = |part| match part {
-            Part::Areas if beside > 0.0 => Some(beside),
-            Part::Areas => Some(self.way_high() + self.theme.width.thin),
-            Part::Pane if is_docked => Some(self.theme.em(PANE).min(room.width() * 0.45).round()),
+        let own = |part, takes| match (part, takes) {
+            (Part::Areas, Takes::Width) => ways,
+            (Part::Areas, Takes::Height) => Some(self.way_high() + self.theme.width.thin),
+            (Part::Pane, Takes::Width) if is_docked => Some(self.theme.em(PANE).round()),
             _ => None,
         };
-        let places = self.arrangement().divide(room, own);
+        let places = arrangement.divide(room, own);
         let place = |part| places.iter().find(|it| it.0 == part).map(|it| it.1);
-        let areas = place(Part::Areas).map(|it| (it, beside > 0.0));
+        let areas = place(Part::Areas).map(|it| (it, is_beside));
         let pane = place(Part::Pane);
         let view = place(Part::View).unwrap_or(room);
         Rooms { areas, pane, view }

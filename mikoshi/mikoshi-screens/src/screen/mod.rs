@@ -92,7 +92,6 @@ use mikoshi_state::state::State;
 use mikoshi_state::uploads::UploadId;
 use mikoshi_state::view::View;
 use native_catalog::{Event, Themes};
-use native_components::layout::Breadth;
 use native_components::tokens::Scheme;
 use native_components::{
     Actions, Body, Command as Reading, Destination, EntryList, Grip, InPlayer, Lead, LeafRoom,
@@ -726,7 +725,7 @@ impl<F: Feed> Screen<F> {
 
     fn settle(&mut self) {
         self.feed.settle();
-        self.tell_of_areas();
+        self.tell_of_places();
         self.follow();
         self.end_refusal();
     }
@@ -741,12 +740,9 @@ impl<F: Feed> native_frame::App for Screen<F> {
     }
 
     fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
-        let is_wide = Breadth::of(input.size.0) == Breadth::Wide;
-        if self.feed.state().is_wide() != is_wide {
-            let _ = self.feed.run(Asked::SetWide(is_wide));
-        }
-        self.pressing = pressing;
         (self.wide, self.high) = input.size;
+        self.tell_of_places();
+        self.pressing = pressing;
         self.see_pages(input.time);
         self.end_over(input);
         self.press_on(input);

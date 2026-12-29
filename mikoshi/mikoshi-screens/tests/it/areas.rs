@@ -8,7 +8,7 @@ use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::id::ContextId;
 use mikoshi_fixture::answers::{SHARE, context, root};
 use mikoshi_fixture::chat::{Held, SESSION, conversation, numbered, session, transcript};
-use mikoshi_screens::arrangement::{Arrangement, Way};
+use mikoshi_screens::arrangement::{Arrangement, Placed, Takes, Way};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::area::Area;
 use mikoshi_state::command::{Command, Task};
@@ -16,15 +16,17 @@ use mikoshi_state::focus::{Focus, InDialog, InPane, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request};
 use mikoshi_state::settings::{self, Layout, Setting, TextSize};
-use native_components::layout::Breadth;
 use native_contract::{Driver, Mark};
 use native_core::page::{At, Page};
 use native_frame::App;
 use native_interface::Key;
+use native_surface::Rect;
 
 const WIDE: f32 = 1280.0;
 const NARROW: f32 = 390.0;
 const BOTH: [f32; 2] = [WIDE, NARROW];
+/// How large the text is that a person who chose none has, and so an em.
+const TEXT: f32 = 16.0;
 
 /// A window at `path`, in the layout with a way to each area.
 fn placed(path: &str, service: Answers, width: f32) -> Shown {
@@ -267,12 +269,12 @@ fn each_part_has_another_beside_it_or_the_edge() {
     use Way::{Down, Left, Right, Up};
     let all = |_| true;
     let no_pane = |part| part != Pane;
-    let next = |layout, breadth, from, way, open: fn(Part) -> bool| {
-        Arrangement::of(layout, breadth).next(from, way, open)
+    let next = |layout, wide, from, way, open: fn(Part) -> bool| {
+        Arrangement::of(layout, wide).next(from, way, open)
     };
     let (usual, places) = (Layout::Standard, Layout::Places);
-    let (wide, narrow) = (Breadth::Wide, Breadth::Narrow);
-    for (layout, breadth, from, open, around) in [
+    let (wide, narrow) = (WIDE / TEXT, NARROW / TEXT);
+    for (layout, room, from, open, around) in [
         (
             usual,
             wide,
@@ -336,12 +338,70 @@ fn each_part_has_another_beside_it_or_the_edge() {
         (places, wide, Dialog, all, [None; 4]),
         (usual, narrow, Notices, all, [None; 4]),
     ] {
-        let found = [Left, Right, Up, Down].map(|way| next(layout, breadth, from, way, open));
-        assert_eq!(found, around, "{layout:?} {breadth:?} {from:?}");
+        let found = [Left, Right, Up, Down].map(|way| next(layout, room, from, way, open));
+        assert_eq!(found, around, "{layout:?} {room} {from:?}");
     }
 }
 
-/// What the table says stands beside what is where it is drawn.
+/// Each layout has one that fits in every window, and of the others the widest that a window has room for.
+#[test]
+fn a_window_has_the_first_arrangement_that_it_has_room_for() {
+    for layout in Layout::ALL {
+        let all = Arrangement::all(*layout);
+        let least: Vec<f32> = all.iter().map(Arrangement::least).collect();
+        assert!(least.is_sorted_by(|one, next| one > next), "{least:?}");
+        assert_eq!(least.last(), Some(&0.0), "{layout:?}");
+        for (index, own) in all.iter().enumerate() {
+            assert!(std::ptr::eq(Arrangement::of(*layout, least[index]), own));
+            if let Some(next) = all.get(index + 1) {
+                let below = Arrangement::of(*layout, least[index] - 0.01);
+                assert!(std::ptr::eq(below, next), "{layout:?} {index}");
+            }
+        }
+    }
+}
+
+/// Each part has a width where it stands beside the view, and else a height, and the view what they leave. One that isn't there takes
+/// nothing.
+#[test]
+fn the_room_is_divided_among_the_parts_that_are_there() {
+    use Part::{Areas, Chat, Details, Header, Notices, Pane, View};
+    const ROWS: &[&[Placed]] = &[
+        &[(Header, 0.0)],
+        &[(Notices, 0.0)],
+        &[(Areas, 1.0), (Pane, 1.0), (View, 1.0), (Chat, 1.0)],
+        &[(Details, 0.0)],
+    ];
+    let own = |part, takes| match (part, takes) {
+        (Areas, Takes::Width) => Some(70.0),
+        (Pane, Takes::Width) => Some(200.0),
+        (Chat, Takes::Width) => Some(300.0),
+        (Notices, Takes::Height) => Some(30.0),
+        (Details, Takes::Height) => Some(50.0),
+        other => panic!("{other:?}"),
+    };
+    let room = Rect::new(10.0, 40.0, 1010.0, 640.0);
+    let place = |gone: Option<Part>| {
+        let own = |part, takes| own(part, takes).filter(|_| gone != Some(part));
+        let mut places = Arrangement::new(ROWS).divide(room, own);
+        places.sort_by_key(|it| Part::ALL.iter().position(|part| *part == it.0));
+        places
+    };
+    let all = [
+        (Notices, Rect::new(10.0, 40.0, 1010.0, 70.0)),
+        (Areas, Rect::new(10.0, 70.0, 80.0, 590.0)),
+        (Pane, Rect::new(80.0, 70.0, 280.0, 590.0)),
+        (View, Rect::new(280.0, 70.0, 710.0, 590.0)),
+        (Details, Rect::new(10.0, 590.0, 1010.0, 640.0)),
+        (Chat, Rect::new(710.0, 70.0, 1010.0, 590.0)),
+    ];
+    assert_eq!(place(None), all);
+    let [notices, areas, _, view, details, chat] = all;
+    let view = (View, Rect { left: 80.0, ..view.1 });
+    assert_eq!(place(Some(Pane)), [notices, areas, view, details, chat]);
+}
+
+/// What the table says stands beside what is where it is drawn, at each width that has another of them, also with larger text.
 #[test]
 fn the_parts_are_drawn_where_the_table_has_them() {
     let regions = [
@@ -350,12 +410,25 @@ fn the_parts_are_drawn_where_the_table_has_them() {
         (Part::Pane, Region::Pane),
         (Part::View, Region::View),
     ];
+    let mut cases = Vec::new();
     for layout in Layout::ALL {
-        for (width, breadth) in [(WIDE, Breadth::Wide), (NARROW, Breadth::Narrow)] {
-            let mut start = start(Location::HOME, TextSize::default());
+        for text in [TextSize::default(), TextSize::Largest] {
+            for table in Arrangement::all(*layout) {
+                let turns = table.least() * text.pixels();
+                let widths = if turns > 0.0 {
+                    vec![turns.ceil(), turns.ceil() - 1.0]
+                } else {
+                    vec![NARROW]
+                };
+                cases.extend(widths.into_iter().map(|width| (layout, text, width)));
+            }
+        }
+    }
+    for (layout, text, width) in cases {
+            let mut start = start(Location::HOME, text);
             start.left.settings = start.left.settings.with(Setting::Layout(*layout));
             let window = open(start, three, width);
-            let table = Arrangement::of(*layout, breadth);
+            let table = Arrangement::of(*layout, width / text.pixels());
             let mut drawn = Vec::new();
             for (part, region) in &regions {
                 let is_there = declared(&window, *region).is_some();
