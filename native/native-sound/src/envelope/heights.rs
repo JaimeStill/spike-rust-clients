@@ -1,4 +1,5 @@
-//! [`Heights`]: the loudest sample of each hundredth of a second, in one byte, and of each 64 of those.
+//! [`Heights`]: the loudest sample of each hundredth of a second, in one byte, and of each 64 of those. A [`Reader`] works them
+//! out of the samples.
 
 use std::ops::Range;
 use std::time::Duration;
@@ -12,31 +13,24 @@ const EACH: u128 = 1_000_000_000 / RATE as u128;
 /// How many of them one of the coarser ones holds, so that a long stretch is looked through in a 64th of the time.
 const GROUP: usize = 64;
 
-/// What is known of a sound's loudness, from its beginning on.
+/// Works out how loud a sound is, a piece at a time.
 #[derive(Debug)]
-pub(super) struct Heights {
+pub(super) struct Reader {
     shape: Shape,
-    fine: Vec<u8>,
-    coarse: Vec<u8>,
     /// How many frames were taken in, wherever they said that they belong.
     taken: u64,
 }
 
-impl Heights {
+impl Reader {
     pub fn new(shape: Shape) -> Self {
-        Self {
-            shape,
-            fine: Vec::new(),
-            coarse: Vec::new(),
-            taken: 0,
-        }
+        Self { shape, taken: 0 }
     }
 
-    /// Takes these samples in, from this frame on. What was skipped before them counts as silent.
+    /// The heights of these samples, which begin at this frame, and the place of the first.
     ///
     /// Fails for what is past [`LONGEST_DRAWN`], and for more than that in all: a file may say of every piece that it is the
     /// first.
-    pub fn take(&mut self, at: u64, samples: &[f32]) -> Result<(), Fault> {
+    pub fn take(&mut self, at: u64, samples: &[f32]) -> Result<(usize, Vec<u8>), Fault> {
         let channels = self.shape.channels();
         let count = u64::try_from(samples.len() / channels).unwrap_or(u64::MAX);
         self.taken = self.taken.saturating_add(count);
@@ -45,24 +39,52 @@ impl Heights {
             return Err(Fault::TooLong);
         }
         let rate = u64::from(self.shape.rate());
+        let first = usize::try_from(at * RATE / rate).unwrap_or(usize::MAX);
         let (mut at, mut rest) = (at, samples);
+        let mut heights = Vec::new();
         while rest.len() >= channels {
-            let place = at * RATE / rate;
-            let next = ((place + 1) * rate).div_ceil(RATE);
+            let next = ((at * RATE / rate + 1) * rate).div_ceil(RATE);
             let frames = usize::try_from(next - at).unwrap_or(usize::MAX);
             let (these, after) = rest.split_at(rest.len().min(frames.saturating_mul(channels)));
-            self.raise(usize::try_from(place).unwrap_or(usize::MAX), byte(these));
+            heights.push(byte(these));
             (at, rest) = (next, after);
         }
-        Ok(())
+        Ok((first, heights))
+    }
+}
+
+/// What is known of a sound's loudness, from its beginning on.
+#[derive(Debug)]
+pub(super) struct Heights {
+    fine: Vec<u8>,
+    coarse: Vec<u8>,
+}
+
+impl Heights {
+    /// None yet, with the room for all of [`LONGEST_DRAWN`]: it never moves as it grows, which would take a while. The system
+    /// gives a program the memory itself only as it is written to.
+    pub fn new() -> Self {
+        let most = (LONGEST_DRAWN.as_nanos() / EACH) as usize;
+        Self {
+            fine: Vec::with_capacity(most),
+            coarse: Vec::with_capacity(most.div_ceil(GROUP)),
+        }
     }
 
-    fn raise(&mut self, place: usize, height: u8) {
-        for (heights, place) in [(&mut self.fine, place), (&mut self.coarse, place / GROUP)] {
-            if heights.len() <= place {
-                heights.resize(place + 1, 0);
+    /// How many there are.
+    pub fn len(&self) -> usize {
+        self.fine.len()
+    }
+
+    /// Takes these in from this place on, which is no further than there are any: the louder counts where there is one.
+    pub fn put(&mut self, from: usize, heights: &[u8]) {
+        for (place, &height) in (from..).zip(heights) {
+            for (known, place) in [(&mut self.fine, place), (&mut self.coarse, place / GROUP)] {
+                match known.get_mut(place) {
+                    Some(known) => *known = height.max(*known),
+                    None => known.push(height),
+                }
             }
-            heights[place] = heights[place].max(height);
         }
     }
 

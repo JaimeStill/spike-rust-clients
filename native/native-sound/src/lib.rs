@@ -57,7 +57,7 @@
 //! | One piece of work with a file: to open it, a seek, the next samples | [`SLOWEST`], 20 seconds | [`Fault::TooSlow`] |
 //! | Without a sample, though it plays, or without an answer of the sound server that is asked to open | 1 second | `is_waiting` in [`Now`], until there is one or it fails |
 //! | Files that are stuck at such work | [`MOST_STUCK`], 3 | [`Fault::Stuck`] for any other. A file that is stuck counts until its work ends, and until its player is dropped too, though the work ended late. A sound and its envelope count as two |
-//! | A sound whose envelope is read | [`LONGEST_DRAWN`], 12 hours, in 9 MB | It plays. Its envelope isn't begun where the file tells its length, and else ends there |
+//! | A sound whose envelope is read | [`LONGEST_DRAWN`], 12 hours, in 4.4 MB | It plays. Its envelope isn't begun where the file tells its length, and else ends there |
 //! | Failures in a row | 1,000 packets that give no sound | [`Fault::Damaged`]; fewer are left out |
 //! | A length that is told | 1,000 hours | It is taken as unknown |
 //! | Sound ahead of the ear | 200 ms on Linux, 250 ms elsewhere, and never a second | |
@@ -66,7 +66,8 @@
 //!
 //! **A dropped player,** or envelope, returns at once. Its threads end by themselves after the piece of work that each is in: milliseconds,
 //! or those 3 seconds where the server hangs. **A decoder that never returns can't be stopped:** its thread, its file and what
-//! it takes of the processor stay until the program ends. A person is told after 20 seconds, and the fourth isn't begun.
+//! it takes of the processor stay until the program ends. A person is told after 20 seconds, and past
+//! [`MOST_STUCK`] such threads nothing more is begun: that is the third file, where each has an envelope too.
 //!
 //! **An envelope gives way to the ear.** On Linux its threads have the lowest priority there is, so that on one slow core too the
 //! sound has what it needs. On macOS and Windows they are as any other. An hour took 3 to 10 seconds of one core on the

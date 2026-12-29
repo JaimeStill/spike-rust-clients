@@ -235,6 +235,48 @@ fn a_source_that_never_returns_ends_the_envelope_and_what_it_gave_stays() {
     drop(lets_go);
 }
 
+/// The opening has no limit of its own here, as a decoder's has.
+#[test]
+fn an_opening_that_never_returns_ends_the_envelope() {
+    let (lets_go, goes_on) = mpsc::channel::<()>();
+    let open = move || {
+        let _ = goes_on.recv();
+        Err::<Told, _>(Fault::Broken)
+    };
+    let envelope = Envelope::within(Duration::from_millis(300), open);
+    assert_eq!(over(&envelope).progress, Progress::Stopped(Fault::TooSlow));
+    drop(lets_go);
+}
+
+/// A part of the sound may be left out by the file, and a piece may be longer than what is put in at once.
+#[test]
+fn what_a_file_skips_is_silent_and_what_follows_stands_in_its_place() {
+    // Frames of a millisecond: a second at 0, and two minutes from the hundredth second on.
+    let mut pieces = [(0, vec![0.5; 1_000]), (100_000, vec![0.25; 120_000])].into_iter();
+    let source = Told::new(move |number| {
+        Ok(match pieces.next() {
+            Some((at, samples)) => Read::Piece(Piece {
+                number,
+                at,
+                samples,
+            }),
+            None => Read::End { number, at: None },
+        })
+    });
+    let envelope = Envelope::read(move || Ok(source));
+    assert_eq!(over(&envelope).until, Duration::from_secs(220));
+    let seconds = envelope.loudest(Duration::ZERO, Duration::from_secs(1), 221);
+    for (at, told) in seconds.iter().enumerate() {
+        let is_right = match at {
+            0 => is_near(*told, 0.5),
+            1..100 => *told == Some(0.0),
+            100..220 => is_near(*told, 0.25),
+            _ => told.is_none(),
+        };
+        assert!(is_right, "{at}: {told:?}");
+    }
+}
+
 /// The ear comes first: what reads for the eye runs where nothing else wants to.
 #[cfg(target_os = "linux")]
 #[test]
@@ -326,42 +368,60 @@ mod stress {
     }
 
     /// One core for all, so slow that the sound alone takes 60 of each 100 ms of it, and an envelope that would take the
-    /// rest and more.
+    /// rest and more. Whoever draws asks it all the while, and doesn't wait for its thread, which seldom gets a turn.
     #[test]
-    fn a_sound_has_no_gap_on_a_slow_machine_while_its_envelope_is_read() {
+    fn a_sound_has_no_gap_and_no_frame_waits_on_a_slow_machine_while_its_envelope_is_read() {
         // Those that are begun from here on are held to it too.
         let mut core = rustix::thread::CpuSet::new();
         let own = rustix::thread::sched_getaffinity(None).unwrap();
         core.set((0..1_024).find(|&at| own.is_set(at)).unwrap());
         rustix::thread::sched_setaffinity(None, &core).unwrap();
 
-        let source = |cost: Duration| {
+        let source = |cost: Duration, shape: Shape, frames: u16| {
             let mut at = 0;
-            Told::new(move |number| {
+            let samples = vec![0.1; usize::from(frames) * shape.channels()];
+            let mut source = Told::new(move |number| {
                 work(cost);
-                at += 100;
+                at += u64::from(frames);
                 Ok(Read::Piece(Piece {
                     number,
-                    at: at - 100,
-                    samples: vec![0.1; 100],
+                    at: at - u64::from(frames),
+                    samples: samples.clone(),
                 }))
-            })
+            });
+            (source.shape, source.length) = (shape, None);
+            source
         };
         let server = Server::default();
-        let mut sound = source(Duration::from_millis(60));
-        sound.length = None;
+        let slow = Shape::new(1_000, 1).unwrap();
+        let sound = source(Duration::from_millis(60), slow, 100);
         let player = Player::new(sound, server.clone(), |_| {}).unwrap();
-        let mut file = source(Duration::from_millis(5));
-        file.length = None;
+        // So many samples that working them out is most of what its thread does, and so little else that a piece is there
+        // thousands of times a second, as a file's are.
+        let fast = Shape::new(384_000, 2).unwrap();
+        let file = source(Duration::from_micros(10), fast, u16::MAX);
         let envelope = Envelope::read(move || Ok(file));
         player.play();
-        thread::sleep(Duration::from_secs(10));
+        let begun = Instant::now();
+        let mut slowest = Duration::ZERO;
+        while begun.elapsed() < Duration::from_secs(10) {
+            thread::sleep(Duration::from_millis(5));
+            let asked = Instant::now();
+            let known = envelope.known().until;
+            let each = Duration::from_millis(35);
+            let _ = envelope.loudest(known.saturating_sub(each * 215), each, 215);
+            slowest = slowest.max(asked.elapsed());
+        }
         let heard = server.heard.load(Ordering::Relaxed);
         let lacked = server.lacked.load(Ordering::Relaxed);
         let read = envelope.known().until;
-        println!("{heard} ms heard, {lacked} ms of gaps, {read:?} of the envelope read");
+        println!(
+            "{heard} ms heard, {lacked} ms of gaps, {read:?} of the envelope read, an answer in {slowest:?} at the most"
+        );
         assert!(heard > 8_000, "{heard}");
         assert!(read > Duration::from_secs(10), "it was at work: {read:?}");
         assert_eq!(lacked, 0);
+        // The sound's thread may come in between, for a turn. It works for 60 at a time.
+        assert!(slowest < Duration::from_millis(20), "{slowest:?}");
     }
 }
