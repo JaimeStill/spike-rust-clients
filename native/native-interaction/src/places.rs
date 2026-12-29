@@ -172,8 +172,8 @@ impl<'a, I: PartialEq> Layers<'a, I> {
         self.of(id).any(Drawn::is_seen)
     }
 
-    /// Whether all of a control shows, or as much as a view this high has room for, `None` where nothing scrolls it. What was brought
-    /// into view shows so, whatever the view's height: that leaves [room](RING) for a ring over the control and for one that
+    /// Whether all of a control's height shows, or as much as a view this high has room for, `None` where nothing scrolls it. What a
+    /// view's side cuts off isn't asked: lists scroll up and down alone. What was brought into view shows so, whatever the view's height: that leaves [room](RING) for a ring over the control and for one that
     /// a part of that stands around it.
     ///
     /// What is cut by no more than a point shows whole, as it also [stands where it did](crate::standing) by that. A view may rest at

@@ -153,14 +153,15 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     }
 
     /// Whether a press would do something to a control that the person can't have meant, since they couldn't see that it has the
-    /// focus. It holds until a frame has drawn the control, for a key held down as well. There are two cases:
+    /// focus. It holds until a frame has drawn the control, for a key held down as well. There are three cases:
     ///
     /// - The focus fell there, or the program sent it there, and no frame has shown that yet: the press was for the control
     ///   before. Not where a person took it there in this very frame, as by the Tab before the press, which they meant to go
     ///   together.
+    /// - The control isn't [the one that was shown](Self::is_as_shown), however the focus came there.
     /// - Nothing of the control shows where it scrolls. A browser does it all the same. Of one that [can't be taken
-    ///   back](Control::is_final) less than all shows, or than [there is room for](Layers::shows_whole). Not where a person has just
-    ///   gone there either; not in a field, which what is typed brings; and not for a control that has no room to show at all.
+    ///   back](Control::is_final) less than all shows, or than [there is room for](Layers::shows_whole). Of the rest, not where a
+    ///   person has just gone there; not in a field, which what is typed brings; and not for a control that has no room to show at all.
     ///
     /// What only moves the focus on is let through, and so is what is typed in a field: neither presses anything.
     fn is_unseen<C: Clone>(&self, page: &Used<'_, I, C>, id: &I, press: &Press) -> bool {

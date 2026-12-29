@@ -12,6 +12,7 @@ use native_view::{Page, Ui};
 
 on_egui!(
     a_click_ends_on_the_control_that_it_began_on,
+    a_press_that_ends_on_another_control_is_for_neither,
     a_press_on_what_has_gone_is_not_for_what_nobody_was_shown,
     a_tool_acts_on_what_it_was_told_of,
     a_key_is_for_what_it_meant_as_a_frame_showed_it,
@@ -172,6 +173,37 @@ fn a_click_ends_on_the_control_that_it_began_on<D: Driver<Views>>() {
                     assert_eq!(*done, [(id, u64::from(is_new))], "{case}: the next");
                 }
             }
+        }
+    }
+}
+
+/// The person goes there with the button down, or the other comes to stand where they hold it.
+fn a_press_that_ends_on_another_control_is_for_neither<D: Driver<Views>>() {
+    let [(_, one), (_, other)] = PLACES;
+    for is_finger in [false, true] {
+        for takes_its_place in [false, true] {
+            let mut window: D = open();
+            window.app_mut().app.takes_turns = takes_its_place;
+            (0..PAST).for_each(|_| window.frame());
+            half(&mut window, one, is_finger, true);
+            window.frame();
+            if takes_its_place {
+                window.app_mut().app.meaning = 1;
+            }
+            (0..PAST).for_each(|_| window.frame());
+            let at = if takes_its_place { one } else { other };
+            window.point(at);
+            half(&mut window, at, is_finger, false);
+            window.frame();
+            let did = std::mem::take(&mut window.app_mut().app.did);
+            assert_eq!(did, [], "finger: {is_finger}, {takes_its_place}");
+            (0..PAST).for_each(|_| window.frame());
+            for is_down in [true, false] {
+                half(&mut window, at, is_finger, is_down);
+                window.frame();
+            }
+            let did = window.app().app.did.len();
+            assert_eq!(did, 1, "finger: {is_finger}, {takes_its_place}: the next");
         }
     }
 }

@@ -328,6 +328,7 @@ impl World {
             Does::Goes => self.is_there = !self.is_there,
             Does::Covers => {
                 self.is_covered = !self.is_covered;
+                // What lies there is the dialog's own, which is drawn while it is open and in no frame after.
                 self.is_under = false;
             }
             Does::Moves(by) => self.stands += by,
@@ -718,14 +719,13 @@ fn walk(seeds: std::ops::Range<u64>) {
         "{count:?}"
     );
     assert!(count.together > 1_000, "{count:?}");
-    println!("{count:?}");
 }
 
 /// Goes through these steps, and says how many of its presses were for something.
 fn sent(steps: &[Step]) -> usize {
     let (mut world, mut count) = (World::new(false), Count::default());
     steps.iter().for_each(|it| world.take(*it, &mut count));
-    count.sent
+    count.sent + count.keys + count.together
 }
 
 /// The button shows, and stands for more than its half second.
@@ -743,6 +743,41 @@ fn the_person_s_own_choice_on_another_begins_the_half_second_anew() {
     let chosen = [&STANDS[..], &[Step::Means, Step::Waits(0.05), PRESS]].concat();
     assert_eq!(sent(&chosen), 0);
     assert_eq!(sent(&[&chosen[..], &[Step::Waits(0.6), PRESS]].concat()), 1);
+}
+
+/// These, and then nothing, before one frame.
+fn together<const N: usize>(acts: [Act; N], does: Does) -> Step {
+    let mut all = [Act::Nothing; 5];
+    all[..N].copy_from_slice(&acts);
+    Step::Together { acts: all, does }
+}
+
+const ON_OTHER: Act = Act::Clicks {
+    is_finger: false,
+    is_other: true,
+};
+const TAB_BACK: Act = Act::Tabs { back: true };
+
+/// One frame takes long, and a person who knows the way goes to the button and presses it before the next, by keys alone. It counts
+/// where the button was in view, and not where a wheel had taken it away.
+#[test]
+fn a_key_after_a_tab_in_one_frame_sends_only_what_was_in_view() {
+    let goes = together([TAB_BACK, Act::Types(Key::Space)], Does::Nothing);
+    for (by, expected) in [(0.0, 1), (300.0, 0)] {
+        let first = [together([ON_OTHER], Does::Nothing), Step::Scrolls(by)];
+        let steps = [&STANDS[..], &first, &[Step::Waits(0.6), goes]].concat();
+        assert_eq!(sent(&steps), expected, "scrolled by {by}");
+    }
+}
+
+/// They choose on another call, go back to the button and press it, all before a frame shows what it does by now.
+#[test]
+fn a_key_sends_nothing_that_the_button_came_to_do_in_the_same_frame() {
+    for (does, expected) in [(Does::Nothing, 1), (Does::Means, 0), (Does::Renews, 0)] {
+        let goes = together([ON_OTHER, TAB_BACK, Act::Types(Key::Enter)], does);
+        let steps = [&STANDS[..], &[goes]].concat();
+        assert_eq!(sent(&steps), expected, "{does:?}");
+    }
 }
 
 /// They press before the button shows and hold that for a while. The next press is no second one of that by the time that they

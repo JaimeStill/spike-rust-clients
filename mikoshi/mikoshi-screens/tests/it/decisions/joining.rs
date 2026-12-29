@@ -1872,9 +1872,19 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 }
                 let menu = support::heard(&window, &Id::HeaderMenu);
                 if menu.is_some_and(|it| it.expanded == Some(true)) {
-                    // The press would close the header's menu, which a key opened, and do no more.
+                    // A key opened the header's menu, which lies over that way: the press is for the row that is there, and decides
+                    // nothing.
                     count.in_menu += 1;
-                    continue;
+                    let had = window.app().app.state().location();
+                    window.click(on);
+                    window.frame();
+                    let menu = support::heard(&window, &Id::HeaderMenu);
+                    let is_open = menu.is_some_and(|it| it.expanded == Some(true));
+                    assert!(!is_open, "the menu stays open: {}", case());
+                    assert_eq!(posts(&window), [], "{}", case());
+                    let now = window.app().app.state().location();
+                    assert_ne!(now, had, "it is for no row: {}", case());
+                    return;
                 }
                 if window.app().places().any(lies_over) {
                     // The press would be on the list of notices, which is open over the page.
@@ -2112,7 +2122,7 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
     (0..40).for_each(|seed| walk(seed, 60, &mut count));
     // What few walks meet has one of its own, kept for that. One that doesn't meet it any more, as where Tab has another stop, makes
     // way for a seed that does: `Count` of each of the first few hundred says which.
-    let named: [Named; 4] = [
+    let named: [Named; 5] = [
         (78, "the notices lie over the way to the next call", |it| {
             it.covered
         }),
@@ -2122,6 +2132,7 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
         (275, "a larger window brings a choice into view", |it| {
             it.larger
         }),
+        (67, "the header's menu lies over it", |it| it.in_menu),
         (170, "a key brings back the choice with the focus", |it| {
             it.brought
         }),
@@ -2589,6 +2600,68 @@ fn a_call_that_is_gone_stays_while_one_waits_on_the_other_side() {
         assert_eq!(window.app().app.state().location(), sides, "{size:?}");
         assert_eq!(posts(&window), [], "{size:?}");
     }
+}
+
+/// Tab and the key after it can come before one frame, as where that takes long. The button has stood for as long as it takes, and the
+/// person scrolled it out of view: they went to it, and have not seen it since.
+#[test]
+fn a_key_that_comes_with_the_tab_before_it_decides_nothing_out_of_view() {
+    for key in [Key::Enter, Key::Space] {
+        with(&[lasting(31, "c1", 60)]);
+        let mut window = opened(sizes()[0]);
+        go_to_approve(&mut window, 31);
+        let own = approve(&window, 31);
+        window.tab(true);
+        window.stand();
+        window.point(view(&window).center());
+        window.wheel(Wheel {
+            points: 3000.0,
+            lines: 0.0,
+        });
+        window.stand();
+        assert!(support::is_away(&window, &own), "{key:?}: it is in view");
+        window.tab(false);
+        window.press(key, Modifiers::NONE);
+        window.stand();
+        assert_eq!(window.app().focus(), Some(&own), "{key:?}");
+        assert_eq!(posts(&window), [], "{key:?}: it was sent unseen");
+        in_view(&window, &own);
+        window.press(key, Modifiers::NONE);
+        window.stand();
+        assert_eq!(posts(&window).len(), 1, "{key:?}: the next one is for it");
+    }
+}
+
+/// The person chooses on one call, by which the button of the other comes to send both, and goes on to that and presses it, all
+/// before a frame has shown what it says now.
+#[test]
+fn a_key_sends_nothing_by_a_button_that_changed_before_the_same_frame() {
+    let calls = [lasting(31, "c1", 2), lasting(32, "c2", 2)];
+    let on_first = || {
+        let (window, _) = aimed(sizes()[0], &calls, 31);
+        (approve(&window, 32), window)
+    };
+    let (other, mut window) = on_first();
+    let mut tabs = 0;
+    while window.app().focus() != Some(&other) {
+        window.tab(false);
+        window.frame();
+        tabs += 1;
+        assert!(tabs < 20, "Tab leads to no {other:?}");
+    }
+    let (other, mut window) = on_first();
+    for is_down in [true, false] {
+        window.key(Key::Enter, Modifiers::NONE, is_down);
+    }
+    (0..tabs).for_each(|_| window.tab(false));
+    window.press(Key::Enter, Modifiers::NONE);
+    window.stand();
+    assert_eq!(chosen(&window, 31), Some(true));
+    assert_eq!(window.app().focus(), Some(&other));
+    assert_eq!(posts(&window), [], "it sent what it had never said");
+    window.press(Key::Enter, Modifiers::NONE);
+    window.stand();
+    assert_eq!(posts(&window).len(), 1, "the next one is for it");
 }
 
 /// A button that comes to send them all is another one, also where it does so by the person's own choice on the other call: a

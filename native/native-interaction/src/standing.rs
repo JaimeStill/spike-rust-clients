@@ -216,7 +216,7 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
     }
 
     /// Whether a press on this control is for nothing yet, as the last frame showed it. Whoever asks knows that it is still the one
-    /// that was shown: a press of the pointer by [`is_as_shown`](crate::Interaction::is_as_shown), a key by the focus's landing.
+    /// that was shown, by [`is_as_shown`](crate::Interaction::is_as_shown).
     pub(crate) fn holds<C: Clone>(&self, id: &I, page: &Used<'_, I, C>) -> bool {
         page.find(id).is_some_and(|it| it.is_final) && !self.of(id).is_some_and(|it| it.is_ready)
     }
