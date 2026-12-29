@@ -26,17 +26,13 @@
 //!
 //! What stands under a press may be another by the time that it counts. Each place answers one question of that:
 //!
-//! - **Does it do something else?** Its [meaning](Control::meaning), which the program says. One that is refused has none.
-//! - **Is it another by the same name,** as after a navigation? The [generation](native_interface::Page::generation) of a region around it.
-//! - **Has a frame shown it there?** What was drawn last says so to the pointer, and the focus to a key, which presses and scrolls nothing before.
-//! - **Has it stood there for long enough?** `Standing` says so of what [can't be taken back](Control::is_final).
+//! - **Does it do something else?** Its [meaning](native_interface::Control::meaning), which the program says.
+//! - **Is it another by the same name,** as after a navigation? The [generation](Page::generation) of a region around it.
+//! - **Has a frame shown it there?** To the pointer, what was shown last; to a key, `Focus`. Before that no key scrolls either.
+//! - **Has it stood there for long enough?** `Standing`, of what [can't be taken back](native_interface::Control::is_final).
 //!
-//! `Used::which` keeps the first two and `is_same` compares them, for whoever keeps a press, the focus or a time. A new kind of control has a
-//! meaning wherever it can come to do something else by itself, and does nothing more for this.
-//!
-//! Two things aren't held, since events have no time of their own. A click made while the frame that draws a question is still being
-//! drawn comes in the next, and is for the question. So is the second press of a double click, unless that can't be taken back: from the
-//! button of a bar only the layout keeps the question's Delete from under the pointer.
+//! [`Which`](native_interface::Which) keeps the first two. Two limits stand, as an event has no time of its own: a click made while a
+//! question was still being drawn is for the question, and so is the second press of a double click, unless that can't be taken back.
 
 mod again;
 mod alternates;

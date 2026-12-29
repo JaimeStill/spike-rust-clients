@@ -1,4 +1,5 @@
-//! The controls whose press can't be taken back, and since when each has stood where it is.
+//! The controls whose press can't be taken back, and since when each has stood where it is. What else is asked of a press is
+//! at the top of the crate.
 
 use crate::Used;
 use crate::places::{Drawn, Layers, Part};
