@@ -497,6 +497,11 @@ impl State {
         if let Some((_, view)) = self.session_shown() {
             self.read_chat_again(view.session);
         }
+        // The names that the tree has now are those that a rule is told by too.
+        let named: Vec<ContextId> = self.always.ways_on(None).collect();
+        for context in named {
+            self.always.read_way_again(context);
+        }
         self.conversations.ask_anew();
         if let Some(Dialog::Rules { read, .. }) = self.dialog_mut() {
             read.again();

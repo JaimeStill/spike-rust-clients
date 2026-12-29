@@ -861,8 +861,7 @@ mod finding {
         run(&mut app, Command::Open(Location::Chats));
         let (found, told) = find(&mut app, "ghosts  QUARTER");
         assert_eq!(found, [ghosts]);
-        // What was said in the chats of others here may have the words too, and is told after.
-        assert_eq!(told[0], "One chat was found.");
+        assert_eq!(told, ["One chat was found."]);
         // What a pattern of the database would take for anything is only itself.
         assert_eq!(find(&mut app, "100% them_all").0, [ghosts]);
         assert_eq!(find(&mut app, "10_%").0, []);
