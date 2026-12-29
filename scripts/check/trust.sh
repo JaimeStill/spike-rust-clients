@@ -12,8 +12,9 @@ set -euo pipefail
   { echo "trust: it changes what the system trusts, so it runs on a GitHub runner alone" >&2; exit 2; }
 grep -qE '^all$|^(crate|dependent) mikoshi mikoshi-domain$' "$1" || { echo "trust: nothing to do" >&2; exit 0; }
 cd "$(dirname "$0")/../../mikoshi"
-# The packages that the step before built, so without those that CHECK_EXCLUDE names, as there: another choice of them is built
-# anew. nextest fails where the filter finds no test, as after a change of its name.
+# Without what CHECK_EXCLUDE names, as in the step before: another choice of packages has other features, and is built anew. After
+# a plan of all these are the same packages; after one that names some, a small crate is built again. nextest fails where the
+# filter finds no test, as after a change of its name.
 exclude=()
 for crate in ${CHECK_EXCLUDE:-}; do exclude+=(--exclude "$crate"); done
 TRUST_STORE_MAY_CHANGE=yes cargo nextest run --workspace ${exclude[@]+"${exclude[@]}"} --locked --config-file ../.config/nextest.toml \

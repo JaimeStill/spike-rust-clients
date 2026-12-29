@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Runs a command on another machine, in a build container there, on the commit at hand: for whole checks and long runs
-# of tests, which would hold this machine's build lane. What is short is quicker here, by `bounded.sh --light`, and what
-# needs a screen, the experiment's own Mikoshi or this machine's files runs here too.
+# Runs a command on another machine, in a build container there, on the commit at hand: for long runs of tests, which
+# would hold this machine's build lane. A whole check is CI's, on the pull request's draft. What is short is quicker here,
+# by `bounded.sh --light`, and what needs a screen, the experiment's own Mikoshi or this machine's files runs here too.
 #
 # usage: .agent/scripts/remote.sh [--limit SECONDS] COMMAND [ARGUMENT...]
 #   The commit is HEAD. It is fetched there from GitHub, so it has to be pushed, and the work has to be clean.
