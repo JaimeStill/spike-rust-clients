@@ -105,7 +105,8 @@ fn the_field_has_its_room_at_every_width_and_size() {
             assert!(find.right < clear.left && clear.right < new.left, "{case}");
             assert!(new.right <= width, "{case}");
             let em = window.app().app.theme().em(1.0);
-            assert!(find.width() > 8.0 * em, "{case}: {find:?}");
+            // Some ten letters show of what is typed, in the largest text on the narrowest phone.
+            assert!(find.width() > 6.0 * em, "{case}: {find:?}");
             let is_said = support::says(&window, "New chat");
             assert_eq!(is_said, find.width() >= 20.0 * em, "{case}: {find:?}");
             support::apart(&window, &case);
@@ -159,8 +160,10 @@ fn the_context_is_chosen_in_the_tree_and_the_dialog_says_what_a_choice_brings() 
     let subject = declared(&window, Region::Subject).unwrap();
     assert!(subject.contains("all contexts beneath it"), "{subject}");
     support::shows(&window, &Id::Region(Region::Subject));
-    let row = Id::Dialog(InDialog::Row(RowKey::Context(id(SHARE))));
-    go_to(&mut window, &row);
+    let row = |context| Id::Dialog(InDialog::Row(RowKey::Context(context)));
+    go_to(&mut window, &row(ContextId::ROOT));
+    press(&mut window, Key::Down);
+    assert_eq!(window.app().focus(), Some(&row(id(SHARE))));
     press(&mut window, Key::Enter);
     let state = support::state(&window);
     assert!(state.dialog().is_none());
