@@ -63,18 +63,20 @@ impl State {
         }
     }
 
-    /// Whether this control of [the view](Focus::View) belongs to the list in this layout.
-    pub(crate) fn is_of_list(&self, control: &InView) -> bool {
-        if !self.keeps_list() || !self.listing().is_list() {
-            return false;
-        }
-        match control {
-            // What is said over a context, and done with it.
-            InView::Undo | InView::Context | InView::Chat | InView::Begin(_) => true,
-            // A chat is begun beside the list of those there are.
-            InView::Message | InView::Send | InView::Unsent(..) => false,
-            _ => self.list.is_none(),
-        }
+    /// Whether a list has a place of its own now, with something from it beside it or nothing yet.
+    pub(crate) fn has_list(&self) -> bool {
+        self.keeps_list() && self.listing().is_list()
+    }
+
+    /// Whether this control, as the view has it where that stands alone, has gone with the list to its place.
+    pub(crate) fn went_with_list(&self, control: &InView) -> bool {
+        // What is said over a context, and done with it, stands over the list always. All else is what the list has while nothing
+        // from it is open, but for what begins a chat, which is beside those there are.
+        let is_over = matches!(
+            control,
+            InView::Undo | InView::Context | InView::Chat | InView::Begin(_)
+        );
+        self.has_list() && (is_over || self.list.is_none() && !begins_chat(control))
     }
 
     /// The heading of what a person has come to.
@@ -84,7 +86,7 @@ impl State {
 
     /// A control of the view, or of the list where it belongs to that.
     fn where_it_stands(&self, control: InView) -> Focus {
-        if self.is_of_list(&control) {
+        if self.went_with_list(&control) {
             Focus::List(control)
         } else {
             Focus::View(control)
@@ -146,9 +148,21 @@ impl State {
         let Some(to) = self.leads_to(row) else {
             return;
         };
+        let says_it_waits = |of| {
+            let listed = self.conversations.find(of);
+            *self.listing() == View::Chats && listed.is_some_and(|it| it.needs_decision)
+        };
+        // A person who goes down the list hears of each row what that says, and it once.
+        let waits = match row {
+            ListRow::Chat(session) => Some(session).filter(|it| says_it_waits(*it)),
+            _ => None,
+        };
         // Another match in the same item only has it go to that.
         if self.list.is_none() || self.view_place() != to {
             self.show(to);
+        }
+        if let Some(chat) = waits.and_then(|session| self.chat_mut(session)) {
+            chat.is_said_to_wait = chat.told.is_empty();
         }
         if let (ListRow::Match(text, _), View::Item(view)) = (row, &mut self.view) {
             view.found_in = Some(text);
@@ -263,6 +277,11 @@ impl State {
             _ => focus,
         }
     }
+}
+
+/// Whether it is among what a new chat is written with.
+pub(crate) fn begins_chat(control: &InView) -> bool {
+    matches!(control, InView::Message | InView::Send | InView::Unsent(..))
 }
 
 /// Whether what is at `location` is opened from the list at `list`. A list of every context's chats has any.

@@ -45,7 +45,7 @@ use mikoshi_state::signals::SignalsView;
 use mikoshi_state::state::{Live, Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::uploads::{Stage, UploadId};
-use mikoshi_state::view::Lead;
+use mikoshi_state::view::{Lead, View};
 use native_open::opener::Answer as Handover;
 
 const KEYS: [Key; 17] = [
@@ -970,6 +970,14 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                 let view = Area::of(&state.view_place());
                 assert_ne!(view, Some(Area::Chats), "{told}: a chat twice");
             }
+            // Something is open from a list, or the list is the view.
+            let is_opened = matches!(state.view(), View::Item(_) | View::Session(_));
+            let has_list = state.list().is_some_and(View::is_list) && !state.view().is_list();
+            assert_eq!(state.list().is_some(), has_list, "{told}: a list twice");
+            let stays = state.keeps_list() && is_opened;
+            let may_stay = stays || matches!(state.view(), View::Unknown(_));
+            assert!(has_list || !stays, "{told}: no list");
+            assert!(!has_list || may_stay, "{told}: a list too many");
             let has_drawer = state.has_drawer() && state.shows_contexts();
             assert!(
                 !(has_drawer && state.shows_notices()),

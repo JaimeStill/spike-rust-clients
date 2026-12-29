@@ -75,6 +75,7 @@ use beside::Beside;
 use changes::Sending;
 use fresh::{Pin, Topic};
 use list_beside::ListBeside;
+pub(crate) use list_beside::begins_chat;
 use overlay::{Overlay, Pane};
 use places::{Called, Kept, Step};
 use posts::Post;

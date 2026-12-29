@@ -58,6 +58,14 @@ pub fn call(world: &World, session: SessionId, name: &str) {
     all.find(|it| it.id == id).unwrap().name = Some(name.to_owned());
 }
 
+/// Has something have happened last in a session at this time, by which the list of all is ordered.
+pub fn is_active(world: &World, session: SessionId, at: &str) {
+    let mut sessions = world.store.sessions.lock().unwrap();
+    let id = session.to_string();
+    let mut all = sessions.all.iter_mut();
+    all.find(|it| it.id == id).unwrap().active = at.to_owned();
+}
+
 pub fn plain() -> SessionId {
     numbered(3).parse().unwrap()
 }

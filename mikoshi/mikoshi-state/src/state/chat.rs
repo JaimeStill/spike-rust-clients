@@ -376,6 +376,7 @@ impl State {
             // It is told once, with whose they are.
             return;
         }
+        let is_said = std::mem::take(&mut chat.is_said_to_wait);
         let Some((text, agent)) = chat.waiting() else {
             chat.told.clear();
             self.notices.clear(&key);
@@ -395,7 +396,7 @@ impl State {
         }
         let told = text.clone();
         let is_back = self.notices.set(key, Notice { text, to });
-        if is_back || !now.is_subset(&before) {
+        if !is_said && (is_back || !now.is_subset(&before)) {
             self.tell(told);
         }
     }

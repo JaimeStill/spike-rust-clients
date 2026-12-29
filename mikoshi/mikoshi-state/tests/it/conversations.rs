@@ -1,8 +1,8 @@
 //! The list of every context's chats.
 
 use crate::support::chat::{
-    chat_path, damaged, ended, happened, here, plain, posts, quiet, renames, run_all, say,
-    the_events, waiting,
+    chat_path, damaged, ended, happened, here, is_active, plain, posts, quiet, renames, run_all,
+    say, the_events, waiting,
 };
 use crate::support::states::run;
 use crate::support::{
@@ -39,10 +39,6 @@ fn with(world: &World, session: SessionId, change: impl FnOnce(&mut Kept)) {
     let mut sessions = world.store.sessions.lock().unwrap();
     let id = session.to_string();
     change(sessions.all.iter_mut().find(|it| it.id == id).unwrap());
-}
-
-fn is_active(world: &World, session: SessionId, at: &str) {
-    with(world, session, |it| it.active = at.to_owned());
 }
 
 fn hear(state: &mut State, heard: Heard) {

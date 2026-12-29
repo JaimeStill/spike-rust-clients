@@ -557,10 +557,16 @@ fn every_state_keeps_what_is_written_in_every_layout() {
             (Areas::Both, Focus::Elsewhere),
             (Areas::Tabs, view),
             (Areas::Both, Focus::Elsewhere),
-            (Areas::Tabs, message),
+            (Areas::Tabs, message.clone()),
+            (Areas::List, Focus::Elsewhere),
+            (Areas::Tabs, Focus::Elsewhere),
+            (Areas::List, Focus::Elsewhere),
+            (Areas::Both, Focus::Elsewhere),
+            (Areas::List, message),
         ] {
             let told = format!("{name}, {areas:?}, {focus:?}");
-            let has_no_room = areas != Areas::Both && matches!(focus, Focus::View(_));
+            let is_one = matches!(areas, Areas::Tabs | Areas::OneAtATime);
+            let has_no_room = is_one && matches!(focus, Focus::View(_));
             run(&mut turned, [Command::SetAreas(areas, focus)]);
             if has_no_room {
                 assert_eq!(turned.shown_chat(), None, "{told}");

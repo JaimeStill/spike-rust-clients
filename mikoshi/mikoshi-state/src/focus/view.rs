@@ -11,7 +11,7 @@ use crate::kit::controls::{Key, Kind, SelectOption, Short, node_id};
 use crate::location::Location;
 use crate::request::Names;
 use crate::signals::{NO_JOB, SignalsView};
-use crate::state::State;
+use crate::state::{State, begins_chat};
 use crate::view::{ContextView, ItemView, Lead, SearchView, View};
 
 impl State {
@@ -30,13 +30,16 @@ impl State {
     /// The controls of the main pane: all that belong to what it shows, but for those that the list beside it has.
     pub(super) fn view_controls(&self) -> Vec<InView> {
         let mut controls = self.controls_of(self.view());
-        controls.retain(|it| !self.is_of_list(it) || self.has_own_heading(it));
+        controls.retain(|it| !self.went_with_list(it) || self.has_own_heading(it));
         controls
     }
 
     pub(super) fn list_controls(&self) -> Vec<InView> {
+        if !self.has_list() {
+            return Vec::new();
+        }
         let mut controls = self.controls_of(self.listing());
-        controls.retain(|it| self.is_of_list(it));
+        controls.retain(|it| !begins_chat(it));
         controls
     }
 
@@ -106,12 +109,12 @@ impl State {
                 kind: Kind::Inert,
             });
         }
-        let is_here = !self.is_of_list(control);
+        let is_here = !self.went_with_list(control);
         is_here.then(|| self.control_of(self.view(), control))?
     }
 
     pub(super) fn list_control(&self, control: &InView) -> Option<Control> {
-        let is_here = self.is_of_list(control);
+        let is_here = self.has_list() && !begins_chat(control);
         is_here.then(|| self.control_of(self.listing(), control))?
     }
 

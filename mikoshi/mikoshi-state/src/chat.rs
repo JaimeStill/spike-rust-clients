@@ -49,6 +49,8 @@ pub struct Chat {
     /// While a read goes on that decisions were let go before, and for a while after it came: the turn of the wait that then
     /// begins. The next press goes by that read, or none would ever go where reading takes long.
     pub(crate) slow_read: Option<u64>,
+    /// Whether the row that a person came by says that a call waits here, until that would be told.
+    pub(crate) is_said_to_wait: bool,
     pub(crate) ending: Option<Ending>,
     pub(crate) looks: u8,
     /// The calls that its notice last told of, which a read may give in another order.
@@ -116,6 +118,7 @@ impl Chat {
             trouble: None,
             to_send: None,
             slow_read: None,
+            is_said_to_wait: false,
             ending: None,
             looks: 0,
             told: BTreeSet::new(),
