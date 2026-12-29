@@ -109,9 +109,9 @@ if [ "${1:-}" = watch ]; then
       if [ "$mergeable" = CONFLICTING ]; then
         ended=1
         echo "pr: #$number conflicts with main"
-        # GitHub sees one that git doesn't where a branch stands on two others that merged apart.
-        if timeout 60 git fetch --quiet origin "refs/pull/$number/head" && merges "$(git rev-parse FETCH_HEAD)" 2>/dev/null; then
-          echo "pr: git sees no conflict there: merge origin/main into its branch, and GitHub sees none either"
+        # GitHub sees one that git doesn't where the branch and main have two starting points in common (context/leading.md).
+        if timeout 60 git fetch --quiet origin "refs/pull/$number/head" </dev/null && merges "$(git rev-parse FETCH_HEAD)" 2>/dev/null; then
+          echo "pr: git sees no conflict there: merging origin/main into its branch has cleared that before"
         fi
       fi
       if [ -n "$failed" ]; then echo "pr: #$number failed: $failed"; ended=1; fi
