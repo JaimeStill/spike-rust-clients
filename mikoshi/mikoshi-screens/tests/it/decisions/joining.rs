@@ -2171,8 +2171,10 @@ fn cut_off_words(window: &Shown) -> usize {
 
 /// Where each of these stands of which at `least` so much shows.
 fn stand(window: &Shown, all: &[Id], least: f32) -> Vec<Option<f32>> {
-    let is_in_view =
-        |id: &&Id| is_there(window, id) && support::extent(window, id).height() >= least;
+    let is_in_view = |id: &&Id| {
+        let mut places = window.app().places();
+        is_there(window, id) && places.any(|it| it.0 == *id && it.1.height() >= least)
+    };
     let place = |id: &Id| {
         Some(id)
             .filter(is_in_view)
