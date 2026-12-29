@@ -104,13 +104,13 @@ fn a_write_that_fails_is_told_and_goes_with_the_next_choice() {
 
 /// What it does is seen by choosing it. A set of tokens has the name that its file has, which may be a person's own.
 #[test]
-fn each_option_is_one_word() {
+fn each_option_is_one_word_in_small_letters() {
     let schemes = Scheme::ALL.iter().map(|it| it.label());
     let sizes = TextSize::ALL.iter().map(|it| it.label());
     let lines = CodeLines::ALL.iter().map(|it| it.label());
     let layouts = Layout::ALL.iter().map(|it| it.label());
     for label in schemes.chain(sizes).chain(lines).chain(layouts) {
-        assert_eq!(label.split_whitespace().count(), 1, "{label}");
+        assert!(label.chars().all(|it| it.is_ascii_lowercase()), "{label}");
     }
 }
 
