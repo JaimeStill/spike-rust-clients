@@ -6,8 +6,9 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
 ## The loop
 
 1. Read [README](README.md). Do its next action.
-2. Give each bounded task to the profile that fits (`.claude/agents/`), with the paths to read. **Four builders at most,**
-   each in its own `mise run worktree:new`, fewer while the build lane's wait is longer than its runs, and one heavy job at a time in each lane of `bounded.sh`.
+2. Give each bounded task to the profile that fits (`.claude/agents/`), with the paths to read. **Three builders at most,**
+   each in its own `mise run worktree:new`, and one heavy job at a time in each lane of `bounded.sh`. With four, the build lane was busy for 93% of the
+   night of 2026-12-29, and its runs waited 938 minutes to run for 319. A run of tests that took more than three minutes the last time goes by `remote.sh`, once its commit is pushed.
 3. The agent that builds something never approves it, and neither does the lead what the lead built.
    `architect-reviewer` reviews the code against [STANDARDS](../STANDARDS.md); `parity-verifier` checks a screen against
    [parity](parity.md) by using it.
@@ -22,7 +23,8 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
    links to the journal. Since 2026-12-22, 27 of 46 merges of main had files resolved by hand, the matrix in 8 of them.
    Work that isn't recorded is lost at the next compaction or handoff.
 6. `main` is checked whole each night, with the stress tests, and no merge starts a run. `pr ready` says when the newest one failed: a red
-   night is the next thing mended. Before a build goes to Jaime, start one by `gh workflow run ci`. After each merge
+   night is the next thing mended. Before a build goes to Jaime, start one by `gh workflow run ci`. A pull request that failed by a fault of main's
+   runs anew with the mend by `gh pr close` and `gh pr reopen`, and then `pr ready`; `gh run rerun` repeats it on the main of before. After each merge
    `mise run pr -- watch` tells it and puts the main folder there; end the branch's worktree by `mise run worktree:done`.
 
 The lead decides what its agents propose, writes the decision records, and closes a milestone once its end conditions
@@ -51,7 +53,7 @@ From the first day, each met more than once:
 |---|---|---|
 | Five commands by hand to mark a pull request ready, which once failed without a word | `pr ready` found it by the local branch, which lay behind | It finds it by the commit, from anywhere, and sees that auto-merge is on |
 | A loop written anew for each wait on GitHub, and the main folder moved by hand after it | No command waited | `mise run pr -- watch` |
-| Four builders in folders named after other work, whose owners the lead kept in its notes | `worktree:new` allowed two, so nobody asked it for one | It allows four, and a new branch gets a folder of its own name |
+| Four builders in folders named after other work, whose owners the lead kept in its notes | `worktree:new` allowed two, so nobody asked it for one | It allows as many as build at once, and a new branch gets a folder of its own name |
 | Jaime was told that seven pull requests waited, where six did | The lead counted from memory | **A number told to Jaime is read from its source in the same turn** |
 
 ## Drawing before building

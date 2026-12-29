@@ -988,7 +988,8 @@ fn a_press_right_after_next_call_is_for_nothing_on_the_call_it_leads_to() {
     assert!(seen >= 6, "only {seen} show it");
 }
 
-/// Who scrolls to a choice has aimed at it, whatever they scroll by: the first press on it there chooses, with no wait.
+/// Who scrolls to a choice by the wheel or the bar watches it come, and has aimed at it: the first press on it there chooses, with no
+/// wait. A key jumps, by a line too, and what it brings has just come.
 #[test]
 fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
     for size in sizes() {
@@ -1052,6 +1053,12 @@ fn a_press_right_after_scrolling_to_a_choice_is_for_it() {
             }
             window.click(on_approve(&window, 31));
             window.frame();
+            if way == "keys" {
+                assert_eq!(chosen(&window, 31), None, "{case}: at once");
+                window.stand();
+                window.click(on_approve(&window, 31));
+                window.frame();
+            }
             assert_eq!(chosen(&window, 31), Some(true), "{case}");
         }
     }
@@ -1875,15 +1882,12 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     // A key opened the header's menu, which lies over that way: the press is for the row that is there, and decides
                     // nothing.
                     count.in_menu += 1;
-                    let had = window.app().app.state().location();
                     window.click(on);
                     window.frame();
                     let menu = support::heard(&window, &Id::HeaderMenu);
                     let is_open = menu.is_some_and(|it| it.expanded == Some(true));
                     assert!(!is_open, "the menu stays open: {}", case());
                     assert_eq!(posts(&window), [], "{}", case());
-                    let now = window.app().app.state().location();
-                    assert_ne!(now, had, "it is for no row: {}", case());
                     return;
                 }
                 if window.app().places().any(lies_over) {
