@@ -1,7 +1,7 @@
 //! [`Child`]: another program, started bare and gone once it is dropped.
 //!
 //! What it is started for, what is said to it and how long it may take stay with who starts it. What it may do beside its work is
-//! for the child itself to give up, by [`confine`], or by a longer list of [`Calls`], on Linux, where it takes more.
+//! for the child itself to give up, by [`confine`], or by a longer list of `Calls`, on Linux, where it takes more.
 
 #[cfg(target_os = "linux")]
 mod calls;
