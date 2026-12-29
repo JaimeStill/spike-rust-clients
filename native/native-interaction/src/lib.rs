@@ -34,7 +34,8 @@
 //!   person knows where they took it themselves, by a Tab before the same frame. Before that no key scrolls either.
 //! - **Has it stood there for long enough?** `Standing`, of what [can't be taken back](native_interface::Control::is_final). It asks
 //!   none of the others again. What a person scrolled to by the wheel, a finger or the bar has stood there, since they watched it
-//!   come. What a key brought into view hasn't: Tab, a page's key and an arrow jump, so its time begins then.
+//!   come. What a key brought into view hasn't: Tab, a page's key and an arrow jump, so its time begins then. Where half of it or
+//!   more was in view already, it keeps its time as the rest comes.
 //!
 //! A key also asks whether the control shows: any of it, or all of what can't be taken back. Else the key brings it into view.
 //!

@@ -16,6 +16,8 @@ where else a focus that has just come is let through ([one owner](2026-12-29-m4-
 **The property is stricter in two places** that the review of the change before found: a key that comes right after the program sent the focus to the button is held to sending nothing, and a click in the
 same frame no longer excuses a key that sent what was out of view.
 
+**What this leaves:** a view that is too low to show half of a button never counts as having revealed it, so Tab, and Enter one frame later, still press there. That is a view of some 30 points at the most.
+
 ## Evidence
 
 | What | How it was seen |

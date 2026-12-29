@@ -288,12 +288,13 @@ fn what_a_key_goes_to_out_of_view_is_pressed_once_it_has_stood_in_view<D: Driver
     };
     type First<'a, D> = &'a dyn Fn(&mut D);
     // How far down the button is, where the focus is before, what they do first, and whether Enter counts then, at once.
-    let ways: [(&str, f32, u8, First<'_, D>, bool); 5] = [
+    let ways: [(&str, f32, u8, First<'_, D>, bool); 6] = [
         ("Tab", 400.0, FIELD, &tab, false),
         ("Tab with Enter", 400.0, FIELD, &both, false),
         ("Enter", 400.0, APPROVE, &enter, false),
         ("Tab, in view", 100.0, FIELD, &tab, true),
         ("Tab, in view but for a part", 180.0, FIELD, &tab, true),
+        ("Tab, less than half in view", 188.0, FIELD, &tab, false),
     ];
     for (what, top, from, first, counts) in ways {
         let mut window: D = open();

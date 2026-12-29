@@ -499,6 +499,8 @@ impl World {
         }
         assert!(may || sent.is_empty(), "it was sent before its time");
         let is_whole = shows > HIGH - 1.1;
+        // What was sent doesn't say by which key, so one that should have sent and didn't would hide a led one that did. The tests of
+        // where the focus falls in `native-components` hold a led key by itself.
         assert!(
             sent.len() <= clicks + if is_whole { keys } else { 0 },
             "a key sent it that wasn't for it, with {shows} of it in view: {sent:?} by {clicks} clicks and {keys} keys"
