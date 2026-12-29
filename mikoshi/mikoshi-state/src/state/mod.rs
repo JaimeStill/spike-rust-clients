@@ -51,6 +51,7 @@ use crate::area;
 use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, Task};
 use crate::conversations::Conversations;
+use crate::details::Details;
 use crate::dialog::Dialog;
 use crate::disk::Left;
 use crate::doubt::{Doubts, Keep};
@@ -220,6 +221,7 @@ pub struct State {
     view: View,
     tree: Tree,
     pane: Pane,
+    details: Details,
     has_areas: bool,
     /// Where the person was last in each area.
     left: area::Left,
@@ -286,6 +288,7 @@ impl State {
             was_called: None,
             view: View::Signals(Box::default()),
             tree: Tree::new(),
+            details: Details::default(),
             pane: if start.is_wide {
                 Pane::Docked
             } else {
@@ -546,6 +549,7 @@ impl State {
             | Command::ShowHelp
             | Command::ShowSettings
             | Command::SetWide(_)
+            | Command::FitDetails(_)
             | Command::SetAreas(_)
             | Command::EditSearch
             | Command::LeaveSearch
@@ -553,6 +557,8 @@ impl State {
             Command::GoToSetting(control) => self.check_setting(control.clone()),
             Command::GoToMissing => self.missing().map(|_| ()).ok_or(Refusal::NotThere),
             Command::Settings(command) => self.settings.check(command),
+            // Back leads from the details that lie over an item to that item, as a page over a page does.
+            Command::Back if self.has_details_over() => self.check_close(),
             Command::Back => self.check_back(),
             Command::Forward => self.check_forward(),
             Command::ShowPage(number) => self.check_page(*number),
@@ -617,7 +623,7 @@ impl State {
             Command::SeePages(..) => self.pdf().map(|_| ()).ok_or(Refusal::NotThere),
             Command::TryPage(page) => self.check_try_page(*page),
             Command::Recording(playing) => self.check_playing(*playing),
-            Command::ShowStages(_) => self.check_stages(),
+            Command::ToggleDetails | Command::ShowTab(_) => self.check_details(),
             Command::ShowJob(job) => self.check_show_job(job),
             Command::TogglePrompt => self.check_prompt(),
             Command::Save(item, _) => self.check_save(item),
@@ -643,6 +649,7 @@ impl State {
         match command {
             Command::Open(location) => self.open(location),
             Command::OpenMatch(text, item) => self.open_match(text, item),
+            Command::Back if self.has_details_over() => self.close(),
             Command::Back => self.go_back(),
             Command::Forward => self.go_forward(),
             Command::Reload => self.reload(),
@@ -740,7 +747,9 @@ impl State {
             Command::SeePages(sight, now) => self.see_pages(sight, now),
             Command::TryPage(page) => self.try_page(page),
             Command::Recording(playing) => self.do_playing(playing),
-            Command::ShowStages(shows) => self.show_stages(shows),
+            Command::ToggleDetails => self.toggle_details(),
+            Command::ShowTab(tab) => self.details.tab = tab,
+            Command::FitDetails(fit) => self.details.take_room(fit),
             Command::ShowJob(job) => self.show_job(&job),
             Command::TogglePrompt => self.toggle_prompt(),
             Command::Save(item, to) => self.save(item, to),

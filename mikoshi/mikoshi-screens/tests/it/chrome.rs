@@ -149,6 +149,7 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         ["F", "Signals"],
         ["?", "Help"],
         ["S", "Settings"],
+        ["I", "Details of a file"],
         [UNDO, "Undo a rename or a move"],
         ["H or J or K or L", "Left, down, up, right"],
     ];
@@ -156,7 +157,7 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
     let mut window = open_at(
         Start::in_zone(Zone::UTC),
         silent as Answers,
-        (1280.0, 760.0),
+        (1280.0, 800.0),
     );
     let heard = window.app().app.state().shortcuts();
     press(&mut window, Key::Char('?'));
@@ -171,7 +172,8 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         unreachable!("it was compared");
     };
     let letters = own.iter().flat_map(|it| it[0].split(" or "));
-    let letters = letters.filter(|it| ![BACK, FORWARD, HOME, UNDO].contains(it));
+    // What a file alone has is heard where one is open.
+    let letters = letters.filter(|it| !["I", BACK, FORWARD, HOME, UNDO].contains(it));
     assert!(keys.eq(letters));
     // Turned off, they are listed still, each with the word that says so, drawn too.
     press(&mut window, Key::Escape);
@@ -195,11 +197,12 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
             "F, off",
             "?, off",
             "S, off",
+            "I, off",
             UNDO,
             "H, off or J, off or K, off or L, off",
         ]
     );
-    assert_eq!(drawn(&window, "off"), 15);
+    assert_eq!(drawn(&window, "off"), 16);
     support::whole(&window, &Id::Region(Region::Note));
 }
 
@@ -324,8 +327,8 @@ fn stops(window: &mut Shown) -> Vec<Id> {
 fn the_keyboard_reaches_the_end_of_the_help_where_it_doesn_t_fit_its_window() {
     let body = Id::Region(Region::Body);
     let mut window = open(Start::in_zone(Zone::UTC), silent, 390.0);
-    // A phone's.
-    window.resize((390.0, 844.0));
+    // A high phone's.
+    window.resize((390.0, 900.0));
     press(&mut window, Key::Char('?'));
     let close = Id::Dialog(InDialog::Close);
     assert_eq!(

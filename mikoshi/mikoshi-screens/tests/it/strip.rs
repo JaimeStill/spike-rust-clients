@@ -66,7 +66,13 @@ fn a_viewers_controls_stand_on_one_strip_beneath_the_content() {
                 );
                 assert!(own.bottom <= view.bottom, "{case}: {own:?} in {view:?}");
                 assert!(content.height() >= 20.0, "{case}: {content:?}");
-                for action in [InView::Save, InView::OpenCopy, InView::Delete] {
+                let actions = [
+                    InView::Save,
+                    InView::Details,
+                    InView::OpenCopy,
+                    InView::Delete,
+                ];
+                for action in actions {
                     let at = window.app().extent(&Id::View(action.clone()));
                     let is_on = at.is_some_and(|it| it.bottom > content.bottom);
                     assert!(!is_on, "{case}: {action:?} is among them");

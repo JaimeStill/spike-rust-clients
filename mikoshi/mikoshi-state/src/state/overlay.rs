@@ -7,13 +7,15 @@ use super::State;
 use super::changes::Origin;
 use crate::area::Area;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, RuleEdit, Task};
+use crate::details::{Fit, Tab};
 use crate::dialog::Dialog;
-use crate::focus::{Focus, InDialog, InFilter, InNotices};
+use crate::focus::{Focus, InDetails, InDialog, InFilter, InNotices};
 use crate::location::Location;
 use crate::removal::Removal;
 use crate::request::{Trouble, is_gone, saving_answer};
 use crate::settings::{self, Setting};
 use crate::tree::TreeId;
+use crate::view::View;
 
 /// Why a dialog's last attempt failed, as it says it. The dialog counts conditions from 1, and the service, which names
 /// them in its own words, from 0.
@@ -68,6 +70,7 @@ impl Open {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Layer {
     Page,
+    Details,
     Drawer,
     Dialog,
 }
@@ -80,21 +83,24 @@ impl State {
             Layer::Dialog
         } else if self.has_drawer() && self.shows_contexts() {
             Layer::Drawer
+        } else if self.has_details_over() {
+            Layer::Details
         } else {
             Layer::Page
         }
     }
 
-    /// Whether a dialog or the drawer is open, which is modal: nothing below it can be used.
+    /// Whether a dialog, the drawer or the details over an item is open, which is modal: nothing below it can be used.
     pub fn has_modal(&self) -> bool {
         self.top() != Layer::Page
     }
 
-    /// Whether a dialog or the drawer is open over the control `focus` names.
+    /// Whether one of these is open over the control `focus` names.
     pub fn covers(&self, focus: &Focus) -> bool {
         let layer = match focus {
             Focus::Dialog(_) => Layer::Dialog,
             Focus::Pane(_) if self.has_drawer() => Layer::Drawer,
+            Focus::Details(_) if self.has_details_over() => Layer::Details,
             _ => Layer::Page,
         };
         layer < self.top()
@@ -108,6 +114,7 @@ impl State {
             command,
             Command::Save(..)
                 | Command::SetWide(_)
+                | Command::FitDetails(_)
                 | Command::SetAreas(_)
                 | Command::SeePages(..)
                 | Command::Settings(settings::Command::Offer(_) | settings::Command::TellOfLook(_))
@@ -116,6 +123,14 @@ impl State {
         }
         match self.top() {
             Layer::Page => true,
+            Layer::Details => matches!(
+                command,
+                Command::Close
+                    | Command::ToggleDetails
+                    | Command::ShowTab(_)
+                    | Command::Back
+                    | Command::Forward
+            ),
             Layer::Drawer => matches!(
                 command,
                 Command::Close
@@ -199,8 +214,42 @@ impl State {
     }
 }
 
-/// The side pane, the notices, and the open dialog.
+/// The side pane, the details of an item, the notices, and the open dialog.
 impl State {
+    /// Whether the details of the item that shows are open, beside its content or over it.
+    pub fn shows_details(&self) -> bool {
+        matches!(self.view(), View::Item(_)) && self.details.is_open()
+    }
+
+    /// Whether they lie over it, and are modal.
+    pub fn has_details_over(&self) -> bool {
+        self.shows_details() && self.details_fit() != Fit::Beside
+    }
+
+    /// How much room there is for them.
+    pub fn details_fit(&self) -> Fit {
+        self.details.fit()
+    }
+
+    /// The tab of them that shows, or would.
+    pub fn details_tab(&self) -> Tab {
+        self.details.tab
+    }
+
+    pub(crate) fn check_details(&self) -> Result<(), Refusal> {
+        let is_item = matches!(self.view(), View::Item(_));
+        is_item.then_some(()).ok_or(Refusal::NotThere)
+    }
+
+    pub(super) fn toggle_details(&mut self) {
+        if self.has_details_over() {
+            self.close();
+        } else {
+            self.put_over(None);
+            self.details.toggle();
+        }
+    }
+
     /// Whether the side pane shows, beside the view or as the open drawer.
     pub fn shows_contexts(&self) -> bool {
         match self.pane {
@@ -355,7 +404,8 @@ impl State {
     }
 
     pub(super) fn check_close(&self) -> Result<(), Refusal> {
-        let is_open = self.overlay.is_some() || self.pane == (Pane::Drawer { is_open: true });
+        let has_drawer = self.pane == (Pane::Drawer { is_open: true });
+        let is_open = self.overlay.is_some() || has_drawer || self.has_details_over();
         is_open.then_some(()).ok_or(Refusal::NotThere)
     }
 
@@ -430,7 +480,7 @@ impl State {
 
     /// What is on top, which takes the focus as it opens, and the control that it takes it to: as a modal
     /// dialog's `autofocus`, its first control that edits or chooses, or else its heading; the drawer's tree's
-    /// current row; the notices' first.
+    /// current row; the notices' first; the tab of an item's details that shows.
     pub fn first_control(&self) -> Option<Focus> {
         let dialog = match &self.overlay {
             Some(Overlay::Dialog(open)) => &open.dialog,
@@ -441,6 +491,7 @@ impl State {
             None if self.pane == (Pane::Drawer { is_open: true }) => {
                 return Some(Focus::row(TreeId::Side, self.tree.current()));
             }
+            None if self.has_details_over() => return Some(Focus::Details(InDetails::Tabs)),
             None => return None,
         };
         Some(Focus::Dialog(match dialog {
@@ -465,11 +516,11 @@ impl State {
         }))
     }
 
-    /// Closes what is on top: a dialog, then the notices, then the drawer. The UI gives the focus back to what had
+    /// Closes what is on top: a dialog, then the notices, then the drawer or the details over an item. The UI gives the focus back to what had
     /// it as that opened, as a modal dialog does.
     pub(super) fn close(&mut self) {
-        if self.overlay.is_none() {
-            self.close_drawer();
+        if self.overlay.is_none() && !self.close_drawer() {
+            self.details.close_over();
         }
         self.drop_overlay();
     }

@@ -7,16 +7,16 @@
 
 use super::names::name;
 use super::page::Leave;
-use super::session::{Piece, is_tab, tab_size};
+use super::session::{Piece, is_tab};
 use super::{Command, Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::Task;
-use mikoshi_state::focus::{Focus, InView, Part as Of};
+use mikoshi_state::focus::{DETAILS, Focus, InView, Part as Of};
 use mikoshi_state::state::Opens;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::Part;
-use native_components::{Action, Actions, Theme, beside_name};
+use native_components::{Action, Actions, Theme, beside_name, tab_size};
 use native_interface::{Control, Kind, SelectOption};
 use native_surface::{Backend, Job, Point, Rect, Segment};
 use native_view::Page;
@@ -29,7 +29,7 @@ type Face = (&'static [Segment], Option<&'static str>);
 
 /// Every control that is an action on what shows, and there is no other list of them. Each has a face for each thing that its
 /// button does by turns ([`Screen::face`]).
-static ALL: [(InView, &[Face]); 10] = [
+static ALL: [(InView, &[Face]); 11] = [
     (
         InView::Begin(Task::RenameContext),
         &[(octicons::PENCIL, None)],
@@ -44,6 +44,7 @@ static ALL: [(InView, &[Face]); 10] = [
             (octicons::OPEN, Some("Open again")),
         ],
     ),
+    (InView::Details, &[(octicons::INFO, Some(DETAILS))]),
     (InView::Citations, &[(octicons::QUOTE, None)]),
     (InView::Answers, &[(octicons::NOTE, None)]),
     (
@@ -64,9 +65,13 @@ static ALL: [(InView, &[Face]); 10] = [
     ),
 ];
 
-/// Whether it is what most people come to its view for, which no menu holds.
-fn is_main(at: &InView) -> bool {
-    matches!(at, InView::Begin(Task::CreateContext) | InView::Save)
+/// Whether no menu holds it: what most people come to its view for, which is its first, and after that what else there is to
+/// know of a file, which is a press away in every window.
+fn is_kept(at: &InView) -> bool {
+    matches!(
+        at,
+        InView::Begin(Task::CreateContext) | InView::Save | InView::Details
+    )
 }
 
 fn faces(id: &Id) -> Option<&'static [Face]> {
@@ -86,7 +91,7 @@ pub(super) fn is_action(id: &Id) -> bool {
 /// to the first of those that it may have held.
 pub(super) fn instead_of(id: &Id) -> Vec<Id> {
     if *id == Id::More {
-        let held = ALL.iter().filter(|it| !is_main(&it.0));
+        let held = ALL.iter().filter(|it| !is_kept(&it.0));
         held.map(|it| Id::View(it.0.clone())).collect()
     } else {
         vec![Id::More]
@@ -94,16 +99,17 @@ pub(super) fn instead_of(id: &Id) -> Vec<Id> {
 }
 
 impl<F: Feed> Screen<F> {
-    /// Decides which actions show and how, in a window as wide as this frame's, by the settings there are now.
+    /// Decides what there is room for beside an item's content, and which actions show and how, in a window as wide as this
+    /// frame's, by the settings there are now.
     pub(super) fn fit_actions(&mut self, backend: &mut dyn Backend) {
         self.restyle(self.wide);
-        let own = self.feed.state().order_in(Of::View);
-        let all: Vec<_> = own.iter().filter_map(|at| self.action(at)).collect();
-        // The one that is what most people come for is the first, and stays in sight.
-        let is_first = |it: &Action<Id>| matches!(&it.id, Id::View(at) if is_main(at));
-        let always = usize::from(all.first().is_some_and(is_first));
         let window = Rect::sized(Point::ZERO, self.wide, self.high);
         let room = self.inside_view(self.rooms(backend, window).view).width();
+        self.fit_details(room);
+        let own = self.feed.state().order_in(Of::View);
+        let all: Vec<_> = own.iter().filter_map(|at| self.action(at)).collect();
+        let is_kept = |it: &&Action<Id>| matches!(&it.id, Id::View(at) if is_kept(at));
+        let always = all.iter().take_while(is_kept).count();
         // A context's stand beside its tabs, where it has those, and all others beside the name of what they are on.
         let is_of_context = matches!(
             self.feed.state().view(),

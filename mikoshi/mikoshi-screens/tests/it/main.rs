@@ -7,6 +7,7 @@ mod card;
 mod chrome;
 mod copying;
 mod decisions;
+mod details;
 mod film;
 mod focus;
 mod item;

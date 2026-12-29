@@ -85,6 +85,12 @@ pub enum Role {
     RadioGroup,
     /// `radio`.
     Radio,
+    /// `tablist`, on a [choice](crate::Kind::Choice) of what a [panel](Self::TabPanel) after it shows.
+    TabList,
+    /// `tab`, with [`Node::position`] and [`Node::selected`].
+    Tab,
+    /// `tabpanel`, named as its tab.
+    TabPanel,
     /// `combobox`, one that only selects, whose [`Node::value`] is what is chosen and which opens a list.
     Combobox,
     /// `listbox`.

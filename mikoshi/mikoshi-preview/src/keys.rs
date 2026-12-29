@@ -2,7 +2,8 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::client::{Client, Id, Options, Since, shipped};
+use crate::client::{Client, Id, Open, Options, Since, shipped};
+use crate::item::Held;
 use mikoshi_state::command::{Command, Task};
 use mikoshi_state::focus::{BINDINGS, Binding, Bound, InHeader, InPane, InView};
 use mikoshi_state::location::Location;
@@ -62,7 +63,11 @@ fn found(window: &Shown) -> String {
     let state = window.app().app.state();
     let dialog = state.dialog().map(|it| it.title().to_owned());
     let is_searching = window.app().focus() == Some(&Id::Header(InHeader::Search));
-    let shows = (state.shows_notices(), state.shows_contexts());
+    let shows = (
+        state.shows_notices(),
+        state.shows_contexts(),
+        state.shows_details(),
+    );
     let is_open = (dialog, shows, is_searching);
     format!("{:?} {is_open:?} {:?}", state.location(), state.altered())
 }
@@ -95,13 +100,28 @@ fn keys(binding: Binding) -> Vec<(String, Press)> {
     shown.into_iter().zip(pressed).collect()
 }
 
+/// The same where this binding has something to do: the details are those of an item.
+fn open_for(binding: Binding) -> Shown {
+    if binding.does != Bound::Details {
+        return open(true);
+    }
+    let options = Options {
+        open: Open::Item(Held::Markdown),
+        ..Options::default()
+    };
+    let client = Client::new(options, shipped(), "none");
+    let mut window = Shown::open((1280.0, 800.0), Watched::new(client));
+    window.rest();
+    window
+}
+
 #[test]
 fn each_key_that_is_shown_does_what_it_says() {
     let mut pressed = 0;
     let mut did = HashSet::new();
     for binding in BINDINGS {
         // What it says is what its control does.
-        let mut expected = open(true);
+        let mut expected = open_for(binding);
         let before = found(&expected);
         if let Some(control) = binding.does.in_header() {
             let at = expected.app().whole(&Id::Header(control)).unwrap();
@@ -111,6 +131,7 @@ fn each_key_that_is_shown_does_what_it_says() {
             expected.app_mut().app.ask(match binding.does {
                 Bound::Undo => Command::Undo,
                 Bound::Chats => Command::Open(Location::Chats),
+                Bound::Details => Command::ToggleDetails,
                 Bound::Header(_) => unreachable!("it is in the header"),
             });
             expected.rest();
@@ -122,8 +143,12 @@ fn each_key_that_is_shown_does_what_it_says() {
             "{binding:?} does what another does"
         );
         for (name, key) in keys(binding) {
-            for from in [Id::View(InView::Chat), Id::Header(InHeader::Contexts)] {
-                let mut window = open(true);
+            let in_view = match binding.does {
+                Bound::Details => InView::Save,
+                _ => InView::Chat,
+            };
+            for from in [Id::View(in_view), Id::Header(InHeader::Contexts)] {
+                let mut window = open_for(binding);
                 go_to(&mut window, &from);
                 assert_eq!(found(&window), before);
                 press(&mut window, &key);

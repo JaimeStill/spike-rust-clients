@@ -50,8 +50,10 @@ pub(crate) enum Held {
     Unread,
     /// A short text that the agent made, which says where it came from.
     Analysis(Made),
-    /// A text whose ingest stands like this.
+    /// A text whose ingest stands like this, with its details open at what happened.
     Ingest(Ingest),
+    /// The first, with its details open.
+    Details,
 }
 
 /// How much of a long text shows.
@@ -91,7 +93,7 @@ impl Held {
             return copy.held().detail();
         }
         let (name, media) = match self {
-            Self::Markdown | Self::Unread | Self::Long(_) | Self::Ingest(_) => {
+            Self::Markdown | Self::Details | Self::Unread | Self::Long(_) | Self::Ingest(_) => {
                 ("keeping.md", "text/markdown")
             }
             Self::Json => ("waybill-of-the-harbor-warehouse.json", "application/json"),
@@ -143,7 +145,9 @@ impl Held {
             text.map(Preview::Text)
         };
         Some(match self {
-            Self::Markdown | Self::Ingest(_) => text(Kind::Markdown, MARKDOWN.to_owned()).ok()?,
+            Self::Markdown | Self::Details | Self::Ingest(_) => {
+                text(Kind::Markdown, MARKDOWN.to_owned()).ok()?
+            }
             Self::Long(_) => text(Kind::Markdown, MARKDOWN.repeat(40)).ok()?,
             Self::Json => text(Kind::Json, format_json(JSON, usize::MAX).ok()?).ok()?,
             Self::Picture => Preview::Picture(native_picture::read(DOT).ok()?),

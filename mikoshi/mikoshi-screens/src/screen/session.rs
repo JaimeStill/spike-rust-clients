@@ -24,10 +24,10 @@ use mikoshi_state::view::View;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
     Contents, InPlayer, Over, RowLaid, Scrolled, Sheet, StepMark, Theme, area_height, busy,
-    field_height, hint_all, link, mark_button, ring, said, step,
+    field_height, hint_all, link, mark_button, ring, said, step, tab, tab_size,
 };
 use native_interface::{Control, Kind as Does};
-use native_surface::{Backend, Job, Laid, Picture, Point, Rect, Segment};
+use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
 use native_view::{Around, Focused, Page, Ui, divide, width_inside};
 use std::fmt::Debug;
 use std::rc::Rc;
@@ -63,13 +63,6 @@ fn is_composer(id: &Id) -> bool {
 /// Whether a control is one of the tabs between a context's items and its sessions.
 pub(super) fn is_tab(id: &Id) -> bool {
     matches!(id, Id::View(InView::Context | InView::Chat))
-}
-
-/// How wide and high one is that is called this.
-pub(super) fn tab_size(backend: &mut dyn Backend, theme: &Theme, name: &str) -> (f32, f32) {
-    let words = backend.lay(Job::new(name, theme.reading(theme.ink)));
-    let under = 2.0 * theme.space.xs3 + theme.width.thick;
-    (words.width.ceil(), (words.height + under).ceil())
 }
 
 /// Whether it stands on their row: they, or what leads to the next call.
@@ -159,6 +152,8 @@ pub(super) struct Placed {
     pub strip: Option<Rc<Placed>>,
     /// The line over what stands beneath, and how far to the right it goes.
     pub line: Option<(f32, f32)>,
+    /// The place of an item's details beside its content.
+    pub details: Option<Rect>,
     /// The conversation, where it scrolls by itself.
     pub talk: Option<Rect>,
     /// The line that says how the session stands.
@@ -582,13 +577,14 @@ impl<F: Feed> Screen<F> {
             ..Scrolled::still(height, focus, &pieces)
         };
         let place = (&main, shown, reach);
-        let mut beneath = None;
+        let (mut details, mut beneath) = (None, None);
         self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
             if over > 0.0 {
                 it.show_banners(ui, banners, (Rect { top, ..inside }, shown));
             }
             let top = top + over;
+            details = placed.details.map(|it| it.moved(inside.left, top));
             // A strip that scrolls with the rest.
             beneath = placed.line.map(|(line, _)| {
                 let place = Rect::new(inside.left, top + line, inside.right, top + placed.bottom);
@@ -641,6 +637,15 @@ impl<F: Feed> Screen<F> {
                 here.listed.turn_over(ui, place);
             }
             here.scrolled.turn_over(ui, place);
+        }
+        if let Some(place) = details {
+            // A region of its own, which stays in view as the item's name scrolls away in a low window.
+            let place = Rect {
+                top: place.top.max(shown.top),
+                bottom: place.bottom.min(inside.bottom),
+                ..place
+            };
+            self.show_details(ui, place, false);
         }
     }
 
@@ -1090,7 +1095,7 @@ impl<F: Feed> Screen<F> {
         }
         for (id, place) in &placed.regions {
             ui.place(id, at(place));
-            // Some take the focus from what a person chose: the stages, a call and all of them, and what isn't sent.
+            // Some take the focus from what a person chose: how an item is read, a call and all of them, and what isn't sent.
             if ui.is_marked(id) {
                 ring(ui, theme, at(place));
             }
@@ -1152,9 +1157,6 @@ impl<F: Feed> Screen<F> {
             }
         }
         let current = self.current_tab();
-        for (id, place) in &placed.tabs {
-            tab(ui, theme, id, at(place), Some(id) == current.as_ref());
-        }
         // What scrolls by itself has none.
         let is_whole = !placed.tabs.is_empty();
         let rule = Rect::new(
@@ -1167,13 +1169,15 @@ impl<F: Feed> Screen<F> {
             ui.backend.fill(rule, 0.0, theme.rule);
         }
         for (id, place) in &placed.tabs {
-            if Some(id) == current.as_ref() {
-                let place = at(place);
-                let under = Rect {
-                    top: place.bottom - theme.width.thick,
-                    ..place
-                };
-                ui.backend.fill(under, 0.0, theme.accent.stroke);
+            let Some(control) = ui.control(id) else {
+                continue;
+            };
+            let place = at(place);
+            ui.place(id, place);
+            let name = (control.name.as_str(), Some(id) == current.as_ref());
+            tab(ui, theme, name, place);
+            if ui.is_marked(id) {
+                ring(ui, theme, place);
             }
         }
         for (id, place) in &placed.actions {
@@ -1501,25 +1505,6 @@ pub(super) fn failed(
     let mut job = Job::new(&*failure.name, theme.reading(theme.danger.ink));
     job.width = width;
     Some(ui.backend.lay(job))
-}
-
-/// Shows a link as a tab.
-fn tab(ui: &mut Ui<'_, Id>, theme: &Theme, id: &Id, place: Rect, is_current: bool) {
-    let Some(control) = ui.control(id) else {
-        return;
-    };
-    ui.place(id, place);
-    let color = if is_current {
-        theme.ink
-    } else {
-        theme.primary.ink
-    };
-    let words = ui.words(&control.name, theme.reading(color));
-    let at = place.corner().moved(0.0, theme.space.xs3);
-    ui.backend.text(at, &words, None);
-    if ui.is_marked(id) {
-        ring(ui, theme, place);
-    }
 }
 
 #[cfg(test)]

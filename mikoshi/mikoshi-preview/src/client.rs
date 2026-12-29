@@ -22,6 +22,7 @@ use mikoshi_screens::Feed;
 use mikoshi_screens::screen::rows;
 pub use mikoshi_screens::screen::{Command, Id, Leaf, Region};
 use mikoshi_state::command::{Choice, Command as Asked, Field, FilterEdit, Refusal, Task};
+use mikoshi_state::details::Tab;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
@@ -270,6 +271,8 @@ pub struct Client {
     answer: std::vec::IntoIter<char>,
     /// In how many frames another client decides the first call that waits, and this one reads the session again.
     reads_again: Option<u8>,
+    /// The tab at which the details of the item are opened: at once, and again where the first frame has them over it.
+    details: Option<Tab>,
 }
 
 /// How many frames show a call before it goes: the first finds its place.
@@ -358,6 +361,7 @@ impl Client {
             },
             bench: options.measure.map(|measure| Bench::new(measure, adapter)),
             reads_again: None,
+            details: None,
             answer: Vec::new().into_iter(),
         };
         let opening: &[Asked] = match options.open {
@@ -505,10 +509,13 @@ impl Client {
                     client.hear(&listen, heard);
                 }
             }
-            if ingest.is_opened() {
-                client.ask(Asked::ShowStages(true));
-            }
         }
+        client.details = match held {
+            Some(Held::Details) => Some(Tab::Metadata),
+            Some(Held::Ingest(_)) => Some(Tab::Events),
+            _ => None,
+        };
+        client.open_details();
         if let Some(Held::Long(shows @ (Shows::Reading | Shows::Failed))) = held {
             client.ask(Asked::Fetch);
             client.screen.feed_mut().settle();
@@ -911,6 +918,17 @@ impl Client {
     }
 }
 
+impl Client {
+    fn open_details(&mut self) {
+        if let Some(tab) = self.details
+            && !self.state().shows_details()
+        {
+            self.ask(Asked::ToggleDetails);
+            self.ask(Asked::ShowTab(tab));
+        }
+    }
+}
+
 impl native_frame::App for Client {
     type Id = Id;
     type Command = Command;
@@ -935,6 +953,8 @@ impl native_frame::App for Client {
             backend.wake();
         }
         self.screen.begin(input, pressing, backend);
+        self.open_details();
+        self.details = None;
     }
 
     fn page(&self) -> Page<'_, Id, Command> {

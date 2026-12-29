@@ -1,5 +1,5 @@
-//! The stages of a file's ingest as a person meets them: what they say, that they open by themselves and fold by a person, and what is
-//! told of them; and an ingest that is started again.
+//! The stages of a file's ingest as a person meets them: what they say on their tab of the item's details, the line beneath the item's
+//! name for as long as not all of it is read, and what is told of that; and an ingest that is started again.
 
 use crate::item::{Numbered, line_at, text, top_of};
 use crate::support::{
@@ -15,6 +15,7 @@ use mikoshi_domain::stages::{Progress, Step};
 use mikoshi_fixture::answers::{DIGEST, SHARE, item};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Change, Command};
+use mikoshi_state::details::Tab;
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Outcome, Request, Source, Trouble};
@@ -30,7 +31,11 @@ use native_surface::Wheel;
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
 const JOB: &str = "01a2a0c0-0000-7000-8000-00000000000a";
 const SIZES: [(f32, f32); 2] = [(1280.0, 720.0), (390.0, 844.0)];
-const TOGGLE: Id = Id::View(InView::Stages);
+const DETAILS: Id = Id::View(InView::Details);
+const LINE: Id = Id::Region(Region::Unwhole);
+const READ: &str = "Mikoshi has read all of this file.";
+const READING: &str =
+    "Mikoshi is still reading this file. A search finds all of it once that is done.";
 const RETRY: Id = Id::View(InView::Retry);
 
 /// A service whose file's ingest stands so as it is read, and which answers a retry like this, or not yet.
@@ -81,8 +86,19 @@ fn answering(
     open_at(start(place, TextSize::default()), files, size)
 }
 
+/// With what happened to it open beside it or over it.
 fn at(ingest: IngestState, size: (f32, f32)) -> Window {
-    answering(ingest, size, None)
+    let mut window = answering(ingest, size, None);
+    look_into(&mut window);
+    window
+}
+
+fn look_into(window: &mut Window) {
+    for command in [Command::ToggleDetails, Command::ShowTab(Tab::Events)] {
+        window.app_mut().app.ask(command);
+    }
+    rest(window);
+    assert!(state(window).shows_details());
 }
 
 fn asked(window: &mut Window) -> usize {
@@ -167,20 +183,11 @@ fn running(size: (f32, f32)) -> Window {
     window
 }
 
-fn is_open(window: &Window) -> bool {
-    let name = support::declared(window, Region::Stages);
-    assert_eq!(
-        name.is_some(),
-        !support::is_gone(window, &Id::Region(Region::Stages))
-    );
-    let button = window.app().page().find(&TOGGLE).map(|it| it.name);
-    let expected = if name.is_some() {
-        "Hide the stages"
-    } else {
-        "Show the stages"
-    };
-    assert_eq!(button.as_deref(), Some(expected));
-    name.is_some()
+/// What is said beneath the item's name, where it is drawn there.
+fn line(window: &Window) -> Option<String> {
+    let said = support::declared(window, Region::Unwhole)?;
+    // A tool is told that the reading is over too, and nothing is drawn of that.
+    window.app().extent(&LINE).map(|_| said)
 }
 
 /// What is said of each stage, as a tool reads it.
@@ -229,88 +236,52 @@ fn each_stage_says_how_it_stands_and_all_of_it_is_drawn_in_its_order() {
     }
 }
 
-/// What was open while a person watched stays, so that they see the last of it. They fold it, or leave.
+/// Without a word over the work: it stands beneath the name, and goes as there is nothing more to say. What a person has open stays.
 #[test]
-fn they_stand_open_as_it_ends_until_a_person_folds_them_or_leaves() {
-    let end = |window: &mut Window| finish(window, IngestState::Completed, "");
+fn what_is_said_of_the_reading_goes_as_that_succeeds_and_the_details_stay() {
     for size in SIZES {
         let mut window = running(size);
-        assert!(is_open(&window), "it runs");
-        end(&mut window);
-        assert!(is_open(&window), "it ended as they were watched");
-        for command in [Command::Open(Location::HOME), Command::Back] {
-            window.app_mut().app.ask(command);
-            rest(&mut window);
-        }
-        assert!(!is_open(&window), "it is over as they come back");
-
-        // The person closed them, and they stay so as more comes, and as it ends.
-        for ends_now in [true, false] {
-            let mut window = running(size);
-            tab_to(&mut window, &TOGGLE);
-            press(&mut window, Key::Enter);
-            assert!(!is_open(&window));
-            tell(&mut window, [step(9, Step::Committed(1))]);
-            assert!(!is_open(&window));
-            if ends_now {
-                end(&mut window);
-                assert!(!is_open(&window));
-                continue;
-            }
-            press(&mut window, Key::Space);
-            assert!(is_open(&window));
-            end(&mut window);
-            assert!(is_open(&window));
-            assert_eq!(window.app().focus(), Some(&TOGGLE));
-            window.click(support::whole(&window, &TOGGLE).center());
-            rest(&mut window);
-            assert!(!is_open(&window));
-        }
-    }
-}
-
-/// The end comes between a press going down and up: the button is in its place still, and does what it said.
-#[test]
-fn a_press_on_hide_as_the_ingest_ends_folds_them() {
-    for size in SIZES {
-        let mut window = running(size);
-        let at = support::whole(&window, &TOGGLE).center();
-        window.point(at);
-        window.button(at, false, true);
-        window.frame();
+        assert!(line(&window).is_some_and(|it| it.starts_with(READING)));
         finish(&mut window, IngestState::Completed, "");
-        assert_eq!(support::whole(&window, &TOGGLE).center().y, at.y);
-        window.button(at, false, false);
-        rest(&mut window);
-        assert!(!is_open(&window), "{size:?}");
-        window.click(support::whole(&window, &TOGGLE).center());
-        rest(&mut window);
-        assert!(is_open(&window), "a press of its own shows them");
+        assert_eq!(line(&window), None, "{size:?}");
+        assert!(!says(&window, READ), "nothing is drawn of it");
+        assert!(state(&window).shows_details(), "a person has them open");
+        assert_eq!(stages(&window).len(), 5);
+        assert!(says(&window, "Processed in 39s on Dec 19, 2026"));
     }
 }
 
 /// All that happened is told again as an item opens, over some frames: here of an ingest that failed twice before.
 #[test]
-fn an_ingest_that_is_over_is_told_as_it_stands_and_opens_its_stages_where_it_can_be_retried() {
-    for (outcome, reason, opens, stands) in [
-        (IngestState::Completed, "", false, None),
+fn an_ingest_that_is_over_is_told_as_it_stands_and_why_once_that_is_known() {
+    for (outcome, reason, first, then) in [
+        (IngestState::Completed, "", READ, None),
         (
             IngestState::Failed,
             "no model",
-            true,
-            Some("Ingest: failed. no model"),
+            "Mikoshi couldn't read all of this file, so a search may miss what is in it.",
+            Some(
+                "Mikoshi couldn't read all of this file, so a search may miss what is in it. No model.",
+            ),
         ),
-        // That it was cancelled is said by how it ended.
-        (IngestState::Cancelled, "", true, None),
-        (IngestState::Incomplete, "", true, None),
+        (
+            IngestState::Cancelled,
+            "",
+            "The reading of this file was stopped, so a search may miss what is in it.",
+            None,
+        ),
+        (
+            IngestState::Incomplete,
+            "",
+            "Mikoshi read only part of this file, so a search may miss some of it.",
+            None,
+        ),
     ] {
-        let mut window = at(outcome.clone(), SIZES[1]);
-        assert_eq!(is_open(&window), opens, "{outcome:?}");
+        let mut window = answering(outcome.clone(), SIZES[1], None);
         let mut heard = Announced::default();
         heard.hear(&window);
-        let first = std::mem::take(&mut heard.said);
-        let plain = format!("Ingest: {}", outcome.as_str());
-        assert!(first.contains(&plain), "{first:?}");
+        let told = std::mem::take(&mut heard.said);
+        assert!(told.iter().any(|it| it == first), "{told:?}");
         let failed = || ended(IngestState::Failed, "no answer");
         let told = [
             Heard::Stage(Told::Connected { missed: true }),
@@ -330,13 +301,12 @@ fn an_ingest_that_is_over_is_told_as_it_stands_and_opens_its_stages_where_it_can
         ];
         for it in told {
             tell(&mut window, [it]);
-            assert_eq!(is_open(&window), opens, "{outcome:?}");
             heard.hear(&window);
             assert_eq!(heard.said, [""; 0], "{outcome:?}: that is no news");
         }
         pause(&mut window);
         heard.hear(&window);
-        assert_eq!(heard.said, Vec::from_iter(stands), "{outcome:?}");
+        assert_eq!(heard.said, Vec::from_iter(then), "{outcome:?}");
     }
 }
 
@@ -344,26 +314,22 @@ fn an_ingest_that_is_over_is_told_as_it_stands_and_opens_its_stages_where_it_can
 fn as_it_ends_the_focus_and_what_a_person_reads_stay_where_they_are() {
     let lines: Vec<_> = (0..200).map(|it| format!("a line <{it}>\n\n")).collect();
     for size in SIZES {
-        let mut window = running(size);
-        go_to(&mut window, &TOGGLE);
-        finish(&mut window, IngestState::Completed, "");
-        assert!(is_open(&window));
-        assert_eq!(window.app().focus(), Some(&TOGGLE));
-        support::in_view(&window, &TOGGLE);
-
-        // From the stages themselves, where Retry leaves it.
+        // From the line itself, where Retry leaves it.
         let done = Ok(Outcome::Retried(IngestState::Pending));
         let mut window = answering(IngestState::Failed, size, Some(done));
         tab_to(&mut window, &RETRY);
         press(&mut window, Key::Enter);
-        let whole = Id::Region(Region::Stages);
-        assert_eq!(window.app().focus(), Some(&whole));
+        assert_eq!(window.app().focus(), Some(&LINE));
+        support::in_view(&window, &LINE);
         stands(&mut window, IngestState::Completed);
-        assert!(is_open(&window));
-        assert_eq!(window.app().focus(), Some(&whole), "{size:?}");
-        support::in_view(&window, &whole);
+        assert_eq!(window.app().focus(), Some(&DETAILS), "{size:?}");
+        support::in_view(&window, &DETAILS);
 
         let mut window = running(size);
+        if state(&window).has_details_over() {
+            press(&mut window, Key::Escape);
+        }
+        assert!(line(&window).is_some());
         let listens = state(&window).listens().into_iter();
         let mut listens = listens.filter(|it| matches!(it.source, Source::Content(..)));
         let content = listens.next().unwrap_or_else(|| panic!("it isn't read"));
@@ -379,7 +345,7 @@ fn as_it_ends_the_focus_and_what_a_person_reads_stay_where_they_are() {
         rest(&mut window);
         let line: Numbered = line_at(&window, view.top + 40.0).unwrap_or_else(|| panic!("no line"));
         finish(&mut window, IngestState::Completed, "");
-        assert!(is_open(&window));
+        assert!(self::line(&window).is_none());
         let now = top_of(&window, &line);
         assert!(
             now.is_some_and(|now| (now - line.2).abs() < 1.5),
@@ -408,7 +374,7 @@ fn a_stage_that_changes_is_told_once_and_a_batch_never() {
     heard.hear(&window);
     assert_eq!(
         std::mem::take(&mut heard.said),
-        ["Ingest: running. Queued."]
+        [format!("{READING} Queued.")]
     );
     let mut told = |window: &mut Window, second, it| {
         tell(window, [step(second, it)]);
@@ -417,7 +383,7 @@ fn a_stage_that_changes_is_told_once_and_a_batch_never() {
     };
     assert_eq!(
         told(&mut window, 2, started(1)),
-        ["Ingest: running. Processing."]
+        [format!("{READING} Processing.")]
     );
     for batch in 1..=200 {
         assert_eq!(told(&mut window, 3, Step::Committed(batch)), [""; 0]);
@@ -425,11 +391,11 @@ fn a_stage_that_changes_is_told_once_and_a_batch_never() {
     assert!(stages(&window)[3].ends_with("200 batches committed"));
     assert_eq!(
         told(&mut window, 9, started(2)),
-        ["Ingest: running. Processing, attempt 2."]
+        [format!("{READING} Processing, attempt 2.")]
     );
     assert_eq!(
         told(&mut window, 9, Step::Failed(Some("no model".to_owned()))),
-        ["Ingest: running. Processing failed."]
+        [format!("{READING} Processing failed.")]
     );
     assert_eq!(
         told(&mut window, 9, ended(IngestState::Failed, "no model")),
@@ -437,8 +403,8 @@ fn a_stage_that_changes_is_told_once_and_a_batch_never() {
     );
     stands(&mut window, IngestState::Failed);
     heard.hear(&window);
-    assert_eq!(heard.said, ["Ingest: failed. no model"]);
-    let ingest = window.app().page().find(&Id::Region(Region::Fact(4)));
+    assert!(heard.said.len() == 1 && heard.said[0].ends_with("in it. No model."));
+    let ingest = window.app().page().find(&LINE);
     assert_eq!(ingest.and_then(|it| it.role), Some(Role::Status));
 }
 
@@ -446,9 +412,6 @@ fn a_stage_that_changes_is_told_once_and_a_batch_never() {
 fn where_nothing_is_known_of_them_or_no_more_is_heard_that_is_said() {
     for size in SIZES {
         let mut window = at(IngestState::Completed, size);
-        assert!(!is_open(&window));
-        go_to(&mut window, &TOGGLE);
-        press(&mut window, Key::Enter);
         let said = |window: &Window| {
             let said = support::declared(window, Region::Unheard);
             let said = said.unwrap_or_default();
@@ -462,8 +425,16 @@ fn where_nothing_is_known_of_them_or_no_more_is_heard_that_is_said() {
         );
         assert_eq!(said(&window), "Reading the stages\u{2026}", "they may come");
         pause(&mut window);
-        assert!(said(&window).starts_with("Nothing is known of its stages"));
-        assert!(stages(&window).is_empty());
+        assert!(said(&window).starts_with("Some details are no longer kept"));
+        let known = stages(&window);
+        // When the item was made, which is no event.
+        assert_eq!(
+            known[0],
+            "Uploaded | Complete | Dec 19, 2026, 4:03:28\u{a0}PM"
+        );
+        let rest = ["Queued", "Processing", "Batches committed", "Ingested"];
+        let rest = rest.map(|name| format!("{name} | Complete | Its time is no longer kept"));
+        assert_eq!(known[1..], rest, "nothing is said to be under way");
 
         // An event that can't be read leaves the rest as it was.
         let mut window = running(size);
@@ -510,18 +481,16 @@ fn a_doubled_press_on_retry_starts_it_once() {
                 press(&mut window, Key::Enter);
                 press(&mut window, Key::Enter);
                 answered(&mut window);
-                assert!(is_open(&window), "it goes on");
-                let stages = Id::Region(Region::Stages);
-                assert_eq!(window.app().focus(), Some(&stages));
-                support::in_view(&window, &TOGGLE);
+                assert!(line(&window).is_some(), "it goes on");
+                assert_eq!(window.app().focus(), Some(&LINE));
+                support::in_view(&window, &LINE);
                 let mut window = answering(state.clone(), size, retry.clone());
                 let place = support::whole(&window, &RETRY).center();
-                let toggle = support::whole(&window, &TOGGLE);
                 window.click(place);
                 window.click(place);
                 answered(&mut window);
-                assert!(is_open(&window), "nothing to press took its place");
-                assert_eq!(support::whole(&window, &TOGGLE), toggle);
+                let shows = window.app().app.state().shows_details();
+                assert!(!shows, "nothing took its place");
             }
         }
         let window = at(IngestState::Completed, size);
@@ -563,7 +532,7 @@ fn a_retry_that_was_refused_or_got_no_answer_says_so_and_can_be_tried_again() {
                 ],
             );
             stands(&mut window, IngestState::Pending);
-            assert!(is_open(&window));
+            assert!(line(&window).is_some_and(|it| it.starts_with("Mikoshi hasn't begun")));
             assert!(support::is_gone(&window, &RETRY));
         }
     }
@@ -590,20 +559,16 @@ fn what_is_no_longer_kept_of_an_ingest_that_is_over_is_said_so() {
         for size in SIZES {
             let mut window = at(outcome.clone(), size);
             tell(&mut window, job());
-            if !is_open(&window) {
-                tab_to(&mut window, &TOGGLE);
-                press(&mut window, Key::Enter);
-            }
             let kept = [
                 "Queued | Complete | Dec 19, 2026, 4:00:01\u{a0}PM",
-                "Processing | Complete | Dec 19, 2026, 4:00:31\u{a0}PM, took 29s | replica-1",
+                "Processing | Complete | took 29s | replica-1",
             ];
             let plain = [
-                "Uploaded | Complete".to_owned(),
+                "Uploaded | Complete | Dec 19, 2026, 4:03:28\u{a0}PM".to_owned(),
                 kept[0].to_owned(),
                 kept[1].to_owned(),
-                format!("Batches committed | {stands}"),
-                format!("Ingested | {stands}"),
+                format!("Batches committed | {stands} | Its time is no longer kept"),
+                format!("Ingested | {stands} | Its time is no longer kept"),
             ];
             assert_eq!(stages(&window), plain);
             assert!(!says(&window, LOST), "more may come still");

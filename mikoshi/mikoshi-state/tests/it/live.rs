@@ -444,11 +444,7 @@ fn a_files_stages_are_heard_as_they_come() {
         let stages: Vec<_> = stages
             .map(|it| (it.name, it.standing, it.attempt, it.note))
             .collect();
-        println!(
-            "{:?}, open: {}, {stages:?}",
-            begin.elapsed(),
-            view.shows_stages()
-        );
+        println!("{:?}, {stages:?}", begin.elapsed());
         // Its read says that it is over, a moment after its events do.
         let is_over = view.ingest().is_some_and(|it| it.is_ended());
         is_over && view.stages().is_some_and(|it| it.stages().is_over())
@@ -458,12 +454,10 @@ fn a_files_stages_are_heard_as_they_come() {
     let is_done = |it: &Stage| it.standing == Standing::Complete && it.ended.is_some();
     assert!(steps.iter().all(is_done), "{steps:?}");
     assert!(has_watched.get(), "it was over before it was read");
-    assert!(view.shows_stages(), "it was watched as it ended");
     let mut late = app_on(client(Access::ReadOnly));
     run(&mut late, Command::Open(place));
     let view = shown(late.state());
     assert!(view.ingest().is_some_and(|it| it.is_ended()));
-    assert!(!view.shows_stages(), "it was over as they came");
 }
 
 /// The signal flow is read from the relay's end and never from its beginning, and a connection that broke is taken up where it

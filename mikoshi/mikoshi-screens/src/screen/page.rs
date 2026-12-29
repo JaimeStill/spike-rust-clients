@@ -18,8 +18,8 @@ use mikoshi_state::always::Allows;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Command as Asked, Field, Refusal};
 use mikoshi_state::focus::{
-    AGAIN, BEING_READ, Bound, Focus, InDialog, InFilter, InHeader, InNotices, InView, Offer, Part,
-    TRYING,
+    AGAIN, BEING_READ, Bound, DETAILS, Focus, InDetails, InDialog, InFilter, InHeader, InNotices,
+    InView, Offer, Part, TRYING,
 };
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::location::Location;
@@ -75,7 +75,7 @@ const DECISIONS: &str = "Decisions";
 const ITEMS: &str = "Documents";
 const READING_ITEMS: &str = "Loading documents\u{2026}";
 /// What a tool is told the part of an item's view is called that scrolls.
-const ITEM: &str = "Details";
+const ITEM: &str = "All of the item";
 /// What all of a session is called, where it scrolls as one.
 const SESSION: &str = "All of the session";
 const NO_ITEMS: &str = "No documents.";
@@ -270,6 +270,7 @@ impl<F: Feed> Screen<F> {
             Part::Areas => Region::Areas,
             Part::Pane => Region::Pane,
             Part::View => Region::View,
+            Part::Details => Region::Details,
             Part::Dialog => Region::Dialog,
         };
         page.open(Id::Region(region), self.region(region), Vec::new());
@@ -290,6 +291,7 @@ impl<F: Feed> Screen<F> {
             Part::Areas | Part::Notices => self.declare_controls(page, &controls, leave),
             Part::Pane => self.declare_pane(page, &controls, leave),
             Part::View => self.declare_view(page, &controls, leave),
+            Part::Details => self.declare_details(page, &controls, leave),
             Part::Dialog => self.declare_dialog(page, &controls, leave),
         }
         page.close();
@@ -471,10 +473,14 @@ impl<F: Feed> Screen<F> {
         let about = (!said.is_empty()).then(|| said.join(" "));
         let is_heading = self.feed.state().is_heading(at);
         let stop = if is_heading { Stop::Program } else { Stop::Tab };
+        let role = match at {
+            Focus::Details(InDetails::Tabs) => Some(Role::TabList),
+            _ => is_heading.then_some(Role::Heading),
+        };
         Some(Control {
             refused,
             stop,
-            role: is_heading.then_some(Role::Heading),
+            role,
             about,
             is_invalid,
             is_current: self.is_current(at),
@@ -513,6 +519,20 @@ impl<F: Feed> Screen<F> {
             Region::NoChats => (self.chats_said().to_owned(), Role::Status),
             Region::ChooseChat => (self.chats_ask().to_owned(), Role::Text),
             Region::Contexts => ("Context tree".to_owned(), Role::Tree),
+            Region::Details => {
+                let access = if self.feed.state().has_details_over() {
+                    Role::Dialog
+                } else {
+                    Role::Region
+                };
+                (DETAILS.to_owned(), access)
+            }
+            Region::DetailsOf => (self.item_name(), Role::Text),
+            Region::Panel => {
+                let tab = self.feed.state().details_tab();
+                (tab.name().to_owned(), Role::TabPanel)
+            }
+            Region::Took => (self.took().unwrap_or_default(), Role::Text),
             Region::View => (self.main_name().to_owned(), Role::Main),
             Region::Conversation => ("Conversation".to_owned(), Role::Log),
             Region::Path => (
@@ -541,7 +561,7 @@ impl<F: Feed> Screen<F> {
             }
             Region::Sending => (Standing::Sending.to_string(), Role::Status),
             Region::Unlisted => (self.unlisted().unwrap_or_default(), Role::Alert),
-            Region::Fact(at) => self.fact(at),
+            Region::Fact(at) => (self.fact(at), Role::Text),
             Region::Reading | Region::Counted | Region::File | Region::Queue | Region::Retries => {
                 self.signals_said(region)
             }
@@ -588,9 +608,15 @@ impl<F: Feed> Screen<F> {
                 self.recording_role(),
             ),
             Region::CardNote => (self.file_said(&region).unwrap_or_default(), Role::Status),
-            // How the ingest stands is a status already.
-            Region::AsRead | Region::Unwhole => {
-                (self.file_said(&region).unwrap_or_default(), Role::Text)
+            Region::AsRead => (self.file_said(&region).unwrap_or_default(), Role::Text),
+            Region::Unwhole => {
+                let is_drawn = self.unwhole().is_some();
+                return Control {
+                    // The focus goes there from Retry.
+                    stop: if is_drawn { Stop::Program } else { Stop::Never },
+                    is_only_told: !is_drawn,
+                    ..Control::inert(self.unwhole_told().unwrap_or_default(), Role::Status)
+                };
             }
             Region::Picture => (self.item_name(), Role::Image),
             // It says what is told over the text already, so this is no status.
@@ -710,7 +736,6 @@ impl<F: Feed> Screen<F> {
             Region::Keys
             | Region::Note
             | Region::Damaged(_)
-            | Region::Stages
             | Region::Stage(_)
             | Region::StagePart(..)
             | Region::Lanes

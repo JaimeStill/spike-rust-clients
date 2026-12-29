@@ -32,9 +32,7 @@ use std::time::Duration;
 const PLAY: Id = Id::View(InView::Play);
 const BAR: Id = Id::Player(InPlayer::Bar);
 
-/// How much of the window's height the place of a video's picture may take, so that what is said of the item shows with it, and
-/// how many times as large as it is a picture is drawn at the most.
-const STAGE: f32 = 0.5;
+/// How many times as large as it is a picture is drawn at the most.
 const ENLARGED: f32 = 4.0;
 
 /// What the bar of a recording is tried again by.
@@ -286,12 +284,12 @@ impl<F: Feed> Screen<F> {
         is_hdr.then(|| "It was made for a brighter screen, so its colors are off here.".to_owned())
     }
 
-    /// How high a video's picture may be in its card, of which so much shows at once: a part of the window, and no
-    /// more than leaves all of the card in view. It is known before the first picture comes, and stays whatever that turns out to be.
+    /// How high a video's picture may be in its card, of which so much shows at once: so that all of the card is in view. It is
+    /// known before the first picture comes, and stays whatever that turns out to be.
     pub(super) fn most_watched(&self, theme: &Theme, room: f32) -> Option<f32> {
         let has = self.is_recording() && self.is_video();
         let around = 2.0 * (theme.space.s + theme.focus_reach);
-        has.then(|| (room - around).min(self.high * STAGE).max(1.0))
+        has.then(|| (room - around).max(1.0))
     }
 
     /// Shows the picture for this moment, and asks for the frame that shows the next.

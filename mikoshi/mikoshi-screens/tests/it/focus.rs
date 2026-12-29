@@ -26,6 +26,7 @@ fn named(focus: Focus) -> Option<Id> {
         Focus::Area(area) => Id::Area(area),
         Focus::Pane(control) => Id::Pane(control),
         Focus::View(control) => Id::View(control),
+        Focus::Details(control) => Id::Details(control),
         Focus::Dialog(control) => Id::Dialog(control),
         Focus::Notices(_) | Focus::Elsewhere => return None,
     })
