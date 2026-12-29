@@ -176,9 +176,14 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// Where what is in the view stands, off its edges.
+    pub(super) fn inside_view(&self, view: Rect) -> Rect {
+        view.inset(self.margin(), self.theme.space.xs)
+    }
+
     pub(super) fn view(&mut self, ui: &mut Ui<'_, Id>, view: Rect) {
         let space = self.theme.space;
-        let mut inside = view.inset(self.margin(), space.xs);
+        let mut inside = self.inside_view(view);
         if self.feed.state().signals().is_some() {
             let width = width_inside(view.width()) - 2.0 * space.s;
             let banners = self.lay_banners(ui, width);

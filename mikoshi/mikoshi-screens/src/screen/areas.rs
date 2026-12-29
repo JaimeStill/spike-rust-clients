@@ -2,7 +2,7 @@
 //! narrow one, one beside the other. Each has its icon over its name, and the one that a person is in is marked as the chosen row
 //! of a list is.
 
-use super::{Id, Region, Screen};
+use super::{Id, PANE, Region, Screen};
 use crate::Feed;
 use crate::arrangement::Arrangement;
 use mikoshi_state::area::Area;
@@ -23,6 +23,15 @@ fn icon(area: Area) -> &'static [Segment] {
         Area::Files => octicons::FOLDER,
         Area::Chats => octicons::CHATS,
     }
+}
+
+/// Where what is beneath the header stands.
+pub(super) struct Rooms {
+    /// The ways to the areas, where there are any, and whether they are beside the view.
+    pub areas: Option<(Rect, bool)>,
+    /// The side pane, where it is docked.
+    pub pane: Option<Rect>,
+    pub view: Rect,
 }
 
 impl<F: Feed> Screen<F> {
@@ -46,9 +55,9 @@ impl<F: Feed> Screen<F> {
     }
 
     /// How wide the ways to the areas are where they stand beside the rest, and else nothing.
-    pub(super) fn beside_areas(&self, backend: &mut dyn Backend) -> f32 {
+    fn beside_areas(&self, backend: &mut dyn Backend) -> f32 {
         let is_beside = self.arrangement().are_beside(Part::Areas, Part::View);
-        if !is_beside || !self.feed.state().has_areas() {
+        if !is_beside {
             return 0.0;
         }
         let theme = &self.theme;
@@ -58,49 +67,61 @@ impl<F: Feed> Screen<F> {
         widest.max(theme.em(WIDE)).ceil()
     }
 
-    /// Shows the ways to the areas at the edge of this `room` where the layout has them, and returns what is left of it.
-    pub(super) fn areas(&self, ui: &mut Ui<'_, Id>, room: Rect) -> Rect {
-        let arrangement = self.arrangement();
-        if !self.feed.state().has_areas() {
-            return room;
+    /// Divides what is beneath the header among the ways to the areas, the side pane where that is docked, and the view. This
+    /// alone decides it: what shows stands there, and what has to fit into the view is given its width before a frame.
+    pub(super) fn rooms(&self, backend: &mut dyn Backend, room: Rect) -> Rooms {
+        let state = self.feed.state();
+        let mut view = room;
+        let mut areas = None;
+        if state.has_areas() {
+            let beside = self.beside_areas(backend);
+            let is_beside = beside > 0.0;
+            areas = Some(if is_beside {
+                view.left += beside;
+                let right = view.left;
+                (Rect { right, ..room }, is_beside)
+            } else {
+                view.bottom -= self.way_high() + self.theme.width.thin;
+                let top = view.bottom;
+                (Rect { top, ..room }, is_beside)
+            });
         }
+        let is_docked = state.shows_contexts() && !state.has_drawer();
+        let pane = is_docked.then(|| {
+            let wide = self.theme.em(PANE).min(room.width() * 0.45).round();
+            let pane = Rect {
+                right: view.left + wide,
+                ..view
+            };
+            view.left = pane.right;
+            pane
+        });
+        Rooms { areas, pane, view }
+    }
+
+    /// How high the way to one area is.
+    fn way_high(&self) -> f32 {
+        let theme = &self.theme;
+        let name = theme.small(theme.ink).line;
+        2.0 * theme.space.xs2 + theme.em(ICON).round() + theme.space.xs3 + name
+    }
+
+    /// Shows the ways to the areas in this strip, beside the view or under it.
+    pub(super) fn areas(&self, ui: &mut Ui<'_, Id>, (strip, is_beside): (Rect, bool)) {
         let theme = self.theme.clone();
         let (space, thin) = (theme.space, theme.width.thin);
-        let name = theme.small(theme.ink);
-        let large = theme.em(ICON).round();
-        let high = 2.0 * space.xs2 + large + space.xs3 + name.line;
+        let high = self.way_high();
         let each = Area::ALL.len() as f32;
-        let is_beside = arrangement.are_beside(Part::Areas, Part::View);
-        let (strip, line, rest) = if is_beside {
-            let right = room.left + self.beside_areas(ui.backend);
-            let strip = Rect { right, ..room };
-            let line = Rect {
-                left: right - thin,
+        let line = if is_beside {
+            Rect {
+                left: strip.right - thin,
                 ..strip
-            };
-            (
-                strip,
-                line,
-                Rect {
-                    left: right,
-                    ..room
-                },
-            )
+            }
         } else {
-            let top = room.bottom - high - thin;
-            let strip = Rect { top, ..room };
-            let line = Rect {
-                bottom: top + thin,
+            Rect {
+                bottom: strip.top + thin,
                 ..strip
-            };
-            (
-                strip,
-                line,
-                Rect {
-                    bottom: top,
-                    ..room
-                },
-            )
+            }
         };
         ui.place(&Id::Region(Region::Areas), strip);
         ui.backend.fill(strip, 0.0, theme.bg.raised);
@@ -118,7 +139,6 @@ impl<F: Feed> Screen<F> {
             self.way_to_area(ui, &theme, area, (place, is_beside));
         }
         ui.backend.fill(line, 0.0, theme.rule);
-        rest
     }
 
     fn way_to_area(

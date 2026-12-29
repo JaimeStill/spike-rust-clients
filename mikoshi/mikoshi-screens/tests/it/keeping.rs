@@ -380,11 +380,11 @@ fn a_chat_is_deleted_after_what_goes_with_it_is_said() {
         window.app_mut().app.ask(begin);
         rest(&mut window);
         let subject = support::words(&window, Region::Subject).unwrap();
-        assert_eq!(subject, "Delete Chat of Dec 19, 2026, 4:03 PM?");
+        assert_eq!(subject, "Delete Chat of Dec 19, 2026, 4:03\u{a0}PM?");
         let costs = support::words(&window, Region::Costs).unwrap();
         let goes = "Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
         // This service gives no way to its context, so nothing is said of where it is.
-        let last = "Something last happened in it on Dec 19, 2026, 4:03 PM.";
+        let last = "Something last happened in it on Dec 19, 2026, 4:03\u{a0}PM.";
         assert_eq!(costs, format!("{last} {goes}"));
         in_view(&window, &confirm);
         go_to(&mut window, &confirm);
@@ -421,7 +421,10 @@ fn a_chat_s_actions_stand_beside_its_name_and_say_why_one_cant_be_done() {
             assert!(support::extent(&window, &head).right > 0.0, "{case}");
             support::act(&mut window, &own[2], "Delete");
             let subject = support::words(&window, Region::Subject).unwrap();
-            assert_eq!(subject, "Delete Chat of Dec 19, 2026, 4:03 PM?", "{case}");
+            assert_eq!(
+                subject, "Delete Chat of Dec 19, 2026, 4:03\u{a0}PM?",
+                "{case}"
+            );
         }
     }
 }
@@ -475,8 +478,11 @@ fn delete_at<S: support::Service>(window: &mut support::Shown<S>, delete: &Id) -
     support::text_with(window, "Delete").unwrap().rect.center()
 }
 
-/// Clicks twice at the place of Delete, at once and with some frames between. `is_under` says that the question's own Delete
-/// has come there by the second.
+/// Clicks twice at the place of Delete, and after that once at the question's own. `is_under` says that the question's own Delete has
+/// come there by the second click.
+///
+/// A click draws a frame as the button goes down and one as it goes up, and the question shows in the latter. So the second click is in the
+/// frame right after that, or eleven frames later.
 fn click_delete_twice<S: support::Service>(
     open: impl Fn() -> support::Shown<S>,
     delete: &Id,
@@ -484,11 +490,11 @@ fn click_delete_twice<S: support::Service>(
     (case, is_under): (&str, bool),
 ) {
     let confirm = Id::Dialog(InDialog::Confirm);
-    for later in [0, 12] {
+    for later in [1, 12] {
         let mut window = open();
         let at = delete_at(&mut window, delete);
         window.click(at);
-        for _ in 0..later {
+        for _ in 1..later {
             window.frame();
         }
         let own = window.app().extent(&confirm);
@@ -497,7 +503,14 @@ fn click_delete_twice<S: support::Service>(
         window.click(at);
         rest(&mut window);
         let count = deleted(&mut window);
-        assert_eq!(count, 0, "{case}, {later} frames later");
+        assert_eq!(count, 0, "{case}, {later} frames on");
+        // One click of its own there is meant, once the time of a double click has passed.
+        support::let_click_pass(&mut window);
+        support::in_view(&window, &confirm);
+        window.click(support::extent(&window, &confirm).center());
+        rest(&mut window);
+        let count = deleted(&mut window);
+        assert_eq!(count, 1, "{case}: a click of its own");
     }
 }
 
@@ -521,7 +534,7 @@ fn a_double_click_on_delete_only_asks() {
     }
     let regular = TextSize::default();
     let others = [
-        ("a context", context, own, ((400.0, 600.0), regular, true)),
+        ("a context", context, own, ((400.0, 515.0), regular, true)),
         ("an item", item, delete, ((400.0, 448.0), regular, true)),
     ];
     for (what, path, delete, last) in others {
@@ -538,6 +551,10 @@ fn a_double_click_on_delete_only_asks() {
 }
 
 /// The menu that was opened over one chat isn't there for the next, and a press where its Delete was asks nothing.
+///
+/// An open menu stands as it opened, so one that outlived its chat would ask about the next where a person saw the first. Two things
+/// close it, each by itself: the focus leaves the button, as another chat is another view, and what stays on a button of another
+/// view lands there anew. With both out this fails, and with either alone it doesn't.
 #[test]
 fn the_menu_of_a_chat_closes_as_another_comes_under_it() {
     let mut window = chatting(SIZES[1], largest());
@@ -673,7 +690,7 @@ fn each_kind_of_analysis_says_where_it_came_from() {
     });
     let window = open(bound.clone());
     let approved = format!(
-        "Approval: Approved Dec 19, 2026, 4:01 PM, decision {}, request r-1",
+        "Approval: Approved Dec 19, 2026, 4:01\u{a0}PM, decision {}, request r-1",
         numbered(8)
     );
     let expected = [

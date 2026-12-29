@@ -60,6 +60,7 @@ pub use events::Act;
 pub use names::rows;
 pub use pdf::Leaf;
 
+use self::areas::Rooms;
 use self::events::EventLog;
 use self::faults::Faults;
 use self::focus::Filling;
@@ -475,8 +476,8 @@ pub struct Screen<F> {
     shows_boxes: bool,
     /// What had the focus in a place that has just come back, until the toolkit is asked to give it back.
     returned: Option<Id>,
-    /// Where a command of the screen's own has the focus go, until the toolkit is asked for it.
-    goes_to: Option<Id>,
+    /// Where the screen itself has the focus go, until the toolkit is asked for it.
+    goes_to: Option<Effect<Id>>,
     /// What scrolls of the open dialog, or of the last one, by [which](State::dialogs) that is.
     body: (u64, Body<Id>),
     /// What the system is to be asked, in order: of its dialog for files, and of the clipboard.
@@ -759,12 +760,12 @@ impl<F: Feed> native_frame::App for Screen<F> {
             Command::Files(files) => self.take_files(files),
             Command::EndRefusal => self.refusal.clear(),
             Command::ShowUnreachable => {
-                self.goes_to = Some(Id::Region(Region::Unreachable));
+                self.goes_to = Some(Effect::Focus(Id::Region(Region::Unreachable)));
             }
-            Command::ShowAltered => self.goes_to = Some(Id::Region(Region::Altered)),
+            Command::ShowAltered => self.goes_to = Some(Effect::Focus(Id::Region(Region::Altered))),
             Command::ToCall(call) => {
                 self.here.cards.lead(call);
-                self.goes_to = Some(Id::Region(Region::Ask(call)));
+                self.goes_to = Some(Effect::Focus(Id::Region(Region::Ask(call))));
             }
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
@@ -790,16 +791,11 @@ impl<F: Feed> native_frame::App for Screen<F> {
             top: header,
             ..window
         };
-        let mut view = self.areas(ui, view);
-        let left = view.left;
-        let wide = self.docked(window.width());
-        if wide > 0.0 {
-            view.left += wide;
-            let pane = Rect {
-                left,
-                right: view.left,
-                ..view
-            };
+        let Rooms { areas, pane, view } = self.rooms(ui.backend, view);
+        if let Some(areas) = areas {
+            self.areas(ui, areas);
+        }
+        if let Some(pane) = pane {
             self.pane(ui, pane);
             let line = Rect::new(pane.right - 1.0, pane.top, pane.right, pane.bottom);
             ui.backend.fill(line, 0.0, theme.rule);

@@ -259,7 +259,7 @@ impl<F: Feed> Screen<F> {
         if !told.is_empty() {
             self.said.add(&told.join(" "));
         }
-        asked.extend(self.goes_to.take().map(Effect::Focus));
+        asked.extend(self.goes_to.take());
         asked.extend(self.returned.take().map(Effect::Restore));
         asked
     }

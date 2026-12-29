@@ -34,7 +34,7 @@ mod transcript;
 mod tree;
 mod waterfall;
 
-pub use actions::{Action, Actions};
+pub use actions::{Action, Actions, beside_name};
 pub use body::{Body, Layout, Scrolled, SizeOf};
 pub use busy::busy;
 pub use button::{
