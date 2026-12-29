@@ -39,9 +39,23 @@ failed by was read from the line it stopped at. Of the test about a request, onl
 
 ## Left
 
+The review of 493ea1f1 accepted the state and left these. What is done of them moves up into the page.
+
+**For the screens, as musts:**
+- `Kind::act` in `native-interface` answers Enter by a row's click before it looks at what the row does by Enter. It has to ask `acts` first, in the slice that draws the list, or Enter only looks.
+- The part at the right changes under a pointer at rest as a person goes down the list. An Approve that comes there begins its half second then. That has its own test in `decisions/`, beside the one for a held key.
+- The screens ask `went_with_list` which controls stand over the list, and don't list them again.
+
+**In the state:**
+1. A person in the list who narrows the window loses what was open. Widening has to bring it back.
+2. From `mail` to `split`, coming back to a chat's step drops its list (`come_back`).
+3. `find_nowhere` reads the list again beside `touch`, which owns that.
+4. `is_said_to_wait` can stay set where a chat was passed before it was read, and then a later call isn't spoken.
+5. A person's own deletion of another row reads the open item again too, and so do two others.
+6. The notice of a failure stays until the person goes into the chat. "Passed" and "gone into" have one place that tells them apart.
+7. "New chat" from the list of all chats leaves that list where it is.
+
+**Elsewhere:**
 - **No other crate was compiled.** `Focus::List` and `Part::List` are new, so the matches in `mikoshi-screens` and `mikoshi-preview` don't compile until the screens name them. The branch goes in with those.
-- `Kind::act` in `native-interface` answers Enter by a row's click before it looks at what the row does by Enter. It has to ask the other way round, or Enter only looks.
 - While Details lie over the file, the list can't be used (`Covered`). `split` needs the same for its chat; its slice C changes the layer, and this follows it.
-- Opening a chat by going past it takes away its notice that something failed there, as any opening does. A person who only passed it may not have read it.
-- "New chat" from the list of all chats goes to that context's own list, with the field at the right.
 - A chat that is slow to read may say so while a person goes down the list.
