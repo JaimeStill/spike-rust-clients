@@ -289,7 +289,7 @@ impl<F: Feed> Screen<F> {
     pub(super) fn most_watched(&self, theme: &Theme, room: f32) -> Option<f32> {
         let has = self.is_recording() && self.is_video();
         let around = 2.0 * (theme.space.s + theme.focus_reach);
-        has.then(|| (room - around).max(1.0))
+        has.then(|| (room - around).floor().max(1.0))
     }
 
     /// Shows the picture for this moment, and asks for the frame that shows the next.

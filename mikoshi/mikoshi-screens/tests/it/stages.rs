@@ -464,8 +464,7 @@ fn where_nothing_is_known_of_them_or_no_more_is_heard_that_is_said() {
 #[test]
 fn a_reading_that_failed_says_why_in_a_few_words_where_the_file_shows() {
     let said = "Mikoshi couldn't read all of this file, so a search may miss what is in it.";
-    let begins =
-        "The model that reads files has answered nothing for a while, which may be since it is";
+    let begins = "The model that reads files has answered nothing for a while,";
     for (reason, few) in [
         ("no model".to_owned(), "No model.".to_owned()),
         (
