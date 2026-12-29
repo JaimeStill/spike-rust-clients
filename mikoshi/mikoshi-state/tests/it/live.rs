@@ -832,13 +832,6 @@ mod finding {
     #[test]
     #[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
     fn a_chat_is_found_by_its_name_and_its_contexts() {
-        let mut first = app(Access::ReadOnly);
-        run(&mut first, Command::Open(Location::Chats));
-        run(&mut first, Command::Write(Field::Chats, "a".to_owned()));
-        if let Some(why) = first.state().chats_trouble() {
-            println!("LEFT OUT, as long as the service that runs is older: {why}");
-            return;
-        }
         let sessions = Sessions::new(client(Access::ReadWrite));
         let outer = new_context("Finding a chat");
         let _outer = Cleanup(outer);
@@ -868,7 +861,8 @@ mod finding {
         run(&mut app, Command::Open(Location::Chats));
         let (found, told) = find(&mut app, "ghosts  QUARTER");
         assert_eq!(found, [ghosts]);
-        assert_eq!(told, ["One chat was found."]);
+        // What was said in the chats of others here may have the words too, and is told after.
+        assert_eq!(told[0], "One chat was found.");
         // What a pattern of the database would take for anything is only itself.
         assert_eq!(find(&mut app, "100% them_all").0, [ghosts]);
         assert_eq!(find(&mut app, "10_%").0, []);
