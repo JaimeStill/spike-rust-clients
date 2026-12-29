@@ -63,9 +63,9 @@ class Bounded(unittest.TestCase):
     def has_free(self, gib):
         self.meminfo.write_text(f"MemTotal: 1 kB\nMemAvailable: {gib << 20} kB\n")
 
-    def start(self, *words, stderr=None):
+    def start(self, *words, stderr=None, within=None):
         """A run that says `on` once it has its lane, and goes on until its input ends."""
-        run = subprocess.Popen([str(ASKED), *words, "bash", "-c", "echo on; read -r _ || true"], cwd=self.top,
+        run = subprocess.Popen([str(ASKED), *words, "bash", "-c", "echo on; read -r _ || true"], cwd=within or self.top,
                                env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr)
         self.runs.append(run)
         return run
@@ -167,7 +167,7 @@ class Bounded(unittest.TestCase):
     def test_a_target_folder_serves_one_tree(self):
         one, two = self.trees()
         beside = self.top / "beside"
-        self.assertEqual(self.in_tree(one, beside, "mkdir", beside), (0, ""), "the first to build there makes it")
+        self.assertEqual(self.in_tree(one, beside, "true"), (0, ""))
         for more in ({}, {"BOUNDED": "1"}):
             with self.subTest(more=more):
                 code, why = self.in_tree(two, beside, "touch", self.top / "ran", **more)
@@ -187,21 +187,18 @@ class Bounded(unittest.TestCase):
             self.assertEqual(list((tree.parent / "target").iterdir()), [], "it needs no mark")
         self.assertEqual(self.in_tree(two, one.parent / "target", "true")[0], 2)
 
-    def test_a_target_folder_is_looked_at_again_after_the_wait(self):
+    def test_a_new_target_folder_is_marked_before_the_run_and_stays_so_when_that_is_killed(self):
         one, two = self.trees()
         beside = self.top / "beside"
-        first = self.start()
+        self.env["CARGO_TARGET_DIR"] = str(beside)
+        first = self.start(within=one)
         self.assertTrue(self.has_begun(first, 10))
-        waits = subprocess.Popen([str(ASKED), "touch", self.top / "ran"], cwd=two, stderr=subprocess.DEVNULL,
-                                 env=self.env | {"CARGO_TARGET_DIR": str(beside)})
-        self.addCleanup(waits.wait, 10)
-        self.addCleanup(waits.terminate)
-        with self.assertRaises(subprocess.TimeoutExpired):
-            waits.wait(0.5)
-        beside.mkdir()
-        (beside / "built-from").write_text(f"{one.parent}\n")
+        self.assertTrue((beside / "CACHEDIR.TAG").exists(), "as Cargo tags a folder that it makes")
+        self.assertEqual(self.in_tree(two, beside, "--light", "true")[0], 2)
+        first.kill()
         first.communicate(None, 10)
-        self.assertEqual((waits.wait(10), (self.top / "ran").exists()), (2, False))
+        self.assertEqual(self.in_tree(two, beside, "true")[0], 2)
+        self.assertEqual(self.in_tree(one, beside, "true"), (0, ""))
 
     def test_the_light_lane_is_small_whatever_it_is_asked(self):
         code, said = self.bounds("--light", "--limit", "900")
