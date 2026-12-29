@@ -1,7 +1,7 @@
 # spike-rust-clients
 
 A Rust native client for Mikoshi, built autonomously by agents, to draft a Rust standard, native clients included.
-`context/README.md` names the current milestone and the next action; `context/` holds what is in flight, `docs/` the
+The building ended on 2026-12-29: `context/README.md` says what came of it, and what is left to carry out. `docs/` holds the
 settled design. `STANDARDS.md` holds the code rules; the principles it cites are in `~/architecture/architecture/`.
 
 The lead session also reads [`context/leading.md`](context/leading.md): how work is cut, given to agents, and merged.
