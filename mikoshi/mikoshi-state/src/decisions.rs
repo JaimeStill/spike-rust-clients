@@ -220,13 +220,14 @@ impl Choices {
         }
     }
 
-    /// Takes always back on these calls, which would add something else than was said. One that was approved so is asked again.
+    /// Takes always back on these calls, which would add something else than was said. One that was approved so is asked again, and
+    /// so is one that was being asked again for another reason: its box is empty now, and this says why.
     pub(crate) fn take_always_back(&mut self, asks: &[Pending]) {
         self.turned += 1;
         for own in self.held.iter_mut().filter(|own| asks.contains(&own.ask)) {
             own.adds = None;
             own.chosen.always = false;
-            if own.chosen.approves == Some(true) {
+            if own.chosen.approves == Some(true) || own.chosen.again.is_some() {
                 own.ask_again(Again::AlwaysOther);
             }
         }

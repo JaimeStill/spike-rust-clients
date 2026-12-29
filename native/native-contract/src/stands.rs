@@ -10,21 +10,25 @@ use std::fmt::Debug;
 /// How long what can't be taken back stands before a press is for it, in seconds, counted here on its own.
 const WAITS: f64 = 0.5;
 
-/// So high that all of a page shows, however it is laid out.
-const WHOLE: f32 = 3000.0;
+/// High enough for all of a page to show, for the states that there are. The rule fails where it isn't.
+const WHOLE: f32 = 6000.0;
 
-/// How many frames a page has until it shows what it opens with.
+/// How many frames a page has until it shows what it opens with. What can't be taken back and comes later isn't followed.
 const COMES: usize = 8;
 
-/// A press is for what [can't be taken back](native_interface::Control::is_final) from the first frame on in which it has stood in
-/// view for half a second, and in none before, by what the window tells whoever paints it. Meanwhile, once the window has come
+/// For how many more, one second, the page is looked at after all of it was followed: one that comes in that time fails.
+const LATE: usize = 60;
+
+/// What [can't be taken back](native_interface::Control::is_final) is told as ready for a press from the first frame on in which it has
+/// stood in view for half a second, and in none before. This reads what the window tells whoever paints it, and presses nothing: that
+/// a press itself is held is for `standing.rs`, among the tests of `native-components`. Meanwhile, once the window has come
 /// to ask for no frame at once, nothing on the page moves, and no text comes or goes.
 ///
 /// It is followed from the frame that the window opens with, since nothing else has moved it by then. Then a desktop makes the
 /// window so high that all of the page shows. What that brings into view, or moves, takes no press until it has stood for that
-/// long again, however long it was on the page. So every one is followed, but what is covered. Returns each, with whether
-/// the first window showed less than half of it.
-pub fn what_cant_be_taken_back_waits<D: Driver<A>, A: App<Id: Debug>>(
+/// long again, however long it was on the page. So every one is followed, but what is covered: one that the page has, and that
+/// comes late or that even this window shows less than half of, fails. Returns each, with whether the first window showed less than half of it.
+pub fn what_cant_be_taken_back_is_told_as_ready<D: Driver<A>, A: App<Id: Debug>>(
     open: &Open<'_, A>,
 ) -> Vec<(A::Id, bool)> {
     let app = Watched::new((open.app)(Look::default()));
@@ -65,7 +69,27 @@ pub fn what_cant_be_taken_back_waits<D: Driver<A>, A: App<Id: Debug>>(
         if is_done {
             let mut ids = stand.iter().map(|it| it.0.clone());
             if let Some(first) = &first {
-                return ids.map(|id| (id.clone(), !first.contains(&id))).collect();
+                let followed: Vec<_> = ids.map(|id| (id.clone(), !first.contains(&id))).collect();
+                for _ in 0..LATE {
+                    window.frame();
+                }
+                let page = window.used();
+                let is_missed = |id: &A::Id| {
+                    page.find(id).is_some_and(|it| it.is_final)
+                        && !page.covers(id)
+                        && followed.iter().all(|it| it.0 != *id)
+                };
+                let missed: Vec<_> = page
+                    .ids()
+                    .into_iter()
+                    .map(|it| it.1)
+                    .filter(is_missed)
+                    .collect();
+                assert!(
+                    missed.is_empty(),
+                    "stands: it came late, or never into view, and so wasn't followed: {missed:?}"
+                );
+                return followed;
             }
             first = Some(ids.by_ref().collect());
             (still, waited) = (None, 0);

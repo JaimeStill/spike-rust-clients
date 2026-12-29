@@ -3,8 +3,8 @@
 //!
 //! A made-up service holds a session with two calls that wait, one of them a sub-agent's. Every order of three steps from
 //! each of ten beginnings is walked, and 1,500 walks of 60 steps go on from those at random, each of which ends with the
-//! person deciding once more. The stress tests go a step deeper, and walk 20,000 of 90. A walk that fails names its seed and
-//! its steps.
+//! person deciding once more. The stress tests go a step deeper, and walk 20,000 of 90. A walk that fails is walked
+//! again with fewer steps, and the shortest one names its steps.
 //!
 //! The steps are what a person does (tick always, write a note, approve or deny, which the last time sends them all, say something, stop, dismiss, read again, go elsewhere and
 //! back, start the client anew), what becomes of what they sent (it arrives, is refused, or gets no answer, whether it
@@ -78,7 +78,7 @@ use crate::support::chat::{
     agent, chat_path, ended, happened, hear, here, message, parse, paused, plain, posts,
     the_events, took, waiting, waits,
 };
-use crate::support::states::Dice;
+use crate::support::walk::{Draw, walks};
 use crate::support::{Frame, PSYOPS, SHARE, TOUR, World, context, gave_up, refusal, silence};
 
 /// Whether it is for the end of the time that decisions are held for.
@@ -237,7 +237,7 @@ thread_local! {
     /// How often decisions went with nothing that the client hadn't heard of, and how often while it heard nothing.
     static SURE: Cell<usize> = const { Cell::new(0) };
     static DEAF: Cell<usize> = const { Cell::new(0) };
-    /// Of the calls that nobody could know of, those that the service told nobody of while the client heard everything.
+    /// An excuse and no good sign: of those, the ones where the client heard everything, and the service told nobody (S18).
     static QUIET: Cell<usize> = const { Cell::new(0) };
     /// How often decisions were sent.
     static SENT: Cell<usize> = const { Cell::new(0) };
@@ -351,14 +351,15 @@ struct Life {
     /// Whether something had changed as they went that the client couldn't know of.
     was_untold: bool,
     next: u32,
-    seed: u64,
+    /// Which of the [`ENDINGS`] it comes to: with an even one the client hears, and from the third on the way is slow.
+    ending: usize,
     trail: Vec<Step>,
 }
 
 /// Fails the walk, with the way there.
 macro_rules! hold {
     ($life:expr, $holds:expr, $($said:tt)+) => {
-        assert!($holds, "{}: seed {}, {:?}", format!($($said)+), $life.seed, $life.trail)
+        assert!($holds, "{}: ending {}, {:?}", format!($($said)+), $life.ending, $life.trail)
     };
 }
 
@@ -543,7 +544,7 @@ impl Life {
             sent: 0,
             was_untold: false,
             next: 100,
-            seed: 0,
+            ending: 0,
             trail: Vec::new(),
         };
         life.settle();
@@ -868,6 +869,12 @@ impl Life {
         self.now += 1;
         self.trail.push(step);
         self.happens(step);
+        if self.pressed.is_some() && self.trouble().is_some_and(says_it_did_not_go) {
+            // The last call is asked again at once, and what always would add by now is read only after that.
+            self.check_told(step, is_read, was_in_doubt);
+            self.check_kept_back();
+            self.asks_again();
+        }
         self.answers_others();
         if let Some((post, decided)) = self.decisions_out()
             && sent.is_none_or(|(before, _)| before != post)
@@ -881,9 +888,9 @@ impl Life {
     }
 
     /// Whatever happened, the person comes to know where they are, and can go on: by deciding, or where two calls share a
-    /// name, by a message that denies them. In every other walk the client hears nothing meanwhile.
+    /// name, by a message that denies them. In every other ending the client hears nothing meanwhile.
     fn ends_well(&mut self) {
-        let is_deaf = self.seed % 2 == 1;
+        let is_deaf = self.ending % 2 == 1;
         if is_deaf && self.hears() {
             self.does(Step::Cut);
         }
@@ -986,7 +993,7 @@ impl Life {
             return;
         }
         // Where the way is slow, every read takes longer than the decisions wait for it.
-        if self.seed % 4 > 1 && self.on_its_way().is_none() {
+        if self.ending > 1 && self.on_its_way().is_none() {
             for _ in 0..2 {
                 self.does(Step::Late);
                 hold!(self, self.approves_next(), "nothing is asked again");
@@ -1802,7 +1809,7 @@ impl Life {
             let own = &mut self.made[own];
             own.adds = None;
             own.chosen.always = false;
-            if own.chosen.approves == Some(true) {
+            if own.chosen.approves == Some(true) || own.chosen.again.is_some() {
                 own.ask_again(Again::AlwaysOther);
             }
         }
@@ -2031,15 +2038,17 @@ fn beginnings() -> Vec<Life> {
     ]
 }
 
-/// Walks on at random, and ends it.
-fn walk_on(life: &Life, seed: u64, steps: usize) -> Life {
-    let mut dice = Dice(seed);
+/// How many ways there are to end a walk.
+const ENDINGS: usize = 4;
+
+/// Walks on as it is drawn, and ends it.
+fn walk_on(life: &Life, ending: usize, draws: &[Draw]) {
     let mut life = life.clone();
-    life.seed = seed;
-    for _ in 0..steps {
+    life.ending = ending;
+    for draw in draws {
         let mut next = life.steps();
         // These begin all of it anew, or are much of what can happen and least of what matters.
-        if dice.roll(6) > 0 {
+        if !draw.is_one_in(6, "anew") {
             next.retain(|step| {
                 !matches!(
                     step,
@@ -2048,31 +2057,32 @@ fn walk_on(life: &Life, seed: u64, steps: usize) -> Life {
             });
         }
         let is_due = |it: &Step| *it == Step::Read || life.sends(it);
-        if dice.roll(3) > 0 && next.iter().any(is_due) {
+        if !draw.is_one_in(3, "about") && next.iter().any(is_due) {
             next.retain(|step| matches!(step, Step::Read | Step::Press(..)));
         }
-        life.does(next[dice.roll(next.len())]);
+        life.does(draw.pick(&next));
     }
     life.ends_well();
-    life
 }
 
-/// `count` walks of `steps` steps, from each beginning in turn.
-fn walk_long(count: u64, steps: usize) {
-    for (seed, life) in (1..=count).zip(beginnings().iter().cycle()) {
-        walk_on(life, seed, steps);
-    }
+/// `count` walks of `steps` steps on the average, from each beginning to each ending.
+fn walk_long(count: u32, steps: usize) {
+    let beginnings = beginnings();
+    let ways = beginnings.len() * ENDINGS;
+    walks(count, ways, 2 * steps, |way, draws| {
+        walk_on(&beginnings[way / ENDINGS], way % ENDINGS, draws);
+    });
     let (sent, sure, deaf) = (SENT.get(), SURE.get(), DEAF.get());
     let (blind, quiet) = (BLIND.get(), QUIET.get());
     println!(
         "{sent} went, {sure} sure, {deaf} deaf; {blind} unknown calls, {quiet} told to nobody"
     );
-    assert!(sent as u64 > count, "only {sent} were sent");
-    // Nearly all had nothing to excuse as they went, and each kind of what is let go is met. The rest changed after the
-    // service had answered the read.
+    assert!(sent > count as usize, "only {sent} were sent");
+    // Nearly all had nothing to excuse as they went. The rest changed after the service had answered the read. What is let go
+    // is met, but for the rarest, a call told to nobody, which has a test of its own.
     assert!(sure * 20 > sent * 19, "{sure} of {sent}");
     assert!(deaf * 10 > sent, "{deaf} of {sent}");
-    assert!(blind > quiet && quiet > 0, "{quiet} of {blind}");
+    assert!(blind > quiet, "{quiet} of {blind}");
 }
 
 #[test]
@@ -2084,6 +2094,54 @@ fn each_decision_is_the_person_s_own_and_goes_once_in_any_order_of_what_happens(
 #[test]
 fn each_decision_is_the_person_s_own_and_goes_once_in_a_long_walk() {
     walk_long(1_500, 60);
+}
+
+/// A sub-agent asks once more by the name of a call that was decided, as the decisions are on their way, and the service tells
+/// nobody. It takes the decision for that call, which the client can't prevent: the one thing that is let go though it heard
+/// everything. About one walk in a thousand comes here.
+#[test]
+fn a_call_that_the_service_told_nobody_of_is_the_one_excuse_where_all_was_heard() {
+    let mut life = Life::new().after(&[
+        Step::Press(0, Press::Approve),
+        Step::Go(Place::Side),
+        Step::Press(0, Press::Deny),
+    ]);
+    for step in [
+        Step::Theirs(Theirs::Ask { same: true }),
+        Step::Lose { arrived: true },
+    ] {
+        assert!(life.steps().contains(&step), "{step:?}");
+        life.does(step);
+    }
+    life.ends_well();
+    assert_eq!((SENT.get(), BLIND.get(), QUIET.get()), (1, 1, 1));
+}
+
+/// The person's last press waits for the calls to be read once more, as somebody moves the context of the sub-agent whose call it
+/// is on. So nothing is sent, and what always would add there is another thing by then. The call whose press it was says that, since its box is
+/// empty now, and not that it wasn't sent.
+#[test]
+fn a_box_that_is_emptied_as_its_call_is_asked_again_is_what_the_call_says() {
+    let mut life = Life::new().after(&[
+        Step::Press(0, Press::Approve),
+        Step::Press(0, Press::Always),
+        Step::Go(Place::Side),
+        Step::Press(0, Press::Note),
+    ]);
+    for step in [
+        Step::Read,
+        Step::Read,
+        Step::Press(0, Press::Always),
+        Step::Theirs(Theirs::Move),
+        Step::Press(0, Press::Approve),
+        Step::Read,
+    ] {
+        assert!(life.steps().contains(&step), "{step:?}");
+        life.does(step);
+    }
+    let says = life.chosen().into_iter().map(|(_, it)| it.again);
+    assert_eq!(says.collect::<Vec<_>>(), [None, Some(Again::AlwaysOther)]);
+    life.ends_well();
 }
 
 mod stress {

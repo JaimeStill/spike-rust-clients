@@ -6,6 +6,7 @@ pub mod live;
 pub mod service;
 pub mod states;
 pub mod stream;
+pub mod walk;
 
 use std::cell::RefCell;
 use std::num::NonZeroUsize;
