@@ -68,7 +68,7 @@ pub struct ItemView {
     /// The text of it that a search had found, where a person came by that match.
     pub(crate) found_in: Option<Sha256>,
     pub(crate) detail: Load<ItemDetail, Error>,
-    /// What its origin names is called. What was read before stays while that is read again.
+    /// What its origin names, and what it is placed in, is called. What was read before stays while that is read again.
     pub(crate) names: Load<Names, Error>,
     pub(crate) content: Option<ContentView>,
     pub(crate) stages: Option<StagesView>,
@@ -433,8 +433,9 @@ impl ItemView {
         &self.detail
     }
 
-    /// Names for the links of its [`origin`](Self::origin), or `None` until they are read. A link with no
-    /// name here shows its id.
+    /// Names for the links of its [`origin`](Self::origin) and for the contexts it is placed in, or `None` until they are
+    /// read. What has no name here shows its id. The chosen context isn't among them for being one of those: its path is
+    /// read already.
     pub fn names(&self) -> Option<&Names> {
         self.names.shown()
     }
@@ -531,12 +532,19 @@ impl ItemView {
         leads
     }
 
-    /// Whether its origin names this context, by a link or on the way to one.
+    /// The contexts it is placed in, the earliest first. None until it is read.
+    pub(crate) fn placements(&self) -> &[ContextId] {
+        self.detail.shown().map_or(&[], |it| &it.item.placements)
+    }
+
+    /// Whether its origin or a place of it names this context, by a link or on the way to one.
     pub(crate) fn names_context(&self, context: ContextId) -> bool {
         let is_led_to = |(_, to): (Lead, Location)| to == Location::Context(context);
         let ways = self.names().into_iter().flat_map(|it| &it.contexts);
         let mut on_ways = ways.flat_map(|(_, path)| path.contexts());
-        self.leads().into_iter().any(is_led_to) || on_ways.any(|it| it.id() == context)
+        self.placements().contains(&context)
+            || self.leads().into_iter().any(is_led_to)
+            || on_ways.any(|it| it.id() == context)
     }
 
     /// Whether its origin names this item.
@@ -756,6 +764,11 @@ impl View {
                         Location::Context(it) if !contexts.contains(&it) => contexts.push(it),
                         Location::Item { item, .. } if !items.contains(&item) => items.push(item),
                         _ => {}
+                    }
+                }
+                for place in view.placements() {
+                    if *place != context && !contexts.contains(place) {
+                        contexts.push(*place);
                     }
                 }
                 let is_named =

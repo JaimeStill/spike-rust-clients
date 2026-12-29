@@ -9,15 +9,16 @@ use crate::support::{
 use mikoshi_domain::content::json::Unlaid;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
+use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::{ItemDetail, Making, Origin, Provenance};
-use mikoshi_fixture::answers::{SHARE, item};
+use mikoshi_fixture::answers::{ROOT, SHARE, TOUR, context, item, root};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Command, Task};
 use mikoshi_state::focus::{Focus, InDialog, InPane, InView};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Heard, Request, Source};
+use mikoshi_state::request::{Answer, Heard, Names, Request, Source};
 use mikoshi_state::settings::TextSize;
 use mikoshi_state::state::Start;
 use mikoshi_state::tree::RowKey;
@@ -179,6 +180,39 @@ fn an_items_details_say_its_kind_size_date_place_and_how_its_reading_stands() {
             assert!(says(&window, own), "{own} at {size:?}");
         }
     }
+}
+
+/// One in two contexts, of which only the name of the second can't be read.
+fn placed_twice(request: &Request) -> Option<Answer> {
+    let Request::Names(_, contexts, _) = request else {
+        let own = item(ITEM, "notes.md").replace(SHARE, &format!(r#"{SHARE}","{TOUR}"#));
+        let detail: ItemDetail = serde_json::from_str(&own).unwrap();
+        let is_own = matches!(request, Request::Item(_));
+        return is_own.then(|| Answer::Item(Box::new(Ok(detail))));
+    };
+    assert_eq!(contexts.len(), 2);
+    let way = [root(), context(SHARE, ROOT, "share")];
+    let way = way.iter().map(|it| serde_json::from_str(it).unwrap());
+    let way: Vec<Context> = way.collect();
+    Some(Answer::Names(Names {
+        contexts: vec![(contexts[0], Path::try_from(way).unwrap())],
+        ..Names::default()
+    }))
+}
+
+#[test]
+fn an_items_details_name_each_context_it_is_in() {
+    let place = Location::read(&format!("/contexts/{ROOT}/items/{ITEM}"));
+    let mut window = open_at(
+        start(place, TextSize::default()),
+        placed_twice as Answers,
+        SIZES[0],
+    );
+    window.app_mut().app.ask(Command::ToggleDetails);
+    rest(&mut window);
+    let mut facts = (0..6).filter_map(|at| support::declared(&window, Region::Fact(at)));
+    let said = facts.find(|it| it.starts_with("Context"));
+    assert_eq!(said, Some(format!("Contexts: share, {TOUR}")));
 }
 
 #[test]

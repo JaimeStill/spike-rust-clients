@@ -896,6 +896,22 @@ impl State {
             .or_else(|| is_known.then(|| last().unwrap_or_else(|| unnamed().to_string())))
     }
 
+    /// What the contexts are called that the item on view is placed in, the earliest first: each by its path, or by its id where
+    /// that can't be read. One that isn't read yet is left out. None for an item that only a filter puts where it is.
+    pub fn places_said(&self) -> Vec<String> {
+        let View::Item(view) = self.view() else {
+            return Vec::new();
+        };
+        let called = |id: &ContextId| {
+            if *id == self.selected() {
+                return self.path_said();
+            }
+            view.names()?;
+            Some(view::origin_label(view, &Location::Context(*id)))
+        };
+        view.placements().iter().filter_map(called).collect()
+    }
+
     /// Whether a person can type in a field now, whatever covers it, or why not. It is what a write there is told, and
     /// another question than whether what Enter does there can be done, which an empty field's can't.
     pub fn check_typing(&self, field: Field) -> Result<(), Refusal> {

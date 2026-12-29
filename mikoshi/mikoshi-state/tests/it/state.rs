@@ -327,6 +327,37 @@ fn an_open_origin_follows_what_becomes_of_what_it_names() {
     assert_eq!(reads.next(), None);
 }
 
+/// A file is said to be in its own contexts, wherever it was opened from, and by what they are called now.
+#[test]
+fn a_file_is_said_to_be_where_it_is_placed_and_not_where_it_was_opened() {
+    let world = World::new();
+    let (far, near) = (context(PSYOPS), context(TOUR));
+    let places = [far.to_string(), near.to_string()];
+    let places: Vec<&str> = places.iter().map(String::as_str).collect();
+    let own = item(50);
+    let held = Held::file(&own.to_string(), "kept", "text/markdown", b"", &places);
+    world.store.put(held);
+    let from = |at: ContextId| world.open(&format!("/contexts/{at}/items/{own}"));
+    let both = ["share/psyops", "tour"];
+    let opened = [ContextId::ROOT, far, near].map(from);
+    for state in &opened {
+        assert_eq!(state.places_said(), both, "from {:?}", state.path_said());
+    }
+
+    let [mut state, ..] = opened;
+    let events = the_events(&state);
+    let contexts = &world.store.contexts;
+    contexts.rename(&near.to_string(), "voyage").unwrap();
+    let put = Happening::ContextPut {
+        context: near,
+        parent: Some(ContextId::ROOT),
+        how: Put::Renamed,
+    };
+    state.hear(&events, happened(put));
+    world.settle(&mut state);
+    assert_eq!(state.places_said(), ["share/psyops", "voyage"]);
+}
+
 #[test]
 fn a_bound_analysis_leads_to_both_contexts_and_to_what_its_sub_agent_did() {
     let world = World::new();
