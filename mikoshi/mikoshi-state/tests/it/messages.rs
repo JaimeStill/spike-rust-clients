@@ -1,0 +1,442 @@
+//! Every order in which the answer to a message, the reads' answers and what a person does next can meet, through [`App`] and
+//! with a real stream. The service gives the stream a piece at a time, when the test says so.
+//!
+//! What a person says goes to the service once for each time that they send it, is there or with the person afterwards, and
+//! where it is with both, the person is told.
+//!
+//! Gone through is what becomes of the message, where among the pieces of its answer the reads' answers and the next act come,
+//! and whether the piece right before the act was taken in by then. Until the stream has ended it is counted that each piece has come and no more.
+//! After that a frame waits for the state, so that a read's answer that lies there untaken isn't claimed: `orders` has those.
+//!
+//! What it leaves out: the first message of a new session, decisions, a sub-agent, and an answer that never comes while its
+//! connection stays open. Who presses again at once is refused for a second, and what they may do after that is `kept`'s.
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+use std::net::TcpStream;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+
+use mikoshi_domain::chat::NewMessage;
+use mikoshi_domain::id::SessionId;
+use mikoshi_fixture::answers::{SHARE, TOUR, problem};
+use mikoshi_fixture::chat::{
+    Held, answered, asked, committed, delta, numbered, queued, took, turn,
+};
+use mikoshi_fixture::server::{Received, SOON, Service, end, event, open_events, respond};
+use mikoshi_fixture::sessions::Kept;
+use mikoshi_fixture::store::Store;
+use mikoshi_state::app::App;
+use mikoshi_state::command::{Address, Command, Field, Refusal};
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Source, Trouble};
+use mikoshi_state::state::State;
+
+use crate::support::orders::{Counted, Gate, READS, pauses};
+use crate::support::service::id;
+
+const SESSION: u32 = 700;
+
+/// What the service does next with the first message that it is sent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Part {
+    /// It has the message, and says nothing yet. All begins with this.
+    Has,
+    /// It says that an answer follows.
+    Opens,
+    /// It takes the message into the chat, and says so.
+    Takes,
+    /// It says a word.
+    Word,
+    /// It keeps the answer, takes what waits, and ends.
+    Ends,
+    /// It has no time for the message.
+    Refuses,
+    /// It breaks off. What it took stays.
+    Breaks,
+    /// It takes the message into the chat, and breaks off before it says so.
+    TakesAndBreaks,
+}
+
+/// What becomes of the first message.
+const FATES: [&[Part]; 6] = {
+    use Part::*;
+    [
+        &[Opens, Takes, Word, Ends],
+        &[Opens, Takes, Word, Breaks],
+        &[Opens, TakesAndBreaks],
+        &[Refuses],
+        &[Breaks],
+        &[TakesAndBreaks],
+    ]
+};
+
+/// What the person does next.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Next {
+    /// They send the same words again, or others.
+    Again,
+    Another,
+    Stop,
+    Leave,
+    Reload,
+}
+
+const NEXT: [Next; 5] = [
+    Next::Again,
+    Next::Another,
+    Next::Stop,
+    Next::Leave,
+    Next::Reload,
+];
+
+/// What comes, one after the other.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Step {
+    /// The service does something with the message.
+    Says(Part),
+    /// It answers the reads.
+    Reads,
+    /// The person goes on.
+    Acts(Next),
+}
+
+fn session() -> SessionId {
+    numbered(SESSION).parse().unwrap()
+}
+
+/// The stand-in's chat.
+#[derive(Clone)]
+struct Chat {
+    store: Store,
+    /// The texts that wait until its agent has answered, and whether it is answering.
+    waits: Arc<Mutex<Vec<String>>>,
+    is_answering: Arc<AtomicBool>,
+}
+
+impl Chat {
+    fn new() -> Self {
+        let store = Store::usual();
+        let empty = Kept::new(&numbered(SESSION), SHARE, Held::default());
+        store.sessions.lock().unwrap().all.push(empty);
+        Self {
+            store,
+            waits: Arc::default(),
+            is_answering: Arc::default(),
+        }
+    }
+
+    fn change<T>(&self, change: impl FnOnce(&mut Held) -> T) -> T {
+        change(self.store.sessions.lock().unwrap().held(&numbered(SESSION)))
+    }
+
+    fn keep(&self, item: &str) {
+        self.change(|held| {
+            let seq = u32::try_from(held.turns.len()).unwrap() + 1;
+            held.turns.push(turn(seq, &[item.to_owned()]));
+        });
+    }
+
+    /// Takes `text` into the chat, and says so.
+    fn takes(&self, text: &str, stream: &mut TcpStream) {
+        self.keep(&asked(text));
+        event(stream, "message_started", &took(&numbered(900), text));
+    }
+
+    fn does(&self, part: Part, text: &str, stream: &mut TcpStream) {
+        let goes_on = matches!(part, Part::Opens | Part::Takes | Part::Word);
+        self.is_answering.store(goes_on, Ordering::SeqCst);
+        match part {
+            Part::Opens => open_events(stream),
+            Part::Takes => self.takes(text, stream),
+            Part::Word => event(stream, "text_delta", &delta("Well")),
+            Part::Ends => {
+                self.keep(&answered("Well"));
+                event(stream, "turn_committed", &committed(None));
+                self.change(|held| held.queued.clear());
+                for text in std::mem::take(&mut *self.waits.lock().unwrap()) {
+                    self.takes(&text, stream);
+                }
+                event(stream, "done", "{}");
+                end(stream);
+            }
+            Part::Refuses => {
+                let (status, body) = problem(503, "busy", "");
+                respond(stream, status, &body);
+            }
+            Part::Has | Part::Breaks => {}
+            Part::TakesAndBreaks => self.keep(&asked(text)),
+        }
+    }
+
+    /// Answers any message but the first, at once.
+    fn answers(&self, text: &str, stream: &mut TcpStream) {
+        if self.is_answering.load(Ordering::SeqCst) {
+            let waits = queued(&numbered(901), text);
+            self.waits.lock().unwrap().push(text.to_owned());
+            self.change(|held| held.queued.push(waits.clone()));
+            return respond(stream, 202, &waits);
+        }
+        open_events(stream);
+        self.takes(text, stream);
+        event(stream, "done", "{}");
+        end(stream);
+    }
+
+    /// How often the service has `text`.
+    fn count(&self, text: &str) -> usize {
+        let is_it = asked(text);
+        let turns = self.change(|held| held.turns.iter().filter(|it| it.contains(&is_it)).count());
+        turns
+            + self
+                .waits
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|it| *it == text)
+                .count()
+    }
+}
+
+fn text_of(request: &Received) -> String {
+    let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
+    body["text"].as_str().unwrap().to_owned()
+}
+
+fn is_message(request: &Received) -> bool {
+    request.line.ends_with("/messages")
+}
+
+/// One way that it all meets.
+struct Meeting {
+    chat: Chat,
+    service: Service,
+    gate: Arc<Gate>,
+    parts: Sender<Part>,
+    done: Receiver<Part>,
+    app: Counted,
+    /// What the person wrote, each time that they did, and what of it they sent, in order.
+    wrote: Vec<&'static str>,
+    sent: Vec<String>,
+    /// Whether the stream may have ended, or the person stopped it.
+    is_over: bool,
+}
+
+const FIRST: &str = "go";
+const OTHER: &str = "more";
+
+impl Meeting {
+    /// The person has just sent the first message, and has everything read again.
+    fn new() -> Self {
+        let (chat, gate) = (Chat::new(), Arc::new(Gate::default()));
+        let (parts, asked) = channel();
+        let (did, done) = channel();
+        let (script, own) = (Mutex::new((asked, did)), chat.clone());
+        let (passes, posts) = (Arc::clone(&gate), AtomicUsize::new(0));
+        let service = chat.store.serve(move |request, stream| {
+            if !is_message(request) {
+                passes.pass(request);
+                return false;
+            }
+            let text = text_of(request);
+            if posts.fetch_add(1, Ordering::SeqCst) > 0 {
+                own.answers(&text, stream);
+                return true;
+            }
+            let (asked, did) = &*script.lock().unwrap();
+            did.send(Part::Has).unwrap();
+            while let Ok(part) = asked.recv() {
+                own.does(part, &text, stream);
+                did.send(part).unwrap();
+                if !matches!(part, Part::Opens | Part::Takes | Part::Word) {
+                    break;
+                }
+            }
+            true
+        });
+        let path = format!("/contexts/{SHARE}/chat/{}", session());
+        let mut app = Counted::new(&service, &path);
+        app.at_rest();
+        service.arrived();
+        let mut meeting = Self {
+            chat,
+            service,
+            gate,
+            parts,
+            done,
+            app,
+            wrote: Vec::new(),
+            sent: Vec::new(),
+            is_over: false,
+        };
+        meeting.says(FIRST).unwrap();
+        // Else a stop could end the request before it was sent.
+        assert_eq!(meeting.done.recv_timeout(SOON), Ok(Part::Has));
+        meeting.gate.shut();
+        meeting.app.act(|app| app.run(Command::Reload)).unwrap();
+        assert!(meeting.app.waiting(READS) > 0);
+        meeting
+    }
+
+    /// The person writes `text`, where nothing is written yet, and sends what is.
+    fn says(&mut self, text: &'static str) -> Result<(), Refusal> {
+        let there = Address::Session(id(SHARE), session());
+        if self.app.app.state().draft().is_empty() {
+            let write = Command::Write(Field::Message, text.into());
+            self.app.act(|app| app.run(write)).unwrap();
+            self.wrote.push(text);
+        }
+        let written = self.app.app.state().draft().to_owned();
+        let message = NewMessage::new(written.as_str()).unwrap();
+        let ran = self.app.act(|app| app.run(Command::Say(there, message)));
+        if ran.is_ok() {
+            self.sent.push(written);
+        }
+        ran
+    }
+
+    fn does(&mut self, step: Step, is_taken: bool) {
+        match step {
+            Step::Says(part) => {
+                self.parts.send(part).unwrap();
+                assert_eq!(self.done.recv_timeout(SOON), Ok(part));
+                if !self.is_over {
+                    self.app.heard();
+                    let held = self.held_back();
+                    self.app.all_ended_but(held);
+                }
+                self.is_over |= !matches!(part, Part::Opens | Part::Takes | Part::Word);
+            }
+            Step::Reads => self.gate.open(READS, self.app.waiting(READS)),
+            Step::Acts(next) => self.acts(next),
+        }
+        if !is_taken {
+            return;
+        }
+        if self.is_over {
+            let is_shut = self.gate.is_shut(READS);
+            self.app
+                .until(|state| !is_sending(state) && (is_shut || is_read(state)));
+        } else {
+            self.app.act(App::settle);
+            self.app.at_rest_behind(&self.gate);
+        }
+    }
+
+    /// How many reads the service holds back.
+    fn held_back(&self) -> usize {
+        if self.gate.is_shut(READS) {
+            self.app.waiting(READS)
+        } else {
+            0
+        }
+    }
+
+    fn acts(&mut self, next: Next) {
+        match next {
+            Next::Again => _ = self.says(FIRST),
+            Next::Another => _ = self.says(OTHER),
+            Next::Stop => {
+                let stopped = self.app.act(|app| app.run(Command::Stop(session())));
+                self.is_over |= stopped.is_ok();
+            }
+            Next::Leave => {
+                let away = Command::Open(Location::Context(id(TOUR)));
+                self.app.act(|app| app.run(away)).unwrap();
+            }
+            Next::Reload => self.app.act(|app| app.run(Command::Reload)).unwrap(),
+        }
+    }
+}
+
+fn is_sending(state: &State) -> bool {
+    let listens = state.listens();
+    listens
+        .iter()
+        .any(|it| matches!(it.source, Source::Message(..)))
+}
+
+fn is_read(state: &State) -> bool {
+    state.waits_for().len() == pauses(state)
+}
+
+/// Every order of this fate with the reads and the act, and whether what the service does right before the act is taken in.
+fn orders(fate: &[Part], next: Next) -> Vec<(Vec<Step>, bool)> {
+    let mut orders = Vec::new();
+    for reads in 0..=fate.len() {
+        for acts in 0..=fate.len() + 1 {
+            let mut order: Vec<_> = fate.iter().map(|it| Step::Says(*it)).collect();
+            order.insert(reads, Step::Reads);
+            order.insert(acts, Step::Acts(next));
+            if acts > 0 && matches!(order[acts - 1], Step::Says(_)) {
+                orders.push((order.clone(), false));
+            }
+            orders.push((order, true));
+        }
+    }
+    orders
+}
+
+impl Meeting {
+    /// Lets all end where the person sees it, and looks at what became of what they sent. It says whether they are told that
+    /// something may have arrived.
+    fn ends(mut self, fate: &[Part], what: &str) -> bool {
+        let there = Location::read(&format!("/contexts/{SHARE}/chat/{}", session()));
+        if self.app.app.state().location() != there {
+            self.app.act(|app| app.run(Command::Open(there))).unwrap();
+        }
+        self.app.until(|state| !is_sending(state) && is_read(state));
+        assert_eq!(self.gate.slipped(), [0, 0], "{what}");
+        let arrived = self.service.arrived().into_iter();
+        let arrived: Vec<_> = arrived.filter(is_message).map(|it| text_of(&it)).collect();
+        assert_eq!(arrived, self.sent, "{what}");
+        let state = self.app.app.state();
+        let mut is_told = false;
+        for text in [FIRST, OTHER] {
+            let wrote = self.wrote.iter().filter(|it| **it == text).count();
+            let sent = self.sent.iter().filter(|it| *it == text).count();
+            let is_taken = |it: &Part| matches!(it, Part::Takes | Part::TakesAndBreaks);
+            let was_left = text == FIRST && !fate.iter().any(is_taken);
+            let kept = self.chat.count(text);
+            assert_eq!(kept, sent - usize::from(was_left), "{text}: {what}");
+            // With the person it lies beside the draft, or is in it: come back, or written and not sent.
+            let beside = state.unsent().filter(|it| it.text() == text);
+            let mut with_them: Vec<_> = beside.map(|it| Some(it.trouble())).collect();
+            let written = state.draft().split("\n\n").filter(|it| *it == text);
+            with_them.extend(written.map(|_| state.returned()));
+            let count = kept + with_them.len();
+            assert!(count >= wrote, "{text} is lost: {what}");
+            if count > wrote {
+                let says_so = |it: &Trouble| it.may_be_done() || *it == Trouble::Arrived;
+                let mut told = with_them.iter().flatten();
+                assert!(
+                    told.any(|it| says_so(it)),
+                    "{text} would go twice, and nobody says so: {with_them:?}, {what}"
+                );
+                is_told = true;
+            }
+        }
+        is_told
+    }
+}
+
+#[test]
+fn a_message_goes_once_and_is_never_lost_in_any_order_of_its_answer_the_reads_and_the_next_act() {
+    let (mut met, mut told) = (0, 0);
+    for fate in FATES {
+        for next in NEXT {
+            for (order, is_taken) in orders(fate, next) {
+                let what = format!("{order:?}, the last before the act taken in: {is_taken}");
+                let mut meeting = Meeting::new();
+                for (at, step) in order.iter().enumerate() {
+                    let is_before = matches!(order.get(at + 1), Some(Step::Acts(_)));
+                    meeting.does(*step, is_taken || !is_before);
+                }
+                told += usize::from(meeting.ends(fate, &what));
+                met += 1;
+            }
+        }
+    }
+    println!("{met} met, {told} told that it may have arrived");
+    assert!(met > 700 && told > 0);
+}
