@@ -3,8 +3,9 @@
 //! places those are ([`State::steps`](mikoshi_state::state::State::steps)), as a browser's says which pages it keeps
 //! whole for Back; this follows it, and never goes anywhere itself.
 
-use super::body::{BESIDE, ITEMS, LISTED, TEXT, VIEW};
+use super::body::{BESIDE, DETAILS, ITEMS, LISTED, TEXT, VIEW};
 use super::decisions::Cards;
+use super::item::Heading;
 use super::pdf::Typed;
 use super::whole::Turned;
 use super::{Id, Region, Screen};
@@ -73,12 +74,16 @@ pub(super) struct Place {
     pub(super) listed: Body<Id>,
     /// The messages over the one to send.
     pub(super) beside: Body<Id>,
-    /// The last of those as the frame before showed it: another one after it has just come.
+    /// What each tab of an item's details has, by [`Tab`](mikoshi_state::details::Tab).
+    pub(super) details: [Body<Id>; 2],
+    /// The last of those messages as the frame before showed it: another one after it has just come.
     pub(super) last_beside: Option<Id>,
     /// The items of a context, or the matches of a search.
     pub(super) items: EntryList<Id>,
     /// What its text was laid out by in the last frame, and where what scrolls began in the window.
     laid: Option<(LaidBy, f32)>,
+    /// Whether an item's head scrolls with what is in it.
+    pub(super) head: Heading,
     /// What the items are: others start at their top.
     shows: Option<Shows>,
     /// The control of the view that has the focus, or had it as the place was left; none while the focus is elsewhere,
@@ -118,6 +123,8 @@ impl Place {
             scrolled: Body::new(VIEW),
             listed: Body::new(LISTED),
             beside: Body::new(BESIDE),
+            details: DETAILS.map(Body::new),
+            head: Heading::default(),
             last_beside: None,
             items: EntryList::new(ITEMS),
             laid: None,
@@ -180,7 +187,7 @@ fn is_in_view(id: &Id) -> bool {
                     | Region::Beside
                     | Region::Decisions
                     | Region::Ask(_)
-                    | Region::Stages
+                    | Region::Unwhole
             )
         }
         _ => false,

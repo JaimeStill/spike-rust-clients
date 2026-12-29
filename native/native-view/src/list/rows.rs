@@ -269,7 +269,7 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
         // They have just stopped.
         ui.backend.wake();
     }
-    list.brought = 0.0;
+    list.moved_for_focus = 0.0;
     if let Some(wanted) = wanted {
         // What is in view is told by where the wheel left it.
         settle(rows, ui, view, look);
@@ -285,7 +285,7 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
         if ui.has_just_come() {
             settle(rows, ui, view, look);
             let list = rows.parts().0;
-            list.brought = list.offset - from;
+            list.moved_for_focus = list.offset - from;
         }
     }
     settle(rows, ui, view, look);

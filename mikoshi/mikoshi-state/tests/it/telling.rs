@@ -24,6 +24,7 @@ use mikoshi_state::command::{
     Change, Choice, Command, Field, FilterEdit, Kind, NoticeKey, Pick, Playing, Refusal, RuleEdit,
     Task,
 };
+use mikoshi_state::details::{Fit, Tab};
 use mikoshi_state::disk::{Left, Noted};
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
 use mikoshi_state::handed::{Handed, ListedId};
@@ -196,7 +197,9 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::StopFetching, false),
         (Command::SeePages(Sight::default(), Instant::now()), false),
         (Command::TryPage(3), false),
-        (Command::ShowStages(true), false),
+        (Command::ToggleDetails, false),
+        (Command::ShowTab(Tab::Events), false),
+        (Command::FitDetails(Fit::Drawer), false),
         (Command::ShowJob(a_job()), false),
         (Command::TogglePrompt, false),
         (Command::OpenCopy(item(FAILED)), false),
@@ -278,7 +281,9 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::SeePages(..)
             | Command::TryPage(_)
             | Command::Recording(_)
-            | Command::ShowStages(_)
+            | Command::ToggleDetails
+            | Command::ShowTab(_)
+            | Command::FitDetails(_)
             | Command::ShowJob(_)
             | Command::TogglePrompt
             | Command::Save(..)

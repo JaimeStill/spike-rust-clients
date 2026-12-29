@@ -110,7 +110,7 @@ impl<F: Feed> Screen<F> {
                 (Region::Empty, self.is_nowhere()),
                 (
                     Region::Path,
-                    is_in_a_context && !self.has_path_under() && state.path_said().is_some(),
+                    is_in_a_context && !self.here.head.scrolls && self.has_path_over(),
                 ),
             ],
         );

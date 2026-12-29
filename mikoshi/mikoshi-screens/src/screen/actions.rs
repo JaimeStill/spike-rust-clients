@@ -7,7 +7,7 @@
 
 use super::names::name;
 use super::page::Leave;
-use super::session::{Piece, is_tab, tab_size};
+use super::session::{Piece, is_tab};
 use super::{Command, Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::Task;
@@ -16,11 +16,11 @@ use mikoshi_state::state::Opens;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::Part;
-use native_components::{Action, Actions, Theme, beside_name};
+use native_components::{Action, Actions, Theme, tab_size};
 use native_frame::Effect;
 use native_interface::{Control, Kind, SelectOption};
 use native_surface::{Backend, Job, Point, Rect, Segment};
-use native_view::Page;
+use native_view::{Page, width_inside};
 
 /// What the button of the menu is called.
 const MORE: &str = "More actions";
@@ -30,7 +30,7 @@ type Face = (&'static [Segment], Option<&'static str>);
 
 /// Every control that is an action on what shows, and there is no other list of them. Each has a face for each thing that its
 /// button does by turns ([`Screen::face`]).
-static ALL: [(InView, &[Face]); 11] = [
+static ALL: [(InView, &[Face]); 12] = [
     (
         InView::Begin(Task::RenameContext),
         &[(octicons::PENCIL, None)],
@@ -45,6 +45,7 @@ static ALL: [(InView, &[Face]); 11] = [
             (octicons::OPEN, Some("Open again")),
         ],
     ),
+    (InView::Details, &[(octicons::INFO, None)]),
     (InView::Citations, &[(octicons::QUOTE, None)]),
     (InView::Answers, &[(octicons::NOTE, None)]),
     (InView::Rename, &[(octicons::PENCIL, None)]),
@@ -66,9 +67,13 @@ static ALL: [(InView, &[Face]); 11] = [
     ),
 ];
 
-/// Whether it is what most people come to its view for, which no menu holds.
-fn is_main(at: &InView) -> bool {
-    matches!(at, InView::Begin(Task::CreateContext) | InView::Save)
+/// Whether no menu holds it: what most people come to its view for, which is its first, and after that what else there is to
+/// know of a file, which is a press away in every window.
+fn is_kept(at: &InView) -> bool {
+    matches!(
+        at,
+        InView::Begin(Task::CreateContext) | InView::Save | InView::Details
+    )
 }
 
 fn faces(id: &Id) -> Option<&'static [Face]> {
@@ -88,7 +93,7 @@ pub(super) fn is_action(id: &Id) -> bool {
 /// to the first of those that it may have held.
 pub(super) fn instead_of(id: &Id) -> Vec<Id> {
     if *id == Id::More {
-        let held = ALL.iter().filter(|it| !is_main(&it.0));
+        let held = ALL.iter().filter(|it| !is_kept(&it.0));
         held.map(|it| Id::View(it.0.clone())).collect()
     } else {
         vec![Id::More]
@@ -96,7 +101,8 @@ pub(super) fn instead_of(id: &Id) -> Vec<Id> {
 }
 
 impl<F: Feed> Screen<F> {
-    /// Decides what shows of each bar and how, in a window as wide as this frame's, by the settings there are now.
+    /// Decides what shows of each bar and how, and what there is room for beside an item's content, in a window as wide as this
+    /// frame's, by the settings there are now.
     pub(super) fn fit_bars(&mut self, backend: &mut dyn Backend) {
         self.restyle(self.wide);
         self.fit_header(backend);
@@ -105,13 +111,23 @@ impl<F: Feed> Screen<F> {
     }
 
     fn fit_actions(&mut self, backend: &mut dyn Backend) {
-        let own = self.feed.state().order_in(Of::View);
-        let all: Vec<_> = own.iter().filter_map(|at| self.action(at)).collect();
-        // The one that is what most people come for is the first, and stays in sight.
-        let is_first = |it: &Action<Id>| matches!(&it.id, Id::View(at) if is_main(at));
-        let always = usize::from(all.first().is_some_and(is_first));
         let window = Rect::sized(Point::ZERO, self.wide, self.high);
         let room = self.inside_view(self.rooms(backend, window).view).width();
+        let head = &mut self.here.head;
+        head.scrolls = head.is_to_scroll;
+        // By whether the head scrolls in this frame, for the next one may never come.
+        self.fit_details(room);
+        let head = &self.here.head;
+        // It stands beside the content's scroll bar then.
+        let room = if head.scrolls {
+            width_inside(room)
+        } else {
+            room
+        };
+        let own = self.feed.state().order_in(Of::View);
+        let all: Vec<_> = own.iter().filter_map(|at| self.action(at)).collect();
+        let is_kept = |it: &&Action<Id>| matches!(&it.id, Id::View(at) if is_kept(at));
+        let always = all.iter().take_while(is_kept).count();
         // A context's stand beside its tabs, where it has those, and all others beside the name of what they are on.
         let is_of_context = matches!(
             self.feed.state().view(),
@@ -122,11 +138,11 @@ impl<F: Feed> Screen<F> {
             .filter(|at| is_of_context && name(at).is_some_and(|it| is_tab(&it)));
         let tabs = tabs.filter_map(|at| self.control(at));
         let wide = tabs.map(|it| tab_size(backend, &self.theme, &it.name).0 + self.theme.space.xs);
-        let room = match wide.reduce(|one, other| one + other) {
-            Some(tabs) => room - tabs,
-            None => beside_name(&self.theme, room),
+        let all = (all, always);
+        self.actions = match wide.reduce(|one, other| one + other) {
+            Some(tabs) => Actions::fit(backend, &self.theme, all, room - tabs),
+            None => Actions::with_name(backend, &self.theme, all, room),
         };
-        self.actions = Actions::fit(backend, &self.theme, (all, always), room);
     }
 
     /// Takes in that the focus is on this control now, and what it fell from.
@@ -237,7 +253,14 @@ impl<F: Feed> Screen<F> {
     ) -> Piece {
         let name = name.map(|job| {
             let line = job.styles.first().map_or(0.0, |(_, style)| style.line);
-            let down = ((self.actions.high() - line) / 2.0).max(0.0).round();
+            // Level with them, where they stand beside it.
+            let beside = (self.actions.high() - line) / 2.0;
+            let is_beneath = self.actions.is_beneath();
+            let down = if is_beneath {
+                0.0
+            } else {
+                beside.max(0.0).round()
+            };
             let name = Part::words(job).key(Id::View(InView::Top));
             Part::column().with([name.margin_top(down)]).with(under)
         });

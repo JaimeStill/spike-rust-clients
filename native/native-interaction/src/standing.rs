@@ -3,6 +3,7 @@
 
 use crate::Used;
 use crate::places::{Drawn, Layers, Part};
+use crate::rooms::ByHand;
 use native_interface::{Control, Entry, Kind, Text, Which};
 use native_surface::DOUBLE_CLICK;
 use native_surface::{Point, Rect};
@@ -19,9 +20,8 @@ const SLACK: f32 = 1.0;
 /// Which [final](native_interface::Control::is_final) controls of a page take a press.
 ///
 /// It owns since when each stands where it is: since it came to the page, came from under something, came into view by anything
-/// but the person, as in a window that a desktop makes larger, or was last moved so. They aim at it by scrolling there or
-/// going there by Tab. Whoever paints a
-/// control asks it how that is to [look](Self::looks_ready), and what they were told is the answer for every press until the next
+/// but the person's own scrolling, as in a window that a desktop makes larger and by Tab, or was last moved by anything but them. What
+/// was in view already as they go to it by Tab keeps its time. Whoever paints a control asks it how that is to [look](Self::looks_ready), and what they were told is the answer for every press until the next
 /// frame is shown: none looks ready and refuses, or looks disabled and acts. A tool that names the control that it means isn't held by this.
 pub(crate) struct Standing<I> {
     all: Vec<Stands<I>>,
@@ -154,7 +154,7 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
         &self,
         id: &I,
         drawn: Option<&Drawn<I>>,
-        by_hand: impl Fn(&[&'static str]) -> f64,
+        by_hand: impl Fn(&[&'static str]) -> ByHand,
         now: f64,
     ) -> bool {
         let Some(own) = self.of(id) else {
@@ -178,7 +178,7 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
     pub(crate) fn shown(
         &mut self,
         drawn: &Layers<'_, I>,
-        (told, by_hand): (&[(I, bool)], impl Fn(&[&'static str]) -> f64),
+        (told, by_hand): (&[(I, bool)], impl Fn(&[&'static str]) -> ByHand),
         now: f64,
     ) -> Option<Duration> {
         let mut again: Option<f64> = None;
@@ -228,15 +228,18 @@ impl<I: Clone + PartialEq + Hash> Standing<I> {
 
 impl<I> Stands<I> {
     /// Where it is, if nothing but the person moved it since the last frame.
-    fn expected(&self, by_hand: impl Fn(&[&'static str]) -> f64) -> Option<Rect> {
-        let by = by_hand(&self.lists) as f32;
+    fn expected(&self, by_hand: impl Fn(&[&'static str]) -> ByHand) -> Option<Rect> {
+        let by = by_hand(&self.lists).by as f32;
         self.place.map(|it| it.moved(0.0, -by))
     }
 
-    /// Whether half of it shows where less did, and more of it came than the person's own scrolling brought.
-    fn is_revealed(&self, drawn: &Drawn<I>, by_hand: impl Fn(&[&'static str]) -> f64) -> bool {
+    /// Whether half of it shows where less did, and the person didn't watch it come: more of it came than their own scrolling
+    /// brought, or that jumped.
+    fn is_revealed(&self, drawn: &Drawn<I>, by_hand: impl Fn(&[&'static str]) -> ByHand) -> bool {
         let (shows, half) = (height_in_view(drawn), drawn.rect.height() / 2.0);
-        let brought = match by_hand(&self.lists).abs() as f32 {
+        let own = by_hand(&self.lists);
+        let brought = match own.by.abs() as f32 {
+            _ if own.jumped => 0.0,
             0.0 => 0.0,
             by => by + SLACK,
         };
