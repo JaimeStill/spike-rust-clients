@@ -329,7 +329,7 @@ fn a_window_that_is_dragged_low_and_high_again_leaves_the_place_in_the_page_that
         let picture = pictures(window).first().map(|it| it.top - listed.top);
         (read(window), picture.map(f32::round))
     };
-    let down = [560.0, 480.0, 420.0, 400.0, 340.0];
+    let down = [480.0, 400.0, 340.0, 320.0, 260.0];
     let up = down.iter().rev().copied();
     let starts_high: Vec<f32> = down.into_iter().chain(up.clone()).collect();
     let starts_low: Vec<f32> = up.chain(down).collect();

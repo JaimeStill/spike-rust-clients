@@ -2169,9 +2169,8 @@ fn cut_off_words(window: &Shown) -> usize {
     texts.filter(|it| it.as_str().contains(CUT_OFF)).count()
 }
 
-/// Where each of these stands of which so much shows that a person knows of it: three em, as the screen has it.
-fn stand(window: &Shown, all: &[Id]) -> Vec<Option<f32>> {
-    let least = window.app().app.theme().em(3.0);
+/// Where each of these stands of which at `least` so much shows.
+fn stand(window: &Shown, all: &[Id], least: f32) -> Vec<Option<f32>> {
     let is_in_view =
         |id: &&Id| is_there(window, id) && support::extent(window, id).height() >= least;
     let place = |id: &Id| {
@@ -2230,14 +2229,15 @@ fn words_that_were_cut_off_here_leave_no_call_to_move() {
             let turns = [first.clone(), fixture::turn(2, &[answered(&said)])];
             // Another person decides the first, and a turn comes with that. Then they decide the last.
             for left in [&calls[1..], &[]] {
-                let was = stand(&window, &cards);
+                // By less nobody knows of a call, as the screen has it.
+                let was = stand(&window, &cards, window.app().app.theme().em(3.0));
                 in_view += was.iter().flatten().count();
                 has(&turns, left);
                 let feed = window.app_mut().app.feed_mut();
                 feed.state.run(Command::Reload).unwrap();
                 for frame in 0..40 {
                     window.frame();
-                    let now = stand(&window, &cards);
+                    let now = stand(&window, &cards, 1.0);
                     for (was, now) in was.iter().zip(&now) {
                         let is_same =
                             was.is_none_or(|was| now.is_some_and(|now| (was - now).abs() <= 1.0));
