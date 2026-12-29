@@ -540,7 +540,8 @@ pub(super) fn crossed(marks: &[Mark]) -> Option<(String, String)> {
 
 /// Whether a slider's thumb is painted in its place. That is round, and at least twice as high as all of the track, or upright, as
 /// high as the slider and less than a third as wide. It is measured by the track, since a slider is as high as a finger needs, however
-/// small the letters are. A track may be of many parts, some of them round, as the dots of a silence are.
+/// small the letters are. A track may be of many parts, some of them round, as the dots of a silence are. An upright in the color that
+/// the slider stands on is a gap in its track, and no thumb.
 fn has_thumb(marks: &[Mark], place: &Rect) -> bool {
     let fills: Vec<&Rect> = marks
         .iter()
@@ -549,8 +550,18 @@ fn has_thumb(marks: &[Mark], place: &Rect) -> bool {
             _ => None,
         })
         .collect();
+    let is_own = |mark: &Mark| matches!(mark, Mark::Fill(fill, _) if is_in(fill, place));
+    let first = marks.iter().position(is_own).unwrap_or(marks.len());
+    let ground = behind(&marks[..first], place.center());
+    let is_seen = |it: &Rect| {
+        let is_it = |mark: &Mark| matches!(mark, Mark::Fill(fill, color) if fill == it && Some(*color) != ground);
+        marks.iter().any(is_it)
+    };
     let is_upright = |it: &Rect| {
-        it.height() >= place.height() - 1.0 && it.width() > 0.0 && it.width() * 3.0 < it.height()
+        it.height() >= place.height() - 1.0
+            && it.width() > 0.0
+            && it.width() * 3.0 < it.height()
+            && is_seen(it)
     };
     let is_disc = |it: &Rect| {
         // What is around the thumb, as while it is held, has the same middle.
@@ -675,8 +686,13 @@ mod tests {
         let bars = |heights| row(heights).map(|(it, high)| part(8.0 + it as f32 * 4.0, 2.0, high));
         let dots = [2.0, 2.0, 2.0];
         let sound = [2.0, 9.0, 27.0];
-        let with = |track: Vec<Mark>, thumb: Vec<Mark>| track.into_iter().chain(thumb).collect();
-        let cases: [(&str, bool, Vec<Mark>); 11] = [
+        let with = |track: Vec<Mark>, thumb: Vec<Mark>| -> Vec<Mark> {
+            track.into_iter().chain(thumb).collect()
+        };
+        let white = Color::new(255, 255, 255);
+        let page = || Mark::Fill(place.inset(-50.0, -50.0), white);
+        let gap = || Mark::Fill(Rect::new(55.0, 0.0, 65.0, 30.0), white);
+        let cases: [(&str, bool, Vec<Mark>); 13] = [
             ("a disc", true, vec![track(), part(60.0, 16.0, 16.0)]),
             ("half way", true, vec![track(), part(100.0, 16.0, 16.0)]),
             (
@@ -707,6 +723,19 @@ mod tests {
                 "an upright as high as a bar",
                 false,
                 with(bars(sound).collect(), vec![part(60.0, 5.0, 27.0)]),
+            ),
+            (
+                "a gap in the sound, without a thumb in it",
+                false,
+                with(vec![page()], with(bars(sound).collect(), vec![gap()])),
+            ),
+            (
+                "one with its thumb",
+                true,
+                with(
+                    vec![page()],
+                    with(bars(sound).collect(), vec![gap(), part(60.0, 5.0, 30.0)]),
+                ),
             ),
         ];
         for (case, is_there, marks) in cases {

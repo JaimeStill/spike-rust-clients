@@ -142,6 +142,9 @@ Not made better: what is covered is still laid out, in the frames that something
 `native-contract` asked for something round in a slider's place. A dot of a silence passed for a thumb, and an upright didn't. Now a thumb is a disc at least twice as high as all of the track, or an
 upright as high as the slider. It measures by the track, since a slider is never lower than 24 for a finger's sake, however small the letters are, while the disc and the track go by the letters alone, 1 em and 0.375.
 
+A planted fault found that this wasn't enough: with its thumb taken away a slider of a sound still passed, by the gap that the thumb stands in, which is as high as the slider and painted in the page's own color. An upright
+in the color that the slider stands on is a gap now, and no thumb.
+
 ### What it costs
 
 **Out of sight it draws nothing.** On a headless sway the window played for 3 seconds, was on a workspace that nobody saw for 5, and came back: no frame in those 5 seconds (one gap of 5,016 ms), and
