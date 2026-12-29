@@ -434,6 +434,24 @@ across all of them.
 4. **Apply it and prove it.** Change the client to the layout and the conventions, one at a time, with the numbers before
    and after. One that doesn't pay is taken out again. `parity-verifier` then checks the whole client by use.
 
+**A second app on the same crates** (Jaime, 2026-12-28: "We could prove it out as part of the experiment with a small standalone app?"). That
+`native/` serves more than Mikoshi is what we say and haven't shown: nothing else has been built on it. A small app for Markdown notes is
+built on it once the layout above is applied, and before M7 writes the standard, so that what it finds can still change both.
+
+- **What it does:** it opens a folder on the computer, shows its notes as a tree, and reads, edits and searches them. No service, no account and
+  no assistant, so that what assumes one shows. Its features are listed before it starts, and it ends with that list. It saves what a person
+  writes, so its saving is a [critical base](../docs/critical-bases.md) like any other.
+- **Its design is drawn first,** by [the way of drawings](leading.md#drawing-before-building), and Jaime settles it (Jaime, 2026-12-28). The drawings begin late in M4,
+  once the design language stands. First comes whether a note is read and edited in one place, in two modes, or side by side; then the tree and
+  search, at narrow widths too; then saving, and a note that another program changes while it is open. The rest starts from
+  [the design principles](../docs/design-principles.md), and where one doesn't fit an app of this kind, that is a finding.
+- **Who builds it hasn't worked on `native/`,** and has its documentation and the drawings. They don't change `native/`: what is missing or in the way is
+  written down first, and then its owner mends it.
+- **What is counted:** the crates used as they are, those that had to change, and what was missing; what had to come down from `mikoshi/`, where
+  [layers](../docs/layers.md) already names some; and the time and the tokens to a first version that works.
+- **What it can't show:** it is small, by agents of the same kind, on the same laptop. It answers whether a second app can stand on the crates, not
+  how the tenth would.
+
 **The interface is evaluated beside the code,** in both clients, on the same tasks: find an item, ask about it, upload a
 file, approve a tool, recover from an error.
 
@@ -477,7 +495,7 @@ its clone ([0018](../docs/decisions/0018-one-design.md)).
 
 Ends when Jaime accepts the refined client, it follows the layout it recommends, parity still holds, the interface's findings are fixed or
 recorded, each convention and guideline has its evidence, and the interface stack's measures are recorded for both
-stacks, or the shell's failure to pass its licences is. What it
+stacks, or the shell's failure to pass its licences is. The second app does what its list says, and what it showed of the crates is recorded. What it
 finds too large to change is written down for the report, with its cost.
 
 ## M6. Devices and releases
