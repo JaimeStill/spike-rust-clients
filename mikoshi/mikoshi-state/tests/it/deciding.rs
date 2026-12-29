@@ -2117,9 +2117,9 @@ fn a_call_that_the_service_told_nobody_of_is_the_one_excuse_where_all_was_heard(
     assert_eq!((SENT.get(), BLIND.get(), QUIET.get()), (1, 1, 1));
 }
 
-/// The person's last press waits for the calls to be read once more, as somebody moves the context of the sub-agent whose call it
-/// is on. So nothing is sent, and what always would add there is another thing by then. The call whose press it was says that, since its box is
-/// empty now, and not that it wasn't sent.
+/// Another window decides, and the sub-agent asks once more. The person's press waits for that call to be read again, as somebody moves
+/// that agent's context. So nothing is sent, and what always would add is another thing by then. The call says that, since its box is empty
+/// now, and not that it wasn't sent.
 #[test]
 fn a_box_that_is_emptied_as_its_call_is_asked_again_is_what_the_call_says() {
     let mut life = Life::new().after(&[
@@ -2129,6 +2129,10 @@ fn a_box_that_is_emptied_as_its_call_is_asked_again_is_what_the_call_says() {
         Step::Press(0, Press::Note),
     ]);
     for step in [
+        Step::Theirs(Theirs::Next(Next {
+            same: false,
+            side: true,
+        })),
         Step::Read,
         Step::Read,
         Step::Press(0, Press::Always),
@@ -2140,7 +2144,7 @@ fn a_box_that_is_emptied_as_its_call_is_asked_again_is_what_the_call_says() {
         life.does(step);
     }
     let says = life.chosen().into_iter().map(|(_, it)| it.again);
-    assert_eq!(says.collect::<Vec<_>>(), [None, Some(Again::AlwaysOther)]);
+    assert_eq!(says.collect::<Vec<_>>(), [Some(Again::AlwaysOther)]);
     life.ends_well();
 }
 
