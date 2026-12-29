@@ -60,6 +60,26 @@ fn the_head_scrolls_with_the_content_or_stays() {
     }
 }
 
+/// Nor does the page scroll by a few points beside the content, at whichever height the one becomes the other.
+#[test]
+fn at_no_height_does_the_page_scroll_beside_the_content() {
+    let mut window = sound::unasked((390.0, 640.0), TextSize::default());
+    for high in (400_u16..=640).rev().step_by(5) {
+        window.resize((390.0, f32::from(high)));
+        rest(&mut window);
+        let before = support::extent(&window, &LISTED).top;
+        window.point(support::shows(&window, &LISTED).center());
+        for points in [-5000.0, 5000.0] {
+            window.wheel(Wheel {
+                points,
+                ..Wheel::default()
+            });
+            rest(&mut window);
+            assert_eq!(support::extent(&window, &LISTED).top, before, "at {high}");
+        }
+    }
+}
+
 /// As the wheel does, a finger that draws the content to its end draws the page from there on, without being lifted.
 #[test]
 fn a_finger_goes_on_from_the_end_of_the_content_to_the_page() {
