@@ -942,6 +942,31 @@ fn a_list_longer_than_a_page_shows_whole_until_it_is_read_again_as_far() {
     );
 }
 
+/// As a person looks for something else in it: the first page is enough to show, however long the one before was.
+#[test]
+fn another_list_takes_the_place_of_one_with_its_first_page_or_as_it_fails() {
+    let first = PageRequest::default();
+    let mut list: Growing<u32, ServiceError> = Growing::reading();
+    list.settle(&first, Ok(page(0, 50, Some("more"))));
+    list.replace();
+    assert_eq!((list.entries().len(), list.is_replaced()), (50, true));
+    list.settle(&first, Ok(page(100, 2, Some("a"))));
+    assert_eq!(
+        (list.entries(), list.is_replaced()),
+        (&[100, 101][..], false)
+    );
+    assert!(list.has_more());
+    list.replace();
+    // What happens meanwhile has it read again.
+    list.restart(again(2, 1, 100));
+    let asked = list.awaited().unwrap().clone();
+    list.settle(&asked, Err(ServiceError::Timeout));
+    assert_eq!((list.entries(), list.is_replaced()), (&[][..], true));
+    list.read_on();
+    list.settle(&asked, Ok(page(7, 1, None)));
+    assert_eq!((list.entries(), list.rest()), (&[7][..], &Rest::End));
+}
+
 #[test]
 fn a_list_is_read_again_to_its_last_entry_and_no_further() {
     for (held, pages) in [(99, 1), (100, 1), (101, 2), (200, 2), (201, 3)] {

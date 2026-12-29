@@ -144,7 +144,7 @@ impl State {
     pub(super) fn open_beside(&mut self, talk: Talk) {
         let before = self.talk();
         if before == Some(Talk::All) && talk == Talk::All {
-            self.conversations.read_again();
+            self.conversations.ask_anew();
         }
         let session = |talk: Talk| talk.session().map(|it| (it.session, it.agent));
         let sides = before.and_then(session).zip(session(talk));

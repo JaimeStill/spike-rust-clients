@@ -564,7 +564,7 @@ fn the_list_of_the_chats_is_read_beside_the_view() {
         let waits = state.waits_for();
         waits
             .iter()
-            .any(|it| matches!(it.request, Request::Conversations(_)))
+            .any(|it| matches!(it.request, Request::Conversations(..)))
     };
     run(&mut state, [Command::SetAreas(Areas::Both)]);
     assert_eq!(state.beside(), Some(Location::Chats));
@@ -580,4 +580,36 @@ fn the_list_of_the_chats_is_read_beside_the_view() {
     assert_eq!(own.len(), 1);
     let read = world.answer(&own[0].request);
     assert!(matches!(&read, Some(Answer::Session(it)) if matches!(**it, Ok(Transcript { .. }))));
+}
+
+/// The list has its own ways to find a chat beside the view too, by the same controls. Escape empties the field there, and stops
+/// nothing, as no chat is open. A chat that was found opens beside the view, which stays.
+#[test]
+fn a_chat_is_found_in_the_list_beside_the_view() {
+    let world = World::new();
+    let mut state = both(&world, Location::Chats);
+    let view = state.view_place();
+    let field = Focus::Chat(InView::FindChat);
+    let within = Focus::Chat(InView::ChatsWithin);
+    assert_eq!(
+        does(&state, &within),
+        Some(Command::Begin(Task::LookWithin))
+    );
+    assert_eq!(state.control(&Focus::View(InView::FindChat)), None);
+    assert_eq!(state.left_by(&field), None);
+    world.run(
+        &mut state,
+        Command::Write(Field::Chats, "nowhere at all".to_owned()),
+    );
+    assert!(state.finds_no_chat());
+    let empty = Command::Write(Field::Chats, String::new());
+    assert_eq!(state.left_by(&field), Some(Ok(empty.clone())));
+    let clear = Focus::Chat(InView::ClearChats);
+    assert_eq!(does(&state, &clear), Some(empty.clone()));
+    world.run(&mut state, empty);
+    let first = state.conversations().unwrap().entries().iter().flatten();
+    let first = first.map(|it| it.session.id).next().unwrap();
+    let open = does(&state, &Focus::Chat(InView::Session(first))).unwrap();
+    world.run(&mut state, open);
+    assert_eq!(places(&state), (view.to_string(), Some(chat(first))));
 }

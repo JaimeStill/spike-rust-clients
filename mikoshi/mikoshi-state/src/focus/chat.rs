@@ -5,7 +5,7 @@ use mikoshi_domain::chat::{NewMessage, Pending, Session};
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 
-use super::chats::{CHATS, NEW_CHAT, OfChats};
+use super::chats::{CHATS, IN_VIEW, NEW_CHAT, OfChats};
 use super::{AGAIN, Act, Control, InView, Offer, SESSION_AGAIN};
 use crate::agents::{self, AgentName};
 use crate::always::{Allows, Called};
@@ -151,7 +151,7 @@ impl State {
             return Vec::new();
         };
         let own = match talk {
-            Talk::All => self.chats_controls(InView::NewChat, InView::Session, InView::Older),
+            Talk::All => self.chats_controls(IN_VIEW),
             Talk::New(_) => {
                 let composer = [InView::Message, InView::Send];
                 self.unsent_controls().chain(composer).collect()
@@ -174,10 +174,7 @@ impl State {
             });
         }
         match (talk, control) {
-            (Talk::All, InView::NewChat) => self.chats_control(OfChats::New),
-            (Talk::All, InView::Session(id)) => self.chats_control(OfChats::One(*id)),
-            (Talk::All, InView::Older) => self.chats_control(OfChats::More),
-            (Talk::All, _) => None,
+            (Talk::All, _) => self.chats_control(OfChats::in_view(control)?),
             (Talk::New(_), InView::Unsent(id, act)) => self.unsent_control(*id, *act),
             (Talk::New(_), _) => self.composer_control(control),
             (Talk::One(_, view), _) => self.session_control(&view, control),

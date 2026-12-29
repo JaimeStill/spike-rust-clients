@@ -132,6 +132,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Begin(Task::DeleteItem), true),
         (Command::Begin(Task::DeleteChat(share, quiet())), true),
         (Command::Begin(Task::FilterSearch), false),
+        (Command::Begin(Task::LookWithin), false),
         (Command::Begin(Task::EditRules), false),
         (Command::Begin(Task::Upload), false),
         (Command::Begin(Task::Citations), false),
@@ -140,6 +141,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Close, false),
         (Command::Leave(Field::Name), false),
         (Command::Write(Field::Search, "x".to_owned()), false),
+        (Command::Write(Field::Chats, "x".to_owned()), false),
         (Command::Write(Field::Condition(0), "x".to_owned()), false),
         (Command::Write(Field::Message, "x".to_owned()), true),
         (Command::Write(Field::Note(call), "x".to_owned()), true),
@@ -153,6 +155,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::ReadOlder, false),
         (Command::SetAreas(Areas::OneAtATime), false),
         (Command::ReadMoreConversations, false),
+        (Command::LookWithin(Some(share)), false),
         (say(here(quiet()), "hello"), true),
         (Command::SendAgain(unsent), true),
         (Command::EditUnsent(unsent), true),
@@ -281,6 +284,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::OpenCopy(_)
             | Command::StopOpening(_)
             | Command::Change(_)
+            | Command::LookWithin(_)
             | Command::Undo => {}
         }
     }

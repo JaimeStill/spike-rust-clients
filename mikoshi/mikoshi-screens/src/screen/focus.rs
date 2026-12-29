@@ -36,6 +36,18 @@ fn fallbacks(id: &Id) -> Vec<Id> {
             Id::Area(Area::Chats),
         ],
         Id::View(InView::Older) => vec![Id::Pane(InPane::MoreChats)],
+        Id::Pane(InPane::FindChat | InPane::ClearChats | InPane::LookInAll) => {
+            vec![Id::Pane(InPane::FindChat), Id::View(InView::FindChat)]
+        }
+        Id::View(InView::FindChat | InView::ClearChats | InView::LookInAll) => {
+            vec![Id::View(InView::FindChat), Id::Pane(InPane::FindChat)]
+        }
+        Id::Pane(InPane::ChatsWithin | InPane::ChatsOfAll) => {
+            vec![Id::Pane(InPane::ChatsWithin), Id::View(InView::ChatsWithin)]
+        }
+        Id::View(InView::ChatsWithin | InView::ChatsOfAll) => {
+            vec![Id::View(InView::ChatsWithin), Id::Pane(InPane::ChatsWithin)]
+        }
         Id::Pane(InPane::NewChat) => vec![
             Id::View(InView::NewChat),
             Id::Pane(InPane::NewChat),

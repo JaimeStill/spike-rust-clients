@@ -61,7 +61,7 @@ fn listed(state: &State) -> Vec<SessionId> {
 
 fn reads(state: &State) -> Vec<Wait> {
     let waits = state.waits_for().into_iter();
-    let own = waits.filter(|it| matches!(it.request, Request::Conversations(_)));
+    let own = waits.filter(|it| matches!(it.request, Request::Conversations(..)));
     own.collect()
 }
 

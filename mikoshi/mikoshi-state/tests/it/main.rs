@@ -17,6 +17,7 @@ mod decisions;
 mod deleting_chats;
 mod failing;
 mod filter;
+mod finding;
 mod focus;
 mod fresh;
 #[cfg(test)]

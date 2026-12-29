@@ -481,6 +481,8 @@ fn offers(state: &State) -> Vec<Command> {
         Command::Begin(Task::MoveContext),
         Command::Write(Field::Name, "walked".into()),
         Command::Write(Field::Search, "walked".into()),
+        Command::Open(Location::Chats),
+        Command::Write(Field::Chats, "share".into()),
         Command::ChooseKind(Kind::Query),
         Command::EditFilter(FilterEdit::Remove(0)),
         Command::Begin(Task::EditRules),
@@ -685,6 +687,7 @@ fn in_hand(state: &State) -> impl PartialEq + use<> {
             context,
             to: Picker::new(),
         },
+        Dialog::LookWithin { .. } => Dialog::LookWithin { to: Picker::new() },
         Dialog::Upload { .. } => Dialog::Upload {
             to: Picker::new(),
             adding: Adding::default(),
@@ -698,7 +701,8 @@ fn in_hand(state: &State) -> impl PartialEq + use<> {
         written,
         state.shows_notices(),
         state.shows_contexts(),
-        state.query().to_owned(),
+        (state.query().to_owned(), state.chats_typed().to_owned()),
+        state.chats_within().map(|it| it.id),
         (state.location().to_string(), state.view_place()),
         state.beside(),
     )
