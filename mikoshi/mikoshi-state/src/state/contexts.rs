@@ -3,6 +3,7 @@
 use mikoshi_domain::contexts::{Contents, Context, NewContext, Path};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
+use mikoshi_domain::events::{Happening, Put};
 use mikoshi_domain::id::ContextId;
 use native_core::page::{Page, PageRequest};
 
@@ -194,7 +195,7 @@ impl State {
     pub(super) fn context_created(&mut self, context: &Context, from: Origin) {
         self.tree.put(context);
         if from == Origin::ClosedDialog {
-            self.read_shown_again();
+            self.read_put(context.id(), Put::Made);
         } else {
             self.lead(Location::Context(context.id()));
         }
@@ -203,7 +204,7 @@ impl State {
     pub(super) fn context_altered(&mut self, after: &Context) {
         self.tree.put(after);
         self.path.again();
-        self.read_shown_again();
+        self.read_put(after.id(), Put::Moved);
     }
 
     /// Opens the deleted context's parent in its place, when what shows was in it.
@@ -218,7 +219,15 @@ impl State {
             let left = was_in.or(parent).unwrap_or(ContextId::ROOT);
             self.show(Location::Context(left));
         } else {
-            self.read_shown_again();
+            self.read_what_tells_of(&Happening::ContextDeleted(context));
         }
+    }
+
+    fn read_put(&mut self, context: ContextId, how: Put) {
+        self.read_what_tells_of(&Happening::ContextPut {
+            context,
+            parent: None,
+            how,
+        });
     }
 }

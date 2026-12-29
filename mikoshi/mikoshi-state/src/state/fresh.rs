@@ -146,6 +146,15 @@ impl State {
         }
     }
 
+    /// Reads what the page shows again as far as `what` concerns it, which this client has just done itself.
+    pub(super) fn read_what_tells_of(&mut self, what: &Happening) {
+        let mut topics = self.concerns(what);
+        topics.retain(|it| matches!(it, Topic::View | Topic::List));
+        for topic in topics {
+            self.mark(topic);
+        }
+    }
+
     /// Has whatever shows `topic` wait for it to be read again.
     fn mark(&mut self, topic: Topic) {
         match topic {

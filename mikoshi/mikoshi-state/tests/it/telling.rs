@@ -202,6 +202,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::ToggleDetails, false),
         (Command::ShowTab(Tab::Events), false),
         (Command::FitDetails(Fit::Drawer), false),
+        (Command::SeeOpened(0), false),
         (Command::ShowJob(a_job()), false),
         (Command::TogglePrompt, false),
         (Command::OpenCopy(item(FAILED)), false),
@@ -288,6 +289,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::ToggleDetails
             | Command::ShowTab(_)
             | Command::FitDetails(_)
+            | Command::SeeOpened(_)
             | Command::ShowJob(_)
             | Command::TogglePrompt
             | Command::Save(..)

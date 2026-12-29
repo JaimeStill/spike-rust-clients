@@ -6,7 +6,11 @@
 //!
 //! The two are one step of the [history](super::places): the next row takes the place of the last, and Back leaves the list. A
 //! link in what is open is a step of its own. Where there is room for one of them, the list is the step behind what was opened
-//! from it, which is how the other layouts have it, and it is taken back from there once there is room again.
+//! from it, which is how the other layouts have it, and it is taken back from there once there is room again. Where a person was in
+//! the list as the room went, what was open is the step ahead instead, and is taken back the same way.
+//!
+//! A new chat that is begun from the list of every context's chats stands beside that list too, though elsewhere its view is the
+//! list of its context's chats: that list is neither drawn nor read then.
 
 use super::State;
 use super::places::Step;
@@ -76,7 +80,19 @@ impl State {
             control,
             InView::Undo | InView::Context | InView::Chat | InView::Begin(_)
         );
-        self.has_list() && (is_over || self.list.is_none() && !begins_chat(control))
+        // A new chat beside the list has a heading of its own.
+        let is_new = begins_chat(control) || self.begins_beside() && *control == InView::Top;
+        self.has_list() && (is_over || self.view.is_list() && !is_new)
+    }
+
+    /// Whether a new chat stands beside the list of every context's.
+    pub(super) fn begins_beside(&self) -> bool {
+        self.list.is_some() && self.view.is_list()
+    }
+
+    /// Whether what shows was only passed by a person who is still in the list beside it, and so isn't seen yet.
+    pub(super) fn passes(&self) -> bool {
+        self.list.is_some() && self.passed == Some(self.step)
     }
 
     /// The heading of what a person has come to.
@@ -160,6 +176,7 @@ impl State {
         // Another match in the same item only has it go to that.
         if self.list.is_none() || self.view_place() != to {
             self.show(to);
+            self.passed = Some(self.step);
         }
         if let Some(chat) = waits.and_then(|session| self.chat_mut(session)) {
             chat.is_said_to_wait = chat.told.is_empty();
@@ -171,12 +188,21 @@ impl State {
 
     pub(super) fn go_into(&mut self, row: ListRow) {
         self.look(row);
+        self.passed = None;
         self.request_focus(Focus::View(InView::Top));
+    }
+
+    /// Takes what is open at `step` as gone into. One that isn't open any more changes nothing.
+    pub(super) fn see_opened(&mut self, step: u64) {
+        self.passed.take_if(|passed| *passed == step);
     }
 
     /// Whether going there opens something from the list that shows with nothing open beside it: the step then is the list's.
     pub(super) fn opens_from_list(&self, location: &Location) -> bool {
-        self.keeps_list() && self.list.is_none() && holds(&self.view_place(), location)
+        // A new chat becomes the chat that it began.
+        let is_free = self.list.is_none() || self.begins_beside();
+        let list = self.listing().location(self.selected);
+        self.keeps_list() && is_free && holds(&list, location)
     }
 
     /// The list that stands beside what is at `location`: the one that shows, where that is of it too, or else that of its context.
@@ -184,7 +210,6 @@ impl State {
         if !self.keeps_list() {
             return None;
         }
-        let own = own_list(location)?;
         if holds(&self.listing().location(self.selected), location) {
             return self.list.clone().or_else(|| {
                 Some(ListBeside {
@@ -193,6 +218,7 @@ impl State {
                 })
             });
         }
+        let own = own_list(location)?;
         let (step, mut view) = self.kept_at(&own).unwrap_or_else(|| {
             self.visits += 1;
             (self.visits, View::at(own))
@@ -229,14 +255,17 @@ impl State {
     /// place for it, a step that was left in one, and a window that is made wider all come here.
     pub(super) fn fit_list(&mut self) {
         if !self.keeps_list() {
+            if self.begins_beside() {
+                // It is drawn as the list that it is from now on, and wasn't read.
+                self.view.ask_again();
+            }
             if let Some(list) = self.list.take() {
-                let behind = self.step_of(list);
-                self.history.put_behind(behind);
+                self.put_list_behind(list);
             }
             return;
         }
         let place = self.view_place();
-        if self.list.is_some() || own_list(&place).is_none() {
+        if self.list.is_some() {
             return;
         }
         let behind = self
@@ -253,21 +282,59 @@ impl State {
         };
     }
 
+    /// Puts a list one step behind what was opened from it, in a place where it can't stand beside that. A person who came from
+    /// the list itself has it there.
+    fn put_list_behind(&mut self, list: ListBeside) {
+        let last = self.history.last();
+        if last.is_none_or(|it| it.number != list.step) {
+            let behind = self.step_of(list, self.selected);
+            self.history.put_behind(behind);
+        }
+    }
+
     /// Has the list stand alone, where a person is in it as the layout loses its place, and says where the focus is then. What was
-    /// open beside it was opened from there, and can be again.
+    /// open beside it is one step ahead: they closed nothing. What was ahead before comes after that.
     pub(super) fn part_from_opened(&mut self, focus: Focus) -> Focus {
         let Focus::List(control) = focus else {
             return focus;
         };
+        let opened = self.leave();
         if let Some(ListBeside { step, view }) = self.list.take() {
-            self.leave_doubt();
+            self.leave_talk();
             self.turn_to(view.location(self.selected).context(), view, None);
             self.drafts.forget_discarded();
             self.drop_chats();
+            self.history.put_ahead(opened);
             self.visits += 1;
             self.step = step;
         }
         Focus::View(control)
+    }
+
+    /// Opens again what was open beside the list that shows, once there is room, where only the room for it had gone. A person who
+    /// went somewhere since, or went back from it themselves, finds the list alone.
+    pub(super) fn open_again(&mut self) {
+        if !self.keeps_list() || self.list.is_some() || !self.view.is_list() {
+            return;
+        }
+        let list = self.step;
+        let was_beside = |it: &Step| it.list.as_ref().is_some_and(|it| it.step == list);
+        let Some(opened) = self.history.take_ahead(was_beside) else {
+            return;
+        };
+        let list = ListBeside {
+            step: list,
+            view: self.view.clone(),
+        };
+        self.leave_talk();
+        let context = opened.place().context();
+        self.turn_to(context, opened.view, Some(list));
+        self.drafts.forget_discarded();
+        self.view.ask_again();
+        self.open_chat();
+        self.visits += 1;
+        self.step = opened.number;
+        self.begin_stages();
     }
 
     /// Where the focus is that was at a control of the view, once the layout has a place for the list.
@@ -284,7 +351,7 @@ pub(crate) fn begins_chat(control: &InView) -> bool {
     matches!(control, InView::Message | InView::Send | InView::Unsent(..))
 }
 
-/// Whether what is at `location` is opened from the list at `list`. A list of every context's chats has any.
+/// Whether what is at `location` is opened from the list at `list`. A list of every context's chats has any, and begins one in any.
 fn holds(list: &Location, location: &Location) -> bool {
     match (list, location) {
         (
@@ -292,7 +359,7 @@ fn holds(list: &Location, location: &Location) -> bool {
             Location::Item { context, .. },
         )
         | (Location::Sessions(of), Location::Session { context, .. }) => of == context,
-        (Location::Chats, Location::Session { .. }) => true,
+        (Location::Chats, Location::Session { .. } | Location::Sessions(_)) => true,
         _ => false,
     }
 }

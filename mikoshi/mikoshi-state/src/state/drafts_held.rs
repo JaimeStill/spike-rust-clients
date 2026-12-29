@@ -214,13 +214,16 @@ impl State {
     }
 
     /// Leaves a notice of a message in doubt where the client is, or of what is kept there of a session that is gone, since
-    /// the person goes elsewhere.
-    pub(super) fn leave_doubt(&mut self) {
+    /// the person goes elsewhere. What a row said of the chat is over then: a call that comes later is told.
+    pub(super) fn leave_talk(&mut self) {
         let Some(here) = self.here() else {
             return;
         };
         self.note_doubt(here);
         if let Address::Session(_, session) = here.0 {
+            if let Some(chat) = self.chat_mut(session) {
+                chat.is_said_to_wait = false;
+            }
             self.note_homeless(session);
         }
     }
@@ -290,21 +293,17 @@ impl State {
                 }
                 Event::Stranded(session) => {
                     self.tell(STRANDED.to_owned());
-                    if !self.shows(session) {
-                        self.note_homeless(session);
-                    }
+                    self.note_homeless(session);
                 }
             }
         }
     }
 
-    /// Takes the notice of a doubt away, unless another message there is in doubt still and the person isn't there.
+    /// Takes the notice of a doubt away, unless another message there is in doubt still.
     fn renew_notice(&mut self, to: Draft) {
         if let (Address::Session(_, session), agent) = to {
             self.notices.clear(&NoticeKey::Unsent(session, agent));
-            if self.here() != Some(to) {
-                self.note_doubt(to);
-            }
+            self.note_doubt(to);
         }
     }
 }

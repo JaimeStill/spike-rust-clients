@@ -184,6 +184,9 @@ pub enum Command {
     ShowTab(Tab),
     /// This is how much room there is for them. The UI tells it when that changes.
     FitDetails(Fit),
+    /// The person has gone into what is open beside the list, at this [step](crate::state::State::step). The UI tells it when the
+    /// focus comes there by a click or by moving: Enter on the row says it by itself.
+    SeeOpened(u64),
     /// Show this job of the signal flow from now on, in place of the latest.
     ShowJob(JobId),
     /// Shows the system prompt that the analysis was made with, or hides it.
@@ -303,6 +306,7 @@ impl Command {
             | Self::ToggleDetails
             | Self::ShowTab(_)
             | Self::FitDetails(_)
+            | Self::SeeOpened(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Save(..)
@@ -383,6 +387,7 @@ impl Command {
             Self::SetWide(way) => node_id(&(kind, way)),
             Self::ShowTab(tab) => node_id(&(kind, tab)),
             Self::FitDetails(fit) => node_id(&(kind, fit)),
+            Self::SeeOpened(step) => node_id(&(kind, step)),
             // The window tells it too, and what has the focus says nothing more of what it does.
             Self::SetAreas(areas, _) => node_id(&(kind, areas)),
             Self::Expand(tree, context)
@@ -498,6 +503,7 @@ impl Command {
             | Self::ToggleDetails
             | Self::ShowTab(_)
             | Self::FitDetails(_)
+            | Self::SeeOpened(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Save(..)
@@ -589,6 +595,7 @@ impl Command {
             | Self::ToggleDetails
             | Self::ShowTab(_)
             | Self::FitDetails(_)
+            | Self::SeeOpened(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Recording(_) => false,
@@ -675,6 +682,7 @@ impl Command {
             | Self::ToggleDetails
             | Self::ShowTab(_)
             | Self::FitDetails(_)
+            | Self::SeeOpened(_)
             | Self::ShowJob(_)
             | Self::TogglePrompt
             | Self::Save(..) => false,

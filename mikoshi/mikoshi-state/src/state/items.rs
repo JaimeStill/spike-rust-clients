@@ -1,6 +1,7 @@
 //! One item: reading it, deleting it, and retrying its ingest.
 
 use mikoshi_domain::error::Error;
+use mikoshi_domain::events::Happening;
 use mikoshi_domain::id::ItemId;
 use mikoshi_domain::items::{IngestState, ItemDetail};
 
@@ -74,7 +75,7 @@ impl State {
             View::Item(view) if view.id == item => {
                 self.leave_opened(Location::Context(self.selected));
             }
-            _ => self.read_shown_again(),
+            _ => self.read_what_tells_of(&Happening::ItemDeleted(item)),
         }
     }
 

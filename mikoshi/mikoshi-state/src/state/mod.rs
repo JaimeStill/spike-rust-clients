@@ -232,6 +232,8 @@ pub struct State {
     beside: Option<Beside>,
     /// The list that what shows was opened from, where the layout has both.
     list: Option<ListBeside>,
+    /// The step of what a person going down the list has only passed so far.
+    passed: Option<u64>,
     /// Where the person was last in each area.
     left: area::Left,
     settings: settings::Model,
@@ -305,6 +307,7 @@ impl State {
             },
             areas: Areas::Tabs,
             list: None,
+            passed: None,
             beside: None,
             left: area::Left::default(),
             settings: settings::Model::new(settings),
@@ -460,7 +463,8 @@ impl State {
     fn reads(&self) -> Vec<Request> {
         let path = self.path.is_reading();
         let path = path.then_some(Request::Path(self.selected));
-        let view = self.view.waits_for(self.selected);
+        let view = (!self.begins_beside()).then(|| self.view.waits_for(self.selected));
+        let view = view.flatten();
         let list = self.list().and_then(|list| list.waits_for(self.selected));
         let trees = [TreeId::Side, TreeId::Target].into_iter();
         let pages = trees.filter_map(|id| Some((id, self.tree(id)?)));
@@ -569,6 +573,7 @@ impl State {
             | Command::ShowSettings
             | Command::SetWide(_)
             | Command::FitDetails(_)
+            | Command::SeeOpened(_)
             | Command::SetAreas(..)
             | Command::EditSearch
             | Command::LeaveSearch
@@ -788,6 +793,7 @@ impl State {
             Command::ToggleDetails => self.toggle_details(),
             Command::ShowTab(tab) => self.details.tab = tab,
             Command::FitDetails(fit) => self.details.take_room(fit),
+            Command::SeeOpened(step) => self.see_opened(step),
             Command::ShowJob(job) => self.show_job(&job),
             Command::TogglePrompt => self.toggle_prompt(),
             Command::Save(item, to) => self.save(item, to),
@@ -865,6 +871,7 @@ impl State {
         self.follow_conversations();
         self.follow_subject();
         self.follow_chat();
+        self.see_chat();
         self.follow_unsent();
         self.follow_made();
         self.follow_always();

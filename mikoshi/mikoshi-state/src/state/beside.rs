@@ -70,7 +70,9 @@ impl State {
         let focus = self.part_from_beside(focus);
         self.fit_list();
         let mut focus = self.part_from_list(focus);
+        self.open_again();
         if areas == Areas::Both {
+            self.unfold_chats();
             let was_chat = self.talk().is_some();
             self.show_both();
             focus = match focus {
@@ -143,7 +145,7 @@ impl State {
 
     /// Has the view stand alone from now on. What stood beside it is where the person left it.
     fn show_the_view(&mut self, talk: Talk) {
-        self.leave_doubt();
+        self.leave_talk();
         self.left.note(talk.location());
         self.beside = None;
         self.drafts.forget_discarded();
@@ -157,7 +159,7 @@ impl State {
             return;
         };
         if beside.talk != talk {
-            self.leave_doubt();
+            self.leave_talk();
         }
         let before = self.address_here();
         self.beside = Some(Beside { talk, ..beside });

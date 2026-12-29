@@ -75,12 +75,6 @@ impl State {
         shown.is_some_and(|(_, view)| view.session == session)
     }
 
-    /// Whether what this agent of a session said and did shows.
-    fn shows_side(&self, session: SessionId, agent: Option<SubagentId>) -> bool {
-        let shown = self.session_shown();
-        shown.is_some_and(|(_, view)| view == SessionView { session, agent })
-    }
-
     pub(super) fn is_busy_in(&self, session: SessionId) -> bool {
         self.posts.iter().any(|post| post.is_in(session))
     }
@@ -115,17 +109,27 @@ impl State {
                     chat.thread.again();
                 }
             }
-            self.notices.clear(&NoticeKey::Broke(session));
-            self.notices.clear(&NoticeKey::Unsent(session, agent));
-            if agent.is_none() {
-                self.clear_passed_on(session, |_| false);
-            }
-            if self.drafts.has_homeless(session) {
-                // It shows whichever side the place names.
-                self.notices.clear(&NoticeKey::Unsent(session, None));
-            }
         }
         self.drop_chats();
+    }
+
+    /// Takes away the notices of what a person sees in the chat that shows, since they are in it. This is the one place that
+    /// does, after all that happens, so whoever leaves a notice asks nothing of where the person is. One who only
+    /// [passes](Self::passes) a chat hasn't read it, and keeps them.
+    pub(super) fn see_chat(&mut self) {
+        let shown = self.session_shown().filter(|_| !self.passes());
+        let Some((_, SessionView { session, agent })) = shown else {
+            return;
+        };
+        self.notices.clear(&NoticeKey::Broke(session));
+        self.notices.clear(&NoticeKey::Unsent(session, agent));
+        if agent.is_none() {
+            self.clear_passed_on(session, |_| false);
+        }
+        if self.drafts.has_homeless(session) {
+            // It shows whichever side the place names.
+            self.notices.clear(&NoticeKey::Unsent(session, None));
+        }
     }
 
     /// Forgets the sessions that nothing keeps.
@@ -328,9 +332,8 @@ impl State {
         let name = thread.and_then(|thread| agents::name(thread, agent));
         let who = name.map_or("A sub-agent".to_owned(), |it| it.to_string());
         let what = format!("{who} had ended, so the main agent took the message to it");
-        let is_there = self.shows_side(session, None);
         let key = NoticeKey::PassedOn(session, agent);
-        self.note_wrong((session, None), key, &what, !is_there);
+        self.note_wrong((session, None), key, &what);
     }
 
     /// Takes away the notices that the main agent took a message, but for the sub-agents whose `stays`.
@@ -401,18 +404,12 @@ impl State {
         }
     }
 
-    /// Tells of what went wrong with a session's answer or decisions, and leaves a notice while something else shows.
+    /// Tells of what went wrong with a session's answer or decisions, and leaves a notice, until the person [sees](Self::see_chat) it.
     pub(super) fn note_broken(&mut self, session: SessionId, what: &str) {
-        let leaves_notice = !self.shows(session);
-        self.note_wrong(
-            (session, None),
-            NoticeKey::Broke(session),
-            what,
-            leaves_notice,
-        );
+        self.note_wrong((session, None), NoticeKey::Broke(session), what);
     }
 
-    /// Tells that a message to an agent came back, and leaves a notice while something else shows than its draft.
+    /// Tells that a message to an agent came back, and leaves a notice, until the person [sees](Self::see_chat) its draft.
     pub(super) fn note_unsent(
         &mut self,
         session: SessionId,
@@ -420,8 +417,7 @@ impl State {
         what: &str,
     ) {
         let key = NoticeKey::Unsent(session, agent);
-        let is_here = self.shows_side(session, agent);
-        self.note_wrong((session, agent), key, what, !is_here);
+        self.note_wrong((session, agent), key, what);
     }
 
     fn note_wrong(
@@ -429,12 +425,9 @@ impl State {
         (session, agent): (SessionId, Option<SubagentId>),
         key: NoticeKey,
         what: &str,
-        leaves_notice: bool,
     ) {
         self.tell_of(session, what);
-        if leaves_notice {
-            self.set_wrong((session, agent), key, what);
-        }
+        self.set_wrong((session, agent), key, what);
     }
 
     /// Tells of something in a session, with which it was.

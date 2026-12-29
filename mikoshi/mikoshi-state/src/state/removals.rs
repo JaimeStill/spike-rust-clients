@@ -3,6 +3,7 @@
 use mikoshi_domain::chat::Session;
 use mikoshi_domain::contexts::Context;
 use mikoshi_domain::error::Error;
+use mikoshi_domain::events::Happening;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId};
 
 use super::State;
@@ -272,8 +273,8 @@ impl State {
             // Why it wasn't done says what changed.
             removal.drop_news();
         }
-        if matches!(trouble, Trouble::PlacedAnew { .. }) {
-            self.read_shown_again();
+        if let (Trouble::PlacedAnew { .. }, Target::Item(id)) = (trouble, target) {
+            self.read_what_tells_of(&Happening::ItemDeleted(id));
         }
         self.ask_again(false);
         true

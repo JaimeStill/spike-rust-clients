@@ -359,6 +359,58 @@ fn back_lets_go_of_the_oldest_place_past_its_limit_and_knows_the_near_ones() {
     assert_eq!(near[..2], [2, 4]);
 }
 
+/// What is put ahead comes before what was ahead, is taken from there alone, and is let go of last.
+#[test]
+fn a_place_is_put_just_ahead_and_taken_out_again() {
+    let mut history = History::default();
+    for place in [1, 2] {
+        history.leave(place);
+    }
+    history.back(3, |_| true);
+    history.put_ahead(9);
+    assert_eq!(history.near(9).copied().collect::<Vec<_>>(), [1, 3, 9]);
+    assert_eq!(history.take_ahead(|it| *it == 3), None);
+    assert_eq!(history.take_ahead(|it| *it == 9), Some(9));
+    for place in 10..10 + LIMIT {
+        history.put_ahead(place);
+    }
+    assert_eq!(history.near(LIMIT + 1).count(), 1 + LIMIT);
+    assert!(!history.has_forward(|it| *it == 3), "the furthest went");
+}
+
+#[test]
+fn a_place_is_unfolded_into_the_two_that_it_was() {
+    let unfold = |history: &mut History<String>| {
+        history.unfold(|place| place.find('/').map(|at| place.drain(..=at).collect()));
+    };
+    let mut history = History::default();
+    for place in ["a", "b/c", "d", "e/f"] {
+        history.leave(place.to_owned());
+    }
+    history.back("g".to_owned(), |_| true);
+    history.back("e/f".to_owned(), |_| true);
+    unfold(&mut history);
+    let mut at = "d".to_owned();
+    let mut ahead = Vec::new();
+    while let Some(to) = history.forward(at.clone(), |_| true) {
+        ahead.push(to.clone());
+        at = to;
+    }
+    assert_eq!(ahead, ["e/", "f", "g"]);
+    let mut behind = Vec::new();
+    while let Some(to) = history.back(at.clone(), |_| true) {
+        behind.push(to.clone());
+        at = to;
+    }
+    assert_eq!(behind, ["f", "e/", "d", "c", "b/", "a"]);
+
+    for _ in 0..LIMIT {
+        history.leave("x/y".to_owned());
+    }
+    unfold(&mut history);
+    assert_eq!(history.near(usize::MAX).count(), LIMIT);
+}
+
 /// A place that shows nothing else is passed and not dropped: it may show something else later.
 #[test]
 fn back_and_forward_pass_what_shows_nothing_else_and_lose_none_of_it() {

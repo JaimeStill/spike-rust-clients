@@ -5,20 +5,21 @@
 
 use std::num::NonZeroU64;
 
+use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::events::Happening;
 use mikoshi_domain::id::SessionId;
 use mikoshi_state::area::Areas;
-use mikoshi_state::command::{Address, Change, Command, Field, ListRow, Refusal, Task};
+use mikoshi_state::command::{Address, Change, Command, Field, ListRow, NoticeKey, Refusal, Task};
 use mikoshi_state::details::Fit;
 use mikoshi_state::focus::{Focus, InHeader, InView, Part};
 use mikoshi_state::kit::controls::{Key, Kind};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Heard, Request, Wait};
+use mikoshi_state::request::{Answer, Heard, Listen, Request, Wait};
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 
 use crate::support::chat::{
-    calls, chat_path, happened, hear, here, is_active, message, number, plain, posts, quiet,
+    calls, chat_path, ended, happened, hear, here, is_active, message, number, plain, posts, quiet,
     run_all, the_events, waiting,
 };
 use crate::support::files::{content, save};
@@ -339,18 +340,77 @@ fn as_the_window_narrows_and_widens_the_list_is_a_step_behind_and_is_taken_back(
             assert_eq!(forward(state.clone()), after);
         }
     }
-    // A person in the list has that alone, and the control that they were at.
-    let own = InView::Item(item(ANALYSIS));
-    world.run(&mut state, part(Focus::List(own.clone())));
-    assert_eq!(state.take().focus, Some(Focus::View(own.clone())));
-    assert_eq!((shown(&state), state.step()), ((None, at(PSYOPS)), step));
-    assert_eq!(Some(state.view()), list.as_ref());
-    assert_eq!(back(state.clone()), std::slice::from_ref(&home));
-    assert_eq!(forward(state.clone()), after);
-    let widened = Command::SetAreas(Areas::List, Focus::View(own.clone()));
-    world.run(&mut state, widened);
-    assert_eq!(state.take().focus, Some(Focus::List(own)));
-    assert_eq!((state.list(), state.view()), (None, list.as_ref().unwrap()));
+}
+
+/// A person in the list has that alone as the window narrows, at the control that they were at, with what was open one step ahead,
+/// before all that was ahead already. As it widens that is open again, unless they went from it or elsewhere themselves.
+#[test]
+fn what_was_open_beside_the_list_is_open_again_as_the_window_widens() {
+    let world = world();
+    let lists = [
+        (at(PSYOPS), row(ANALYSIS), InView::Item(item(ANALYSIS))),
+        (
+            "/chats".to_owned(),
+            ListRow::Chat(quiet()),
+            InView::Session(quiet()),
+        ),
+        (
+            chats(),
+            ListRow::Chat(waiting()),
+            InView::Session(waiting()),
+        ),
+    ];
+    for (path, own, control) in lists {
+        let mut state = list_at(&world, &path);
+        let step = state.step();
+        let elsewhere = Command::Open(Location::read(&at(TOUR)));
+        run_all(
+            &world,
+            &mut state,
+            [look(own), elsewhere.clone(), Command::Back],
+        );
+        let open = shown(&state);
+        let (opened, list) = (state.step(), state.list().cloned());
+        assert_eq!(open.0, Some(step), "{path}");
+        let widen = Command::SetAreas(Areas::List, Focus::View(control.clone()));
+        let narrow = part(Focus::List(control.clone()));
+        for _ in 0..3 {
+            state.take();
+            world.run(&mut state, narrow.clone());
+            assert_eq!(state.take().focus, Some(Focus::View(control.clone())));
+            assert_eq!((shown(&state), state.step()), ((None, path.clone()), step));
+            assert_eq!(Some(state.view()), list.as_ref());
+
+            // Each step is there once, both ways.
+            let mut goes = state.clone();
+            for there in [open.1.clone(), at(TOUR)] {
+                world.run(&mut goes, Command::Forward);
+                assert_eq!(shown(&goes), (None, there));
+            }
+            assert_eq!(goes.check(&Command::Forward), Err(Refusal::NowhereToGo));
+            for there in [&open.1, &path, "/"] {
+                world.run(&mut goes, Command::Back);
+                assert_eq!(goes.view_place(), Location::read(there));
+            }
+            assert_eq!(goes.check(&Command::Back), Err(Refusal::NowhereToGo));
+
+            world.run(&mut state, widen.clone());
+            assert_eq!(state.take().focus, Some(Focus::List(control.clone())));
+            assert_eq!((shown(&state), state.step()), (open.clone(), opened));
+            assert_eq!(state.list(), list.as_ref());
+        }
+        // They went back from it, or on to something else.
+        run_all(&world, &mut state, [narrow]);
+        let mut back = state.clone();
+        run_all(
+            &world,
+            &mut back,
+            [Command::Forward, Command::Back, widen.clone()],
+        );
+        assert_eq!(shown(&back), (None, path.clone()));
+        run_all(&world, &mut state, [elsewhere, Command::Back, widen]);
+        assert_eq!(shown(&state), (None, path.clone()));
+    }
 }
 
 /// What was gone through with room for one part, as every layout has it, is gone back through with room for both, and the other
@@ -375,6 +435,40 @@ fn a_way_that_was_gone_in_one_layout_leads_back_in_the_other() {
     assert_eq!(shown(&state), (None, at(PSYOPS)));
     world.run(&mut state, Command::Forward);
     assert_eq!(shown(&state), (None, of_item(FAILED)));
+}
+
+/// A chat that was left beside its list is come back to in every other layout with that list one step behind it.
+#[test]
+fn a_chat_that_is_come_back_to_has_its_list_behind_it_in_every_other_layout() {
+    let world = world();
+    for path in ["/chats".to_owned(), chats()] {
+        for areas in [Areas::Tabs, Areas::OneAtATime, Areas::Both] {
+            let mut state = list_at(&world, &path);
+            let away = Command::Open(Location::Signals);
+            run_all(&world, &mut state, [look(ListRow::Chat(waiting())), away]);
+            world.run(&mut state, Command::SetAreas(areas, Focus::Elsewhere));
+            // Beside the view the chat shows already, and its list is what Back shows there.
+            let there = |state: &State| {
+                let beside = state.beside();
+                beside.unwrap_or_else(|| state.location()).to_string()
+            };
+            let chat = chat_path(waiting());
+            let way = match areas {
+                Areas::Both => [chat, path.clone(), path.clone()],
+                _ => ["/signals".to_owned(), chat, path.clone()],
+            };
+            for _ in 0..2 {
+                let mut behind = vec![there(&state)];
+                for _ in 0..2 {
+                    world.run(&mut state, Command::Back);
+                    behind.push(there(&state));
+                }
+                assert_eq!(behind, way, "{areas:?}");
+                run_all(&world, &mut state, [Command::Forward, Command::Forward]);
+                assert_eq!(state.view_place(), Location::Signals, "{areas:?}");
+            }
+        }
+    }
 }
 
 /// What isn't opened from the list that shows has its own beside it: as the client starts at it, or by a link from elsewhere.
@@ -486,6 +580,212 @@ fn a_new_chat_begins_beside_the_list() {
     assert_eq!(state.list_step(), Some(step));
     world.run(&mut state, Command::Back);
     assert_eq!(shown(&state), (None, Location::HOME.to_string()));
+}
+
+/// A chat that is begun from the list of every context's stands beside that, and its first message has it be one of the list's.
+/// All of it is one step.
+#[test]
+fn a_chat_begun_from_the_list_of_all_leaves_that_where_it_is() {
+    let world = world();
+    let mut state = list_at(&world, &at(PSYOPS));
+    world.run(&mut state, Command::Open(Location::Chats));
+    let step = state.step();
+    let list = state.order_in(Part::List);
+    let new = Focus::List(InView::NewChat);
+    let Kind::Link(Ok(begin)) = state.control(&new).unwrap().kind else {
+        panic!("it isn't a link");
+    };
+    let on = state.selected();
+    assert_eq!(begin, Command::Open(Location::Sessions(on)));
+    run(&mut state, [begin.clone()]);
+    let is_list = |it: &Request| matches!(it, Request::Sessions(..));
+    assert!(!asked(&state).iter().any(is_list), "nobody sees that list");
+    world.settle(&mut state);
+    let here = (Some(step), Location::Sessions(on).to_string());
+    assert_eq!((shown(&state), state.row_open()), (here.clone(), None));
+    assert_eq!(state.order_in(Part::List), list);
+    let own = [InView::Top, InView::Message, InView::Send].map(Focus::View);
+    assert_eq!(state.order_in(Part::View), own);
+    assert_eq!(state.control(&own[0]).unwrap().label, "New chat");
+
+    // Without room for both it is the context's own list, as it is elsewhere, and that is read now.
+    let mut narrow = state.clone();
+    run(&mut narrow, [part(Focus::View(InView::Message))]);
+    assert!(asked(&narrow).iter().any(is_list));
+    world.settle(&mut narrow);
+    assert_eq!(shown(&narrow), (None, here.1.clone()));
+    let mut behind = narrow.clone();
+    world.run(&mut behind, Command::Back);
+    assert_eq!(*behind.view(), View::Chats);
+    world.run(&mut narrow, stay());
+    assert_eq!(shown(&narrow), here);
+
+    let say = Command::Say(Address::New(on), message("hi"));
+    run(&mut state, [say]);
+    let post = posts(&state).remove(0);
+    let made = world.chats.borrow_mut().make();
+    let session = made.id;
+    hear(&mut state, &post, [Heard::Made(made)]);
+    assert_eq!(state.row_open(), Some(ListRow::Chat(session)));
+    assert_eq!(state.list_step(), Some(step));
+    world.run(&mut state, Command::Back);
+    assert_eq!(shown(&state), (None, at(PSYOPS)));
+
+    // From a chat that is open it is a step of its own, as a link in one is.
+    let mut state = list_at(&world, "/chats");
+    let step = state.step();
+    run_all(&world, &mut state, [look(ListRow::Chat(quiet())), begin]);
+    assert_eq!(state.list_step(), Some(step));
+    world.run(&mut state, Command::Back);
+    assert_eq!(state.row_open(), Some(ListRow::Chat(quiet())));
+}
+
+/// What the client does itself reads again what shows that, and nothing else: another item than the one that is open, a context
+/// that neither of the two names.
+#[test]
+fn a_change_of_ones_own_reads_what_it_is_about() {
+    let world = world();
+    let mut state = list_at(&world, &at(PSYOPS));
+    world.run(&mut state, look(row(FAILED)));
+    let delete = Command::Change(Change::DeleteItem(item(FAILED)));
+    run(&mut state, [delete]);
+    // They go on before the answer comes.
+    let sent = state.waits_for().into_iter();
+    let sent = sent
+        .clone()
+        .find(|it| matches!(it.request, Request::Change(..)))
+        .unwrap();
+    run(&mut state, [look(row(ANALYSIS))]);
+    let others = state.waits_for().into_iter();
+    let others: Vec<Wait> = others
+        .filter(|it| !matches!(it.request, Request::Change(..)))
+        .collect();
+    for wait in others {
+        world.give(&mut state, &wait);
+    }
+    world.give(&mut state, &sent);
+    let read = asked(&state);
+    assert!(read.iter().any(|it| matches!(it, Request::Covered(..))));
+    assert!(!read.contains(&Request::Item(item(ANALYSIS))), "{read:?}");
+    world.settle(&mut state);
+
+    // What a list covers can go by a context's name, and what is open says nothing of that one.
+    let rename = Change::RenameContext(context(TOUR), name("b"));
+    run(&mut state, [Command::Change(rename)]);
+    let sent = state.waits_for().into_iter();
+    let sent = sent
+        .clone()
+        .find(|it| matches!(it.request, Request::Change(..)))
+        .unwrap();
+    world.give(&mut state, &sent);
+    let read = asked(&state);
+    assert!(read.iter().any(|it| matches!(it, Request::Covered(..))));
+    assert!(!read.contains(&Request::Item(item(ANALYSIS))), "{read:?}");
+}
+
+/// A list that was being read as what is open from it turned out to be gone is read once more after that: the answer that was on
+/// its way may have it still.
+#[test]
+fn a_list_that_may_have_what_is_gone_is_read_again() {
+    let world = world();
+    let mut state = list_at(&world, &at(PSYOPS));
+    world.run(&mut state, look(row(ANALYSIS)));
+    run(&mut state, [Command::Reload]);
+    let of_list = |state: &State| {
+        let waits = state.waits_for().into_iter();
+        waits
+            .filter(|it| matches!(it.request, Request::Covered(..)))
+            .collect::<Vec<_>>()
+    };
+    let before = of_list(&state);
+    let wait = read_of(&state, ANALYSIS);
+    state.answer(&wait, wait.request.failed(gone()));
+    world.give(&mut state, &before[0]);
+    let after = of_list(&state);
+    assert_eq!(after.len(), 1);
+    assert_ne!(after, before);
+    world.give(&mut state, &after[0]);
+    assert_eq!(of_list(&state), []);
+}
+
+/// Who only goes past a chat hasn't read what went wrong in it. The notice stays, also of what goes wrong while they pass, until
+/// they go into the chat.
+#[test]
+fn what_went_wrong_in_a_chat_is_noticed_until_a_person_goes_into_it() {
+    let world = world();
+    let own = ListRow::Chat(quiet());
+    let has = |state: &State| state.notices().get(&NoticeKey::Broke(quiet())).is_some();
+    let breaks = |state: &mut State, post: &Listen| {
+        hear(state, post, [Heard::Started, ended(Ending::Cut(None))]);
+    };
+    let begun = || {
+        let mut state = list_at(&world, "/chats");
+        run_all(&world, &mut state, [Command::GoInto(own)]);
+        run(&mut state, [Command::Say(here(quiet()), message("go"))]);
+        let post = posts(&state).remove(0);
+        world.run(&mut state, look(ListRow::Chat(waiting())));
+        (state, post)
+    };
+    // It went wrong before they came past, or as they did.
+    let (mut before, post) = begun();
+    breaks(&mut before, &post);
+    world.run(&mut before, look(own));
+    let (mut meanwhile, post) = begun();
+    world.run(&mut meanwhile, look(own));
+    breaks(&mut meanwhile, &post);
+    for state in [before, meanwhile] {
+        assert!(has(&state));
+        let step = state.step();
+        let mut on = state.clone();
+        run_all(&world, &mut on, [look(ListRow::Chat(waiting()))]);
+        // That is told late, of the one that they passed.
+        world.run(&mut on, look(own));
+        world.run(&mut on, Command::SeeOpened(step));
+        assert!(has(&on));
+        let ways = [
+            Command::GoInto(own),
+            Command::SeeOpened(step),
+            Command::Open(Location::read(&chat_path(quiet()))),
+            part(Focus::Elsewhere),
+        ];
+        for way in ways {
+            let mut state = state.clone();
+            world.run(&mut state, way.clone());
+            assert!(!has(&state), "{way:?}");
+        }
+    }
+    // In it already, they see what goes wrong.
+    let (mut state, post) = begun();
+    world.run(&mut state, Command::GoInto(own));
+    breaks(&mut state, &post);
+    assert!(!has(&state));
+}
+
+/// That a row said a call waits holds as long as its chat is open: of a chat that was passed before it was read, a call is told
+/// where no row says it.
+#[test]
+fn a_call_is_told_though_its_chat_was_passed_before_it_was_read() {
+    let world = world();
+    let mut state = world.open("/");
+    let to = |path: &str| Command::Open(Location::read(path));
+    // It is kept for coming back to, and was never read.
+    run(
+        &mut state,
+        [to(&chat_path(waiting())), to("/chats"), stay()],
+    );
+    let list = state.waits_for().into_iter();
+    let list = list.filter(|it| !matches!(it.request, Request::Session(..)));
+    for wait in list.collect::<Vec<_>>() {
+        world.give(&mut state, &wait);
+    }
+    state.take();
+    let passes = [waiting(), quiet()].map(|it| look(ListRow::Chat(it)));
+    run(&mut state, passes);
+    world.settle(&mut state);
+    assert_eq!(state.told(), Vec::<String>::new());
+    run_all(&world, &mut state, [to(&at(PSYOPS)), to(&chats())]);
+    world.run(&mut state, look(ListRow::Chat(waiting())));
+    assert_eq!(state.told().len(), 1);
 }
 
 /// The two are read at the same time, and what happens reads again the one that it is about, also where the list was being read

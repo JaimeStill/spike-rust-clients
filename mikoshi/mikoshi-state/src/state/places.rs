@@ -11,6 +11,7 @@ use mikoshi_domain::search::{Match, Query};
 use native_core::page::{At, PageRequest};
 
 use super::beside::Beside;
+use super::fresh::Topic;
 use super::list_beside::ListBeside;
 use super::{Live, State};
 use crate::area::{Area, Talk};
@@ -117,7 +118,7 @@ impl State {
     }
 
     /// Where the client is, to come back to.
-    fn leave(&self) -> Step {
+    pub(super) fn leave(&self) -> Step {
         let view = match &self.view {
             // All that it holds goes, and that can be tens of megabytes to copy first.
             View::Signals(_) => View::at(Location::Signals),
@@ -140,10 +141,10 @@ impl State {
     }
 
     /// The step that a list was, by itself. What is typed in the search and wasn't asked stays with what shows.
-    pub(super) fn step_of(&self, list: ListBeside) -> Step {
+    pub(super) fn step_of(&self, list: ListBeside, context: ContextId) -> Step {
         Step {
             number: list.step,
-            context: self.selected,
+            context,
             view: put_away(&list.view),
             is_let_go: false,
             unasked: None,
@@ -151,6 +152,19 @@ impl State {
             beside: None,
             list: None,
         }
+    }
+
+    /// Has the list of each chat in the history be a step of its own before that. Where the chats stand beside the view, coming
+    /// back passes a chat that shows there already, and its list would be passed with it.
+    pub(super) fn unfold_chats(&mut self) {
+        let mut history = std::mem::take(&mut self.history);
+        history.unfold(|step| {
+            step.talk()?;
+            // The one that shows is behind what was opened from it already.
+            let list = step.list.take_if(|list| list.step != self.step)?;
+            Some(self.step_of(list, step.context))
+        });
+        self.history = history;
     }
 
     /// A view that was at `place`, as it was left last of those that are kept whole for coming back to, with its number.
@@ -428,7 +442,7 @@ impl State {
     /// have its own. The chats beside it stay as they are, with all that is written there. From now on `list` stands beside it.
     pub(super) fn go(&mut self, context: Option<ContextId>, view: View, list: Option<ListBeside>) {
         if self.beside.is_none() {
-            self.leave_doubt();
+            self.leave_talk();
         }
         let from = self.view_place();
         if Area::of(&view.location(self.selected)) != Area::of(&from) {
@@ -534,15 +548,17 @@ impl State {
     /// [holds a person's words](Self::holds_words) stays with them instead, and says that they can't be sent from there.
     pub(super) fn find_nowhere(&mut self, is_context: bool) {
         self.undo = None;
-        let mut list = self.list.take().filter(|_| !is_context);
-        if let Some(list) = &mut list {
-            // It may have what is gone still.
-            list.view.read_again();
-        }
+        // The list of every context's chats is of none.
+        let stays = |list: &ListBeside| !is_context || list.view == View::Chats;
+        let list = self.list.take().filter(stays);
         // What acts on the selected context has one that is there.
         let context = is_context.then_some(ContextId::ROOT);
         self.turn_to(context, View::Unknown(self.view_place().lost()), list);
         self.visits += 1;
+        if self.list.is_some() {
+            // It may have what is gone still.
+            self.touch(&[Topic::List]);
+        }
     }
 
     /// Reads all that shows again. Where all that failed is tried again already, what is under way is let go on: whoever runs

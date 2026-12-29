@@ -56,6 +56,36 @@ impl<L> History<L> {
         self.behind.pop_if(|place| is_it(place))
     }
 
+    /// Puts a place just ahead of the one that shows, without going anywhere: what was ahead comes after it.
+    pub fn put_ahead(&mut self, place: L) {
+        self.ahead.push(place);
+        if self.ahead.len() > LIMIT {
+            self.ahead.remove(0);
+        }
+    }
+
+    /// Takes the place just ahead out again, where it `is_it`.
+    pub fn take_ahead(&mut self, is_it: impl FnOnce(&L) -> bool) -> Option<L> {
+        self.ahead.pop_if(|place| is_it(place))
+    }
+
+    /// Puts before each place the one that `before` takes out of it, where it does: a person who comes to the place from behind
+    /// passes that first.
+    pub fn unfold(&mut self, mut before: impl FnMut(&mut L) -> Option<L>) {
+        for (places, is_ahead) in [(&mut self.behind, false), (&mut self.ahead, true)] {
+            for mut place in std::mem::take(places) {
+                let own = before(&mut place);
+                places.push(place);
+                if let Some(own) = own {
+                    // The nearest ahead is the last.
+                    let at = places.len() - usize::from(!is_ahead);
+                    places.insert(at, own);
+                }
+            }
+            places.drain(..places.len().saturating_sub(LIMIT));
+        }
+    }
+
     /// The places up to `reach` steps away, each way.
     pub fn near(&self, reach: usize) -> impl Iterator<Item = &L> {
         let near = |places: &'_ [L]| places.len().saturating_sub(reach);
