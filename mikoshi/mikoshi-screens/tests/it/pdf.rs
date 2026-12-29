@@ -639,8 +639,9 @@ fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
                 let mut window = nine((width, height), text);
                 let case = format!("{width} by {height}, {text:?}");
                 let shows = shows_whole(&window, &line).map(|_| ());
-                if shows.is_err() && text == TextSize::Largest && height < 480.0 {
-                    // There it would leave but a few lines of the pages, so it scrolls with them.
+                if shows.is_err() && text == TextSize::Largest && height < 580.0 {
+                    // There it would leave but a few lines of the pages, or fewer once it says what is wrong with one, so it scrolls
+                    // with them.
                     go_to(&mut window, &Id::PageNumber);
                     let shows = shows_whole(&window, &Id::PageNumber).map(|_| ());
                     assert_eq!(shows, Ok(()), "{case}");
@@ -998,5 +999,19 @@ fn what_makes_the_pages_larger_can_be_used_in_every_window_at_every_text_size() 
                 assert_ne!(read(&window), before, "{size:?} {text:?}");
             }
         }
+    }
+}
+
+/// In a low window with the largest letters, what is said of a page takes nothing out of view that a person goes to.
+#[test]
+fn what_is_said_of_a_page_hides_nothing_a_person_goes_to() {
+    let mut window = empty((390.0, 500.0), *TextSize::ALL.last().unwrap());
+    give(&mut window, pages(9));
+    go_to(&mut window, &PAGES);
+    draw(&mut window, |page| Ok(page == 0));
+    assert!(says(&window, "once the file is downloaded."));
+    for id in [Id::View(InView::Stages), Id::PageNumber] {
+        go_to(&mut window, &id);
+        assert_eq!(shows_whole(&window, &id).map(|_| ()), Ok(()), "{id:?}");
     }
 }

@@ -522,7 +522,9 @@ impl<F: Feed> Screen<F> {
         // Where that would leave but a few lines of the content, as in a low window with the largest letters, it scrolls with
         // the rest, beneath the content.
         let few = SEEN * line;
-        let stays = inside.height() - (high - said) >= few;
+        // Nor may what it can come to say leave next to none of it, so that is known from the start.
+        let left = inside.height() - (high - said);
+        let stays = left >= few && left - said.max(self.may_say(ui, theme, width)) >= few / 2.0;
         let beneath = if stays { high } else { 0.0 };
         let over = Rect {
             bottom: inside.bottom - beneath,
@@ -568,6 +570,17 @@ impl<F: Feed> Screen<F> {
         }
         let always = self.bar_height(ui, width) + theme.space.xs2;
         (strip.bottom - always).max(0.0)
+    }
+
+    /// How much room a page of a PDF may need on the strip for what is wrong with it. Which page says so changes as a person
+    /// scrolls, and whether the strip stays in view may not.
+    fn may_say(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> f32 {
+        if self.pdf().is_none() {
+            return 0.0;
+        }
+        let mut job = Job::new(super::pdf::LACKS, theme.small(theme.ink));
+        job.width = width;
+        ui.backend.lay(job).height + theme.space.xs3
     }
 
     /// The strip beneath the content: the viewer's own controls, for each kind of file that has any.
