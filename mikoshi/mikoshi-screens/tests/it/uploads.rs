@@ -398,18 +398,6 @@ fn uploads_go_on_when_the_dialog_closes_and_the_header_counts_them() {
         support::heard(&window, &button).unwrap().label.unwrap(),
         "Upload, 1 under way"
     );
-    // On a phone the button is in the menu, whose own says it.
-    window.resize((390.0, 720.0));
-    rest(&mut window);
-    assert_eq!(
-        support::heard(&window, &Id::HeaderMenu)
-            .unwrap()
-            .label
-            .unwrap(),
-        "More of the app: Upload, 1 under way"
-    );
-    window.resize((1280.0, 720.0));
-    rest(&mut window);
     let now = Now {
         length: 4_000_000,
         reached: Reached::Nothing,
@@ -421,6 +409,19 @@ fn uploads_go_on_when_the_dialog_closes_and_the_header_counts_them() {
     press(&mut window, Key::Char('u'));
     let said = support::words(&window, Region::Upload(half)).unwrap();
     assert!(said.starts_with("half.pdf: Sending, 50%"), "{said}");
+}
+
+/// On a phone with the largest letters that button is in the menu, and the menu's own says it.
+#[test]
+fn the_headers_menu_says_what_goes_on_in_it() {
+    let largest = *TextSize::ALL.last().unwrap();
+    let mut window = opened(PSYOPS, (390.0, 844.0), largest, false);
+    let name = |window: &Shown| support::heard(window, &Id::HeaderMenu).unwrap().label;
+    assert_eq!(name(&window).as_deref(), Some("More of the app"));
+    sending(&mut window, &["half.pdf", "failed.pdf", "there.pdf"]);
+    press(&mut window, Key::Escape);
+    let now = "More of the app: Upload, 1 under way";
+    assert_eq!(name(&window).as_deref(), Some(now));
 }
 
 /// Of 250 files a hundred show, and the last, and beside the button stands how many names a person hasn't seen.
