@@ -51,6 +51,27 @@ pub fn answer() {
         use rustix::process::{DumpableBehavior, set_dumpable_behavior};
         _ = set_dumpable_behavior(DumpableBehavior::NotDumpable);
     }
+    #[cfg(target_os = "macos")]
+    {
+        #[allow(unsafe_code, reason = "throwaway")]
+        unsafe extern "C" {
+            fn sandbox_init(
+                profile: *const std::ffi::c_char,
+                flags: u64,
+                why: *mut *mut std::ffi::c_char,
+            ) -> i32;
+        }
+        let mut why = std::ptr::null_mut();
+        #[allow(unsafe_code, reason = "throwaway")]
+        // SAFETY: throwaway.
+        if unsafe { sandbox_init(c"(version 1)(deny default)".as_ptr(), 0, &raw mut why) } != 0 {
+            exit(UNASKED);
+        }
+        // Proves in the tests' answers that it holds: nothing would be drawn otherwise.
+        if std::fs::File::open("/etc/passwd").is_ok() {
+            exit(UNASKED);
+        }
+    }
     let mut input = io::stdin().lock();
     let Some(file) = file(&mut input) else {
         exit(CUT)
