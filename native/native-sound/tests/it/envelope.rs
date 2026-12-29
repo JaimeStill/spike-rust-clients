@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use native_sound::{Decoder, Envelope, Fault, Known, Piece, Progress, Read};
+use native_sound::{Decoder, Envelope, Fault, Known, MOST_STUCK, Piece, Progress, Read};
 
 #[cfg(target_os = "linux")]
 use crate::support::PATIENCE;
@@ -212,7 +212,8 @@ fn a_dropped_envelope_leaves_nothing_whatever_it_was_doing() {
 }
 
 #[test]
-fn a_source_that_never_returns_ends_the_envelope_and_what_it_gave_stays() {
+fn what_never_returns_ends_the_envelope_and_counts_as_stuck() {
+    let slowest = Duration::from_millis(300);
     let (lets_go, goes_on) = mpsc::channel::<()>();
     let mut turn = 0;
     let source = Told::new(move |number| {
@@ -226,26 +227,25 @@ fn a_source_that_never_returns_ends_the_envelope_and_what_it_gave_stays() {
             samples: vec![0.25; 100],
         }))
     });
-    let envelope = Envelope::within(Duration::from_millis(300), move || Ok(source));
+    let envelope = Envelope::within(slowest, move || Ok(source));
     assert_eq!(over(&envelope).progress, Progress::Stopped(Fault::TooSlow));
-    assert!(is_near(
-        envelope.loudest(Duration::ZERO, HUNDREDTH, 1)[0],
-        0.25
-    ));
-    drop(lets_go);
-}
+    let gave = envelope.loudest(Duration::ZERO, HUNDREDTH, 1);
+    assert!(is_near(gave[0], 0.25), "what it gave stays: {gave:?}");
 
-/// The opening has no limit of its own here, as a decoder's has.
-#[test]
-fn an_opening_that_never_returns_ends_the_envelope() {
-    let (lets_go, goes_on) = mpsc::channel::<()>();
-    let open = move || {
-        let _ = goes_on.recv();
-        Err::<Told, _>(Fault::Broken)
-    };
-    let envelope = Envelope::within(Duration::from_millis(300), open);
-    assert_eq!(over(&envelope).progress, Progress::Stopped(Fault::TooSlow));
-    drop(lets_go);
+    // An opening has no limit of its own here, as a decoder's has.
+    let mut held = vec![lets_go];
+    for _ in 1..MOST_STUCK {
+        let (lets_go, goes_on) = mpsc::channel::<()>();
+        let never = move || goes_on.recv().map_err(|_| Fault::Broken);
+        let envelope = Envelope::within(slowest, move || {
+            never().map(|()| Told::new(|_| Ok(Read::Later)))
+        });
+        assert_eq!(over(&envelope).progress, Progress::Stopped(Fault::TooSlow));
+        held.push(lets_go);
+    }
+    let ready = || Ok(Told::new(|_| Ok(Read::Later)));
+    let refused = Envelope::within(slowest, ready);
+    assert_eq!(over(&refused).progress, Progress::Stopped(Fault::Stuck));
 }
 
 /// A part of the sound may be left out by the file, and a piece may be longer than what is put in at once.
@@ -400,28 +400,37 @@ mod stress {
         // thousands of times a second, as a file's are.
         let fast = Shape::new(384_000, 2).unwrap();
         let file = source(Duration::from_micros(10), fast, u16::MAX);
+        let asks = file.asks.clone();
         let envelope = Envelope::read(move || Ok(file));
         player.play();
         let begun = Instant::now();
-        let mut slowest = Duration::ZERO;
+        let mut answers = Vec::new();
         while begun.elapsed() < Duration::from_secs(10) {
             thread::sleep(Duration::from_millis(5));
             let asked = Instant::now();
             let known = envelope.known().until;
             let each = Duration::from_millis(35);
             let _ = envelope.loudest(known.saturating_sub(each * 215), each, 215);
-            slowest = slowest.max(asked.elapsed());
+            answers.push(asked.elapsed());
         }
         let heard = server.heard.load(Ordering::Relaxed);
         let lacked = server.lacked.load(Ordering::Relaxed);
         let read = envelope.known().until;
+        let asks = asks.load(Ordering::Relaxed);
+        let late = Duration::from_millis(20);
+        let late = answers.iter().filter(|&&it| it > late).count();
         println!(
-            "{heard} ms heard, {lacked} ms of gaps, {read:?} of the envelope read, an answer in {slowest:?} at the most"
+            "{heard} ms heard, {lacked} ms of gaps, {asks} pieces of the envelope read, {late} of {} answers late, the slowest in {:?}",
+            answers.len(),
+            answers.iter().max()
         );
         assert!(heard > 8_000, "{heard}");
         assert!(read > Duration::from_secs(10), "it was at work: {read:?}");
+        // Two threads that wake each other for each take the core from the sound. With few and dear ones that isn't seen.
+        assert!(asks > 10_000, "its pieces are cheap: {asks}");
         assert_eq!(lacked, 0);
-        // The sound's thread may come in between, for a turn. It works for 60 at a time.
-        assert!(slowest < Duration::from_millis(20), "{slowest:?}");
+        // The sound works for 60 ms at a time. Its turn may begin just as the envelope's thread puts a piece in, and one answer
+        // waits for that. Where each piece is worked out so, many do.
+        assert!(late <= 5, "{late} of {}", answers.len());
     }
 }
