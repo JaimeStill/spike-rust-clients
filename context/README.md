@@ -50,14 +50,28 @@ These branches are on GitHub, and none is in `main`.
 Of [the milestones](milestones.md), the rest of M4, and M5 to M7, weren't done: the chat's new look, moving by direction, notices, the
 notes app, the comparison with a web view, devices and releases.
 
-## Where the results go
+## Where the results go, and what is next
 
-- **The Standards Lab:** a draft standard for Rust, a page on testing, and principles for interfaces.
-- **Marathon:** this way of working, with its drawings before building.
-- **Mikoshi:** the service's changes in [its pull request 46](https://github.com/JaimeStill/capstone-mikoshi/pull/46). The web client follows
-  ([improvements](mikoshi.md)).
-- **What could follow:** [horizons](horizons.md), [the drone's ground station](follow-on-drone.md), [compute for
-  tasks](follow-on-compute.md) and [machine states](follow-on-machine-states.md).
+The lead opens each pull request from a clone under `.agent/repos/`, and Jaime merges it. Nothing is written to those repositories in another way.
+**The closing is done** when each row below has landed and Jaime has said yes to archiving this repository.
+
+| Result | Where it lands | Merge order |
+|---|---|---|
+| A page on testing | [architecture 66](https://github.com/standards-lab/architecture/pull/66) | first |
+| A draft standard for Rust | [architecture 67](https://github.com/standards-lab/architecture/pull/67) | after 66 |
+| Principles for interfaces | [architecture 68](https://github.com/standards-lab/architecture/pull/68) | after 67 |
+| The experiment's answer, and what could follow, in the lab's roadmap | [org 295](https://github.com/standards-lab/org/pull/295) | after 68 |
+| This way of working, and drawings before building | Marathon: [claude-plugins 113](https://github.com/standards-lab/claude-plugins/pull/113), then [114](https://github.com/standards-lab/claude-plugins/pull/114) | on its own, then a release |
+| The service's changes | [capstone-mikoshi 46](https://github.com/JaimeStill/capstone-mikoshi/pull/46) | on its own |
+| The web client beside the native one ([improvements](mikoshi.md)) | A goal in the lab's roadmap, the first that the new Marathon runs | after 46 and Marathon |
+| What leadership reads: an overview, and a page for each layer | Private pages, written with Jaime | last |
+
+**Next here:** the whole of CI is run once on `main` by hand, that commit gets a tag, and the lab's links move to it.
+
+What must not be lost until then is this repository's history with the six branches above, and the pages of [reports](reports.md).
+
+**What could follow:** [horizons](horizons.md), [the drone's ground station](follow-on-drone.md), [compute for
+tasks](follow-on-compute.md) and [machine states](follow-on-machine-states.md).
 
 The other pages in this folder say what was so while the work went on. The captures that they name by a path were kept on one laptop,
 and were deleted when the experiment ended. The tests that they name are here.
