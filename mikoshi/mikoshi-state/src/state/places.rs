@@ -168,7 +168,7 @@ impl State {
     /// width they look like one.
     pub(super) fn go_back(&mut self) {
         if self.has_details_over() {
-            self.close();
+            self.details.close_over();
             return;
         }
         let mut history = std::mem::take(&mut self.history);

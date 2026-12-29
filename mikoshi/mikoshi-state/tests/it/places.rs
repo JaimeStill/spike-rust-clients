@@ -1043,7 +1043,12 @@ fn the_details_that_lie_over_an_item_cover_it() {
     let (tabs, save) = (Focus::Details(InDetails::Tabs), Focus::View(InView::Save));
     assert_eq!(state.first_control(), Some(tabs.clone()));
     assert!(state.covers(&save) && !state.covers(&tabs));
-    assert_eq!(state.check(&Command::Reload), Err(Refusal::Covered));
+    // Nor does a dialog open over them, by a key, a script or files that are dropped there.
+    let begins = [Task::CreateContext, Task::Upload, Task::DeleteItem].map(Command::Begin);
+    let asks = [Command::Reload, Command::ShowHelp, Command::ShowSettings];
+    for command in asks.into_iter().chain(begins) {
+        assert_eq!(state.check(&command), Err(Refusal::Covered), "{command:?}");
+    }
     world.run(&mut state, Command::ShowTab(Tab::Events));
     assert_eq!(state.details_tab(), Tab::Events);
     assert_eq!(state.left_by(&tabs), Some(Ok(Command::Close)));
