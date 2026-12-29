@@ -18,11 +18,8 @@ const MARKDOWN: &str = "# What the warehouse keeps\n\nA **contract** and its [te
      | 1901 | Timber | 140 t |\n\n```\nkeep(grain)\n```\n";
 const KEPT: &str = "Seven years for the **carrier**, from the end of the contract [h1].\n\nThe warehouse says ten [h2].\n";
 const JSON: &str = r#"{"title":"Waybill","terms":{"until":1901,"goods":["grain","timber"],"signed":true},"purpose":"What the warehouse keeps for each of its owners, for as long as one pays for it, and no longer."}"#;
-/// 2 by 1 pixels.
-const DOT: &[u8] = &[
-    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 2, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255, 0x2c, 0, 0,
-    0, 0, 2, 0, 1, 0, 0, 2, 2, 0x44, 0x0a, 0, 0x3b,
-];
+/// The harbor, 960 by 600 pixels, drawn for this alone in ImageMagick.
+const HARBOR: &[u8] = include_bytes!("../pictures/harbor.gif");
 
 /// What is in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,7 +147,7 @@ impl Held {
             }
             Self::Long(_) => text(Kind::Markdown, MARKDOWN.repeat(40)).ok()?,
             Self::Json => text(Kind::Json, format_json(JSON, usize::MAX).ok()?).ok()?,
-            Self::Picture => Preview::Picture(native_picture::read(DOT).ok()?),
+            Self::Picture => Preview::Picture(native_picture::read(HARBOR).ok()?),
             Self::Pdf(paper) => return paper.preview(),
             Self::Unshown | Self::Word(_) | Self::Strange => Preview::Unshown(None),
             Self::Tape(_) | Self::Film(..) => return self.reel()?.preview(),

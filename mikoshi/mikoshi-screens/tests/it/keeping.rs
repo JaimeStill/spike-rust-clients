@@ -478,8 +478,11 @@ fn delete_at<S: support::Service>(window: &mut support::Shown<S>, delete: &Id) -
     support::text_with(window, "Delete").unwrap().rect.center()
 }
 
-/// Clicks twice at the place of Delete, a frame later and some frames later, and after that once at the question's own. `is_under` says that the question's own Delete
-/// has come there by the second.
+/// Clicks twice at the place of Delete, and after that once at the question's own. `is_under` says that the question's own Delete has
+/// come there by the second click.
+///
+/// A click draws a frame as the button goes down and one as it goes up, and the question shows in the latter. So the second click is in the
+/// frame right after that, or eleven frames later.
 fn click_delete_twice<S: support::Service>(
     open: impl Fn() -> support::Shown<S>,
     delete: &Id,
@@ -500,7 +503,7 @@ fn click_delete_twice<S: support::Service>(
         window.click(at);
         rest(&mut window);
         let count = deleted(&mut window);
-        assert_eq!(count, 0, "{case}, {later} frames later");
+        assert_eq!(count, 0, "{case}, {later} frames on");
         // One click of its own there is meant, once the time of a double click has passed.
         support::let_click_pass(&mut window);
         support::in_view(&window, &confirm);
@@ -545,6 +548,35 @@ fn a_double_click_on_delete_only_asks() {
             click_delete_twice(open, &delete, count, (&case, is_under));
         }
     }
+}
+
+/// The menu that was opened over one chat isn't there for the next, and a press where its Delete was asks nothing.
+///
+/// An open menu stands as it opened, so one that outlived its chat would ask about the next where a person saw the first. Two things
+/// close it, each by itself: the focus leaves the button, as another chat is another view, and what stays on a button of another
+/// view lands there anew. With both out this fails, and with either alone it doesn't.
+#[test]
+fn the_menu_of_a_chat_closes_as_another_comes_under_it() {
+    let mut window = chatting(SIZES[1], largest());
+    let delete = Id::View(InView::Delete);
+    assert!(
+        !support::actions(&window).0.contains(&delete),
+        "in the menu"
+    );
+    let at = delete_at(&mut window, &delete);
+    let other = Location::Session {
+        context: SHARE.parse().unwrap(),
+        session: numbered(77).parse().unwrap(),
+        agent: None,
+    };
+    window.app_mut().app.ask(Command::Open(other.clone()));
+    rest(&mut window);
+    assert_eq!(support::state(&window).location(), other);
+    assert!(support::text_with(&window, "Delete").is_none(), "it closed");
+    window.click(at);
+    rest(&mut window);
+    assert!(support::state(&window).dialog().is_none());
+    assert_eq!(service(&mut window).deleted, []);
 }
 
 /// The origin of an analysis, with these over what all have.

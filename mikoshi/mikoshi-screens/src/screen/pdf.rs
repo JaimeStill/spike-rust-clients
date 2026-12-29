@@ -25,7 +25,7 @@ const DRAWING: &str = "Drawing\u{2026}";
 /// What stands on a page that can't be shown. Why is said on the line beneath, while it is read.
 const UNSHOWN: &str = "This page can't be shown.";
 /// What is said of a page that may lack letters.
-const LACKS: &str = "Letters may be missing from this page: the file names a font for them that it doesn't bring. Another program \
+pub(super) const LACKS: &str = "Letters may be missing from this page: the file names a font for them that it doesn't bring. Another program \
      may show them, once the file is downloaded.";
 
 /// What is said of a file that is damaged, for as long as it shows.

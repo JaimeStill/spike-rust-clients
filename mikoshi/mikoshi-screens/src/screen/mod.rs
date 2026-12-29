@@ -483,8 +483,8 @@ pub struct Screen<F> {
     shows_boxes: bool,
     /// What had the focus in a place that has just come back, until the toolkit is asked to give it back.
     returned: Option<Id>,
-    /// Where a command of the screen's own has the focus go, until the toolkit is asked for it.
-    goes_to: Option<Id>,
+    /// Where the screen itself has the focus go, until the toolkit is asked for it.
+    goes_to: Option<Effect<Id>>,
     /// What scrolls of the open dialog, or of the last one, by [which](State::dialogs) that is.
     body: (u64, Body<Id>),
     /// What the system is to be asked, in order: of its dialog for files, and of the clipboard.
@@ -771,12 +771,12 @@ impl<F: Feed> native_frame::App for Screen<F> {
             Command::Files(files) => self.take_files(files),
             Command::EndRefusal => self.refusal.clear(),
             Command::ShowUnreachable => {
-                self.goes_to = Some(Id::Region(Region::Unreachable));
+                self.goes_to = Some(Effect::Focus(Id::Region(Region::Unreachable)));
             }
-            Command::ShowAltered => self.goes_to = Some(Id::Region(Region::Altered)),
+            Command::ShowAltered => self.goes_to = Some(Effect::Focus(Id::Region(Region::Altered))),
             Command::ToCall(call) => {
                 self.here.cards.lead(call);
-                self.goes_to = Some(Id::Region(Region::Ask(call)));
+                self.goes_to = Some(Effect::Focus(Id::Region(Region::Ask(call))));
             }
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),

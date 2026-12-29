@@ -160,10 +160,11 @@ fn from_play_to_the_bar_the_card_stands_still_and_holds_it_all() {
             let bar = support::whole(&window, &BAR);
             let [card, _] = places(&window);
             assert!(bar.top >= card.bottom, "{case}: {bar:?} under {card:?}");
-            let middle = play.center().y;
+            let own = support::whole(&window, &OWN);
+            let off = (own.left - play.left).abs().max((own.top - play.top).abs());
             assert!(
-                bar.left <= play.left && bar.top < middle && middle < bar.bottom,
-                "{case}: in Play's place: {bar:?}, {play:?}"
+                off < 0.5,
+                "{case}: the bar's own button comes where Play was: {own:?}, {play:?}"
             );
             support::apart(&window, &case);
         }

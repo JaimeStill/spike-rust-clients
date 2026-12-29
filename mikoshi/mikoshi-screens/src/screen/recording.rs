@@ -415,7 +415,8 @@ impl<F: Feed> Screen<F> {
         } else {
             has(&PLAY).then(|| Part::named(PLAY))
         };
-        let row = Part::row().align_items(Align::Center);
+        // As high as the bar that comes in its place, and at the top, where that has its own button to play.
+        let row = Part::row().align_items(Align::Start);
         let row = row.height(self.bar_height(ui, width)).with(does);
         let parts = Part::column()
             .padding(0.0, theme.space.xs2)
