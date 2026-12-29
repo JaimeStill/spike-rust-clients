@@ -125,7 +125,7 @@ impl Scroll {
             let is_its_own = if by < 0.0 { may.0 } else { may.1 };
             if is_its_own { by } else { 0.0 }
         };
-        let is_here = |at| shown.contains(at) || last.lent_to(at) == Some(list);
+        let is_here = |at| shown.contains(at) || last.lent_to(at).any(|it| it == list);
         let is_over = reaches && pointer.is_some_and(is_here);
         let wheel = if is_over {
             input.wheel

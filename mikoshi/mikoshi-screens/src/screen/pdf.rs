@@ -25,7 +25,7 @@ const DRAWING: &str = "Drawing\u{2026}";
 /// What stands on a page that can't be shown. Why is said on the line beneath, while it is read.
 const UNSHOWN: &str = "This page can't be shown.";
 /// What is said of a page that may lack letters.
-const LACKS: &str = "Letters may be missing from this page: the file names a font for them that it doesn't bring. Another program \
+pub(super) const LACKS: &str = "Letters may be missing from this page: the file names a font for them that it doesn't bring. Another program \
      may show them, once the file is downloaded.";
 
 /// What is said of a file that is damaged, for as long as it shows.
@@ -97,7 +97,7 @@ impl<F: Feed> Screen<F> {
         let leaves = &self.here.leaves;
         Sight {
             seen: leaves.shown(),
-            read: leaves.read(),
+            read: leaves.nearest(),
             room: room(leaves.room()),
         }
     }
@@ -134,9 +134,10 @@ impl<F: Feed> Screen<F> {
         (format!("PDF, {all}"), UNTOLD)
     }
 
-    /// What there is to say of the page that is read, and whether it is a trouble.
+    /// What there is to say of the page that is read, or of the nearest to what shows, and whether it is a trouble. In a low
+    /// window what is said and the page don't show at once, and its room would come and go with the page.
     pub(super) fn page_note(&self) -> Option<(String, bool)> {
-        let (pdf, page) = (self.pdf()?, self.here.leaves.read()?);
+        let (pdf, page) = (self.pdf()?, self.here.leaves.nearest()?);
         if let Some(why) = pdf.failed(page) {
             return Some((format!("Page {} can't be shown. {why}", page + 1), true));
         }
@@ -144,9 +145,9 @@ impl<F: Feed> Screen<F> {
         drawn.lacks_letters().then(|| (LACKS.to_owned(), false))
     }
 
-    /// Why the program that draws the page that is read failed, for who looks closer.
+    /// Why the program that draws that page failed, for who looks closer.
     pub(super) fn page_why(&self) -> Option<String> {
-        let (pdf, page) = (self.pdf()?, self.here.leaves.read()?);
+        let (pdf, page) = (self.pdf()?, self.here.leaves.nearest()?);
         pdf.failed(page)?.technical().map(why)
     }
 
@@ -337,9 +338,8 @@ impl<F: Feed> Screen<F> {
         let gap = theme.space.xs2;
         let does = Part::row().gap(gap).justify_end().grow(1.0).with(does);
         let line = Part::row().wrap().gap(gap).align_items(Align::Center);
-        let around = theme.focus_reach;
         let foot = Part::column()
-            .padding(around, theme.space.xs2)
+            .padding(0.0, theme.space.xs2)
             .gap(theme.space.xs3)
             .with(damage)
             .with(note)
@@ -354,7 +354,7 @@ impl<F: Feed> Screen<F> {
         &mut self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
-        (view, room, foot): (Rect, f32, Option<Rect>),
+        (view, room): (Rect, f32),
         [over, under]: &[Placed; 2],
     ) {
         let listed = Id::Region(Region::Listed);
@@ -375,7 +375,6 @@ impl<F: Feed> Screen<F> {
         };
         let sheaf = Sheaf {
             room,
-            foot,
             leaf: &leaf,
             sheet,
             over: Over {
