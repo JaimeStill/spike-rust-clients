@@ -59,10 +59,11 @@ enum Step {
         is_finger: bool,
         after: Option<f64>,
     },
-    /// They hold it, and let go once the button does something else, or is another of its name, and has been shown so for this long.
+    /// They hold it, and let go once the button does something else, or is another of its name, or has moved from under them or not,
+    /// and has been shown so for this long.
     Holds {
         is_finger: bool,
-        renews: bool,
+        does: Does,
         shows: f64,
     },
     /// They press this far down the window, and nothing of that is the button.
@@ -562,23 +563,32 @@ impl World {
             }
             Step::Holds {
                 is_finger,
-                renews,
+                does,
                 shows,
             } => {
                 let aim = self.aim();
                 let (down, up) = aim.events(is_finger);
                 sent = self.frame(SHORT, 0.0, vec![down]);
-                let does = if renews {
-                    &mut self.does.1
-                } else {
-                    &mut self.does.0
-                };
-                *does += 1;
+                let is_same = matches!(does, Does::Moves(_));
+                match does {
+                    Does::Moves(by) => self.stands += by,
+                    Does::Renews => self.does.1 += 1,
+                    _ => self.does.0 += 1,
+                }
                 if shows > 0.0 {
                     sent.extend(self.frame(shows, 0.0, Vec::new()));
                 }
-                // What they pressed is no more, however long the other has stood there by now.
-                sent.extend(self.frame(SHORT, 0.0, vec![up]));
+                let last = self.frames.last().and_then(|it| it.does);
+                let shown = self.frames.last().and_then(|it| it.part);
+                let is_under = shown.is_some_and(|it| it.contains(aim.at));
+                let mut ends = self.frame(SHORT, 0.0, vec![up]);
+                if is_same && is_under && self.rule(&aim).0 && ends.len() == 1 {
+                    // It is the one that they pressed, which had stood there as they did, and is under their hand still.
+                    count.moved += 1;
+                    ends.retain(|it| Some(*it) != last);
+                }
+                // Else what they pressed is no more, however long the other has stood there by now, or it went from under them.
+                sent.extend(ends);
                 self.went(&aim);
                 count.held += usize::from(self.rule(&aim).0);
             }
@@ -611,6 +621,8 @@ struct Count {
     together: usize,
     /// The keys that came right after the program had sent the focus to the button.
     led: usize,
+    /// The presses that counted though the button moved under them.
+    moved: usize,
 }
 
 /// Knuth's generator, by which a seed gives the same steps on every machine.
@@ -683,7 +695,14 @@ impl Random {
             },
             _ => Step::Holds {
                 is_finger: self.below(2) == 0,
-                renews: self.below(4) == 0,
+                does: self.one_of(&[
+                    Does::Means,
+                    Does::Means,
+                    Does::Renews,
+                    Does::Moves(15.0),
+                    Does::Moves(-15.0),
+                    Does::Moves(30.0),
+                ]),
                 shows: self.one_of(&[0.0, 0.016, 0.6]),
             },
         }
@@ -734,12 +753,16 @@ fn walk(seeds: std::ops::Range<u64>) {
         count.held += own.held;
         count.together += own.together;
         count.led += own.led;
+        count.moved += own.moved;
     }
     assert!(
         count.sent > 1_000 && count.kept > 1_000 && count.keys > 100 && count.held > 1_000,
         "{count:?}"
     );
-    assert!(count.together > 1_000 && count.led > 1_000, "{count:?}");
+    assert!(
+        count.together > 1_000 && count.led > 1_000 && count.moved > 100,
+        "{count:?}"
+    );
 }
 
 /// Goes through these steps, and says how many of its presses were for something.

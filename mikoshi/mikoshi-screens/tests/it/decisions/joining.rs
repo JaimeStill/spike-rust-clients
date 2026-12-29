@@ -1372,45 +1372,110 @@ fn a_call_that_begins_in_view_moves_only_from_under_what_stands_over_it() {
     );
 }
 
-/// Its edge is dragged there and back, a step for each frame. The words break anew in most of them, and a person reads on where they were.
+/// The window's edge is dragged there and back, a step for each frame. A person reads on at the same line of the same words.
 #[test]
 fn a_call_is_read_on_after_many_widths() {
     let clause = "word for word ".repeat(400);
     let given = format!(r#"{{"clause":"{clause}"}}"#);
-    let long = pending(&numbered(31), "c1", "extract", &given);
-    for large in [TextSize::Regular, TextSize::Largest] {
-        with(&[long.clone(), lasting(32, "c2", 2)]);
-        let mut window = opened((1000.0, 844.0, large));
-        go_to_approve(&mut window, 31);
-        window.rest();
-        window.point(view(&window).center());
-        window.wheel(Wheel {
-            points: 500.0,
-            lines: 0.0,
-        });
-        window.stand();
-        let first = |window: &Shown| {
-            let words = support::text_with(window, "word for word").unwrap();
-            let top = view(window).top - words.rect.top;
-            let line = words.lines.iter().position(|it| it.bottom > top + 1.0);
-            (line, words.lines.len(), top)
-        };
-        let before = first(&window);
-        assert!(before.0 > Some(2), "{before:?}");
-        for times in 0..3 {
-            let mut sizes = std::collections::BTreeSet::new();
-            for step in (0..50).chain((0..50).rev()) {
-                window.resize((1000.0 - 6.0 * step as f32, 844.0));
-                window.frame();
-                sizes.insert(first(&window).1);
+    with(&[
+        pending(&numbered(31), "c1", "extract", &given),
+        lasting(32, "c2", 2),
+    ]);
+    let mut window = opened((1000.0, 844.0, TextSize::Regular));
+    go_to_approve(&mut window, 31);
+    window.rest();
+    window.point(view(&window).center());
+    window.wheel(Wheel {
+        points: 500.0,
+        lines: 0.0,
+    });
+    window.stand();
+    let first = |window: &Shown| {
+        let words = support::text_with(window, "word for word").unwrap();
+        let top = view(window).top - words.rect.top;
+        let line = words.lines.iter().position(|it| it.bottom > top + 1.0);
+        (line.unwrap(), words.lines.len())
+    };
+    let before = first(&window);
+    assert!(before.0 > 10, "{before:?}");
+    let mut ways = std::collections::BTreeSet::new();
+    for step in (0..50).chain((0..50).rev()) {
+        window.resize((1000.0 - 6.0 * step as f32, 844.0));
+        window.frame();
+        ways.insert(first(&window).1);
+    }
+    assert!(
+        ways.len() > 5,
+        "the words broke in {} ways only",
+        ways.len()
+    );
+    assert_eq!(first(&window), before);
+}
+
+/// The window gets narrower with the pointer or a finger down on Approve, or right before a key on it. The question has broken onto
+/// more lines then, and Approve has moved by those, or is out of view where the call is higher than the view has become. A press
+/// that ends on the Approve that it began on is for it, as with any button, and is for nothing where that is under it no more. No
+/// key is for it before it has stood where it came to.
+#[test]
+fn a_press_as_the_window_gets_narrower_is_for_the_approve_it_began_on_or_for_nothing() {
+    let (mut moved, mut left, mut away) = (0, 0, 0);
+    for (words, width) in [
+        (30, 1270.0),
+        (30, 1200.0),
+        (30, 1100.0),
+        (60, 1270.0),
+        (60, 1200.0),
+        (60, 700.0),
+        (90, 600.0),
+    ] {
+        let clause = "word for word ".repeat(words);
+        let given = format!(r#"{{"clause":"{clause}"}}"#);
+        let calls = [
+            pending(&numbered(31), "c1", "extract", &given),
+            lasting(32, "c2", 2),
+        ];
+        for by in [By::One, By::Finger, By::Key(Key::Enter)] {
+            let (mut window, at) = aimed((1300.0, 844.0, TextSize::Regular), &calls, 31);
+            let own = approve(&window, 31);
+            let was = support::extent(&window, &own);
+            // Low on it, which one more line above it leaves under the press.
+            let at = Point::new(at.x, was.bottom - 3.0);
+            match by {
+                By::Finger => window.finger(at, true),
+                By::One => {
+                    window.point(at);
+                    window.button(at, false, true);
+                }
+                _ => {}
             }
-            eprintln!(
-                "PROBE {large:?} {times}: {before:?} to {:?}, {} ways",
-                first(&window),
-                sizes.len()
+            window.frame();
+            window.resize((width, 844.0));
+            window.frame();
+            let (now, is_away) = (
+                support::extent(&window, &own),
+                support::is_away(&window, &own),
             );
+            match by {
+                By::Finger => window.finger(at, false),
+                By::One => window.button(at, false, false),
+                _ => window.key(Key::Enter, Modifiers::NONE, true),
+            }
+            window.frame();
+            let is_under = !is_away && now.contains(at);
+            let chosen = all_chosen(&window, 31).0;
+            let case = format!("{words} {width} {by:?}: {was:?} to {now:?}");
+            let counts = is_under && !matches!(by, By::Key(_));
+            assert_eq!(chosen, counts.then_some(true), "{case}");
+            let has_moved = (now.top - was.top).abs() > 1.0;
+            moved += usize::from(is_under && has_moved);
+            left += usize::from(!is_under && !is_away);
+            away += usize::from(is_away);
         }
     }
+    assert!(
+        moved > 0 && left > 0 && away > 0,
+        "{moved} moved, {left} left, {away} out of view"
+    );
 }
 
 /// What leads to a call that is out of view takes the room at the end of the tabs' row: it moves neither those nor anything
