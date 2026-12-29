@@ -31,7 +31,7 @@ pub enum Again {
     NotSent,
     /// It was sent with the others, and nobody knows whether it arrived. It waits as before.
     NoAnswer,
-    /// The person changed another before they went.
+    /// The person changed something before they went, this one's box or reason or another call.
     Changed,
     /// What approving it for always adds isn't what they were told.
     AlwaysOther,
@@ -54,7 +54,7 @@ impl fmt::Display for Again {
             Self::OtherWent => "The other call went away, so please decide this one again.",
             Self::NotSent => "This wasn't sent, so please decide it again.",
             Self::NoAnswer => "No answer came to this, so please decide it again.",
-            Self::Changed => "You changed another choice, so please decide this one again.",
+            Self::Changed => "You changed your choices, so please decide this one again.",
             Self::AlwaysOther => {
                 "What would always be allowed has changed, so please decide this again."
             }

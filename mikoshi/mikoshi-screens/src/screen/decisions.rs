@@ -954,8 +954,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// How many of the calls are chosen on, and while they are on their way what was chosen, each call counted once; or why that
-    /// can't be said. Of one that waits alone its own card says all of it, where that is on this side. Once it is said it stays while
-    /// any waits, so that the end of the list doesn't come up, and all that shows with it, as the others go.
+    /// can't be said. Of one that waits alone its own card says all of it, where that is on this side.
     fn chosen_count(&self) -> Option<String> {
         let state = self.feed.state();
         let View::Session(view) = state.view() else {
@@ -968,8 +967,7 @@ impl<F: Feed> Screen<F> {
         }
         let is_alone = chat.count_waiting() == 1 && thread.unreadable_asks().next().is_none();
         let is_here = chat.asks(view.agent).len() == 1;
-        let is_said = self.here.turned.asks.count.is_some();
-        if is_alone && is_here && !is_said && chat.takes_all_choices() {
+        if is_alone && is_here && chat.takes_all_choices() {
             return None;
         }
         Some(match chat.decisions() {

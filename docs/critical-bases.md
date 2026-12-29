@@ -2,8 +2,8 @@
 
 The app's critical bases, in the order of what a failure costs a person. Each names where it is held and what isn't held yet, from the audit of
 2026-12-28 and its review. **What is named here runs before the merge, on each system where its code differs,** and never only at night (C10l in
-[the standards](../STANDARDS.md)). Two longer runs of the same tests are the night's alone: the `stress` modules of `deciding.rs` and of `native-sound`'s
-`hostile.rs`, more of what their suites already try.
+[the standards](../STANDARDS.md)). Longer runs of the same tests are the night's alone: the `stress` modules of `deciding.rs`, of `decisions/joining.rs` (its walk and
+its sweep) and of `native-sound`'s `hostile.rs`, more of what their suites already try.
 
 **All of it rests on one condition: our stand-in answers as the real service does.** `mise run live` shows that, by hand, and so it runs before each build
 that a person gets. It is the weakest place of all here, since no other test would see the two part.

@@ -937,9 +937,9 @@ impl Life {
             "{:?} shows",
             self.shown()
         );
-        // The first time can find that they have changed. The service can refuse them once beside that.
-        let (mut tries, mut was_refused) = (0, false);
-        while tries < 2 {
+        // The first time can find that they have changed. The service can refuse them once beside that, and then the next goes.
+        let (mut was_empty, mut was_refused) = (false, false);
+        loop {
             if self.shown().is_empty() {
                 return;
             }
@@ -949,9 +949,19 @@ impl Life {
                 hold!(self, self.run.is_some(), "it denies nothing");
                 return;
             }
+            let (begun, read) = (self.now, self.read);
             self.decides();
             if self.on_its_way().is_none() {
-                tries += 1;
+                hold!(self, !was_empty && !was_refused, "it never goes");
+                hold!(
+                    self,
+                    self.trouble().is_some_and(says_it_did_not_go)
+                        || self.changed > begun
+                        || !self.hears() && self.changed > read,
+                    "nothing goes, and nobody is told: {:?}",
+                    self.trouble()
+                );
+                was_empty = true;
                 continue;
             }
             let is_unheard = !self.hears() && self.changed > self.read;
@@ -969,14 +979,14 @@ impl Life {
             LATE.set(LATE.get() + 1);
             hold!(
                 self,
-                self.trouble().is_some(),
-                "it was refused, and nobody is told"
+                self.trouble().is_some_and(says_it_did_not_go),
+                "it was refused, and nobody is told: {:?}",
+                self.trouble()
             );
             while !self.asked.is_empty() {
                 self.does(Step::Read);
             }
         }
-        hold!(self, false, "it never goes");
     }
 
     fn is_all_shown(&self) -> bool {
