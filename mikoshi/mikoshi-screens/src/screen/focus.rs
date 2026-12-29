@@ -192,6 +192,9 @@ impl<F: Feed> Screen<F> {
         if state.has_details_over() {
             let tabs = Id::Details(InDetails::Tabs);
             page.layer(Id::Region(Region::Details), 0, Some(tabs));
+        } else if state.shows_details() {
+            // Whoever came by the line that says what is wrong with the file goes back to that.
+            page.give_back(Id::Region(Region::Details));
         }
         if state.has_drawer() && state.shows_contexts() {
             let tree = Id::Region(Region::Contexts);

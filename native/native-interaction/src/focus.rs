@@ -51,6 +51,8 @@ pub struct Focus<I> {
     came: Option<(I, Left<I>)>,
     /// The layers that are open, each with what had the focus as it opened, and where that falls back to.
     layers: Vec<Layer<I>>,
+    /// The region that it is in, where that [gives it back](native_interface::Page::give_back), and what had it before.
+    lent: Option<(I, Left<I>)>,
     /// Whether the keyboard took it there, so that it's marked.
     is_marked: bool,
     /// Whether the last thing a person did was on the keyboard.
@@ -94,6 +96,7 @@ impl Before {
 }
 
 /// What had the focus as it went elsewhere, for giving it back.
+#[derive(Clone)]
 struct Left<I> {
     id: Option<I>,
     which: Which<I>,
@@ -122,6 +125,7 @@ impl<I> Default for Focus<I> {
             heard: Landing::default(),
             came: None,
             layers: Vec::new(),
+            lent: None,
             is_marked: false,
             is_by_keyboard: false,
             is_put: false,
@@ -282,7 +286,9 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
         for effect in asked {
             self.follow_effect(page, effect);
         }
+        self.follow_lent(page);
         let from = self.fall_back(page);
+        self.lend(page);
         let has_landed = std::mem::replace(&mut self.heard, self.landing) != self.landing;
         let on = self.on.as_ref().filter(|_| has_landed)?;
         Some((on, from))
@@ -405,6 +411,29 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
         if let Some(left) = gives_back.filter(|_| is_lost) {
             self.give_back(page, left);
         }
+    }
+
+    /// Gives the focus back from a region that has gone with it, where that [is to](native_interface::Page::give_back).
+    fn follow_lent<C: Clone>(&mut self, page: &Used<'_, I, C>) {
+        let is_lost = self.id().is_none_or(|id| page.place(id).is_none());
+        let gone = self
+            .lent
+            .take_if(|(region, _)| is_lost && !page.is_giver(region));
+        if let Some((_, left)) = gone {
+            self.give_back(page, left);
+        }
+    }
+
+    /// Notes what had the focus as it comes into a region that gives it back, and forgets that as it leaves.
+    fn lend<C: Clone>(&mut self, page: &Used<'_, I, C>) {
+        let region = self.id().and_then(|id| page.giver_of(id));
+        let is_in = |(own, _): &(I, _)| Some(own) == region;
+        if self.lent.as_ref().is_some_and(is_in) {
+            return;
+        }
+        let came = self.came.as_ref().filter(|(to, _)| self.id() == Some(to));
+        let before = came.map(|(_, left)| left.clone());
+        self.lent = region.cloned().zip(before);
     }
 
     /// Whether nothing shows a person that a key now presses what the focus falls to, as from a button that they clicked and that

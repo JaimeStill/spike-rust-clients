@@ -72,6 +72,8 @@ pub struct Page<'a, I, C, F> {
     alternates: Vec<Vec<I>>,
     /// The layers that are open over the rest, the outermost first: see [`Page::layer`].
     layers: Vec<Layer<I>>,
+    /// Regions that give the focus back as they go: see [`Page::give_back`].
+    givers: Vec<I>,
     /// Regions whose controls are new ones whenever their generation changes: see [`Page::generation`].
     generations: Vec<(I, u64)>,
 }
@@ -152,6 +154,7 @@ impl<I, C, F> Default for Page<'_, I, C, F> {
             fallback: None,
             alternates: Vec::new(),
             layers: Vec::new(),
+            givers: Vec::new(),
             generations: Vec::new(),
         }
     }
@@ -399,6 +402,26 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     /// another that takes the first one's place, as a dialog that follows another, even where its `id` is the same.
     pub fn layer(&mut self, id: I, key: u64, first: Option<I>) {
         self.layers.push(Layer { id, key, first });
+    }
+
+    /// Says that a region gives the focus back as it goes, as a [layer](Self::layer) does, though it covers nothing: to what had it
+    /// before it came in, wherever in the region it is by then. That is for what a person opens beside the rest and closes again.
+    pub fn give_back(&mut self, region: I) {
+        self.givers.push(region);
+    }
+
+    /// Which of the regions that [give the focus back](Self::give_back) a control is in.
+    pub fn giver_of(&self, id: &I) -> Option<&I> {
+        if self.givers.is_empty() {
+            return None;
+        }
+        let (around, _) = self.reach(id);
+        self.givers.iter().find(|region| around.contains(region))
+    }
+
+    /// Whether a region [gives the focus back](Self::give_back) still, or has gone.
+    pub fn is_giver(&self, region: &I) -> bool {
+        self.givers.contains(region)
     }
 
     /// The layers that are open over the rest, the outermost first.

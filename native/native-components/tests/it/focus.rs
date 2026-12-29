@@ -14,6 +14,7 @@ on_egui!(
     a_layer_opens_on_its_first_control_and_gives_the_focus_back_as_it_closes,
     a_layer_gives_the_focus_back_to_where_nobody_had_met_it_as_it_was,
     a_key_that_goes_back_to_where_nobody_had_met_it_shows_it,
+    a_region_that_goes_gives_the_focus_back_to_what_had_it_before_it_came_in,
     a_layer_in_the_place_of_another_is_told_of_though_its_first_control_has_the_same_name,
     a_control_that_is_gone_gives_the_focus_to_its_first_fallback_that_is_there,
     a_region_of_a_new_generation_has_new_controls,
@@ -55,6 +56,8 @@ struct Focusing {
     is_open: bool,
     /// Which layer is open, where one is.
     layer: u64,
+    /// Whether the view gives the focus back as it goes, which it does with the last that shows in it.
+    gives: bool,
     /// Whether the control asked for and not there is.
     has_missing: bool,
     /// Whether each row asks for the next as the focus lands on it, the last for the first.
@@ -103,6 +106,9 @@ impl App for Focusing {
         }
         page.cover(None);
         page.generation(Id::View, self.generation);
+        if self.gives && !self.shown.is_empty() {
+            page.give_back(Id::View);
+        }
         if self.is_open {
             page.open(
                 Id::Layer,
@@ -269,6 +275,27 @@ fn a_key_that_goes_back_to_where_nobody_had_met_it_shows_it<D: Driver<Focusing>>
         window.frame();
     }
     assert!(window.app().app.is_marked);
+}
+
+/// What opens beside the rest gives the focus back as a layer does, wherever in it that is by then. What goes in it alone falls as it
+/// would elsewhere, and whoever has left it stays where they are.
+fn a_region_that_goes_gives_the_focus_back_to_what_had_it_before_it_came_in<D: Driver<Focusing>>() {
+    let (a, b) = (Id::In('a'), Id::In('b'));
+    for (path, left, lands) in [
+        (vec![Id::Row(1), a, b], vec![], Id::Row(1)),
+        (vec![Id::Row(1), a, b], vec!['a'], Id::Other),
+        (vec![Id::Row(1), a, Id::Row(2)], vec![], Id::Row(2)),
+        (vec![Id::Row(1), a, Id::Row(2), b], vec![], Id::Row(2)),
+    ] {
+        let mut window: D = open();
+        window.app_mut().app.gives = true;
+        for id in &path {
+            ask(&mut window, *id);
+        }
+        window.app_mut().app.shown = left.clone();
+        window.frame();
+        assert_eq!(window.app().focus(), Some(&lands), "{path:?}, {left:?}");
+    }
 }
 
 /// It is another control, of another layer, and what a program keeps of the first doesn't know of the focus otherwise.

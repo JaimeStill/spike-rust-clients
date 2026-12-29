@@ -661,6 +661,12 @@ fn a_reading_that_failed_says_at_which_step_and_leads_to_why() {
             let mut why = said.lines().filter(|it| it.contains("no model | at 0"));
             assert!(why.next().is_some_and(|it| it.starts_with("Processing")));
             assert_eq!(why.next(), None, "it is said once: {said}");
+            // Its key gives the focus back to where they came from, wherever in the details it was.
+            window.tab(false);
+            rest(&mut window);
+            press(&mut window, Key::Char('i'));
+            assert!(!state(&window).shows_details(), "{size:?}");
+            assert_eq!(window.app().focus(), Some(&WHY), "{size:?}");
         }
     }
 }
