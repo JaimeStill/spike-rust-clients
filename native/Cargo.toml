@@ -163,6 +163,11 @@ expect_used = "deny"
 debug = "line-tables-only"
 opt-level = 1
 
+# Not optimized: its tests take longer to optimize than they gain by it. Before adding another, measure the whole workspace, as
+# context/journal/2026-12-28-m4-build-cost.md does: mikoshi-domain gained by itself, and made its workspace slower.
+[profile.dev.package.native-components]
+opt-level = 0
+
 [profile.release]
 codegen-units = 1
 lto = "thin"

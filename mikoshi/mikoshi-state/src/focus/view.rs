@@ -17,6 +17,8 @@ use crate::view::{ItemView, Lead, SearchView, View};
 impl State {
     /// What can be done with the selected context from here. In a layout with areas that belongs to the files, and not to a new
     /// chat about it; without them its name stands over both, with one set of actions.
+    ///
+    /// A list of one context's chats would be neither: whoever adds it to a layout with areas decides that for it.
     fn context_tasks(&self) -> &'static [Task] {
         match self.view() {
             View::Context(_) => &CONTEXT_TASKS,

@@ -27,7 +27,7 @@ use native_components::{
     field_height, hint_all, link, mark_button, ring, said, step,
 };
 use native_interface::{Control, Kind as Does};
-use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
+use native_surface::{Backend, Job, Laid, Picture, Point, Rect, Segment};
 use native_view::{Around, Focused, Page, Ui, divide, width_inside};
 use std::fmt::Debug;
 use std::rc::Rc;
@@ -63,6 +63,13 @@ fn is_composer(id: &Id) -> bool {
 /// Whether a control is one of the tabs between a context's items and its sessions.
 pub(super) fn is_tab(id: &Id) -> bool {
     matches!(id, Id::View(InView::Context | InView::Chat))
+}
+
+/// How wide and high one is that is called this.
+pub(super) fn tab_size(backend: &mut dyn Backend, theme: &Theme, name: &str) -> (f32, f32) {
+    let words = backend.lay(Job::new(name, theme.reading(theme.ink)));
+    let under = 2.0 * theme.space.xs3 + theme.width.thick;
+    (words.width.ceil(), (words.height + under).ceil())
 }
 
 /// Whether it stands on their row: they, or what leads to the next call.
@@ -110,9 +117,7 @@ impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
             Id::Player(_) => (width, screen.bar_height(ui, width)),
             _ if is_by_tabs(id) => {
                 let name = ui.control(id).map_or("", |it| it.name.as_str());
-                let words = ui.words(name, theme.reading(theme.ink));
-                let under = 2.0 * theme.space.xs3 + theme.width.thick;
-                (words.width.ceil(), (words.height + under).ceil())
+                tab_size(ui.backend, theme, name)
             }
             _ if is_below(id) => {
                 // As wide as either name, so that the field stays as wide when Stop takes Send's place.

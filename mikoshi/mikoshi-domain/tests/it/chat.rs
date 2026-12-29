@@ -65,9 +65,19 @@ fn a_session_is_called_by_its_name_or_else_when_it_was_made() {
     let (noon, later) = ("2026-12-26T12:00:00Z", "2026-12-26T16:03:28Z");
     let kolkata = Zone::named("Asia/Kolkata").unwrap();
     for (name, at, zone, called) in [
-        (None, noon, &Zone::UTC, "Chat of Dec 26, 2026, 12:00 PM"),
-        (None, later, &Zone::UTC, "Chat of Dec 26, 2026, 4:03 PM"),
-        (None, later, &kolkata, "Chat of Dec 26, 2026, 9:33 PM"),
+        (
+            None,
+            noon,
+            &Zone::UTC,
+            "Chat of Dec 26, 2026, 12:00\u{a0}PM",
+        ),
+        (
+            None,
+            later,
+            &Zone::UTC,
+            "Chat of Dec 26, 2026, 4:03\u{a0}PM",
+        ),
+        (None, later, &kolkata, "Chat of Dec 26, 2026, 9:33\u{a0}PM"),
         (Some("Tapes"), later, &Zone::UTC, "Tapes"),
         // What turns the text after it is marked, as in every other name.
         (

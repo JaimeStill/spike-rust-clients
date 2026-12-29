@@ -81,8 +81,11 @@ fn each_session_says_what_it_is_called_and_when_it_was_used() {
     assert_eq!(&*said(1).0, "Carriers and their terms");
     let (name, about) = said(2);
     assert!(name.starts_with("Chat of Dec "), "{name}");
-    assert!(name.ends_with(" AM") || name.ends_with(" PM"), "{name}");
-    assert_eq!(about, "active 4:03 PM", "nothing else says when");
+    assert!(
+        name.ends_with("\u{a0}AM") || name.ends_with("\u{a0}PM"),
+        "{name}"
+    );
+    assert_eq!(about, "active 4:03\u{a0}PM", "nothing else says when");
     let mut above = 0.0;
     let words: [&str; 4] = ["Chat", "Sessions", "Carriers and their terms", &name];
     for words in words {
@@ -110,7 +113,7 @@ fn each_session_says_what_it_is_called_and_when_it_was_used() {
 fn a_chat_says_at_what_time_it_was_used_today_and_else_on_which_day() {
     let mut window = list(two);
     for (now, said) in [
-        ("2026-12-19T23:59:00Z", "active 4:03 PM"),
+        ("2026-12-19T23:59:00Z", "active 4:03\u{a0}PM"),
         ("2026-12-20T00:00:00Z", "active Dec 19, 2026"),
     ] {
         window.app_mut().app.feed_mut().now = now.parse().unwrap();
