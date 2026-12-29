@@ -33,13 +33,13 @@ pub(super) fn shape(state: &State) -> Option<&dyn Drawn> {
 
 impl<F: Feed> Screen<F> {
     /// What tells how loud the sound is that is open.
-    fn drawn(&self) -> Option<&dyn Drawn> {
+    fn heard(&self) -> Option<&dyn Drawn> {
         self.feed.state().recording().and_then(Recording::drawn)
     }
 
     /// Whether the wave has the place in the card, where the words stood that say what it is.
     pub(super) fn has_wave(&self) -> bool {
-        self.drawn().is_some_and(|it| {
+        self.heard().is_some_and(|it| {
             let known = it.known();
             // Nothing of one that couldn't be read at all, and of one that is longer than is read.
             let has_none = matches!(known.progress, Progress::Stopped(_)) && known.until.is_zero();
@@ -56,7 +56,7 @@ impl<F: Feed> Screen<F> {
 
     /// Shows the wave, where there is one.
     pub(super) fn show_wave(&self, ui: &mut Ui<'_, Id>, theme: &Theme, place: Rect) {
-        let (Some(drawn), Some(now)) = (self.drawn(), &self.stands) else {
+        let (Some(drawn), Some(now)) = (self.heard(), &self.stands) else {
             return;
         };
         let told = Wave {
@@ -73,7 +73,7 @@ impl<F: Feed> Screen<F> {
     /// Asks for a frame that shows more of the sound while its file is read, and for none after that.
     pub(super) fn await_shape(&self, ui: &mut Ui<'_, Id>, place: Rect) {
         let is_read = |it: &dyn Drawn| it.known().progress != Progress::Reading;
-        if self.drawn().is_some_and(|it| !is_read(it)) && ui.shows(place) {
+        if self.heard().is_some_and(|it| !is_read(it)) && ui.shows(place) {
             ui.backend.wake_after(READ);
         }
     }
