@@ -16,7 +16,7 @@ use mikoshi_state::state::Opens;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::Part;
-use native_components::{Action, Actions, Theme, beside_name, tab_size};
+use native_components::{Action, Actions, Theme, tab_size};
 use native_frame::Effect;
 use native_interface::{Control, Kind, SelectOption};
 use native_surface::{Backend, Job, Point, Rect, Segment};
@@ -127,11 +127,11 @@ impl<F: Feed> Screen<F> {
             .filter(|at| is_of_context && name(at).is_some_and(|it| is_tab(&it)));
         let tabs = tabs.filter_map(|at| self.control(at));
         let wide = tabs.map(|it| tab_size(backend, &self.theme, &it.name).0 + self.theme.space.xs);
-        let room = match wide.reduce(|one, other| one + other) {
-            Some(tabs) => room - tabs,
-            None => beside_name(&self.theme, room),
+        let all = (all, always);
+        self.actions = match wide.reduce(|one, other| one + other) {
+            Some(tabs) => Actions::fit(backend, &self.theme, all, room - tabs),
+            None => Actions::with_name(backend, &self.theme, all, room),
         };
-        self.actions = Actions::fit(backend, &self.theme, (all, always), room);
     }
 
     /// Takes in that the focus is on this control now, and what it fell from.
@@ -242,7 +242,14 @@ impl<F: Feed> Screen<F> {
     ) -> Piece {
         let name = name.map(|job| {
             let line = job.styles.first().map_or(0.0, |(_, style)| style.line);
-            let down = ((self.actions.high() - line) / 2.0).max(0.0).round();
+            // Level with them, where they stand beside it.
+            let beside = (self.actions.high() - line) / 2.0;
+            let is_beneath = self.actions.is_beneath();
+            let down = if is_beneath {
+                0.0
+            } else {
+                beside.max(0.0).round()
+            };
             let name = Part::words(job).key(Id::View(InView::Top));
             Part::column().with([name.margin_top(down)]).with(under)
         });

@@ -464,10 +464,10 @@ impl<F: Feed> Screen<F> {
         let (mut placed, tools) = self.masthead(ui, width, tools);
         let head = self.arrange_head(ui, theme, width);
         let mast = placed.under_mast(theme);
-        let top = mast + head.bottom + theme.space.xs2;
+        let beneath_head = head.bottom + theme.space.xs2;
+        let top = mast + beneath_head;
         let told = head.regions.iter().find(|it| is_told(&it.0));
         let told = told.map_or(0.0, |it| head.bottom - it.1.top + theme.space.xs3);
-        placed.append(head, mast);
         // How its reading stands and how a download went comes and goes over what a person reads, which stays where it is meanwhile.
         let here = &mut self.here;
         let began = here.began.replace((width, top));
@@ -503,17 +503,32 @@ impl<F: Feed> Screen<F> {
             bottom: inside.bottom - beneath,
             ..inside
         };
-        // Where the item's head would leave the content too little, it gets all that the strip leaves of the view, and shows whole
-        // once a person has scrolled the head away.
-        let is_low = strip.is_some() && over.height() + said - top < least;
+        // Where the item's head would leave the content too little, the two scroll as one: the content has all that the strip leaves of
+        // the view, and the head goes away over it. So there is one scroll bar, and not one of the page beside one of the content.
+        let is_low = over.height() + said - top < least;
+        let is_one = is_low && stays && details.is_none() && over.height() - mast >= few;
+        let (top, from) = if is_one {
+            (mast, beneath_head)
+        } else {
+            (top, 0.0)
+        };
         let room = if strip.is_some() && !stays {
             fit(theme.focus_reach, inside, 0.0, few)
         } else {
-            let least = if is_low { over.height() } else { least };
+            let least = match (is_one, is_low && strip.is_some()) {
+                (true, _) => 0.0,
+                (false, true) => over.height(),
+                (false, false) => least,
+            };
             fit(theme.focus_reach, over, over.height() - top, least)
         };
         let place = Rect::new(0.0, top, across, top + room);
-        let (own, under) = self.arrange_own(ui, theme, (across, room), &tools);
+        let (mut own, under) = self.arrange_own(ui, theme, (from, across, room), &tools);
+        if is_one {
+            own.append(head, 0.0);
+        } else {
+            placed.append(head, mast);
+        }
         if self.has_text() || self.pdf().is_some() {
             placed.around = Some((place, Rc::new([own, under])));
         } else {
@@ -572,12 +587,12 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Finds the place of what scrolls, all of the item's own, but for a text or the pages of a PDF, which stand between the two parts it
-    /// returns then: the second is empty otherwise. So much of it shows at once.
+    /// returns then: the second is empty otherwise. It begins `from` so far down, and so much of it shows at once.
     fn arrange_own(
         &self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
-        (width, high): (f32, f32),
+        (from, width, high): (f32, f32, f32),
         tools: &[Id],
     ) -> (Placed, Placed) {
         let (space, reach) = (theme.space, theme.focus_reach);
@@ -586,7 +601,7 @@ impl<F: Feed> Screen<F> {
         let across = right - left;
         let room = high;
         let mut own = Placed::default();
-        let mut top = reach;
+        let mut top = from + reach;
         let put = |own: &mut Placed, ui: &mut Ui<'_, Id>, id: Id, top: f32| {
             let (wide, high) = self.size(ui, &id, across);
             let place = Rect::sized(Point::new(left, top), wide, high);
