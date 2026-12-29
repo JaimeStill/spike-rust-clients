@@ -5,6 +5,7 @@
 use mikoshi_state::focus::Part;
 use mikoshi_state::settings::Layout;
 use native_components::layout::Breadth;
+use native_surface::Rect;
 
 /// A way that a person looks or moves on the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +80,51 @@ impl Arrangement {
             Way::Up => self.rows[..row].iter().rev().find_map(&of_row),
             Way::Down => self.rows[row + 1..].iter().find_map(&of_row),
         }
+    }
+
+    /// Divides `room`, which is beneath the header, by the rows. `own` says how wide a part is beside others, and how high in a row
+    /// of its own, or that it isn't there. The view has no size of its own and takes what the others leave.
+    pub fn divide(&self, room: Rect, own: impl Fn(Part) -> Option<f32>) -> Vec<(Part, Rect)> {
+        let has_view = |row: &&&[Part]| row.contains(&Part::View);
+        let mut rest = room;
+        let mut places = Vec::new();
+        let rows = || self.rows.iter().filter(|row| **row != [Part::Header]);
+        for row in rows().rev().take_while(|row| !has_view(row)) {
+            for part in *row {
+                if let Some(high) = own(*part) {
+                    let place = Rect {
+                        top: rest.bottom - high,
+                        ..rest
+                    };
+                    rest.bottom = place.top;
+                    places.push((*part, place));
+                }
+            }
+        }
+        for row in rows().filter(has_view) {
+            for part in row.iter().take_while(|it| **it != Part::View) {
+                if let Some(wide) = own(*part) {
+                    let place = Rect {
+                        right: rest.left + wide,
+                        ..rest
+                    };
+                    rest.left = place.right;
+                    places.push((*part, place));
+                }
+            }
+            for part in row.iter().rev().take_while(|it| **it != Part::View) {
+                if let Some(wide) = own(*part) {
+                    let place = Rect {
+                        left: rest.right - wide,
+                        ..rest
+                    };
+                    rest.right = place.left;
+                    places.push((*part, place));
+                }
+            }
+        }
+        places.push((Part::View, rest));
+        places
     }
 
     fn at(&self, part: Part) -> Option<(usize, usize)> {
