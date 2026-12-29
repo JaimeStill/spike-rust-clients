@@ -3,10 +3,10 @@
 use std::fmt;
 use std::sync::Arc;
 
-use native_markdown::{Conversation, Speaker};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
+use super::line::{CUT, unmarked};
 use crate::entry::{Entry, Listed, rows};
 use crate::id::{ContextId, ItemId, SubagentId};
 use crate::items::Citation;
@@ -80,15 +80,10 @@ impl Turn {
             .collect();
         let is_longer = text.chars().count() > looked_at;
         text.truncate(text.trim_end().len());
-        let mut read = Conversation::default();
-        let answer = read.add(Speaker::Answer);
-        read.push(answer, &text);
-        let plain = read.ends().map(|ends| read.copy(ends)).unwrap_or_default();
-        let words: Vec<&str> = plain.split_whitespace().collect();
-        let line = words.join(" ");
+        let line = unmarked(&text);
         let mut shown: String = line.chars().take(most).collect();
         if shown.len() < line.len() || is_longer {
-            shown.push('\u{2026}');
+            shown.push(CUT);
         }
         shown
     }
