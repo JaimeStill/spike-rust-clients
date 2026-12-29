@@ -42,7 +42,9 @@ missing.
   happens, so whoever leaves a notice no longer asks where the person is. I looked for all that opening marks as seen: a failed answer, a message that came back, a message that the main agent took, and
   words whose chat is gone. Nothing of an item, a search or the signals is marked by opening.
 - **`SeeOpened(step)`** tells that the focus came to what is open, by a click or by moving. One that comes late, with another step's number, does nothing.
-- **A new chat's context** is the one that the list is narrowed to, or else the selected one, as in `places`.
+- **A new chat beside the list of all chats is a place of its own,** `Location::NewChat`, so that a link from that list to a context's chats leads there, and an address that was kept brings back what was
+  left. Its context is the one that the list is narrowed to, or else the selected one, as in `places`. The web client has no path for it. Only this layout leads to it (`State::begins_at`).
+- **What a screen reader hears of a failure is as before.** A notice says nothing by itself: the words are told beside it, once. One that is set and cleared in the same step is drawn by no frame.
 
 ## Evidence
 
@@ -50,8 +52,10 @@ missing.
 Faults were planted in twelve builds, up to six in one. Each of the 17 tests in `listing.rs` failed in at least one, and so did the walk and the test in `beside.rs`. Where a build had several, which fault a test
 failed by was read from the line it stopped at. Of the test about a request, only the part about Escape was seen to fail: no code asks for the focus there that a fault could be put in.
 
-After the review's points: 652 of 652 pass and 17 are skipped, in 50 s in the light lane; Clippy is clean. Each of the nine new tests failed in one of
-six more builds with planted faults, each by the line that names it. One fault went unseen, a guard against a list that stands behind twice: Back passes the second by itself, so the guard went.
+After the review's points: 652 of 652 pass and 17 are skipped; Clippy is clean. Each of the nine new tests failed in one of
+six more builds with planted faults, each by the line that names it. One fault went unseen, a guard against a list that stands
+behind twice, and I took the guard out. That was wrong: the review found the way that needs it (forward from the list in a narrow window, then widen), and the test of narrowing goes that way now. It failed without
+the guard, which is back. The new chat's place and what is told once failed in two more builds. The suite after that: 652 of 652, in 47 s.
 
 ## Left
 
