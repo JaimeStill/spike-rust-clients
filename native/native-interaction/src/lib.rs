@@ -21,6 +21,22 @@
 //! A round that is dropped halfway leaves everything as it was by then, and the next begins as any does. What a person did
 //! in it and wasn't gone through is lost, and where that is before [`Rested`], so is what had waited for it from the frame
 //! before.
+//!
+//! # A press is for what it began on
+//!
+//! What stands under a press may be another by the time that it counts. Each place answers one question of that:
+//!
+//! - **Does it do something else?** Its [meaning](Control::meaning), which the program says. One that is refused has none.
+//! - **Is it another by the same name,** as after a navigation? The [generation](native_interface::Page::generation) of a region around it.
+//! - **Has a frame shown it there?** What was drawn last says so to the pointer, and the focus to a key, which presses and scrolls nothing before.
+//! - **Has it stood there for long enough?** `Standing` says so of what [can't be taken back](Control::is_final).
+//!
+//! `Used::which` keeps the first two and `is_same` compares them, for whoever keeps a press, the focus or a time. A new kind of control has a
+//! meaning wherever it can come to do something else by itself, and does nothing more for this.
+//!
+//! Two things aren't held, since events have no time of their own. A click made while the frame that draws a question is still being
+//! drawn comes in the next, and is for the question. So is the second press of a double click, unless that can't be taken back: from the
+//! button of a bar only the layout keeps the question's Delete from under the pointer.
 
 mod again;
 mod alternates;
