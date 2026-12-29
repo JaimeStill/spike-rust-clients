@@ -39,15 +39,32 @@ enum Step {
     /// The button goes, or comes back.
     Goes,
     /// A dialog covers it from now on, or no longer, and lies on it or not.
-    Covers { lies_on_it: bool },
+    Covers {
+        lies_on_it: bool,
+    },
     /// The view ends here from now on.
     Ends(f32),
     /// The person presses where the button was shown last, and lets go in the same frame, or this much later.
-    Presses { is_finger: bool, lasts: f64 },
+    Presses {
+        is_finger: bool,
+        lasts: f64,
+    },
+    /// They do that twice, in one frame or this much later.
+    PressesTwice {
+        is_finger: bool,
+        after: Option<f64>,
+    },
+    /// They hold it, and let go once the button does something else, or is another of its name, and has been shown so for this long.
+    Holds {
+        is_finger: bool,
+        renews: bool,
+        shows: f64,
+    },
     /// They press this far down the window, and nothing of that is the button.
     PressesBeside(f32),
-    /// They press a key that the button hears once the focus is there, which Tab takes there first.
+    /// They press a key that the button hears once the focus is there, which Tab takes there first; or press it twice in a frame.
     Types(Key),
+    TypesTwice(Key),
 }
 
 /// A frame as it was shown.
@@ -58,7 +75,8 @@ struct Shown {
     stands: f32,
     /// What it does, and which it is: none where it isn't there, or is covered.
     does: Option<(u64, u64)>,
-    /// How much of it is in view, and whether the person scrolled in this frame.
+    /// What of it is in view, how high that is, and whether the person scrolled in this frame.
+    part: Option<Rect>,
     shows: f32,
     is_scrolled: bool,
 }
@@ -91,6 +109,40 @@ fn may_act(frames: &[Shown], does: (u64, u64)) -> (bool, bool) {
     (may, must)
 }
 
+/// How long a frame lasts here.
+const SHORT: f64 = 0.016;
+
+/// A press of the pointer, and what it found.
+struct Aim {
+    at: Point,
+    /// When it goes down. A double click takes its time from there, as in the code, in Windows, GTK and Qt, and not from when they
+    /// let go.
+    time: f64,
+    /// How many frames had been shown.
+    found: usize,
+    /// What of the button the last of them had in view.
+    part: Option<Rect>,
+    /// Whether the button is as that showed it, in a view that nothing makes lower.
+    is_as_shown: bool,
+    is_in_view: bool,
+}
+
+impl Aim {
+    fn is_on(&self) -> bool {
+        self.part.is_some_and(|it| it.contains(self.at))
+    }
+
+    /// Its button going down, and up.
+    fn events(&self, is_finger: bool) -> (Event, Event) {
+        let down = Event::Down {
+            at: self.at,
+            touch: is_finger,
+            shift: false,
+        };
+        (down, Event::Up(self.at))
+    }
+}
+
 struct World {
     own: Interaction<&'static str>,
     time: f64,
@@ -98,36 +150,35 @@ struct World {
     stands: f32,
     scrolled: f32,
     does: (u64, u64),
+    /// Whether it does something else once it was pressed, as an Approve that takes its choice back then.
+    turns: bool,
     is_there: bool,
     is_covered: bool,
     is_under: bool,
     end: f32,
     frames: Vec<Shown>,
-    /// Where the button was in view in the last of them.
-    shown: Option<Rect>,
-    /// When the last press was, and where, if it was on something else. A double click takes its time from there, as in the code, in
-    /// Windows, GTK and Qt, and not from when they let go.
+    /// When the last press was, and where, if it was on something else.
     other: Option<(f64, Point)>,
-    /// When something else was pressed last, also if the button was pressed since.
-    beside: f64,
+    /// Every press on something else.
+    beside: Vec<(f64, Point)>,
 }
 
 impl World {
-    fn new() -> Self {
+    fn new(turns: bool) -> Self {
         Self {
             own: Interaction::default(),
             time: 10.0,
             stands: 100.0,
             scrolled: 0.0,
             does: (1, 1),
+            turns,
             is_there: true,
             is_covered: false,
             is_under: false,
             end: VIEW,
             frames: Vec::new(),
-            shown: None,
             other: None,
-            beside: f64::NEG_INFINITY,
+            beside: Vec::new(),
         }
     }
 
@@ -173,6 +224,7 @@ impl World {
                 Next::Landed(_, round) | Next::Focus(round) => round,
                 Next::Command(command, round) => {
                     sent.push(command);
+                    self.does.0 += u64::from(self.turns && command != (0, 0));
                     round
                 }
                 Next::Rest(round) => break round,
@@ -211,11 +263,12 @@ impl World {
         let wrote = seen.tell(self.page(), |_, _| {});
         assert!(matches!(wrote, Wrote::Nothing(_)));
         self.own = own;
-        self.shown = Some(shown);
+        let does = (self.is_there && !self.is_covered).then_some(self.does);
         self.frames.push(Shown {
             time: self.time,
             stands: self.stands,
-            does: (self.is_there && !self.is_covered).then_some(self.does),
+            does,
+            part: does.and(Some(shown)),
             shows: shown.height().max(0.0),
             is_scrolled: by_hand != 0.0,
         });
@@ -223,39 +276,119 @@ impl World {
         sent
     }
 
-    /// Holds a press to the rule, which found these frames.
-    fn holds(&self, (before, is_on_it): (usize, bool), sent: &[(u64, u64)], count: &mut Count) {
-        let frames = &self.frames[..before];
-        let last = frames.last().and_then(|it| it.does);
-        let (may, must) = last.map_or((false, false), |it| may_act(frames, it));
-        assert!(sent.len() <= 1, "one press sent {sent:?}");
-        match sent {
-            [it] => {
-                assert_eq!(Some(*it), last, "it did what the button hadn't said");
-                assert!(may, "it was sent before its time");
-                count.sent += 1;
-            }
-            _ => {
-                assert!(!must || !is_on_it, "a press that had to count sent nothing");
-                count.kept += 1;
-            }
+    /// A press where the button would be now.
+    fn aim(&self) -> Aim {
+        let last = self.frames.last();
+        Aim {
+            at: self.place().center(),
+            time: self.time + SHORT,
+            found: self.frames.len(),
+            part: last.and_then(|it| it.part),
+            // What changed since the last frame came before the press too, and nobody has seen it yet.
+            is_as_shown: last.is_some_and(|it| {
+                it.does == (self.is_there && !self.is_covered).then_some(self.does)
+                    && it.stands == self.stands
+            }),
+            is_in_view: self.end == VIEW,
         }
     }
 
+    /// Whether a press that was aimed so may be for the button by the rule, and whether it has to be.
+    fn rule(&self, aim: &Aim) -> (bool, bool) {
+        let frames = &self.frames[..aim.found];
+        let last = frames.last().and_then(|it| it.does);
+        let (may, must) = last.map_or((false, false), |it| may_act(frames, it));
+        let is_in_view = aim.is_in_view && aim.at.y > 0.0 && aim.at.y < VIEW;
+        // A press on something else where the button came to show since is the first of a double click, or was meant for that.
+        let is_second = frames.last().is_some_and(|last| {
+            let is_late = |then: f64| last.time - then < STOOD + 0.001;
+            let shows = |then: f64, at| {
+                let since = frames.iter().rev().take_while(|it| it.time >= then);
+                since.filter_map(|it| it.part).any(|it| it.contains(at))
+            };
+            let mut beside = self.beside.iter().rev().take_while(|it| is_late(it.0));
+            beside.any(|(then, at)| shows(*then, *at))
+        });
+        (may, must && aim.is_as_shown && is_in_view && !is_second)
+    }
+
+    /// Notes what a press was on.
+    fn went(&mut self, aim: &Aim) {
+        self.other = (!aim.is_on()).then_some((aim.time, aim.at));
+        self.beside.extend(self.other);
+    }
+
+    /// Holds one press, or two in a frame, to the rule by what came of it.
+    fn took(&mut self, aim: &Aim, sent: Vec<(u64, u64)>, count: &mut Count) {
+        let last = self.frames[..aim.found].last().and_then(|it| it.does);
+        let (may, must) = self.rule(aim);
+        let most = if self.turns { 1 } else { 2 };
+        assert!(sent.len() <= most, "a button that had turned sent {sent:?}");
+        for it in &sent {
+            assert_eq!(Some(*it), last, "it did what the button hadn't said");
+        }
+        assert!(may || sent.is_empty(), "it was sent before its time");
+        assert!(
+            !must || !sent.is_empty(),
+            "a press that had to count sent nothing"
+        );
+        if let Some((then, place)) = self.other
+            && aim.time - then <= STOOD.min(DOUBLE_CLICK)
+            && aim.part.is_some_and(|it| it.contains(place))
+        {
+            assert!(sent.is_empty(), "it was one more press of what lay there");
+        }
+        self.went(aim);
+        count.sent += sent.len();
+        count.kept += usize::from(sent.is_empty());
+    }
+
+    fn press(&mut self, is_finger: bool, lasts: f64, count: &mut Count) {
+        let aim = self.aim();
+        let (down, up) = aim.events(is_finger);
+        let sent = if lasts > 0.0 {
+            let mut sent = self.frame(SHORT, 0.0, vec![down]);
+            sent.extend(self.frame(lasts, 0.0, vec![up]));
+            sent
+        } else {
+            self.frame(SHORT, 0.0, vec![down, up])
+        };
+        assert!(sent.len() <= 1, "one press sent {sent:?}");
+        self.took(&aim, sent, count);
+    }
+
+    /// Presses these keys in one frame, on the button.
+    fn types(&mut self, keys: Vec<Key>, count: &mut Count) {
+        if self.own.focus() != Some(&ASK) {
+            self.frame(SHORT, 0.0, vec![Event::Tab { back: false }]);
+        }
+        let frames = &self.frames;
+        let last = frames.last().and_then(|it| it.does);
+        let (may, _) = last.map_or((false, false), |it| may_act(frames, it));
+        let most = if self.turns { 1 } else { keys.len() };
+        let keys = keys.into_iter().map(|it| Event::Key(Press::from(it)));
+        let sent = self.frame(SHORT, 0.0, keys.collect());
+        for it in &sent {
+            assert_eq!(Some(*it), last, "a key did what the button hadn't said");
+        }
+        assert!(may || sent.is_empty(), "a key sent it before its time");
+        assert!(sent.len() <= most, "{most} keys sent {sent:?}");
+        count.keys += sent.len();
+    }
+
     fn take(&mut self, step: Step, count: &mut Count) {
-        let short = 0.016;
         let mut sent = Vec::new();
         match step {
             Step::Waits(by) => sent = self.frame(by, 0.0, Vec::new()),
             Step::Moves(by) => self.stands += by,
             Step::Scrolls(by) => {
                 self.scrolled += by;
-                sent = self.frame(short, by, Vec::new());
+                sent = self.frame(SHORT, by, Vec::new());
             }
             Step::ScrollsAndMoves(by, moved) => {
                 self.scrolled += by;
                 self.stands += moved;
-                sent = self.frame(short, by, Vec::new());
+                sent = self.frame(SHORT, by, Vec::new());
             }
             Step::Means => self.does.0 += 1,
             Step::Renews => self.does.1 += 1,
@@ -265,73 +398,62 @@ impl World {
                 self.is_under = self.is_covered && lies_on_it;
             }
             Step::Ends(at) => self.end = at,
-            Step::Presses { is_finger, lasts } => {
-                let at = self.place().center();
-                let down = Event::Down {
-                    at,
-                    touch: is_finger,
-                    shift: false,
-                };
-                let found = self.frames.len();
-                let last = self.frames.last().and_then(|it| it.does.and(self.shown));
-                let is_on = last.is_some_and(|it| it.contains(at));
-                let mut sent = Vec::new();
-                // What changed since the last frame came before the press too, and nobody has seen it yet.
-                let is_as_shown = self.frames.last().is_some_and(|it| {
-                    it.does == (self.is_there && !self.is_covered).then_some(self.does)
-                        && it.stands == self.stands
-                });
-                let is_in_view = at.y > 0.0 && at.y < self.end && self.end == VIEW;
-                let is_after_another = self.time - self.beside < STOOD + 0.001;
-                let pressed = self.time + short;
-                if lasts > 0.0 {
-                    sent = self.frame(short, 0.0, vec![down]);
-                    sent.extend(self.frame(lasts, 0.0, vec![Event::Up(at)]));
+            Step::Presses { is_finger, lasts } => self.press(is_finger, lasts, count),
+            Step::PressesTwice {
+                is_finger,
+                after: Some(after),
+            } => {
+                self.press(is_finger, 0.0, count);
+                if after > 0.0 {
+                    sent = self.frame(after, 0.0, Vec::new());
+                }
+                self.press(is_finger, 0.0, count);
+            }
+            Step::PressesTwice {
+                is_finger,
+                after: None,
+            } => {
+                let aim = self.aim();
+                let (down, up) = aim.events(is_finger);
+                let events = vec![down.clone(), up.clone(), down, up];
+                let sent = self.frame(SHORT, 0.0, events);
+                assert!(sent.len() <= 2, "two presses sent {sent:?}");
+                self.took(&aim, sent, count);
+            }
+            Step::Holds {
+                is_finger,
+                renews,
+                shows,
+            } => {
+                let aim = self.aim();
+                let (down, up) = aim.events(is_finger);
+                sent = self.frame(SHORT, 0.0, vec![down]);
+                let does = if renews {
+                    &mut self.does.1
                 } else {
-                    sent.extend(self.frame(short, 0.0, vec![down, Event::Up(at)]));
+                    &mut self.does.0
+                };
+                *does += 1;
+                if shows > 0.0 {
+                    sent.extend(self.frame(shows, 0.0, Vec::new()));
                 }
-                let is_on_it = is_as_shown && is_in_view && !is_after_another;
-                self.holds((found, is_on_it), &sent, count);
-                if let Some((then, place)) = self.other
-                    && pressed - then <= STOOD.min(DOUBLE_CLICK)
-                    && last.is_some_and(|it| it.contains(place))
-                {
-                    assert!(sent.is_empty(), "it was one more press of what lay there");
-                }
-                self.other = (!is_on).then_some((pressed, at));
-                if !is_on {
-                    self.beside = pressed;
-                }
+                // What they pressed is no more, however long the other has stood there by now.
+                sent.extend(self.frame(SHORT, 0.0, vec![up]));
+                self.went(&aim);
+                count.held += usize::from(self.rule(&aim).0);
             }
             Step::PressesBeside(down) => {
                 let at = Point::new(50.0, down);
-                let events = vec![
-                    Event::Down {
-                        at,
-                        touch: false,
-                        shift: false,
-                    },
-                    Event::Up(at),
-                ];
+                let aim = Aim { at, ..self.aim() };
                 // A press is on what the last frame showed there.
-                let last = self.frames.last().and_then(|it| it.does.and(self.shown));
-                let is_on_it = last.is_some_and(|it| it.contains(at));
-                if !is_on_it {
-                    sent = self.frame(short, 0.0, events);
-                    self.other = Some((self.time, at));
-                    self.beside = self.time;
+                if !aim.is_on() {
+                    let (down, up) = aim.events(false);
+                    sent = self.frame(SHORT, 0.0, vec![down, up]);
+                    self.went(&aim);
                 }
             }
-            Step::Types(key) => {
-                if self.own.focus() != Some(&ASK) {
-                    self.frame(short, 0.0, vec![Event::Tab { back: false }]);
-                }
-                let is_there = self.own.focus() == Some(&ASK);
-                let found = self.frames.len();
-                let sent = self.frame(short, 0.0, vec![Event::Key(Press::from(key))]);
-                self.holds((found, false), &sent, count);
-                count.keys += usize::from(is_there && !sent.is_empty());
-            }
+            Step::Types(key) => self.types(vec![key], count),
+            Step::TypesTwice(key) => self.types(vec![key; 2], count),
         }
         assert!(sent.is_empty(), "{sent:?} was sent by no press");
     }
@@ -342,6 +464,8 @@ struct Count {
     sent: usize,
     kept: usize,
     keys: usize,
+    /// Those that would have counted, and were held until the button was another.
+    held: usize,
 }
 
 /// Knuth's generator, by which a seed gives the same steps on every machine.
@@ -362,7 +486,7 @@ impl Random {
 
     fn step(&mut self) -> Step {
         let by = [-300.0, -30.0, -2.0, 0.6, 2.0, 30.0, 300.0];
-        match self.below(22) {
+        match self.below(28) {
             0..=5 => Step::Waits(self.one_of(&[0.016, 0.1, 0.24, 0.49, 0.51, 0.6])),
             6 => Step::Moves(self.one_of(&by)),
             7 => Step::Scrolls(self.one_of(&by)),
@@ -379,7 +503,17 @@ impl Random {
                 lasts: self.one_of(&[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.45]),
             },
             18 | 19 => Step::PressesBeside(self.one_of(&[90.0, 120.0, 150.0])),
-            _ => Step::Types(self.one_of(&[Key::Enter, Key::Space])),
+            20 | 21 => Step::Types(self.one_of(&[Key::Enter, Key::Space])),
+            22 => Step::TypesTwice(self.one_of(&[Key::Enter, Key::Space])),
+            23 | 24 => Step::PressesTwice {
+                is_finger: self.below(2) == 0,
+                after: self.one_of(&[None, None, Some(0.0), Some(0.1), Some(0.51)]),
+            },
+            _ => Step::Holds {
+                is_finger: self.below(2) == 0,
+                renews: self.below(4) == 0,
+                shows: self.one_of(&[0.0, 0.016, 0.6]),
+            },
         }
     }
 }
@@ -406,7 +540,7 @@ fn walk(seeds: std::ops::Range<u64>) {
         let mut random = Random(seed);
         let steps: Vec<Step> = (0..40).map(|_| random.step()).collect();
         let run = std::panic::AssertUnwindSafe(|| {
-            let (mut world, mut count) = (World::new(), Count::default());
+            let (mut world, mut count) = (World::new(seed % 2 == 0), Count::default());
             for (at, step) in steps.iter().enumerate() {
                 let done = std::panic::AssertUnwindSafe(|| world.take(*step, &mut count));
                 if let Err(why) = std::panic::catch_unwind(done) {
@@ -425,19 +559,23 @@ fn walk(seeds: std::ops::Range<u64>) {
         count.sent += own.sent;
         count.kept += own.kept;
         count.keys += own.keys;
+        count.held += own.held;
     }
     assert!(
-        count.sent > 1_000 && count.kept > 1_000 && count.keys > 100,
+        count.sent > 1_000 && count.kept > 1_000 && count.keys > 100 && count.held > 1_000,
         "{count:?}"
     );
 }
 
 /// Goes through these steps, and says how many of its presses were for something.
 fn sent(steps: &[Step]) -> usize {
-    let (mut world, mut count) = (World::new(), Count::default());
+    let (mut world, mut count) = (World::new(false), Count::default());
     steps.iter().for_each(|it| world.take(*it, &mut count));
     count.sent
 }
+
+/// The button shows, and stands for more than its half second.
+const STANDS: [Step; 2] = [Step::Waits(SHORT), Step::Waits(0.6)];
 
 const PRESS: Step = Step::Presses {
     is_finger: false,
@@ -448,7 +586,7 @@ const PRESS: Step = Step::Presses {
 /// found it, with its seed 19: a press sent both 0.05 seconds after the button first said so.
 #[test]
 fn the_person_s_own_choice_on_another_begins_the_half_second_anew() {
-    let chosen = [Step::Waits(0.6), Step::Means, Step::Waits(0.05), PRESS];
+    let chosen = [&STANDS[..], &[Step::Means, Step::Waits(0.05), PRESS]].concat();
     assert_eq!(sent(&chosen), 0);
     assert_eq!(sent(&[&chosen[..], &[Step::Waits(0.6), PRESS]].concat()), 1);
 }
@@ -464,10 +602,26 @@ fn a_press_that_was_held_takes_no_time_from_the_next_as_it_ends() {
     assert_eq!(sent(&[held, Step::Waits(0.1), PRESS]), 1);
 }
 
+/// They press something elsewhere, and right after that the button, which nothing holds for it.
+#[test]
+fn a_press_elsewhere_holds_no_button_that_has_stood_long_enough() {
+    let elsewhere = [Step::PressesBeside(300.0), Step::Waits(0.1), PRESS];
+    assert_eq!(sent(&[&STANDS[..], &elsewhere].concat()), 1);
+}
+
+/// It moves in one frame, and the press comes right after.
+#[test]
+fn what_moves_by_more_than_a_point_has_moved() {
+    for (by, expected) in [(1.2, 0), (-1.2, 0), (0.6, 1), (-0.6, 1)] {
+        let moved = [Step::Moves(by), Step::Waits(SHORT), PRESS];
+        assert_eq!(sent(&[&STANDS[..], &moved].concat()), expected, "{by}");
+    }
+}
+
 /// It moves by less than what counts as a move between two frames, and by 24 points in its half second.
 #[test]
 fn what_moves_a_little_in_each_frame_has_moved() {
-    let mut steps = vec![Step::Waits(0.6)];
+    let mut steps = STANDS.to_vec();
     for _ in 0..40 {
         steps.extend([Step::Moves(0.6), Step::Waits(0.016)]);
     }
