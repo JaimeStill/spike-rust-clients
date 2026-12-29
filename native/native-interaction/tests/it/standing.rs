@@ -42,8 +42,8 @@ enum Step {
     Covers { lies_on_it: bool },
     /// The view ends here from now on.
     Ends(f32),
-    /// The person presses where the button was shown last, and lets go in the same frame, or in the next.
-    Presses { is_finger: bool, is_slow: bool },
+    /// The person presses where the button was shown last, and lets go in the same frame, or this much later.
+    Presses { is_finger: bool, lasts: f64 },
     /// They press this far down the window, and nothing of that is the button.
     PressesBeside(f32),
     /// They press a key that the button hears once the focus is there, which Tab takes there first.
@@ -104,7 +104,8 @@ struct World {
     frames: Vec<Shown>,
     /// Where the button was in view in the last of them.
     shown: Option<Rect>,
-    /// When something else was pressed last, and where.
+    /// When something else was pressed last, and where. A double click takes its time from there, as in the code, in Windows, GTK
+    /// and Qt, and not from when they let go.
     other: Option<(f64, Point)>,
 }
 
@@ -260,7 +261,7 @@ impl World {
                 self.is_under = self.is_covered && lies_on_it;
             }
             Step::Ends(at) => self.end = at,
-            Step::Presses { is_finger, is_slow } => {
+            Step::Presses { is_finger, lasts } => {
                 let at = self.place().center();
                 let down = Event::Down {
                     at,
@@ -278,21 +279,22 @@ impl World {
                 });
                 let is_in_view = at.y > 0.0 && at.y < self.end && self.end == VIEW;
                 let is_after_another = self.other.is_some_and(|it| self.time - it.0 <= 2.0);
-                if is_slow {
+                let pressed = self.time + short;
+                if lasts > 0.0 {
                     sent = self.frame(short, 0.0, vec![down]);
-                    sent.extend(self.frame(0.1, 0.0, vec![Event::Up(at)]));
+                    sent.extend(self.frame(lasts, 0.0, vec![Event::Up(at)]));
                 } else {
                     sent.extend(self.frame(short, 0.0, vec![down, Event::Up(at)]));
                 }
                 let is_on_it = is_as_shown && is_in_view && !is_after_another;
                 self.holds((found, is_on_it), &sent, count);
                 if let Some((then, place)) = self.other
-                    && self.time - then <= STOOD.min(DOUBLE_CLICK)
+                    && pressed - then <= STOOD.min(DOUBLE_CLICK)
                     && self.place().contains(place)
                 {
                     assert!(sent.is_empty(), "it was one more press of what lay there");
                 }
-                self.other = (!is_on).then_some((self.time, at));
+                self.other = (!is_on).then_some((pressed, at));
             }
             Step::PressesBeside(down) => {
                 let at = Point::new(50.0, down);
@@ -366,7 +368,7 @@ impl Random {
             13 => Step::Ends(self.one_of(&[VIEW, 110.0, 60.0])),
             14..=17 => Step::Presses {
                 is_finger: self.below(2) == 0,
-                is_slow: self.below(4) == 0,
+                lasts: self.one_of(&[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.45]),
             },
             18 | 19 => Step::PressesBeside(self.one_of(&[90.0, 120.0, 150.0])),
             _ => Step::Types(self.one_of(&[Key::Enter, Key::Space])),
@@ -419,7 +421,7 @@ fn sent(steps: &[Step]) -> usize {
 
 const PRESS: Step = Step::Presses {
     is_finger: false,
-    is_slow: false,
+    lasts: 0.0,
 };
 
 /// The person chooses on one call, and by that the button of the other comes to send them both. The walk of `decisions::joining`
@@ -429,6 +431,17 @@ fn the_person_s_own_choice_on_another_begins_the_half_second_anew() {
     let chosen = [Step::Waits(0.6), Step::Means, Step::Waits(0.05), PRESS];
     assert_eq!(sent(&chosen), 0);
     assert_eq!(sent(&[&chosen[..], &[Step::Waits(0.6), PRESS]].concat()), 1);
+}
+
+/// They press before the button shows and hold that for a while. The next press is no second one of that by the time that they
+/// let go: the button has stood for half a second since it went down. Seed 2864 found it, where a double click may take 0.5 seconds.
+#[test]
+fn a_press_that_was_held_takes_no_time_from_the_next_as_it_ends() {
+    let held = Step::Presses {
+        is_finger: false,
+        lasts: 0.45,
+    };
+    assert_eq!(sent(&[held, Step::Waits(0.1), PRESS]), 1);
 }
 
 /// It moves by less than what counts as a move between two frames, and by 24 points in its half second.
