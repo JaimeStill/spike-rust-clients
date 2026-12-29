@@ -6,7 +6,7 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 **Milestone:** M4, one design ([milestones](milestones.md)). M3 closed on 2026-12-26 ([report](reports.md)), and Jaime reviewed it on 2026-12-28.
 
 **Next action:** the item's Details, the layouts `split` and `mail`, a sound that shows itself, the chat's new look, moving by direction, and what is
-told about work, as drawings settled them on 2026-12-28 ([reports](reports.md)). Jaime tried `places` that day, and keeps their smaller points for
+told about work, as Jaime settled them by drawings on 2026-12-28 ([reports](reports.md)). Of M4's first group a day's trial of typing on a phone is still owed. Jaime tried `places` that day, and keeps their smaller points for
 the final review, so they aren't asked for before. Why the order changed is in [0018](../docs/decisions/0018-one-design.md), and what the review taught is in [the design
 principles](../docs/design-principles.md), which every change to a screen adds to.
 
