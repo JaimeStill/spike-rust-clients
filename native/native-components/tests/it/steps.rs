@@ -55,6 +55,7 @@ fn each_mark_has_a_sign_of_its_own<D: Driver<One>>() {
         StepMark::Active,
         StepMark::Done,
         StepMark::Failed,
+        StepMark::Stopped,
         StepMark::Partly,
     ];
     let mut found = vec![waiting.clone(), unknown.clone()];

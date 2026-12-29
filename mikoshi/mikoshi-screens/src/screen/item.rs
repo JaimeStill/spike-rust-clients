@@ -441,11 +441,9 @@ impl<F: Feed> Screen<F> {
     /// the reading succeeds, and never by itself.
     fn lay_unwhole(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Option<Piece> {
         let ingest = self.item()?.ingest()?;
-        let ink = if ingest.is_ended() {
-            theme.danger.ink
-        } else {
-            theme.muted
-        };
+        // What is over has the color that it has in a list, and one that goes on is a plain note.
+        let asks = super::items::mark(&ingest).filter(|_| ingest.is_ended());
+        let ink = asks.map_or(theme.muted, |(_, asks)| asks.color(theme));
         let words = Part::words(Job::new(self.unwhole()?, theme.reading(ink)));
         let words = words.key(Id::Region(Region::Unwhole));
         let own = [InView::Why, InView::Retry].into_iter();

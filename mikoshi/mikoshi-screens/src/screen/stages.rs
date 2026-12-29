@@ -46,6 +46,7 @@ fn standing(stage: &Stage) -> Option<&'static str> {
         Standing::Active => "In progress",
         Standing::Complete => "Complete",
         Standing::Failed => "Failed",
+        Standing::Cancelled => "Cancelled",
         Standing::Unknown => "Not known",
         Standing::Partly => return None,
     })
@@ -74,6 +75,7 @@ fn mark(at: usize, stage: &Stage) -> StepMark {
         Standing::Active => StepMark::Active,
         Standing::Complete => StepMark::Done,
         Standing::Failed => StepMark::Failed,
+        Standing::Cancelled => StepMark::Stopped,
         Standing::Partly => StepMark::Partly,
     }
 }
@@ -81,12 +83,13 @@ fn mark(at: usize, stage: &Stage) -> StepMark {
 /// What the service was told by others, with what would hide or turn a letter shown by its number, and how much more there is than the
 /// first `most` letters.
 fn quoted(text: &str, most: usize) -> String {
-    let text = legible::plain(text.trim());
-    let Some((end, _)) = text.char_indices().nth(most) else {
-        return text.into_owned();
+    let text = text.trim();
+    // It is cut as the service sent it: a letter's number is written after that, and is never cut itself, nor counted.
+    let Some((first, left)) = legible::first(text, most) else {
+        return legible::plain(text).into_owned();
     };
-    let left = text[end..].chars().count();
-    format!("{}\u{2026} ({left} more letters don't show.)", &text[..end])
+    let first = legible::plain(first);
+    format!("{first}\u{2026} ({left} more letters don't show.)")
 }
 
 /// Where the reading isn't whole, what that means for who searches. Nothing of a state that this client doesn't know.
@@ -103,7 +106,7 @@ fn reading(state: &IngestState) -> Option<&'static str> {
             "Mikoshi read only part of this file, so a search may miss some of it."
         }
         IngestState::Cancelled => {
-            "The reading of this file was stopped, so a search may miss what is in it."
+            "Reading this file was cancelled, so a search may miss what is in it."
         }
         IngestState::Completed | IngestState::Unknown(_) => return None,
     })

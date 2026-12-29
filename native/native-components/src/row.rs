@@ -54,8 +54,8 @@ pub enum Asks {
 }
 
 impl Asks {
-    /// The color that says so. Its word says it too.
-    fn color(self, theme: &Theme) -> Color {
+    /// The color that says so. Its word says it too, or the sentence that has it.
+    pub fn color(self, theme: &Theme) -> Color {
         match self {
             Self::Nothing => theme.muted,
             Self::Notice => theme.accent.ink,

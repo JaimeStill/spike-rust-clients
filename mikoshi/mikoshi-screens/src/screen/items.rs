@@ -34,7 +34,7 @@ const LEAST: f32 = 8.0;
 const ARROWS: [&[Segment]; 2] = [octicons::CHEVRON_LEFT, octicons::CHEVRON_RIGHT];
 
 /// What sets an item apart by its ingest: nothing where that is complete, as nearly every one's is.
-fn mark(ingest: &IngestState) -> Option<(String, Asks)> {
+pub(super) fn mark(ingest: &IngestState) -> Option<(String, Asks)> {
     let asks = match ingest {
         IngestState::Completed => return None,
         IngestState::Running => Asks::Notice,

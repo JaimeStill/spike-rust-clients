@@ -10,6 +10,7 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::content::json::format_json;
 use mikoshi_domain::items::{Approval, Citation, Making, Origin};
+use mikoshi_domain::legible;
 use mikoshi_domain::occurrence::Occurrence;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::Lead;
@@ -60,14 +61,10 @@ fn row(what: &'static str, said: Said) -> Row {
 
 /// A text, and where it is longer than shows, what is left out of it and where that is.
 fn text(text: &str, whole: &str) -> String {
-    let Some((end, _)) = text.char_indices().nth(MOST) else {
+    let Some((first, left)) = legible::first(text, MOST) else {
         return text.to_owned();
     };
-    let left = text[end..].chars().count();
-    format!(
-        "{}\u{2026}\n({left} more letters don't show. {whole})",
-        &text[..end]
-    )
+    format!("{first}\u{2026}\n({left} more letters don't show. {whole})")
 }
 
 fn schema(json: &str) -> String {

@@ -243,7 +243,9 @@ pub enum Standing {
     Complete,
     /// It ended in a failure.
     Failed,
-    /// It came as far as its note says, and no further, since the ingest failed.
+    /// Somebody had it stopped, which is no failure.
+    Cancelled,
+    /// It came as far as its note says, and no further, since the ingest failed or was stopped.
     Partly,
     /// The ingest is over without being complete, and nothing that is kept says how far this came.
     Unknown,
@@ -400,6 +402,9 @@ impl Stages {
         let over = run.ended.as_ref();
         let (end, reason) = match over {
             Some((at, IngestState::Completed, _)) => (Some((*at, Standing::Complete)), None),
+            Some((at, IngestState::Cancelled, reason)) => {
+                (Some((*at, Standing::Cancelled)), reason.clone())
+            }
             Some((at, _, reason)) => (Some((*at, Standing::Failed)), reason.clone()),
             None => (None, None),
         };
@@ -420,8 +425,10 @@ impl Stages {
             (Standing::Complete, _) => (None, over.map(|(at, ..)| *at)),
             _ => (None, None),
         };
-        let processing = run.processing(end, reason.as_ref(), untold);
-        let is_said = processing.standing == Standing::Failed && processing.reason == reason;
+        let is_failed = outcome.is_some_and(|it| *it != IngestState::Cancelled);
+        let processing = run.processing(end, reason.as_ref(), (untold, is_failed));
+        let ends = matches!(processing.standing, Standing::Failed | Standing::Cancelled);
+        let is_said = ends && processing.reason == reason;
         let batches = match count {
             0 => "No batches committed".to_owned(),
             1 if is_whole => "1 batch committed".to_owned(),
@@ -524,12 +531,12 @@ impl Run {
     }
 
     /// The job's work, whose own end comes before the ingest's, unless that isn't kept any more. It stands as `untold` where
-    /// nothing tells of its end.
+    /// nothing tells of its end, and `is_failed` says that the ingest was read as one that failed.
     fn processing(
         &self,
         end: Option<(Moment, Standing)>,
         reason: Option<&String>,
-        untold: Standing,
+        (untold, is_failed): (Standing, bool),
     ) -> Stage {
         let is_told = self.attempt.is_some() || self.worked.is_some();
         let (standing, ended, reason) = match (&self.worked, end) {
@@ -537,15 +544,10 @@ impl Run {
             (Some((at, Work::Failed(own))), _) => {
                 (Standing::Failed, *at, own.as_ref().or(reason).cloned())
             }
-            // The service has a job stopped where it ends the ingest itself, and says why.
-            (Some((at, Work::Cancelled)), _) => {
-                let plain = || "The job was cancelled.".to_owned();
-                (
-                    Standing::Failed,
-                    *at,
-                    reason.cloned().or_else(|| Some(plain())),
-                )
-            }
+            // The service has a job stopped where it ends the ingest itself as failed, and says why.
+            (Some((at, Work::Cancelled)), Some((_, standing))) => (standing, *at, reason.cloned()),
+            (Some((at, Work::Cancelled)), None) if is_failed => (Standing::Failed, *at, None),
+            (Some((at, Work::Cancelled)), None) => (Standing::Cancelled, *at, None),
             (None, Some((_, Standing::Complete))) => (Standing::Complete, None, None),
             (None, Some((at, standing))) => (standing, at, reason.cloned()),
             (None, None) if untold == Standing::Pending && self.attempt.is_some() => {
