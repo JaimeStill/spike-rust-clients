@@ -20,6 +20,7 @@ use mikoshi_domain::occurrence::Occurrence;
 use crate::area::Area;
 use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Refusal, Task};
+use crate::details::Tab;
 use crate::dialog::Subject;
 use crate::drafts::UnsentId;
 use crate::handed::ListedId;
@@ -36,11 +37,14 @@ pub(crate) use chat::cited;
 pub use chat::{ADD_NOTE, APPROVE, DENY, KEPT, NOTE, SENDS_ALL};
 pub use chats::{FIND_CHAT, Listed};
 use chats::{Named, OfChats};
+pub use files::{STOP_READING, show_all};
 
 /// What the button says that reads again what couldn't be read, where why stands beside it.
 pub const AGAIN: &str = "Try again";
 /// The same over a conversation, far from what says why, so that it says itself what it tries.
 pub const SESSION_AGAIN: &str = "Read the session again";
+/// What the button says that has the service process a file again, which reads nothing again and changes something there.
+pub const PROCESS_AGAIN: &str = "Process again";
 /// What either says while that is under way.
 pub const TRYING: &str = "Trying again\u{2026}";
 /// What is told of it then.
@@ -48,6 +52,10 @@ pub const BEING_READ: &str = "It is being read again.";
 
 /// What the app's name in the header is called.
 const HOME_NAME: &str = "Mikoshi, home";
+/// What the details of an item are called, by their button and by their tabs.
+pub const DETAILS: &str = "Details";
+/// What closes them says.
+pub const CLOSE_DETAILS: &str = "Close the details";
 
 /// Whether all of those that failed are tried again, or `None` where none failed.
 pub(crate) fn all_try(each: [Option<bool>; 2]) -> Option<bool> {
@@ -70,6 +78,8 @@ pub enum Focus {
     Pane(InPane),
     /// In the main pane.
     View(InView),
+    /// In the details of an item.
+    Details(InDetails),
     /// In the chats beside the main pane, where the layout has both. They are those that they have as the main pane.
     Chat(InView),
     /// In the list of notices.
@@ -91,6 +101,8 @@ pub enum Part {
     Pane,
     /// The main pane.
     View,
+    /// The details of the item that shows, while they are open.
+    Details,
     /// The chats beside it, where the layout has both.
     Chat,
     /// The open dialog.
@@ -100,12 +112,13 @@ pub enum Part {
 impl Part {
     /// Every part, in reading order: the one list that says which parts there are and which comes first. What
     /// declares the page and what Tab follows both go through it.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Header,
         Self::Notices,
         Self::Areas,
         Self::Pane,
         Self::View,
+        Self::Details,
         Self::Chat,
         Self::Dialog,
     ];
@@ -143,6 +156,8 @@ pub enum Bound {
     Header(InHeader),
     /// Goes to the chats of every context, by a way that stands elsewhere in each layout.
     Chats,
+    /// Shows or hides the details of an item, as [`InView::Details`] does, and only where an item shows.
+    Details,
     /// Takes the last rename or move back, as [`InView::Undo`] does, and only while that shows.
     Undo,
 }
@@ -162,7 +177,7 @@ pub struct Binding {
 /// Every key of the page, those of the header in its order: the one list that the page hears, the header shows
 /// beside each control, and the help lists. Which keys go home, back and forward is to be confirmed (A48), and is said here
 /// alone, but for the system's own back and forward, which a window hears by itself.
-pub const BINDINGS: [Binding; 12] = {
+pub const BINDINGS: [Binding; 13] = {
     const fn on(character: char, control: InHeader) -> Binding {
         Binding {
             character: Some(character),
@@ -207,6 +222,11 @@ pub const BINDINGS: [Binding; 12] = {
         on('f', InHeader::Signals),
         on('?', InHeader::Help),
         on('s', InHeader::Settings),
+        Binding {
+            character: Some('i'),
+            own: None,
+            does: Bound::Details,
+        },
         Binding {
             character: None,
             own: Some(with(true, Key::Char('z'))),
@@ -285,7 +305,7 @@ impl Bound {
     pub fn in_header(self) -> Option<InHeader> {
         match self {
             Self::Header(control) => Some(control),
-            Self::Chats | Self::Undo => None,
+            Self::Chats | Self::Details | Self::Undo => None,
         }
     }
 
@@ -294,6 +314,7 @@ impl Bound {
         match self {
             Self::Header(control) => control.name(),
             Self::Chats => "Chats",
+            Self::Details => "Details of a file",
             Self::Undo => "Undo a rename or a move",
         }
     }
@@ -302,6 +323,7 @@ impl Bound {
         match self {
             Self::Header(control) => control.opens(),
             Self::Chats => Command::Open(Location::Chats),
+            Self::Details => Command::ToggleDetails,
             Self::Undo => Command::Undo,
         }
     }
@@ -363,6 +385,15 @@ pub enum InPane {
     /// A row of the tree.
     Row(RowKey),
     /// The button that closes the drawer.
+    Close,
+}
+
+/// A control of the details of an item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InDetails {
+    /// Which tab of them shows.
+    Tabs,
+    /// The button that closes them.
     Close,
 }
 
@@ -465,8 +496,8 @@ pub enum InView {
     Play,
     /// The button that draws the page again that is read, where that failed.
     TryPage,
-    /// The button that shows and hides the stages of the item's ingest.
-    Stages,
+    /// The button that shows and hides the details of the item.
+    Details,
     /// The button that shows every event that the signal-flow view read.
     Events,
     /// Whose lanes it shows.
@@ -673,6 +704,8 @@ impl State {
             Focus::Pane(control) if self.shows_contexts() => self.pane_control(*control),
             Focus::Pane(_) => None,
             Focus::View(control) => self.view_control(control),
+            Focus::Details(control) if self.shows_details() => Some(self.details_control(*control)),
+            Focus::Details(_) => None,
             Focus::Chat(control) => self.beside_control(control),
             Focus::Notices(control) if self.shows_notices() => self.notice_control(control),
             Focus::Notices(_) => None,
@@ -754,6 +787,9 @@ impl State {
                 pane.chain(rows(TreeId::Side)).collect()
             }
             Part::View => self.view_controls().into_iter().map(Focus::View).collect(),
+            Part::Details => [InDetails::Tabs, InDetails::Close]
+                .map(Focus::Details)
+                .into(),
             Part::Chat => {
                 let controls = self.beside_controls().into_iter();
                 controls.map(Focus::Chat).collect()
@@ -822,6 +858,9 @@ impl State {
                 Bound::Chats if self.has_areas() => Command::Open(self.way_to(Area::Chats)),
                 does => does.does(),
             };
+            if binding.does == Bound::Details && self.check_details().is_err() {
+                return None;
+            }
             Some(Shortcut {
                 character: binding.character?,
                 command: self.check(&command).map(|()| command),
@@ -992,6 +1031,26 @@ impl State {
             InPane::Close => return None,
             InPane::Row(key) => self.keyed_row(TreeId::Side, key)?,
         })
+    }
+
+    fn details_control(&self, control: InDetails) -> Control {
+        match control {
+            InDetails::Tabs => {
+                let shown = self.details_tab();
+                let tabs =
+                    Tab::ALL.map(|tab| (tab.name().to_owned(), self.offer(Command::ShowTab(tab))));
+                Control {
+                    label: DETAILS.to_owned(),
+                    kind: Kind::Choice {
+                        chosen: Tab::ALL.iter().position(|tab| *tab == shown),
+                        options: tabs.into(),
+                        // They stand side by side, so Up and Down are for what is under them.
+                        keys: vec![(Key::Up, None), (Key::Down, None)],
+                    },
+                }
+            }
+            InDetails::Close => self.button(CLOSE_DETAILS, Command::ToggleDetails),
+        }
     }
 
     fn notice_control(&self, control: &InNotices) -> Option<Control> {

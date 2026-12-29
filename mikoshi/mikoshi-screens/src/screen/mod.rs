@@ -23,6 +23,7 @@ mod chats;
 mod controls;
 mod copying;
 mod decisions;
+mod details;
 mod dialog;
 mod events;
 mod faults;
@@ -84,7 +85,7 @@ use mikoshi_domain::time::Timestamp;
 use mikoshi_state::area::Area;
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::drafts::UnsentId;
-use mikoshi_state::focus::{InDialog, InHeader, InNotices, InPane, InView, Offer};
+use mikoshi_state::focus::{InDetails, InDialog, InHeader, InNotices, InPane, InView, Offer};
 use mikoshi_state::handed::{Came, ListedId};
 use mikoshi_state::location::Location;
 use mikoshi_state::numbers::CallNumber;
@@ -123,6 +124,8 @@ pub enum Id {
     Pane(InPane),
     /// A control of the main view.
     View(InView),
+    /// A control of the details of an item.
+    Details(InDetails),
     /// A control of the open dialog.
     Dialog(InDialog),
     /// A control of a notice, by what the notice is about, so that it stays the same one as others come and go.
@@ -216,10 +219,16 @@ pub enum Region {
     Sending,
     /// Why the items or the sessions, or more of these, can't be read, or a search failed.
     Unlisted,
-    /// What there is to say of the item that shows, by its place among that: its type, how its ingest stands.
+    /// The details of the item that shows, beside its content or over it.
+    Details,
+    /// Whose they are, where they take the whole window.
+    DetailsOf,
+    /// What the tab of them has that shows.
+    Panel,
+    /// The dimmed ground beside them, which closes them.
+    Ground,
+    /// What there is to say of the item that shows, by its place among that: its kind, when it was added.
     Fact(usize),
-    /// The stages of the ingest of the file that shows, where they are open.
-    Stages,
     /// Why nothing is heard of them, or nothing known.
     Unheard,
     /// One of them, by its place among the five. It is told as one text.
@@ -262,7 +271,7 @@ pub enum Region {
     AsRead,
     /// The passage of it that the search found.
     Passage,
-    /// What the reading of the item left out, or still has to do.
+    /// What the reading of the item left out, or still has to do, beneath its actions.
     Unwhole,
     /// The picture in the item that shows.
     Picture,
@@ -839,6 +848,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
         if self.feed.state().shows_notices() {
             self.notices(ui, window, header);
         }
+        self.show_details_over(ui, window);
         if self.feed.state().has_drawer() && self.feed.state().shows_contexts() {
             // All of the window, as the web client's.
             self.pane(ui, window);

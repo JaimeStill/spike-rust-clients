@@ -24,10 +24,10 @@ use mikoshi_state::view::View;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
     Contents, InPlayer, Over, RowLaid, Scrolled, Sheet, StepMark, Theme, area_height, busy,
-    field_height, hint_all, link, mark_button, ring, said, step,
+    field_height, hint_all, link, mark_button, ring, said, step, tab, tab_size,
 };
 use native_interface::{Control, Kind as Does};
-use native_surface::{Backend, Job, Laid, Picture, Point, Rect, Segment};
+use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
 use native_view::{Around, Focused, Page, Ui, divide, width_inside};
 use std::fmt::Debug;
 use std::rc::Rc;
@@ -63,13 +63,6 @@ fn is_composer(id: &Id) -> bool {
 /// Whether a control is one of the tabs between a context's items and its sessions.
 pub(super) fn is_tab(id: &Id) -> bool {
     matches!(id, Id::View(InView::Context | InView::Chat))
-}
-
-/// How wide and high one is that is called this.
-pub(super) fn tab_size(backend: &mut dyn Backend, theme: &Theme, name: &str) -> (f32, f32) {
-    let words = backend.lay(Job::new(name, theme.reading(theme.ink)));
-    let under = 2.0 * theme.space.xs3 + theme.width.thick;
-    (words.width.ceil(), (words.height + under).ceil())
 }
 
 /// Whether it stands on their row: they, or what leads to the next call.
@@ -161,6 +154,8 @@ pub(super) struct Placed {
     pub strip_from: Option<f32>,
     /// The line over what stands beneath, and how far to the right it goes.
     pub line: Option<(f32, f32)>,
+    /// The place of an item's details beside its content.
+    pub details: Option<Rect>,
     /// The conversation, where it scrolls by itself.
     pub talk: Option<Rect>,
     /// The line that says how the session stands.
@@ -230,14 +225,22 @@ impl Placed {
     }
 
     /// Has the picture of a video no higher than this, over its bar. What is said in its place may be higher than that, in a low
-    /// window or in large letters.
+    /// window or in large letters, and then the picture is as high as that is, so that no word stands out of it.
     pub(super) fn keep_film(&mut self, most: f32) {
-        let own = Id::Region(Region::Picture);
+        let (own, head) = (Id::Region(Region::Picture), Id::Region(Region::CardHead));
+        let said = self.regions.iter().find(|it| it.0 == head);
+        let said = said.map_or(f32::INFINITY, |it| it.1.top);
         let mut regions = self.regions.iter_mut();
         self.film = regions.find(|it| it.0 == own).map(|(_, place)| {
-            place.top = place.top.max(place.bottom - most);
+            place.top = place.top.max((place.bottom - most).min(said));
             *place
         });
+    }
+
+    /// Where an item's content is, which scrolls.
+    fn content(&self) -> Option<Rect> {
+        let around = self.around.as_ref().map(|it| it.0);
+        around.or(self.listed.as_ref().map(|it| it.0))
     }
 
     /// Takes in where a region's words stand, among what is said, where the page has that region now.
@@ -353,10 +356,9 @@ impl Placed {
         region(Region::Sending, self.sending.as_ref().or(status));
         region(Region::Picture, self.picture.as_ref().map(|it| &it.0));
         region(Region::Beside, self.beside.as_ref().map(|it| &it.0));
-        let listed = self.listed.as_ref().map(|it| &it.0);
-        let listed = listed.or(self.around.as_ref().map(|it| &it.0));
-        region(Region::Listed, listed.or(self.items.as_ref()));
-        if let Some(place) = listed {
+        let listed = self.content();
+        region(Region::Listed, listed.or(self.items).as_ref());
+        if let Some(place) = &listed {
             say(&Id::View(InView::Top), place);
         }
         if let Some(place) = &self.player {
@@ -372,6 +374,10 @@ impl Placed {
         let moved = |(id, place): (Id, Rect)| (id, place.moved(0.0, down));
         self.controls.extend(other.controls.into_iter().map(moved));
         self.actions.extend(other.actions.into_iter().map(moved));
+        self.tabs.extend(other.tabs.into_iter().map(moved));
+        if other.rule > 0.0 {
+            self.rule = other.rule + down;
+        }
         self.outlines
             .extend(other.outlines.into_iter().map(|it| Outline {
                 rect: it.rect.moved(0.0, down),
@@ -450,9 +456,7 @@ impl Placed {
             return self.beside.as_ref().map(|it| it.0);
         }
         if *id == Id::Region(Region::Listed) {
-            let listed = self.listed.as_ref().map(|it| it.0);
-            let around = self.around.as_ref().map(|it| it.0);
-            return listed.or(around).or(self.items);
+            return self.content().or(self.items);
         }
         let within = |(place, listed): &(Rect, Rc<Self>)| listed.place(id).map(|_| *place);
         self.place(id)
@@ -598,13 +602,14 @@ impl<F: Feed> Screen<F> {
             ..Scrolled::still(height, focus, &pieces)
         };
         let place = (&main, shown, reach);
-        let mut beneath = None;
+        let (mut details, mut beneath) = (None, None);
         self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
             if over > 0.0 {
                 it.show_banners(ui, banners, (Rect { top, ..inside }, shown));
             }
             let top = top + over;
+            details = placed.details.map(|it| it.moved(inside.left, top));
             // A strip that scrolls with the rest.
             beneath = placed.strip_from.map(|from| {
                 let place = Rect::new(inside.left, top + from, inside.right, top + placed.bottom);
@@ -643,11 +648,11 @@ impl<F: Feed> Screen<F> {
             });
         }
         // The wheel over the strip, and over what little lies between it and the content, turns the content, and then what that is in.
-        if let Some(strip) = beneath {
-            let place = Rect {
-                top: (strip.top - theme.focus_reach).max(shown.top),
-                ..strip
-            };
+        let beneath = beneath.map(|strip| Rect {
+            top: (strip.top - theme.focus_reach).max(shown.top),
+            ..strip
+        });
+        if let Some(place) = beneath {
             let here = &self.here;
             if self.pdf().is_some() {
                 here.leaves.turn_over(ui, place);
@@ -657,6 +662,15 @@ impl<F: Feed> Screen<F> {
                 here.listed.turn_over(ui, place);
             }
             here.scrolled.turn_over(ui, place);
+        }
+        if let Some(place) = details {
+            // A region of its own, which stays in view as the item's name scrolls away in a low window.
+            let place = Rect {
+                top: place.top.max(shown.top),
+                bottom: place.bottom.min(inside.bottom),
+                ..place
+            };
+            self.show_details(ui, place, false);
         }
     }
 
@@ -706,6 +720,11 @@ impl<F: Feed> Screen<F> {
         self.has_own_name() && self.feed.state().has_areas()
     }
 
+    /// Whether it is over the tabs, once it is read.
+    pub(super) fn has_path_over(&self) -> bool {
+        !self.has_path_under() && self.feed.state().path_said().is_some()
+    }
+
     /// Declares the context after the name that it is under.
     pub(super) fn declare_path_under(&self, page: &mut Page<'_, Id, Command>) {
         let holds = self.has_path_under() && self.feed.state().path_said().is_some();
@@ -714,7 +733,7 @@ impl<F: Feed> Screen<F> {
 
     /// Whether the docked tree says which context it is: it has that marked and named, so it isn't said again. A tree that was put
     /// away says nothing.
-    fn is_path_beside(&self) -> bool {
+    pub(super) fn is_path_beside(&self) -> bool {
         let state = self.feed.state();
         state.is_wide() && state.shows_contexts() && !state.pane_has_chats()
     }
@@ -830,7 +849,7 @@ impl<F: Feed> Screen<F> {
         let mut placed = Placed::of(&places);
         placed.rule = places.height();
         placed.bottom = placed.rule;
-        place_path(ui, &places, &mut placed);
+        place_path(ui, &mut placed);
         (placed, rest)
     }
 
@@ -952,7 +971,7 @@ impl<F: Feed> Screen<F> {
         let mut placed = Placed::of(&places);
         placed.outlines = self.outlines(&places).collect();
         placed.rule = placed.tabs.last().map_or(0.0, |(_, tab)| tab.bottom);
-        place_path(ui, &places, &mut placed);
+        place_path(ui, &mut placed);
         let status = Id::Region(self.standing_region());
         (placed.talk, placed.standing) = (places.get(&TALK), places.get(&status));
         placed.beside = beside.and_then(|it| Some((places.get(&BESIDE)?, Rc::new(it))));
@@ -1111,7 +1130,7 @@ impl<F: Feed> Screen<F> {
         }
         for (id, place) in &placed.regions {
             ui.place(id, at(place));
-            // Some take the focus from what a person chose: the stages, a call and all of them, and what isn't sent.
+            // Some take the focus from what a person chose: how an item is read, a call and all of them, and what isn't sent.
             if ui.is_marked(id) {
                 ring(ui, theme, at(place));
             }
@@ -1173,9 +1192,6 @@ impl<F: Feed> Screen<F> {
             }
         }
         let current = self.current_tab();
-        for (id, place) in &placed.tabs {
-            tab(ui, theme, id, at(place), Some(id) == current.as_ref());
-        }
         // What scrolls by itself has none.
         let is_whole = !placed.tabs.is_empty();
         let rule = Rect::new(
@@ -1188,13 +1204,15 @@ impl<F: Feed> Screen<F> {
             ui.backend.fill(rule, 0.0, theme.rule);
         }
         for (id, place) in &placed.tabs {
-            if Some(id) == current.as_ref() {
-                let place = at(place);
-                let under = Rect {
-                    top: place.bottom - theme.width.thick,
-                    ..place
-                };
-                ui.backend.fill(under, 0.0, theme.accent.stroke);
+            let Some(control) = ui.control(id) else {
+                continue;
+            };
+            let place = at(place);
+            ui.place(id, place);
+            let name = (control.name.as_str(), Some(id) == current.as_ref());
+            tab(ui, theme, name, place);
+            if ui.is_marked(id) {
+                ring(ui, theme, place);
             }
         }
         for (id, place) in &placed.actions {
@@ -1506,11 +1524,11 @@ fn path_of(ui: &Ui<'_, Id>) -> Option<String> {
 }
 
 /// The path is said where the heading has its place, but where the layout has a place for each.
-fn place_path(ui: &Ui<'_, Id>, places: &Places<Id>, placed: &mut Placed) {
-    if places.get(&Id::Region(Region::Path)).is_some() {
+pub(super) fn place_path(ui: &Ui<'_, Id>, placed: &mut Placed) {
+    if placed.place(&Id::Region(Region::Path)).is_some() {
         return;
     }
-    if let Some(place) = places.get(&Id::View(InView::Top)) {
+    if let Some(place) = placed.place(&TOP) {
         placed.stands(ui, Region::Path, place);
     }
 }
@@ -1526,25 +1544,6 @@ pub(super) fn failed(
     let mut job = Job::new(&*failure.name, theme.reading(theme.danger.ink));
     job.width = width;
     Some(ui.backend.lay(job))
-}
-
-/// Shows a link as a tab.
-fn tab(ui: &mut Ui<'_, Id>, theme: &Theme, id: &Id, place: Rect, is_current: bool) {
-    let Some(control) = ui.control(id) else {
-        return;
-    };
-    ui.place(id, place);
-    let color = if is_current {
-        theme.ink
-    } else {
-        theme.primary.ink
-    };
-    let words = ui.words(&control.name, theme.reading(color));
-    let at = place.corner().moved(0.0, theme.space.xs3);
-    ui.backend.text(at, &words, None);
-    if ui.is_marked(id) {
-        ring(ui, theme, place);
-    }
 }
 
 #[cfg(test)]

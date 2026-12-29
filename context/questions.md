@@ -83,7 +83,8 @@ Answered by Jaime on 2026-12-25:
   came just before a press was approved unseen, by a double click on another, and by a single one a second later. It narrows
   "Each click acts on what is under it", for what can't be taken back. The time is that of Chrome's `InputEventActivationProtector`
   and of Firefox's `security.notification_enable_delay`. It counts from when the choice came to the page, or was last moved by
-  anything but the person: their own scrolling, and going there by Tab, neither hold nor dim it. An accessibility tool isn't held,
+  anything but the person: their own scrolling neither holds nor dims it, nor does going by Tab to what is in view. What Tab or a key that scrolls brings into view
+  begins its half second there, since 2026-12-29: nobody had read it yet. An accessibility tool isn't held,
   since it names the control that it means, so it isn't told that one is disabled. It counts from when a control can be used, too, and
   "Always allow" is held as well (`Command::is_final`). Half a second is too short a sign that another call stands there, so none
   comes to: a call in view that goes keeps its room, and "This call no longer waits." stands where its choice was. It stays until the person

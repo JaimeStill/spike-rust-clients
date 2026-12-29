@@ -33,6 +33,8 @@ enum Step {
     Moves(f32),
     /// The person scrolls by this much.
     Scrolls(f32),
+    /// It goes this much further at once, by a key that they press or to what they went to by Tab.
+    Jumps(f32),
     /// Both, in one frame.
     ScrollsAndMoves(f32, f32),
     /// The button comes to do something else, of whoever's doing.
@@ -111,7 +113,7 @@ struct Shown {
     stands: f32,
     /// What it does, and which it is: none where it isn't there, or is covered.
     does: Option<(u64, u64)>,
-    /// What of it is in view, how high that is, and whether the person scrolled in this frame.
+    /// What of it is in view, how high that is, and whether the person scrolled in this frame and watched it come.
     part: Option<Rect>,
     shows: f32,
     is_scrolled: bool,
@@ -190,6 +192,8 @@ struct World {
     turns: bool,
     /// What the other button does, while a step says so.
     other_does: Does,
+    /// Whether what the person moves in this frame jumps.
+    jumps: bool,
     is_there: bool,
     is_covered: bool,
     is_under: bool,
@@ -211,6 +215,7 @@ impl World {
             does: (1, 1),
             turns,
             other_does: Does::Nothing,
+            jumps: false,
             is_there: true,
             is_covered: false,
             is_under: false,
@@ -291,6 +296,7 @@ impl World {
                 above: 1000.0,
                 below: 1000.0,
                 by_hand: f64::from(by_hand),
+                jumped: self.jumps,
             });
             if self.is_there {
                 scene.place(drawn(ASK, place, shown));
@@ -313,7 +319,7 @@ impl World {
             does,
             part: does.and(Some(shown)),
             shows: shown.height().max(0.0),
-            is_scrolled: by_hand != 0.0,
+            is_scrolled: by_hand != 0.0 && !self.jumps,
         });
         sent.retain(|it| *it != (0, 0));
         sent
@@ -453,12 +459,18 @@ impl World {
             ..self.aim()
         };
         let (mut events, mut keys, mut clicks) = (Vec::new(), 0, 0);
+        // Whether the program sent the focus to the button by what was pressed last. No key is for it then until they go there.
+        let mut is_led = false;
         for act in acts {
             match act {
                 Act::Nothing => {}
-                Act::Tabs { back } => events.push(Event::Tab { back }),
+                Act::Tabs { back } => {
+                    is_led = false;
+                    events.push(Event::Tab { back });
+                }
                 Act::Types(key) => {
-                    keys += 1;
+                    keys += usize::from(!is_led);
+                    count.led += usize::from(is_led);
                     events.push(Event::Key(Press::from(key)));
                 }
                 Act::Clicks {
@@ -466,7 +478,9 @@ impl World {
                     is_other,
                 } => {
                     let aim = if is_other { &other } else { &own };
-                    clicks += usize::from(!is_other);
+                    clicks += usize::from(!is_other && own.is_on());
+                    // What lies on the button is the other one, which isn't at its own place then.
+                    is_led = is_other && does == Does::Leads && !self.is_under;
                     let (down, up) = aim.events(is_finger);
                     events.extend([down, up]);
                 }
@@ -483,13 +497,10 @@ impl World {
             assert_eq!(Some(*it), does_now, "it did what the button hadn't said");
         }
         assert!(may || sent.is_empty(), "it was sent before its time");
+        let is_whole = shows > HIGH - 1.1;
         assert!(
-            clicks > 0 || shows > HIGH - 1.1 || sent.is_empty(),
-            "a key sent it with {shows} of it in view"
-        );
-        assert!(
-            sent.len() <= keys + clicks,
-            "{keys} and {clicks} sent {sent:?}"
+            sent.len() <= clicks + if is_whole { keys } else { 0 },
+            "a key sent it that wasn't for it, with {shows} of it in view: {sent:?} by {clicks} clicks and {keys} keys"
         );
         for act in acts {
             if let Act::Clicks { is_other, .. } = act {
@@ -507,6 +518,12 @@ impl World {
             Step::Scrolls(by) => {
                 self.scrolled += by;
                 sent = self.frame(SHORT, by, Vec::new());
+            }
+            Step::Jumps(by) => {
+                self.scrolled += by;
+                self.jumps = true;
+                sent = self.frame(SHORT, by, Vec::new());
+                self.jumps = false;
             }
             Step::ScrollsAndMoves(by, moved) => {
                 self.scrolled += by;
@@ -592,6 +609,8 @@ struct Count {
     held: usize,
     /// Those that counted in a frame with more than them.
     together: usize,
+    /// The keys that came right after the program had sent the focus to the button.
+    led: usize,
 }
 
 /// Knuth's generator, by which a seed gives the same steps on every machine.
@@ -626,11 +645,12 @@ impl Random {
 
     fn step(&mut self) -> Step {
         let by = [-300.0, -30.0, -2.0, 0.6, 2.0, 30.0, 300.0];
-        match self.below(32) {
+        match self.below(33) {
             0..=5 => Step::Waits(self.one_of(&[0.016, 0.1, 0.24, 0.49, 0.51, 0.6])),
             6 => Step::Moves(self.one_of(&by)),
             7 => Step::Scrolls(self.one_of(&by)),
             8 => Step::ScrollsAndMoves(self.one_of(&by), self.one_of(&by)),
+            32 => Step::Jumps(self.one_of(&by)),
             9 => Step::Means,
             10 => Step::Renews,
             11 => Step::Goes,
@@ -713,12 +733,13 @@ fn walk(seeds: std::ops::Range<u64>) {
         count.keys += own.keys;
         count.held += own.held;
         count.together += own.together;
+        count.led += own.led;
     }
     assert!(
         count.sent > 1_000 && count.kept > 1_000 && count.keys > 100 && count.held > 1_000,
         "{count:?}"
     );
-    assert!(count.together > 1_000, "{count:?}");
+    assert!(count.together > 1_000 && count.led > 1_000, "{count:?}");
 }
 
 /// Goes through these steps, and says how many of its presses were for something.
@@ -796,6 +817,18 @@ fn a_press_that_was_held_takes_no_time_from_the_next_as_it_ends() {
 fn a_press_elsewhere_holds_no_button_that_has_stood_long_enough() {
     let elsewhere = [Step::PressesBeside(300.0), Step::Waits(0.1), PRESS];
     assert_eq!(sent(&[&STANDS[..], &elsewhere].concat()), 1);
+}
+
+/// It jumps as the person presses a key, into view or in it, and the press comes right after. What was in view already keeps its time.
+#[test]
+fn what_jumps_into_view_begins_its_half_second_then() {
+    for (from, by, expected) in [(300.0, -300.0, 0), (0.0, -30.0, 1), (30.0, -30.0, 1)] {
+        let there = [Step::Scrolls(from), Step::Waits(0.6), Step::Jumps(by)];
+        let steps = [&STANDS[..], &there, &[PRESS]].concat();
+        assert_eq!(sent(&steps), expected, "from {from} by {by}");
+        let steps = [&steps[..], &[Step::Waits(0.6), PRESS]].concat();
+        assert_eq!(sent(&steps), expected + 1, "from {from} by {by}");
+    }
 }
 
 /// It moves in one frame, and the press comes right after.

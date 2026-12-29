@@ -154,7 +154,7 @@ type OnEgui = native_egui::testing::Contract<Client>;
 ///
 /// The page's rules are about kinds of control, keys and widths, and cost most. The suite keeps them of the first few states, and the
 /// stress tests of the rest. The few are chosen by kind of control, so that they hold each two kinds that any state has at once, and
-/// by layer, the page, the drawer, a dialog, the notices, and by layout: the places too. To count again, print the `Kind` of each control
+/// by layer, the page, the drawer, the details of a file, a dialog, the notices, and by layout: the places too. To count again, print the `Kind` of each control
 /// that a state's page has, and look for two that only the rest have together.
 ///
 /// `$used` and `$told` say what has to have been found, so that a state that shows nothing doesn't pass. In each some
@@ -222,6 +222,7 @@ each_state! {
     tool_rules_that_are_old: screen(PHONE, Open::Rules(Ruling::OldWritten)), |it| it.alike > 2, |it| it.controls > 2;
     an_undo_with_no_answer: screen(PHONE, Open::Renamed(Since::Failed)), |it| it.alike > 5, |it| it.controls > 5;
     an_item_on_a_phone: screen(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
+    the_details_of_an_item_on_a_phone: screen(PHONE, Open::Item(Held::Details)), |it| it.alike > 1, |it| it.controls > 5;
     a_recording_that_is_paused: screen(WIDE, Open::Item(Held::Tape(Tape::Paused))), |it| it.alike > 20, |it| it.controls > 20;
     the_signals: screen(WIDE, Open::Signals(Relay::Busy)), |it| it.alike > 20, |it| it.controls > 14 && it.lists > 2;
     the_events_on_a_phone: screen(PHONE, Open::Events(Relay::Retried)), |it| it.alike > 1, |it| it.controls > 2;
@@ -255,6 +256,7 @@ each_state! {
     the_settings_on_a_phone: screen(PHONE, Open::Settings), |it| it.alike > 5, |it| it.controls > 5;
     the_help: screen(WIDE, Open::Help), |it| it.sent > 0, |it| it.controls > 20;
     an_item: screen(WIDE, Open::Item(Held::Markdown)), |it| it.alike > 20, |it| it.controls > 20;
+    an_item_and_its_details: screen(WIDE, Open::Item(Held::Details)), |it| it.alike > 20, |it| it.controls > 20;
     an_item_of_json: screen(PHONE, Open::Item(Held::Json)), |it| it.alike > 5, |it| it.controls > 5;
     a_text_whose_beginning_shows: screen(PHONE, Open::Item(Held::Long(Shows::Beginning))), |it| it.alike > 5, |it| it.controls > 5;
     a_text_that_is_read_whole: screen(PHONE, Open::Item(Held::Long(Shows::Reading))), |it| it.alike > 5, |it| it.controls > 5;
@@ -301,22 +303,22 @@ each_state! {
     tool_rules_that_are_tried_again: screen(PHONE, Open::Rules(Ruling::Trying)), |it| it.alike > 2, |it| it.controls > 2;
     a_filter_that_was_refused: screen(PHONE, Open::Refused), |it| it.alike > 2, |it| it.controls > 2 && it.lists > 2;
     an_item_that_is_loading: screen(PHONE, Open::Item(Held::Unread)), |it| it.alike > 5, |it| it.controls > 5;
-    nothing_told_of_an_ingest_yet: screen(PHONE, Open::Item(Held::Ingest(Ingest::Untold))), |it| it.alike > 5, |it| it.controls > 5;
-    an_ingest_that_is_queued: screen(PHONE, Open::Item(Held::Ingest(Ingest::Queued))), |it| it.alike > 5, |it| it.controls > 5;
-    an_ingest_that_is_processed: screen(PHONE, Open::Item(Held::Ingest(Ingest::Processing))), |it| it.alike > 5, |it| it.controls > 5;
-    an_ingest_that_commits_batches: screen(PHONE, Open::Item(Held::Ingest(Ingest::Committing))), |it| it.alike > 5, |it| it.controls > 5;
+    nothing_told_of_an_ingest_yet: screen(PHONE, Open::Item(Held::Ingest(Ingest::Untold))), |it| it.alike > 1, |it| it.controls > 5;
+    an_ingest_that_is_queued: screen(PHONE, Open::Item(Held::Ingest(Ingest::Queued))), |it| it.alike > 1, |it| it.controls > 5;
+    an_ingest_that_is_processed: screen(PHONE, Open::Item(Held::Ingest(Ingest::Processing))), |it| it.alike > 1, |it| it.controls > 5;
+    an_ingest_that_commits_batches: screen(PHONE, Open::Item(Held::Ingest(Ingest::Committing))), |it| it.alike > 1, |it| it.controls > 5;
     an_ingest_at_its_second_attempt: screen(WIDE, Open::Item(Held::Ingest(Ingest::Again))), |it| it.alike > 20, |it| it.controls > 20;
-    an_ingest_whose_job_is_done: screen(PHONE, Open::Item(Held::Ingest(Ingest::Worked))), |it| it.alike > 5, |it| it.controls > 5;
-    an_ingest_that_failed: screen(PHONE, Open::Item(Held::Ingest(Ingest::Failed))), |it| it.alike > 5, |it| it.controls > 5;
-    an_ingest_that_was_cancelled: screen(PHONE, Open::Item(Held::Ingest(Ingest::Cancelled))), |it| it.alike > 5, |it| it.controls > 5;
-    an_ingest_that_ended: screen(PHONE, Open::Item(Held::Ingest(Ingest::Completed))), |it| it.alike > 5, |it| it.controls > 5;
-    an_ingest_retried_on_its_job: screen(PHONE, Open::Item(Held::Ingest(Ingest::RetriedSame))), |it| it.alike > 5, |it| it.controls > 5;
-    an_ingest_retried_on_another_job: screen(PHONE, Open::Item(Held::Ingest(Ingest::RetriedOther))), |it| it.alike > 5, |it| it.controls > 5;
-    an_ingest_retried_with_no_job_before: screen(PHONE, Open::Item(Held::Ingest(Ingest::RetriedNew))), |it| it.alike > 5, |it| it.controls > 5;
-    an_ingest_that_isnt_heard: screen(PHONE, Open::Item(Held::Ingest(Ingest::Lost))), |it| it.alike > 5, |it| it.controls > 5;
-    an_ingest_of_which_nothing_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::Unkept))), |it| it.alike > 5, |it| it.controls > 5;
-    an_ingest_of_which_half_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::HalfKept))), |it| it.alike > 5, |it| it.controls > 5;
-    a_failed_ingest_of_which_half_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::HalfKeptFailed))), |it| it.alike > 5, |it| it.controls > 5;
+    an_ingest_whose_job_is_done: screen(PHONE, Open::Item(Held::Ingest(Ingest::Worked))), |it| it.alike > 1, |it| it.controls > 5;
+    an_ingest_that_failed: screen(PHONE, Open::Item(Held::Ingest(Ingest::Failed))), |it| it.alike > 1, |it| it.controls > 5;
+    an_ingest_that_was_cancelled: screen(PHONE, Open::Item(Held::Ingest(Ingest::Cancelled))), |it| it.alike > 1, |it| it.controls > 5;
+    an_ingest_that_ended: screen(PHONE, Open::Item(Held::Ingest(Ingest::Completed))), |it| it.alike > 1, |it| it.controls > 5;
+    an_ingest_retried_on_its_job: screen(PHONE, Open::Item(Held::Ingest(Ingest::RetriedSame))), |it| it.alike > 1, |it| it.controls > 5;
+    an_ingest_retried_on_another_job: screen(PHONE, Open::Item(Held::Ingest(Ingest::RetriedOther))), |it| it.alike > 1, |it| it.controls > 5;
+    an_ingest_retried_with_no_job_before: screen(PHONE, Open::Item(Held::Ingest(Ingest::RetriedNew))), |it| it.alike > 1, |it| it.controls > 5;
+    an_ingest_that_isnt_heard: screen(PHONE, Open::Item(Held::Ingest(Ingest::Lost))), |it| it.alike > 1, |it| it.controls > 5;
+    an_ingest_of_which_nothing_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::Unkept))), |it| it.alike > 1, |it| it.controls > 5;
+    an_ingest_of_which_half_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::HalfKept))), |it| it.alike > 1, |it| it.controls > 5;
+    a_failed_ingest_of_which_half_is_kept: screen(PHONE, Open::Item(Held::Ingest(Ingest::HalfKeptFailed))), |it| it.alike > 1, |it| it.controls > 5;
     the_signals_on_a_phone: screen(PHONE, Open::Signals(Relay::Retried)), |it| it.alike > 5, |it| it.controls > 5 && it.lists > 2;
     signals_that_connect: screen(PHONE, Open::Signals(Relay::Unread)), |it| it.alike > 5, |it| it.controls > 5;
     signals_with_no_job: screen(PHONE, Open::Signals(Relay::Quiet)), |it| it.alike > 5, |it| it.controls > 5;

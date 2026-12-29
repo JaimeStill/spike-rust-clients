@@ -183,6 +183,7 @@ fn options() -> Result<Options, String> {
         "settings" => options.open = Open::Settings,
         "help" => options.open = Open::Help,
         "item" => options.open = Open::Item(Held::Markdown),
+        "details" => options.open = Open::Item(Held::Details),
         "json" => options.open = Open::Item(Held::Json),
         "beginning" => options.open = Open::Item(Held::Long(Shows::Beginning)),
         "reading" => options.open = Open::Item(Held::Long(Shows::Reading)),
