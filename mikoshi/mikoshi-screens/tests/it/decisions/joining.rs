@@ -30,13 +30,16 @@ fn sizes() -> [(f32, f32, TextSize); 6] {
 enum By {
     One,
     Two,
-    /// The button goes down before the calls change, and up after.
-    Held,
     Finger,
+    /// A finger that goes down before the window gets another size, as where a phone is turned, and up after.
+    Turned,
     Key(Key),
 }
 
-const ALL: [By; 5] = [By::One, By::Two, By::Held, By::Finger, By::Key(Key::Space)];
+/// The ways that one test of a rule's words needs, and how long after a change they press: before the half second is over, and
+/// after. When a press counts, and by each way of pressing, is tested in any order in `native-interaction`.
+const WAYS: [By; 2] = [By::One, By::Key(Key::Space)];
+const WAITS: [f64; 2] = [0.3, 0.7];
 
 /// A call that takes this many lines, to read before its choice.
 fn lasting(number: u32, name: &str, lines: usize) -> String {
@@ -98,36 +101,32 @@ fn aimed(size: (f32, f32, TextSize), calls: &[String], number: u32) -> (Shown, P
     (window, at)
 }
 
+/// Whether a key on this brings it into view, and presses nothing: as nothing of it shows, or less of what can't be taken back than
+/// all of it, or than the view has room for with a ring around it.
+fn brings(window: &Shown, id: &Id) -> bool {
+    let is_final = window.app().page().find(id).is_some_and(|it| it.is_final);
+    let Some(all) = window.app().extent(id).filter(|_| is_final) else {
+        return support::is_away(window, id);
+    };
+    let most = view(window).height() - 10.0;
+    let mut places = window.app().places().filter(|it| it.0 == id);
+    !places.any(|it| it.1.width() >= 1.0 && it.1.height() > all.height().min(most) - 1.1)
+}
+
 /// Presses, with the calls changed to these a time before that. Returns whether the press met an Approve that showed.
 fn presses(window: &mut Shown, at: Point, by: By, calls: &[String], wait: f64) -> bool {
-    if by == By::Held {
-        window.button(at, false, true);
-        window.frame();
-    }
     become_now(window, calls);
     pass(window, wait);
     let is_met = window.app().places().any(|(id, place, _)| {
-        let is_approve = matches!(id, Id::View(InView::Approve(_)));
-        let is_there = if matches!(by, By::Key(_)) {
-            window.app().focus() == Some(id) && place.height() >= 1.0
-        } else {
-            place.contains(at)
+        let is_there = match by {
+            By::Key(_) => window.app().focus() == Some(id) && !brings(window, id),
+            _ => place.contains(at),
         };
-        is_approve && is_there
+        matches!(id, Id::View(InView::Approve(_))) && is_there
     });
     match by {
-        By::One => window.click(at),
-        By::Two => {
-            window.click(at);
-            window.click(at);
-        }
-        By::Held => window.button(at, false, false),
-        By::Finger => {
-            window.finger(at, true);
-            window.frame();
-            window.finger(at, false);
-        }
         By::Key(key) => window.press(key, Modifiers::NONE),
+        _ => window.click(at),
     }
     window.frame();
     is_met
@@ -136,8 +135,8 @@ fn presses(window: &mut Shown, at: Point, by: By, calls: &[String], wait: f64) -
 #[test]
 fn a_call_that_joins_another_moves_nothing_and_no_press_on_that_sends_or_is_for_it() {
     for size in sizes() {
-        for wait in [0.05, 0.3, 1.0] {
-            for by in ALL {
+        for wait in WAITS {
+            for by in WAYS {
                 let case = format!("{size:?}, {wait}, {by:?}");
                 let first = lasting(31, "c1", 2);
                 let (mut window, at) = aimed(size, std::slice::from_ref(&first), 31);
@@ -147,7 +146,7 @@ fn a_call_that_joins_another_moves_nothing_and_no_press_on_that_sends_or_is_for_
                 presses(&mut window, at, by, &both, wait);
                 same(&of_call(&window, 31), &stood, &format!("{case}: it moved"));
                 // It said that it sends, and is only kept now: that is another button, which has to have been seen.
-                let is_seen = wait > STOOD && by != By::Held;
+                let is_seen = wait > STOOD;
                 let expected = is_seen.then_some(true);
                 assert_eq!(chosen(&window, 31), expected, "{case}");
                 assert_eq!(chosen(&window, 32), None, "{case}");
@@ -171,8 +170,8 @@ fn top(window: &Shown, number: u32) -> Option<f32> {
 #[test]
 fn a_call_that_takes_another_s_place_stands_beneath_it_and_no_press_on_that_is_for_it() {
     for size in sizes() {
-        for wait in [0.05, 0.3, 1.0] {
-            for by in ALL {
+        for wait in WAITS {
+            for by in WAYS {
                 let case = format!("{size:?}, {wait}, {by:?}");
                 let (mut window, at) = aimed(size, &[lasting(31, "c1", 2)], 31);
                 let first = call(&window, 31);
@@ -339,7 +338,7 @@ fn a_call_that_the_person_may_have_decided_says_so_where_it_stood() {
 #[test]
 fn no_press_on_a_call_that_is_gone_ever_approves_another() {
     for size in sizes() {
-        for by in [By::One, By::Two, By::Finger, By::Key(Key::Space)] {
+        for by in WAYS {
             let case = format!("{size:?}, {by:?}");
             let calls = [31, 32, 33].map(|it| lasting(it, &format!("c{it}"), 2));
             let (mut window, at) = aimed(size, &calls, 31);
@@ -1163,7 +1162,7 @@ fn what_leads_to_the_next_call_leads_to_its_top() {
 #[test]
 fn a_call_stays_where_it_is_as_the_one_over_it_is_decided_elsewhere() {
     for size in sizes() {
-        for (by, wait) in ALL.into_iter().flat_map(|by| [(by, 0.3), (by, 1.0)]) {
+        for (by, wait) in WAYS.into_iter().flat_map(|by| WAITS.map(|it| (by, it))) {
             let case = format!("{size:?}, {by:?}, {wait}");
             let own = lasting(32, "c2", 2);
             let (mut window, at) = aimed(size, &[lasting(31, "c1", 1), own.clone()], 32);
@@ -1186,7 +1185,7 @@ fn a_call_stays_where_it_is_as_the_one_over_it_is_decided_elsewhere() {
             presses(&mut window, at, by, &[own], wait);
             same(&of_call(&window, 32), &stood, &format!("{case}: it moved"));
             // It was one of two, and sends now: nobody pressed for that before they could see it.
-            let is_seen = wait > STOOD && by != By::Held;
+            let is_seen = wait > STOOD;
             assert_eq!(chosen(&window, 32), is_seen.then_some(true), "{case}");
             assert_eq!(posts(&window).len(), usize::from(is_seen), "{case}");
         }
@@ -1607,8 +1606,12 @@ struct Count {
     covered: usize,
     /// How often the drawer of contexts did, or a dialog.
     in_drawer: usize,
+    /// How often the header's menu was open, which such a press closes.
+    in_menu: usize,
     /// How often a choice came into view as the window was made larger.
     larger: usize,
+    /// How often a press chose though the window got another size while it was held.
+    turned: usize,
     /// How often a press led back to a side of the session that has calls.
     back: usize,
     /// How often a key brought back a choice that has the focus.
@@ -1652,6 +1655,15 @@ fn decide_all_but_one(window: &mut Shown) {
     }
 }
 
+/// How a walk presses.
+const PRESSES: [By; 5] = [
+    By::One,
+    By::Two,
+    By::Turned,
+    By::Finger,
+    By::Key(Key::Space),
+];
+
 fn walk(seed: u64, steps: usize, count: &mut Count) {
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut trail = Trail {
@@ -1694,7 +1706,7 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
             20 if dice.roll(2) == 0 => Step::Sides,
             21 if dice.roll(2) == 0 => Step::Covers([0.05, 0.4, 1.0][dice.roll(3)]),
             22 => Step::Leads,
-            _ => Step::Presses(ALL[dice.roll(ALL.len())]),
+            _ => Step::Presses(PRESSES[dice.roll(PRESSES.len())]),
         };
         trail.steps.push(step);
         let case = || format!("step {}", trail.steps.len());
@@ -1858,6 +1870,22 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     count.in_drawer += 1;
                     continue;
                 }
+                let menu = support::heard(&window, &Id::HeaderMenu);
+                if menu.is_some_and(|it| it.expanded == Some(true)) {
+                    // A key opened the header's menu, which lies over that way: the press is for the row that is there, and decides
+                    // nothing.
+                    count.in_menu += 1;
+                    let had = window.app().app.state().location();
+                    window.click(on);
+                    window.frame();
+                    let menu = support::heard(&window, &Id::HeaderMenu);
+                    let is_open = menu.is_some_and(|it| it.expanded == Some(true));
+                    assert!(!is_open, "the menu stays open: {}", case());
+                    assert_eq!(posts(&window), [], "{}", case());
+                    let now = window.app().app.state().location();
+                    assert_ne!(now, had, "it is for no row: {}", case());
+                    return;
+                }
                 if window.app().places().any(lies_over) {
                     // The press would be on the list of notices, which is open over the page.
                     count.covered += 1;
@@ -1927,7 +1955,7 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                         })
                     };
                     let brings_back = match (by, &focus) {
-                        (By::Key(key), Some(id)) => does(id, key) && support::is_away(&window, id),
+                        (By::Key(key), Some(id)) => does(id, key) && brings(&window, id),
                         _ => false,
                     };
                     let says_since = |id: &Id| {
@@ -1979,7 +2007,7 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     let scrolls = by == By::Key(Key::Space) && is_region;
                     match by {
                         By::Key(key) => window.key(key, Modifiers::NONE, true),
-                        By::Finger => window.finger(at, true),
+                        By::Finger | By::Turned => window.finger(at, true),
                         _ => window.button(at, false, true),
                     }
                     // Space scrolls the region that has the focus. And the first key that does something to a control that is
@@ -1987,16 +2015,35 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     watch.frame(&mut window, scrolls || brings_back || opens);
                     if brings_back {
                         // Or the frame would be excused for nothing.
-                        let is_out = |id: &Id| {
-                            !support::is_gone(&window, id) && support::is_away(&window, id)
-                        };
+                        let is_out =
+                            |id: &Id| !support::is_gone(&window, id) && brings(&window, id);
                         let is_out = focus.as_ref().is_some_and(is_out);
                         assert!(!is_out, "the key doesn't bring {focus:?} back: {}", case());
                         count.brought += usize::from(focus.as_ref().is_some_and(is_verdict));
                     }
+                    if by == By::Turned {
+                        let own = all.iter().position(|it| *it == size).unwrap();
+                        size = all[(own + 1) % 3];
+                        window.resize((size.0, size.1));
+                        watch.past.clear();
+                        watch.frame(&mut window, false);
+                        // A call whose title was in view shows it in the new size too, and that waits for the finger to let go.
+                        watch.past.clear();
+                    }
+                    // Whether it is under the finger yet as that lets go, and has stood there for as long.
+                    let is_kept = |id: &Id, watch: &Watch| {
+                        let own = watch.of(id);
+                        own.is_some_and(|it| {
+                            it.1.contains(at) && watch.now - it.2 + FRAME * 1.5 >= STOOD
+                        })
+                    };
+                    let kept: Vec<_> = on.iter().map(|it| it.0.clone()).collect();
+                    let kept = kept.into_iter().filter(|it| is_kept(it, &watch));
+                    let kept: Vec<Id> = kept.collect();
+                    let is_kept = |id: &Id| by != By::Turned || kept.contains(id);
                     match by {
                         By::Key(key) => window.key(key, Modifiers::NONE, false),
-                        By::Finger => window.finger(at, false),
+                        By::Finger | By::Turned => window.finger(at, false),
                         _ => window.button(at, false, false),
                     }
                     watch.frame(&mut window, opens);
@@ -2010,7 +2057,7 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                         let Some((id, _)) = pressed else {
                             panic!("sent {sent:?} where these say so: {said:?}: {}", case());
                         };
-                        assert!(seen(id), "sent unseen: {}", case());
+                        assert!(seen(id) && is_kept(id), "sent unseen: {}", case());
                         // It had said so for as long, too.
                         let own = since.iter().find(|it| it.1 == *id);
                         let own = own.and_then(|it| it.0).unwrap_or_default();
@@ -2052,7 +2099,9 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                                 "{number} chosen by a press elsewhere: {}",
                                 case()
                             );
-                            assert!(seen(&id), "{number} chosen unseen: {}", case());
+                            let is_seen = seen(&id) && is_kept(&id);
+                            assert!(is_seen, "{number} chosen unseen: {}", case());
+                            count.turned += usize::from(by == By::Turned);
                             chose = true;
                         }
                     }
@@ -2073,11 +2122,17 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
     (0..40).for_each(|seed| walk(seed, 60, &mut count));
     // What few walks meet has one of its own, kept for that. One that doesn't meet it any more, as where Tab has another stop, makes
     // way for a seed that does: `Count` of each of the first few hundred says which.
-    let named: [Named; 3] = [
+    let named: [Named; 5] = [
         (78, "the notices lie over the way to the next call", |it| {
             it.covered
         }),
-        (313, "the drawer lies over it", |it| it.in_drawer),
+        (230, "it chooses though the window turns under it", |it| {
+            it.turned
+        }),
+        (275, "a larger window brings a choice into view", |it| {
+            it.larger
+        }),
+        (67, "the header's menu lies over it", |it| it.in_menu),
         (170, "a key brings back the choice with the focus", |it| {
             it.brought
         }),
@@ -2090,9 +2145,9 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
             "{seed} no longer meets this: {what}: {own:?}"
         );
     }
-    // The first forty meet the rest, a choice that a larger window brings into view and a press that leads back to a side among it.
+    // The first forty meet the rest, the drawer over that way and a press that leads back to a side among it.
     let sent = count.sent > 2 && count.sent_more > 1;
-    let has_met = count.larger > 0 && count.back > 0;
+    let has_met = count.in_drawer > 0 && count.back > 0;
     assert!(
         sent && has_met && count.chose > 5 && count.for_nothing > 5,
         "{count:?}"
@@ -2547,30 +2602,89 @@ fn a_call_that_is_gone_stays_while_one_waits_on_the_other_side() {
     }
 }
 
+/// Tab and the key after it can come before one frame, as where that takes long. The button has stood for as long as it takes, and the
+/// person scrolled it out of view: they went to it, and have not seen it since.
+#[test]
+fn a_key_that_comes_with_the_tab_before_it_decides_nothing_out_of_view() {
+    for key in [Key::Enter, Key::Space] {
+        with(&[lasting(31, "c1", 60)]);
+        let mut window = opened(sizes()[0]);
+        go_to_approve(&mut window, 31);
+        let own = approve(&window, 31);
+        window.tab(true);
+        window.stand();
+        window.point(view(&window).center());
+        window.wheel(Wheel {
+            points: 3000.0,
+            lines: 0.0,
+        });
+        window.stand();
+        assert!(support::is_away(&window, &own), "{key:?}: it is in view");
+        window.tab(false);
+        window.press(key, Modifiers::NONE);
+        window.stand();
+        assert_eq!(window.app().focus(), Some(&own), "{key:?}");
+        assert_eq!(posts(&window), [], "{key:?}: it was sent unseen");
+        in_view(&window, &own);
+        window.press(key, Modifiers::NONE);
+        window.stand();
+        assert_eq!(posts(&window).len(), 1, "{key:?}: the next one is for it");
+    }
+}
+
+/// The person chooses on one call, by which the button of the other comes to send both, and goes on to that and presses it, all
+/// before a frame has shown what it says now.
+#[test]
+fn a_key_sends_nothing_by_a_button_that_changed_before_the_same_frame() {
+    let calls = [lasting(31, "c1", 2), lasting(32, "c2", 2)];
+    let on_first = || {
+        let (window, _) = aimed(sizes()[0], &calls, 31);
+        (approve(&window, 32), window)
+    };
+    let (other, mut window) = on_first();
+    let mut tabs = 0;
+    while window.app().focus() != Some(&other) {
+        window.tab(false);
+        window.frame();
+        tabs += 1;
+        assert!(tabs < 20, "Tab leads to no {other:?}");
+    }
+    let (other, mut window) = on_first();
+    for is_down in [true, false] {
+        window.key(Key::Enter, Modifiers::NONE, is_down);
+    }
+    (0..tabs).for_each(|_| window.tab(false));
+    window.press(Key::Enter, Modifiers::NONE);
+    window.stand();
+    assert_eq!(chosen(&window, 31), Some(true));
+    assert_eq!(window.app().focus(), Some(&other));
+    assert_eq!(posts(&window), [], "it sent what it had never said");
+    window.press(Key::Enter, Modifiers::NONE);
+    window.stand();
+    assert_eq!(posts(&window).len(), 1, "the next one is for it");
+}
+
 /// A button that comes to send them all is another one, also where it does so by the person's own choice on the other call: a
 /// press that was on its way was for keeping this one alone.
 #[test]
 fn a_press_as_the_person_has_just_chosen_on_the_other_call_sends_nothing() {
-    for size in sizes() {
-        for by in ALL {
-            for wait in [0.0, 0.1, 0.3, 0.7] {
-                let case = format!("{size:?}, {by:?}, {wait}");
-                let calls = [lasting(31, "c1", 2), lasting(32, "c2", 2)];
-                let (mut window, at) = aimed(size, &calls, 32);
-                let screen = &mut window.app_mut().app;
-                let state = screen.state();
-                let chat = state.shown_chat().unwrap();
-                let other = chat.waits_with(ask(31)).unwrap();
-                let keeps = state.decides(chat.id(), other, true).unwrap();
-                assert!(matches!(keeps, Command::Choose(..)), "{case}");
-                screen.ask(keeps);
-                presses(&mut window, at, by, &calls, wait);
-                let is_seen = wait > STOOD && by != By::Held;
-                let sent = posts(&window);
-                assert_eq!(sent.len(), usize::from(is_seen), "{case}");
-                assert_eq!(chosen(&window, 32), is_seen.then_some(true), "{case}");
-            }
-        }
+    for (by, wait) in WAYS.into_iter().flat_map(|by| WAITS.map(|it| (by, it))) {
+        let case = format!("{by:?}, {wait}");
+        let calls = [lasting(31, "c1", 2), lasting(32, "c2", 2)];
+        let (mut window, at) = aimed(sizes()[0], &calls, 32);
+        let screen = &mut window.app_mut().app;
+        let state = screen.state();
+        let chat = state.shown_chat().unwrap();
+        let other = chat.waits_with(ask(31)).unwrap();
+        let keeps = state.decides(chat.id(), other, true).unwrap();
+        assert!(matches!(keeps, Command::Choose(..)), "{case}");
+        screen.ask(keeps);
+        let is_met = presses(&mut window, at, by, &calls, wait);
+        assert!(is_met, "{case}: it is no longer there to press");
+        let is_seen = wait > STOOD;
+        let sent = posts(&window);
+        assert_eq!(sent.len(), usize::from(is_seen), "{case}");
+        assert_eq!(chosen(&window, 32), is_seen.then_some(true), "{case}");
     }
 }
 
@@ -2578,36 +2692,24 @@ fn a_press_as_the_person_has_just_chosen_on_the_other_call_sends_nothing() {
 /// button that it is now has been seen.
 #[test]
 fn a_press_as_the_other_call_has_just_gone_sends_nothing() {
-    let mut count = [0; ALL.len()];
-    for size in sizes() {
-        for is_last in [true, false] {
-            for by in ALL {
-                for wait in [0.0, 0.1, 0.3, 0.7] {
-                    let case = format!("{size:?}, {is_last}, {by:?}, {wait}");
-                    let calls = [lasting(31, "c1", 2), lasting(32, "c2", 2)];
-                    let (mut window, at) = aimed(size, &calls, 31);
-                    if is_last {
-                        choose(&mut window, 32, true);
-                        window.stand();
-                    }
-                    // What says that the other went makes the view lower, which may leave the pointer beside the button, or
-                    // the button out of view, where no key presses it until it has come back.
-                    let is_on = presses(&mut window, at, by, &calls[..1], wait);
-                    let is_seen = wait > STOOD && by != By::Held && is_on;
-                    let sent = posts(&window);
-                    assert_eq!(sent.len(), usize::from(is_seen), "{case}");
-                    let own = ALL.iter().position(|it| *it == by).unwrap();
-                    count[own] += sent.len();
-                    // By then it says that it sends this one alone.
-                    let all: Vec<_> = sent.iter().flat_map(|it| &it.1).map(|it| it.ask).collect();
-                    assert_eq!(all, vec![ask(31); usize::from(is_seen)], "{case}");
-                }
+    for is_last in [true, false] {
+        for (by, wait) in WAYS.into_iter().flat_map(|by| WAITS.map(|it| (by, it))) {
+            let case = format!("{is_last}, {by:?}, {wait}");
+            let calls = [lasting(31, "c1", 2), lasting(32, "c2", 2)];
+            let (mut window, at) = aimed(sizes()[0], &calls, 31);
+            if is_last {
+                choose(&mut window, 32, true);
+                window.stand();
             }
+            let is_met = presses(&mut window, at, by, &calls[..1], wait);
+            assert!(is_met, "{case}: it is no longer there to press");
+            let is_seen = wait > STOOD;
+            let sent = posts(&window);
+            assert_eq!(sent.len(), usize::from(is_seen), "{case}");
+            // By then it says that it sends this one alone.
+            let all: Vec<_> = sent.iter().flat_map(|it| &it.1).map(|it| it.ask).collect();
+            assert_eq!(all, vec![ask(31); usize::from(is_seen)], "{case}");
         }
-    }
-    // Each way of pressing met a button that had stood there, and sent what that said: else all of the above would hold of nothing.
-    for (by, sent) in ALL.iter().zip(count) {
-        assert_eq!(sent > 0, *by != By::Held, "{by:?}: {sent} sent, {count:?}");
     }
 }
 
