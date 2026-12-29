@@ -2046,21 +2046,16 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
 fn no_press_in_any_order_approves_what_had_not_stood_there() {
     let mut count = Count::default();
     (0..40).for_each(|seed| walk(seed, 60, &mut count));
-    // Each of these is walked for what it meets, which few do. One that doesn't any more, as where Tab has another stop, makes way
-    // for a seed that does: `Count` of each of the first few hundred says which.
-    let named: [Named; 6] = [
+    // What few walks meet has one of its own, kept for that. One that doesn't meet it any more, as where Tab has another stop, makes
+    // way for a seed that does: `Count` of each of the first few hundred says which.
+    let named: [Named; 3] = [
         (78, "the notices lie over the way to the next call", |it| {
             it.covered
         }),
         (313, "the drawer lies over it", |it| it.in_drawer),
-        (348, "a larger window brings a choice into view", |it| {
-            it.larger
-        }),
-        (160, "a press leads back to a side", |it| it.back),
-        (685, "a key brings back the choice with the focus", |it| {
+        (44, "a key brings back the choice with the focus", |it| {
             it.brought
         }),
-        (652, "a press sends several", |it| it.sent_more),
     ];
     for (seed, what, meets) in named {
         let mut own = Count::default();
@@ -2069,14 +2064,12 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
             meets(&own) > 0,
             "{seed} no longer meets this: {what}: {own:?}"
         );
-        count.chose += own.chose;
-        count.for_nothing += own.for_nothing;
-        count.sent += own.sent;
-        count.sent_more += own.sent_more;
     }
+    // The first forty meet the rest, a choice that a larger window brings into view and a press that leads back to a side among it.
     let sent = count.sent > 5 && count.sent_more > 1;
+    let has_met = count.larger > 0 && count.back > 0;
     assert!(
-        sent && count.chose > 5 && count.for_nothing > 5,
+        sent && has_met && count.chose > 5 && count.for_nothing > 5,
         "{count:?}"
     );
 }
