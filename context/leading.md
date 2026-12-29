@@ -132,8 +132,9 @@ A drawing that worked had:
 - **At each wake, see that who waits has something running:** the lock's queue (`pgrep -af 'bounded\.sh'`)
   and each agent's last commit, beside what it last said (2026-12-23: an engineer sat an hour on a wait that couldn't
   end, seen once and taken for work).
-- **A resumed agent's shell starts in the lead's folder,** not in its own. Every brief names the folder by its full path and the
-  branch, and the lead's folder is never given to a builder: on 2026-12-26 two worked in it at once.
+- **A resumed agent is told that the lead's folder is its own,** and its shell starts there. So every brief, and every message that wakes a builder, names the
+  folder by its full path and the branch. The lead's own is `.agent/worktrees/lead`, and its name protects nothing, only the brief does: on 2026-12-26 two worked in one at
+  once, and on 2026-12-28 the lead nearly switched the branch under a builder who had been woken in it.
 - **Two branches that clash go in one after the other,** the second merging `origin/main` once the first is there. **While a branch
   stands on another, main comes to it through that other alone,** and one that needs two others waits for the first to merge. Otherwise it has two
   starting points in common with main (`git merge-base --all`) once the other is in, and GitHub sees a conflict where git sees none: so it was with
@@ -182,5 +183,6 @@ A drawing that worked had:
   as its other side, `remote-side.sh`, says. Without it all goes by `bounded.sh`.
 - `.agent/private-patterns.txt`, one regular expression per private name, and `.agent/private-allowed.txt`, the lines
   that match by chance.
+- `.agent/reports/one-page/` and `way-of-working/`, the scripts of the one-page designs. Without them, start from the artifacts in [reports](reports.md).
 - `.agent/reports/kit/`, with which the drawings were made, and its README. Without it, start from a drawing in [reports](reports.md), whose page
   holds all that it needs.

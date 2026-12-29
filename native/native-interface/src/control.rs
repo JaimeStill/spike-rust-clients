@@ -33,6 +33,8 @@ pub struct Control<C> {
     pub is_invalid: bool,
     /// Whether it leads to the page that shows, among those that lead to others: `aria-current="page"`.
     pub is_current: bool,
+    /// Whether it is a button that stays pressed until another is, and is so now: `aria-pressed`. None is no such button.
+    pub is_pressed: Option<bool>,
     /// Whether a press on it starts what goes on outside the app, or by itself, as a download. The second press of a double click
     /// on it is then for nothing, also where what the first started is over by then, and it stands there as it did. What a press
     /// does at once says no, as a check box, a step, a page or a row does: there each click counts. A key has no double click.
@@ -96,6 +98,7 @@ impl<C> Control<C> {
             about: None,
             is_invalid: false,
             is_current: false,
+            is_pressed: None,
             starts: false,
             is_stop: false,
             is_final: false,
@@ -157,9 +160,10 @@ impl<C> Control<C> {
             node.label = Some(self.name.clone());
         }
         node.multiline = self.kind.has_lines();
-        if let Kind::Check { checked, .. } = self.kind {
-            node.checked = Some(checked);
-        }
+        node.checked = match self.kind {
+            Kind::Check { checked, .. } => Some(checked),
+            _ => self.is_pressed,
+        };
         if let Kind::Choice { options, .. } = &self.kind {
             node.size = Some(options.len());
         }
@@ -239,6 +243,7 @@ impl<C: Clone> Control<C> {
             about: self.about.clone(),
             is_invalid: self.is_invalid,
             is_current: self.is_current,
+            is_pressed: self.is_pressed,
             starts: self.starts,
             is_stop: self.is_stop,
             is_final: self.is_final,

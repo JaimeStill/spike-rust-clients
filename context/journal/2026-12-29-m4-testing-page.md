@@ -25,11 +25,11 @@ restored their whole cache on every system.
   | | Windows | macOS |
   |---|---|---|
   | Tests, in all | 3,918 | 1,331 |
-  | of it the two crates that wait for the night | 3,726 (95%) | 1,365 (all) |
-  | of it cheaper tests of what still runs | 192 | none, 34 more |
+  | Tests moved to the night, the two crates | 3,726 (95%) | 1,365 (all) |
+  | Tests made cheaper, of what still runs | 192 | none, 34 more |
   | Builds, in all | 569 | 220 |
-  | of it `native/`, which is still built | 230 | 54 |
-  | of it `mikoshi/`, at most the two crates | 339 | 166 |
+  | Builds made cheaper, `native/` | 230 | 54 |
+  | Builds moved, at most: `mikoshi/`, the two crates | 339 | 166 |
 - **What this can't say:** each was run once, GitHub's machines differ, and the code had grown by a day, so the second did somewhat more work than 369's code
   would have.
 

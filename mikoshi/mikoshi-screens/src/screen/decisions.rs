@@ -1,31 +1,34 @@
-//! The calls that wait for a person, at the end of what their agent has done: what each would do, whole, what is chosen on
-//! it, and the button that sends that together with what is chosen on the others.
+//! The calls that wait for a person, at the end of what their agent has done: what each would do, whole, and the buttons that
+//! decide it. The last of them to be decided sends them all, and says so on its buttons and above these.
 //!
 //! They scroll with the conversation, as its last part, so a call is read as the words before it are, however long it is.
 //!
-//! An approval acts for the person, so nothing here moves under a press. What a choice opens has its room before anything
-//! is chosen, and whatever a second press on the same spot finds, it isn't the button that sends. What a press on that
-//! button sends is what the state had chosen as the page was made that takes the press in, which it checks once more. Where a
-//! call went while the button was down, that is less than was drawn as the press began.
+//! An approval acts for the person, so nothing here moves under a press. What belongs to a decision comes before its buttons:
+//! what it would allow always, the reason for a denial, which opens downward, and what a press does. That line and the buttons
+//! have the room of the longest that they may say, so neither moves as they say something else. A press sends what the button
+//! named as the page was made that takes the press in, which the state checks once more.
 
 use super::names::{name, offered};
 use super::page::{Leave, refusal};
 use super::session::{Measures, Placed};
 use super::{AskedPart, Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_domain::chat::{Decided, Decision, Pending};
+use mikoshi_domain::chat::{Decided, Pending};
 use mikoshi_domain::error::sentence;
 use mikoshi_domain::hidden::marked_strictly;
 use mikoshi_domain::legible;
 use mikoshi_state::always::{Called, Reach};
-use mikoshi_state::chat::Standing;
+use mikoshi_state::chat::{Chat, Standing};
 use mikoshi_state::command::Refusal;
-use mikoshi_state::focus::{Focus, InView, NOTE};
+use mikoshi_state::decisions::{Again, Chosen};
+use mikoshi_state::focus::{ADD_NOTE, Focus, InView, KEPT, NOTE, SENDS_ALL};
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::Source;
 use mikoshi_state::view::View;
-use native_components::layout::{Length, Measure, Part, Room};
-use native_components::{Contents, Theme, busy, check_size, choice_height_of, named_height, said};
+use native_components::glyph::octicons;
+use native_components::layout::{Align, Measure, Part, Room};
+use native_components::{Content, Contents, Kind, Theme, busy, button_filling, check_size};
+use native_components::{label_size_within, named_height, said};
 use native_interface::aria::{Action, Role};
 use native_interface::{Control, Stop, Text, node_id};
 use native_surface::{Event, Input, Job, Laid, Point, Rect, Style};
@@ -40,12 +43,20 @@ const LATER: &str = "Decidable once the answer stops.";
 /// service takes a decision.
 const TWICE: &str = "The model gave this call the name of another that waits, so no decision can be sent. \
                      Sending a message ends the wait, and denies every call.";
-/// What is said of a call in view that waits no more, where its choice was.
+/// What is said of a call in view that waits no more, where its buttons were.
 const GONE: &str = "This call no longer waits.";
-/// What stands beside the count then, where the button would be that sends them.
+/// The same where the person had sent a decision on it, and no answer came.
+const GONE_UNCLEAR: &str = "This call no longer waits. Whether your choice decided it isn't known.";
+/// What stands beside the count then.
 const SHARED: &str = "Two calls have one name, so nothing can be sent.";
-/// What stands where a choice opens more, before there is one.
-const UNCHOSEN: &str = "Nothing chosen yet.";
+/// What stands above the buttons of a call that waits alone.
+const ALONE: &str = "Nothing runs until you decide.";
+/// The same of one that is chosen on while others are still open.
+const APPROVED: &str = "Approved. You can change it until all are decided.";
+const DENIED: &str = "Denied. You can change it until all are decided.";
+/// As long as most of what is said about allowing always once the rules are read. It never shows: the room is kept for it, so that
+/// the buttons beneath don't move by that. A longer one does move them, and they take no press then before they have stood there.
+const RULE: &str = "Adds a rule to a context of some length and everything below it.";
 /// How much of what a call was given is laid out in one piece, in bytes.
 const PIECE: usize = 8 * 1024;
 /// How many lines of a note show. The rest scrolls.
@@ -98,6 +109,11 @@ pub(super) struct Cards {
     away: Vec<CallNumber>,
     /// The strip of the view that each showed in.
     places: Vec<(CallNumber, Rect)>,
+    /// Those of which nothing shows since the view got smaller, each with the size that it was last seen in: a phone's keyboard comes and
+    /// goes, and nobody has scrolled past them.
+    cut: Vec<(CallNumber, (f32, f32))>,
+    /// How large the view was in the last frame.
+    size: (f32, f32),
     /// Those that were in view. One that has just come is among neither until it has its place.
     seen: Vec<CallNumber>,
     /// The first whose top showed in the last frame, with enough of it to be [in view](SEEN).
@@ -122,10 +138,23 @@ impl Cards {
         self.brought = Some(call);
     }
 
-    /// Whether anything of this one was in view in the last frame, be it a line at the edge.
+    /// Whether anything of this one was in view in the last frame, be it a line at the edge, or would be were the view as large as it was.
     fn shows_any(&self, call: CallNumber) -> bool {
-        let own = self.places.iter().find(|it| it.0 == call);
-        own.is_some_and(|it| it.1.height() > 0.0)
+        let is_cut = self.cut.iter().any(|it| it.0 == call);
+        is_cut || self.showing().any(|it| it == call)
+    }
+
+    fn showing(&self) -> impl Iterator<Item = CallNumber> {
+        let shows = self.places.iter().filter(|it| it.1.height() > 0.0);
+        shows.map(|it| it.0)
+    }
+
+    /// Notes which were cut off, where they stand by now and were `seen_in` a view of these sizes.
+    fn note_cut(&mut self, mut seen_in: Vec<(CallNumber, (f32, f32))>, now: (f32, f32)) {
+        let shows: Vec<CallNumber> = self.showing().collect();
+        let is_smaller = |was: (f32, f32)| now.0 < was.0 || now.1 < was.1;
+        seen_in.retain(|(call, was)| is_smaller(*was) && !shows.contains(call));
+        (self.cut, self.size) = (seen_in, now);
     }
 
     /// Whether they were just led to a call, which isn't brought into view yet.
@@ -202,6 +231,8 @@ impl Cards {
     ) {
         let (mut before, mut after) = (Vec::new(), Vec::new());
         let mut seen = Vec::new();
+        let mut seen_in = std::mem::take(&mut self.cut);
+        seen_in.extend(self.showing().map(|it| (it, self.size)));
         self.places.clear();
         let mut begins = None;
         for (call, place) in placed.calls() {
@@ -226,6 +257,7 @@ impl Cards {
                 before.push(call);
             }
         }
+        self.note_cut(seen_in, (view.width(), view.height()));
         after.extend(before);
         (self.seen, self.begins) = (seen, begins);
         if after != self.away {
@@ -252,17 +284,94 @@ pub(super) fn is_decision(id: &Id) -> bool {
     matches!(
         id,
         Id::View(
-            InView::Verdict(_)
-                | InView::Always(_)
+            InView::Always(_)
+                | InView::AddNote(_)
                 | InView::Note(_)
+                | InView::Approve(_)
+                | InView::Deny(_)
                 | InView::Undecided
-                | InView::Decide
         )
     )
 }
 
 fn is_of(id: &Id, call: CallNumber) -> bool {
-    matches!(id, Id::View(InView::Verdict(it) | InView::Always(it) | InView::Note(it)) if *it == call)
+    match id {
+        Id::View(
+            InView::Always(it)
+            | InView::AddNote(it)
+            | InView::Note(it)
+            | InView::Approve(it)
+            | InView::Deny(it),
+        ) => *it == call,
+        _ => false,
+    }
+}
+
+/// Whether it is a button that decides a call, and which.
+pub(super) fn decides(id: &Id) -> Option<CallNumber> {
+    match id {
+        Id::View(InView::Approve(call) | InView::Deny(call)) => Some(*call),
+        _ => None,
+    }
+}
+
+/// How many of these were approved, allowed always and denied, in words: none of what none were.
+fn summed(all: &[Chosen]) -> Vec<String> {
+    let count = |is: fn(&Chosen) -> bool| all.iter().filter(|it| is(it)).count();
+    let each = [
+        (
+            count(|it| it.approves == Some(true) && !it.always),
+            "approved",
+        ),
+        (
+            count(|it| it.approves == Some(true) && it.always),
+            "allowed always",
+        ),
+        (count(|it| it.approves == Some(false)), "denied"),
+    ];
+    let each = each.into_iter().filter(|(count, _)| *count > 0);
+    each.map(|(count, what)| format!("{count} {what}"))
+        .collect()
+}
+
+/// What is said of those of the decisions that go with one whose calls a person doesn't see.
+fn unseen(count: usize) -> String {
+    match count {
+        0 => String::new(),
+        1 => " 1 is out of view.".to_owned(),
+        count => format!(" {count} are out of view."),
+    }
+}
+
+fn kept(count: usize) -> String {
+    format!("Nothing is sent until all {count} are decided.")
+}
+
+fn sends(count: usize, others: &[Chosen], away: usize) -> String {
+    let others = summed(others).join(", ");
+    format!(
+        "This sends all {count}: {others}, and this one.{}",
+        unseen(away)
+    )
+}
+
+/// All that may stand above the buttons of a call, of which what does has the room of the longest.
+fn lines() -> impl Iterator<Item = String> {
+    let chosen = |approves, always| Chosen {
+        approves: Some(approves),
+        always,
+        ..Chosen::default()
+    };
+    let others = [
+        chosen(true, false),
+        chosen(true, true),
+        chosen(false, false),
+    ];
+    let agains = Again::ALL.map(|it| format!("{it}{}", unseen(1)));
+    [ALONE.to_owned(), APPROVED.to_owned(), DENIED.to_owned()]
+        .into_iter()
+        .chain([kept(4), sends(4, &others, 1)])
+        .chain(agains)
 }
 
 /// Which controls of the state's are a call's own, in its order.
@@ -307,6 +416,10 @@ struct Shown {
     /// What approving it for always would add, and what that is called.
     adds: String,
     always: String,
+    /// What its buttons do, or what was chosen by them.
+    line: String,
+    /// Whether a decision that the person sent on it may have arrived, though it waited as before.
+    is_unclear: bool,
     /// Whether what the person sent answers it, so that they know why it goes.
     is_answered: bool,
     /// Whether they have pressed something else since it says that it is gone, by which it goes where none waits.
@@ -325,6 +438,11 @@ impl Shown {
         }
         own
     }
+
+    /// What is said of it once it waits no more.
+    fn gone(&self) -> &'static str {
+        if self.is_unclear { GONE_UNCLEAR } else { GONE }
+    }
 }
 
 impl Asks {
@@ -335,8 +453,16 @@ impl Asks {
 
     /// Takes in what a person does, which ends the stay of what says that it is gone. Not a press on that itself, nor a key
     /// while the `focus` is there: who tries a choice again that takes nothing any more would have another call's under the next
-    /// press. The focus of what has gone is on them all.
-    pub(super) fn see(&mut self, input: &Input, cards: &Cards, focus: Option<&Id>) {
+    /// press. The focus of what has gone is on them all. While another `waits`, on whichever side, nothing that they press ends it, then nor later.
+    pub(super) fn see(
+        &mut self,
+        input: &Input,
+        cards: &Cards,
+        (focus, waits): (Option<&Id>, bool),
+    ) {
+        if waits {
+            return;
+        }
         let all = Id::Region(Region::Decisions);
         for own in &mut self.calls {
             let ask = Id::Region(Region::Ask(own.call));
@@ -394,7 +520,7 @@ impl Stands {
             Self::Open => None,
             Self::Later => Some((AskedPart::Later, LATER)),
             Self::Twice => Some((AskedPart::Twice, TWICE)),
-            // It is said where its choice was.
+            // It is said where its buttons were.
             Self::Gone => None,
         }
     }
@@ -403,8 +529,7 @@ impl Stands {
 /// All that a card is laid out by but what the call was given, which has a card of its own. While that is the same, the card
 /// is: laying one out takes longer than all else that a call costs a frame, and any number of them may wait.
 ///
-/// Two things aren't here, since the parts change with each: the choice, which is as large as its options and the tool's name
-/// make it, and which controls the page has, by which the parts are declared.
+/// Which controls the page has isn't here, since the parts change with that.
 #[derive(PartialEq)]
 struct CardLook {
     parts: Part<Id>,
@@ -425,10 +550,12 @@ type Pieces = (Look, Rc<[Rc<Laid>]>);
 /// Says how large what one call's card is made of is, as it is laid out.
 struct Card<'m, 'a, 'u, F> {
     measures: &'m mut Measures<'a, 'u, F>,
+    /// How wide what stands in it is at the most.
+    inside: f32,
     /// What stands beside the box that allows always.
     always: &'m str,
-    /// Its choice, where that is gone and keeps its room.
-    choice: Option<&'m Control<Command>>,
+    /// How large each of the buttons that decide it is.
+    button: (f32, f32),
     given: &'m Given,
 }
 
@@ -440,20 +567,17 @@ impl<F: Feed> Measure<Id> for Card<'_, '_, '_, F> {
     /// Known are the page's own controls, and what a choice may open, whether it is open or not. The width of what is as wide
     /// as its room is nothing here, and no room is wider than the card: a text of any length is laid out for no other.
     fn size(&mut self, id: &Id, room: Room) -> Option<(f32, f32)> {
-        let Measures {
-            screen, ui, width, ..
-        } = &mut *self.measures;
+        let Measures { screen, ui, .. } = &mut *self.measures;
         let width = match room {
-            Room::Px(room) => room.min(*width),
-            Room::MinContent | Room::MaxContent => *width,
+            Room::Px(room) => room.min(self.inside),
+            Room::MinContent | Room::MaxContent => self.inside,
         };
         let theme = &screen.theme;
         Some(match id {
             Id::View(InView::Always(_)) => check_size(ui, theme, self.always, width),
+            Id::View(InView::AddNote(_)) => label_size_within(ui, theme, ADD_NOTE, width),
             Id::View(InView::Note(_)) => (0.0, note_height(ui, theme, width)),
-            Id::View(InView::Verdict(_)) if let Some(choice) = self.choice => {
-                (0.0, choice_height_of(ui, theme, choice, width))
-            }
+            Id::View(InView::Approve(_) | InView::Deny(_)) => self.button,
             Id::Region(Region::AskedPart(.., AskedPart::Given)) => {
                 let pieces = self.given.lay(ui, theme, width);
                 (0.0, pieces.iter().map(|it| it.height.ceil()).sum())
@@ -568,7 +692,7 @@ impl<F: Feed> Screen<F> {
             if let Some(it) = live(own.call) {
                 let (call, stands) = stand(it);
                 all.push((call, Some(it.1), stands));
-            } else if self.keeps_gone(own, !cards.is_empty()) {
+            } else if self.keeps_gone(own) {
                 all.push((own.call, None, Stands::Gone));
             }
         }
@@ -580,14 +704,13 @@ impl<F: Feed> Screen<F> {
         all
     }
 
-    /// Whether a call that waits no more keeps its room, and says so where its choice was: while any of it is in view and another
-    /// `waits`, whatever a person presses, so that no other choice comes to stand where its own did. Out of view the list has all of
-    /// its height to give back, and what shows stays where it is. Where none waits it goes once they have pressed something else.
+    /// Whether a call that waits no more keeps its room, and says so where its buttons were: while any of it is in view, until
+    /// the person has pressed something else where [no other waits](Asks::see), so that no other's come to stand where its own
+    /// did. Out of view the list has all of its height to give back, and what shows stays where it is.
     ///
     /// Not where they [answered it](Self::note_answers) themselves.
-    fn keeps_gone(&self, own: &Shown, waits: bool) -> bool {
-        let shows = self.here.cards.shows_any(own.call);
-        !own.is_answered && shows && (waits || !own.is_left)
+    fn keeps_gone(&self, own: &Shown) -> bool {
+        !own.is_answered && !own.is_left && self.here.cards.shows_any(own.call)
     }
 
     /// How one of the [cards](Self::cards) stands, where they are open or not.
@@ -611,9 +734,10 @@ impl<F: Feed> Screen<F> {
         self.here.cards.away.iter().copied().find(waits)
     }
 
-    /// Whether the focus was left on them all as one of them went, while others show: it is wherever they are.
-    pub(super) fn is_left_among_calls(&self, id: &Id) -> bool {
-        *id == Id::Region(Region::Decisions) && self.here.transcript.shows_waiting()
+    /// Whether the focus is on them all, as it is once the one that had it went: that is wherever they are, and brings nothing into
+    /// view, nor back where the person scrolls on past them.
+    pub(super) fn is_on_all_calls(id: &Id) -> bool {
+        *id == Id::Region(Region::Decisions)
     }
 
     /// Notes which of those that show are answered by what the person sent: decisions say which, and a message denies them all.
@@ -645,6 +769,7 @@ impl<F: Feed> Screen<F> {
     /// The calls as they are to show now.
     pub(super) fn wanted_asks(&self) -> Asks {
         let shown = &self.here.turned.asks;
+        let chat = self.feed.state().shown_chat();
         let calls = self.wanted_calls().into_iter();
         let calls = calls.filter_map(|(call, ask, stands)| {
             let before = shown.shown(call);
@@ -661,6 +786,8 @@ impl<F: Feed> Screen<F> {
                 said: self.card_said((call, ask), stands),
                 adds: adds.map(|it| it.to_string()).unwrap_or_default(),
                 always: self.feed.state().always_label(ask),
+                line: self.line((call, ask), stands),
+                is_unclear: chat.is_some_and(|it| it.may_be_decided(call)),
                 is_answered: before.is_some_and(|it| it.is_answered),
                 is_left: false,
             })
@@ -692,17 +819,72 @@ impl<F: Feed> Screen<F> {
         let own = own.filter_map(|at| self.control(&at).map(|it| (at, it)));
         let now: Vec<_> = own.collect();
         let asks = &mut self.here.turned.asks;
-        let gone = asks.calls.iter().filter(|it| it.stands == Stands::Gone);
-        let gone: Vec<Focus> = gone
-            .map(|it| Focus::View(InView::Verdict(it.call)))
-            .collect();
-        asks.controls.retain(|it| gone.contains(&it.0));
+        let calls = &asks.calls;
+        let gone = calls.iter().filter(|it| it.stands == Stands::Gone);
+        asks.controls.retain(|(at, _)| {
+            name(at).is_some_and(|id| gone.clone().any(|it| is_of(&id, it.call)))
+        });
         asks.controls.extend(now);
     }
 
-    /// Counts anew what is chosen on those that show.
+    /// Counts anew what is chosen on those that show, and says it of each.
     pub(super) fn count(&mut self) {
-        self.here.turned.asks.count = self.chosen_count();
+        let (cards, is_open) = self.cards();
+        let line = |it: &(CallNumber, &Pending)| (it.0, self.line(*it, self.stands(it.1, is_open)));
+        let lines: Vec<_> = cards.iter().map(line).collect();
+        let count = self.chosen_count();
+        let asks = &mut self.here.turned.asks;
+        asks.count = count;
+        for own in &mut asks.calls {
+            if let Some((_, line)) = lines.iter().find(|it| it.0 == own.call) {
+                own.line.clone_from(line);
+            }
+        }
+    }
+
+    /// What stands above the buttons of a call: what a press there does with the decisions on all of them, or what was chosen.
+    fn line(&self, (call, ask): (CallNumber, &Pending), stands: Stands) -> String {
+        let state = self.feed.state();
+        let (View::Session(view), Some(chat)) = (state.view(), state.shown_chat()) else {
+            return String::new();
+        };
+        let Some(thread) = chat.thread().shown().filter(|_| stands == Stands::Open) else {
+            return String::new();
+        };
+        let others: Vec<_> = thread.asks().filter(|it| *it != ask).collect();
+        let is_away = |it: &&&Pending| {
+            let number = chat.number(it);
+            number.is_none_or(|it| self.here.cards.away.contains(&it))
+        };
+        let own = chat.asks(view.agent);
+        let beside = others.iter().filter(|it| !own.contains(it)).count();
+        let away = beside
+            + others
+                .iter()
+                .filter(|it| own.contains(it))
+                .filter(is_away)
+                .count();
+        let chosen = chat.chosen(call);
+        let all = chat.count_waiting();
+        match (chosen.again, chosen.approves) {
+            (Some(again), _) if chat.sends_all(ask) => format!("{again}{}", unseen(away)),
+            (Some(again), _) => again.to_string(),
+            _ if others.is_empty() => ALONE.to_owned(),
+            _ if chat.sends_all(ask) => {
+                let numbered = others.iter().filter_map(|it| chat.number(it));
+                let others: Vec<_> = numbered.map(|it| chat.chosen(it)).collect();
+                sends(all, &others, away)
+            }
+            (None, Some(true)) => APPROVED.to_owned(),
+            (None, Some(false)) => DENIED.to_owned(),
+            (None, None) => kept(all),
+        }
+    }
+
+    /// The same of one that shows, where anything is said there.
+    pub(super) fn line_of(&self, call: CallNumber) -> Option<&str> {
+        let own = self.here.turned.asks.shown(call)?;
+        Some(own.line.as_str()).filter(|it| !it.is_empty())
     }
 
     /// Whether any shows. One that has just come may still [wait](super::whole) for the end of a press.
@@ -771,33 +953,32 @@ impl<F: Feed> Screen<F> {
         said
     }
 
-    /// How many of the calls are chosen on, and once all are what was chosen, each call counted once; or why that can't be said.
+    /// How many of the calls are chosen on, and while they are on their way what was chosen, each call counted once; or why that
+    /// can't be said. Of one that waits alone its own card says all of it, where that is on this side.
     fn chosen_count(&self) -> Option<String> {
-        let chat = self.feed.state().shown_chat()?;
+        let state = self.feed.state();
+        let View::Session(view) = state.view() else {
+            return None;
+        };
+        let chat = state.shown_chat()?;
         let thread = chat.thread().shown()?;
         if thread.asks().next().is_none() && thread.unreadable_asks().next().is_none() {
             return None;
         }
+        let is_alone = chat.count_waiting() == 1 && thread.unreadable_asks().next().is_none();
+        let is_here = chat.asks(view.agent).len() == 1;
+        if is_alone && is_here && chat.takes_all_choices() {
+            return None;
+        }
         Some(match chat.decisions() {
             Ok(all) => {
-                let count =
-                    |is: fn(&Decision) -> bool| all.iter().filter(|it| is(&it.decision)).count();
-                let each = [
-                    (
-                        count(|it| matches!(it, Decision::Approve { always: false })),
-                        "approved",
-                    ),
-                    (
-                        count(|it| matches!(it, Decision::Approve { always: true })),
-                        "allowed always",
-                    ),
-                    (count(|it| matches!(it, Decision::Deny { .. })), "denied"),
-                ];
-                let each = each.iter().filter(|(count, _)| *count > 0);
-                let each: Vec<_> = each
-                    .map(|(count, what)| format!("{count} {what}"))
-                    .collect();
-                format!("{0} of {0} chosen: {1}", all.len(), each.join(", "))
+                let numbered = thread.asks().filter_map(|it| chat.number(it));
+                let chosen: Vec<_> = numbered.map(|it| chat.chosen(it)).collect();
+                format!(
+                    "{0} of {0} chosen: {1}",
+                    all.len(),
+                    summed(&chosen).join(", ")
+                )
             }
             // The card that says more may be out of view, or on another agent's side.
             Err(why) if !chat.takes_all_choices() => {
@@ -807,7 +988,7 @@ impl<F: Feed> Screen<F> {
         })
     }
 
-    /// Declares the calls, each with what can be chosen on it, and the button that sends that.
+    /// Declares the calls, each with what can be chosen on it.
     pub(super) fn declare_decisions(
         &self,
         page: &mut Page<'_, Id, Command>,
@@ -839,17 +1020,20 @@ impl<F: Feed> Screen<F> {
                 None => self.declare_control(page, at, leave),
             }
         };
-        for Shown {
-            call,
-            title,
-            said,
-            stands,
-            ..
-        } in &asks.calls
-        {
+        for shown in &asks.calls {
+            let Shown {
+                call,
+                title,
+                said,
+                stands,
+                line,
+                ..
+            } = shown;
             // The focus goes there from what leads to it.
             let own = Control {
                 stop: Stop::Program,
+                // First, and not after all that it was given.
+                about: (*stands == Stands::Gone).then(|| shown.gone().to_owned()),
                 ..Control::inert(format!("{}, {}", title.0, title.1), Role::Group)
             };
             page.open(Id::Region(Region::Ask(*call)), own, Vec::new());
@@ -857,9 +1041,16 @@ impl<F: Feed> Screen<F> {
             let said = said.iter().map(|(of, text)| (part(*of), text.clone()));
             page.text(Id::Region(Region::Asked(*call)), said);
             if *stands == Stands::Gone {
-                page.add(part(AskedPart::Gone), Control::inert(GONE, Role::Text));
+                page.add(
+                    part(AskedPart::Gone),
+                    Control::inert(shown.gone(), Role::Text),
+                );
             } else {
                 for at in own_controls(controls, *call) {
+                    if !line.is_empty() && matches!(at, Focus::View(InView::Approve(_))) {
+                        let line = Control::inert(line.as_str(), Role::Text);
+                        page.add(part(AskedPart::Line), line);
+                    }
                     declare(page, at);
                 }
             }
@@ -867,7 +1058,7 @@ impl<F: Feed> Screen<F> {
         }
         self.declare_said(page, [(Region::Count, asks.count.is_some())]);
         for at in controls {
-            if matches!(at, Focus::View(InView::Undecided | InView::Decide)) {
+            if matches!(at, Focus::View(InView::Undecided)) {
                 declare(page, at);
             }
         }
@@ -876,8 +1067,26 @@ impl<F: Feed> Screen<F> {
 
     /// Whether the decisions wait for the calls to be read again.
     pub(super) fn is_checking(&self) -> bool {
-        let send = self.feed.state().control(&Focus::View(InView::Decide));
-        send.is_some_and(|it| refusal(&it.kind) == Some(&Refusal::Checking))
+        let chat = self.feed.state().shown_chat();
+        chat.is_some_and(Chat::is_checking)
+    }
+
+    /// Whether they wait for that by a press on this button, which says so.
+    pub(super) fn is_checking_by(&self, at: &Focus) -> bool {
+        let own = self.feed.state().control(at);
+        self.is_checking() && own.is_some_and(|it| refusal(&it.kind) == Some(&Refusal::Checking))
+    }
+
+    /// Whether this is what was chosen, of a button that decides one of several calls: it stays pressed. One that waits alone is
+    /// decided by the press, and there is no such state.
+    pub(super) fn is_chosen(&self, at: &Focus) -> Option<bool> {
+        let (call, approves) = match at {
+            Focus::View(InView::Approve(call)) => (call, true),
+            Focus::View(InView::Deny(call)) => (call, false),
+            _ => return None,
+        };
+        let chat = self.feed.state().shown_chat()?;
+        (chat.count_waiting() > 1).then(|| chat.chosen(*call).approves == Some(approves))
     }
 
     /// Whether that takes so long that a person is to be told why nothing goes: until then a mark on the button is enough.
@@ -886,7 +1095,37 @@ impl<F: Feed> Screen<F> {
         since.is_some_and(|since| self.now.since(since) >= CHECKS)
     }
 
-    /// Shows on the button that sends that the calls are being read again: a mark within its edge, beside its name, so that
+    /// Shows a button that decides a call. What was chosen shows as pressed, by a tick too, so that it isn't told apart by color
+    /// alone.
+    pub(super) fn show_deciding(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        (id, control): (&Id, &Control<()>),
+        rect: Rect,
+    ) {
+        let is_checking = match id {
+            Id::View(it) => self.is_checking_by(&Focus::View(it.clone())),
+            _ => false,
+        };
+        let is_chosen = control.is_pressed == Some(true);
+        let kind = if is_chosen {
+            Kind::Primary
+        } else {
+            Kind::Plain
+        };
+        let content = Content {
+            icon: (is_chosen && !is_checking).then_some(octicons::CHECK),
+            words: Some(&control.name),
+            key: None,
+        };
+        button_filling(ui, theme, kind, (id, content), rect);
+        if is_checking {
+            self.show_checking(ui, theme, rect);
+        }
+    }
+
+    /// Shows on the button whose press sends them that the calls are being read again: a mark within its edge, beside its name, so that
     /// nothing moves.
     pub(super) fn show_checking(&self, ui: &mut Ui<'_, Id>, theme: &Theme, button: Rect) {
         let left = button.left + theme.space.xs3 / 2.0;
@@ -944,10 +1183,8 @@ impl<F: Feed> Screen<F> {
         let whole = Id::Region(Region::Ask(call));
         let page = Contents::of(ui, &whole);
         let given = self.given((call, ask));
-        let its = Focus::View(InView::Verdict(call));
-        let kept = &self.here.turned.asks.controls;
-        let kept = kept.iter().find(|it| it.0 == its).map(|it| &it.1);
-        let choice = kept.filter(|_| own.stands == Stands::Gone);
+        let inside = width - 2.0 * self.theme.space.xs;
+        let button = self.button(ui, inside);
         let look = CardLook {
             parts: self.card(ui, (whole, own), page.ids()),
             always: own.always.clone(),
@@ -962,8 +1199,9 @@ impl<F: Feed> Screen<F> {
         }
         let card = &mut Card {
             measures: &mut self.measures(ui, (width, f32::INFINITY)),
+            inside,
             always: &look.always,
-            choice,
+            button,
             given: &given,
         };
         let places = self.laid(look.parts.clone(), &page, card, width);
@@ -987,16 +1225,44 @@ impl<F: Feed> Screen<F> {
         placed
     }
 
+    /// How large each button that decides is, in a card as wide `inside`: as the longest that either may say. Where two of those have no
+    /// room beside each other, each has a row of its own, all of it.
+    fn button(&self, ui: &mut Ui<'_, Id>, inside: f32) -> (f32, f32) {
+        let theme = &self.theme;
+        let all =
+            ["Approve", "Deny"].map(|word| [KEPT, SENDS_ALL].map(|it| format!("{word} {it}")));
+        let mut longest = |most: f32| {
+            let mut large = (0.0_f32, 0.0_f32);
+            for words in all.as_flattened() {
+                let content = Content {
+                    icon: Some(octicons::CHECK),
+                    words: Some(words),
+                    key: None,
+                };
+                let own = label_size_within(ui, theme, content, most);
+                large = (large.0.max(own.0), large.1.max(own.1));
+            }
+            large
+        };
+        let own = longest(f32::INFINITY);
+        if 2.0 * own.0 + theme.space.xs2 <= inside {
+            return own;
+        }
+        (inside, longest(inside).1)
+    }
+
     /// One call: what it is and what it was given, over what can be chosen on it, where `page` has that.
     fn card(&self, ui: &Ui<'_, Id>, (whole, own): (Id, &Shown), page: &[Id]) -> Part<Id> {
         let theme = &self.theme;
         let (space, gap) = (theme.space, theme.space.xs2);
-        let verdict = Id::View(InView::Verdict(own.call));
         let gone = Id::Region(Region::AskedPart(own.call, AskedPart::Gone));
         let is_gone = page.contains(&gone);
         let kept = &self.here.turned.asks.controls;
-        let had_choice = kept.iter().any(|it| name(&it.0).as_ref() == Some(&verdict));
-        let has_choice = page.contains(&verdict) || is_gone && had_choice;
+        let kept = kept.iter().filter_map(|it| name(&it.0));
+        let kept: Vec<Id> = kept.filter(|it| is_of(it, own.call)).collect();
+        // What it could be decided by, or could last.
+        let has = if is_gone { &kept[..] } else { page };
+        let has_choice = has.contains(&Id::View(InView::Approve(own.call)));
         let (tool, whose) = &own.title;
         let title = [
             Part::words(Job::new(&**tool, theme.code(theme.success.ink))),
@@ -1010,8 +1276,9 @@ impl<F: Feed> Screen<F> {
                 AskedPart::Given => return Some(Part::named(id.clone())),
                 AskedPart::Note(_) => theme.ink,
                 AskedPart::Later => theme.muted,
-                // It stands where the choice was, if there was one.
+                // It stands where the buttons were, if there were any.
                 AskedPart::Gone if has_choice => return None,
+                AskedPart::Line => return None,
                 AskedPart::Gone => theme.ink,
                 AskedPart::Warning(_) | AskedPart::Twice => theme.danger.ink,
             };
@@ -1024,36 +1291,71 @@ impl<F: Feed> Screen<F> {
         if !has_choice {
             return card;
         }
-        let verdict = Part::named(verdict).width(Length::Share(1.0));
         let words = is_gone.then(|| said(ui, &gone, theme.reading(theme.ink)));
-        let verdict = Part::stack().with([verdict.hidden(is_gone)].into_iter().chain(words));
-        card.with([
-            verdict.margin_top(space.xs3 + gap),
-            self.more(own, page).margin_top(gap),
-        ])
+        let choice = self.choice(ui, own, (has, words));
+        card.with([choice.margin_top(space.xs3 + gap)])
     }
 
-    /// What a choice opens: the box that allows always, or the note. All that it may be is there, one over the other, and what
-    /// isn't chosen is hidden: so it has the room of the highest, and what follows stays where it is.
-    fn more(&self, own: &Shown, page: &[Id]) -> Part<Id> {
-        let quiet = self.theme.small(self.theme.muted);
-        let adds = own.adds.clone();
-        let [always, note] = [InView::Always(own.call), InView::Note(own.call)].map(Id::View);
-        let is_gone = own.stands == Stands::Gone;
-        let [is_always, is_noted] = [&always, &note].map(|it| page.contains(it));
+    /// What a call is decided by, of what it `has`: what belongs to a decision over the buttons, and right over these what they
+    /// do. That has the room of the longest that may stand there.
+    fn choice(
+        &self,
+        ui: &Ui<'_, Id>,
+        own: &Shown,
+        (has, gone): (&[Id], Option<Part<Id>>),
+    ) -> Part<Id> {
+        let theme = &self.theme;
+        let gap = theme.space.xs2;
+        let quiet = theme.small(theme.muted);
+        let part = |of: fn(CallNumber) -> InView| {
+            let id = Id::View(of(own.call));
+            has.contains(&id).then(|| Part::named(id))
+        };
         // What it adds stands before the box, so that whoever comes down to the box has passed it.
-        let adds = Part::words(Job::new(adds, quiet.clone()));
-        Part::stack().with([
-            Part::column()
-                .with([adds, Part::named(always)])
-                .hidden(!is_always),
-            Part::column().with([Part::named(note)]).hidden(!is_noted),
-            Part::words(Job::new(UNCHOSEN, quiet)).hidden(is_always || is_noted || is_gone),
-        ])
+        let adds = [&*own.adds, RULE].map(|it| Part::words(Job::new(it, quiet.clone())));
+        let [adds, room] = adds;
+        let adds = Part::stack().with([adds, room.hidden(true)]);
+        let options = Part::row().wrap().gap(theme.space.s);
+        let options = options.row_gap(gap).align_items(Align::Center);
+        let options = options.with(
+            [part(InView::Always), part(InView::AddNote)]
+                .into_iter()
+                .flatten(),
+        );
+        let line = Id::Region(Region::AskedPart(own.call, AskedPart::Line));
+        let line = if ui.control(&line).is_some() {
+            said(ui, &line, theme.small(theme.ink))
+        } else {
+            Part::words(Job::new(&*own.line, quiet.clone()))
+        };
+        let room = lines().map(|it| Part::words(Job::new(&*it, quiet.clone())).hidden(true));
+        let line = Part::stack().with([line.align_self(Align::End)]).with(room);
+        let buttons = [part(InView::Approve), part(InView::Deny)];
+        let buttons = Part::row()
+            .wrap()
+            .gap(gap)
+            .with(buttons.into_iter().flatten());
+        // Where the person looks who was about to press, or writes the reason.
+        let is_gone = gone.is_some();
+        let note = part(InView::Note);
+        let (over_note, over_buttons) = if note.is_some() {
+            (gone, None)
+        } else {
+            (None, gone)
+        };
+        let with = |part: Part<Id>, words: Option<Part<Id>>| {
+            let part = part.hidden(is_gone);
+            Part::stack().with([part].into_iter().chain(words))
+        };
+        Part::column()
+            .with([adds, options].map(|it| it.hidden(is_gone)))
+            .with(note.map(|it| with(it, over_note).margin_top(gap)))
+            .with([line.hidden(is_gone).margin_top(gap)])
+            .with([with(buttons, over_buttons).margin_top(theme.space.xs3)])
     }
 
-    /// Finds the place of what stands under them all: how many are chosen on, and the button at the end, on one row where
-    /// there is room for one.
+    /// Finds the place of what stands under them all: how many are chosen on, and what leads to the agent whose calls are still
+    /// open, on one row where there is room for one.
     fn arrange_count(
         &self,
         ui: &mut Ui<'_, Id>,
@@ -1067,8 +1369,7 @@ impl<F: Feed> Screen<F> {
         job.width = row.width();
         let words = ui.backend.lay(job);
         let (wide, high) = (words.width.ceil(), words.height.ceil());
-        let ids = [InView::Undecided, InView::Decide].map(Id::View);
-        let there: Vec<Id> = ids
+        let there: Vec<Id> = [Id::View(InView::Undecided)]
             .into_iter()
             .filter(|id| ui.control(id).is_some())
             .collect();

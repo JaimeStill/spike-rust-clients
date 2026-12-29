@@ -1,5 +1,8 @@
 //! That a key presses what a person saw to have the focus, or what they took it to themselves, and nothing that it fell to or was
 //! sent to since.
+//!
+//! A key for what has gone presses nothing and scrolls nothing: the two tests that begin so are the halves of one sentence, and
+//! whether a frame has shown the focus where it is now is for the focus to say.
 
 use crate::reading::{arrive, usual};
 use native_components::Kind::Plain;

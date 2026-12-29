@@ -377,9 +377,13 @@ impl<F: Feed> Screen<F> {
                 .notices()
                 .get(key)
                 .map(|it| it.text.clone()),
+            // Whoever comes to the buttons by the keyboard has passed what the card says over them.
+            Focus::View(InView::Approve(call) | InView::Deny(call)) => {
+                let line = self.line_of(*call).map(str::to_owned);
+                let said: Vec<_> = self.target_of(*call).into_iter().chain(line).collect();
+                (!said.is_empty()).then(|| said.join(" "))
+            }
             // What is refused says why itself.
-            // Whoever comes to the choice by the keyboard has passed what the card says over it.
-            Focus::View(InView::Verdict(call)) => self.target_of(*call),
             Focus::View(InView::Always(id)) => match self.feed.state().allows(*id)? {
                 adds @ Allows::Rule { .. } => Some(adds.to_string()),
                 _ => None,
@@ -467,6 +471,7 @@ impl<F: Feed> Screen<F> {
             starts,
             is_stop,
             is_final,
+            is_pressed: self.is_chosen(at),
             meaning,
             ..Control::new(label, own.kind.map(offered))
         })

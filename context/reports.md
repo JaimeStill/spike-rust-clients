@@ -13,14 +13,41 @@ Each milestone ends with a progress report for general readers, a Claude artifac
 | Agent R&D: Milestone 3 | [UrXPB5HBcLFXEL6wkiEVSJ](https://claude.ai/artifact/UrXPB5HBcLFXEL6wkiEVSJ) | Jaime | 2026-12-26 |
 | Agent R&D: Milestone 4 | Not made | | When M4 ends |
 
-The one-page design of the experiment, named as the article is, is a **draft**: [Autonomous Agent R&D](https://claude.ai/artifact/7aUFkB6wJFFLhpMgSuCPKy), made on 2026-12-28 after Stone
-Librande's [One-Page Designs](https://www.stonetronix.com/gdc-2010/OnePageDesigns.ppt). Its drawing is the five things that the experiment tests, one upon the other: the way of working, the design principles, the Rust standard, the platform and
-the app, with a question and an answer beside each. They aren't the layers of [layers](../docs/layers.md). It isn't
-kept up from one milestone to the next: it is made anew from M7's results (Jaime: "it will read better when the spike is complete and we
-have the results in hand"). Then someone new to the project tries to explain it back after a minute with the page, and if they can, the
-format is written down for the Standards Lab.
-
 "Who can open it" is as of 2026-12-20. Only Jaime changes that, so ask the artifact tools and don't trust this table.
+
+## One-page designs
+
+After Stone Librande's [One-Page Designs](https://www.stonetronix.com/gdc-2010/OnePageDesigns.ppt), which Jaime brought on 2026-12-28: one drawing that
+carries the idea, with the words around it. The experiment is too much for one of them, so it gets **an overview, and a page for each of the five things that
+it tests**. Jaime: "it would help us articulate each layer of focus as a complete idea rather than a side note in one design". They aren't the layers of
+[layers](../docs/layers.md). The questions, the drawings, the times and the rules below are the lead's proposal, to which Jaime said yes the same day.
+
+**The trial's verdict,** which is Jaime's: not given yet. Their words and the date go here.
+
+| Page | Its question | What its drawing shows | When | Where |
+|---|---|---|---|---|
+| Autonomous Agent R&D, the overview | What are we testing, and what came of it? | The five, one upon the other | Drafted on 2026-12-28. Made anew at M7, when it leads to the other five | [7aUFkB6wJFFLhpMgSuCPKy](https://claude.ai/artifact/7aUFkB6wJFFLhpMgSuCPKy) |
+| Way of working | How much of a project can one person hand over to agents? | One real change, through everyone who handled it | The trial, on 2026-12-28. Made anew at M7 | [YHVM6rHHejQRx4ftaG46sb](https://claude.ai/artifact/YHVM6rHHejQRx4ftaG46sb) |
+| Platform | Could we build other apps on the same foundation? | The crates and how they fit together, with Mikoshi and the notes app on them | M7, once the notes app of M5 has answered it | Not made |
+| App | Can AI agents build a complete app? | Its main screen, with the design's choices around it | M7, once M4 has settled the design, M5 reviewed it and M6 brought the devices | Not made |
+| Design principles: the architecture's, which the lab's web services follow, and not [the interface's](../docs/design-principles.md) | Do the principles we use on the web work for desktop apps? | A few of them, such as a part that is closed but for its public interface, each in a web service's code and in a crate of `native/` | M7, once M5 has reviewed the whole code | Not made |
+| Rust standard | What rules should we follow when we write Rust? | One rule's way from a fault to proven in working code, with all the rules along it | M7, after the standard itself | Not made |
+
+- **The trial decides whether the other four are made.** If Jaime finds that one layer doesn't hold as a complete idea, the layers stay parts of the overview. The
+  overview is made anew in either case.
+- **None is kept up between milestones,** since they "will read better when the spike is complete and we have the results in hand" (Jaime, of the
+  overview). What a page says is true on the date it bears.
+- **Each stands alone,** for someone who hasn't seen the others. One that can't fill a page without padding goes back into the overview.
+- **Before Jaime sees one,** someone new to the project explains it back from its picture alone. What they had to look at twice is mended.
+- **In M7 they come last,** after the milestone's report: the platform, the app, the principles and the standard, then the way of working again, and the overview at the end, from the pages beneath it.
+  Then the format is written down for the Standards Lab, if Jaime wants it there.
+
+**The idea beyond this experiment** (Jaime, 2026-12-28): a concept that is complex enough deserves more than its one page: designs of a higher
+resolution, each on one layer of the whole. When a layer deserves one, by the lead's judgment and not yet tried: it has a question that someone would come for, and a drawing that isn't the
+overview's drawn larger. It is a candidate for the Standards Lab, for experiments, architecture and project concepts alike.
+
+Each is made by a script in `.agent/reports/`, `one-page/` and `way-of-working/`; the second has a `check.sh` that takes its picture and finds
+what overflows. How they are to sound is step 5 of "Making the next one", below.
 
 ## Drawings
 

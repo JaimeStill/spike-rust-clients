@@ -808,11 +808,10 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         {
             return Some(command);
         }
-        let hears_shortcuts = !is_final_choice(&control);
         let place = Place {
             kind: control.kind,
             leave: self.leave.clone(),
-            hears_shortcuts,
+            hears_shortcuts: true,
         };
         let last = || self.heard_last(id, press).filter(|_| !press.composed);
         route(press, &place, &self.shortcuts).or_else(last)
@@ -821,15 +820,10 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
     /// The press that this one stands for on a control: an arrow for a letter that [steers](Self::steers) there, and any other
     /// as it is. What takes a person's keys asks it first, and goes on with what it gives, so that the letter is that arrow
     /// in all that comes of it.
-    ///
-    /// On a choice that is [final](Control::is_final) none does. A person who has chosen, and types on in the belief that a
-    /// field has the focus, would choose another by any of those letters, and send that.
     #[must_use]
     pub fn steered(&self, id: &I, press: Press) -> Press {
         match self.find(id) {
-            Some(control) if self.steers && !is_final_choice(&control) => {
-                control.kind.steered(press)
-            }
+            Some(control) if self.steers => control.kind.steered(press),
             _ => press,
         }
     }
@@ -894,11 +888,6 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone, F> Page<'a, I, C, F> {
         let found = around.find_map(|keys| keys.iter().find(is_it));
         found.map(|(_, command)| command.clone())
     }
-}
-
-/// Whether what a person chooses there can't be undone once it is sent. No letter does anything on such a choice.
-fn is_final_choice<C>(control: &Control<C>) -> bool {
-    control.is_final && matches!(control.kind, Kind::Choice { .. })
 }
 
 /// Whether a press means what it meant before. While there is nothing to press for, that is no other.
