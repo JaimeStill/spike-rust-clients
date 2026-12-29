@@ -419,7 +419,7 @@ fn a_context_is_moved_to_one_chosen_by_keys_in_a_tree_of_the_dialog() {
         press(&mut window, Key::Down);
         assert_eq!(window.app().focus(), Some(&row(SHARE)));
         press(&mut window, Key::Down);
-        assert_eq!(window.app().focus(), Some(&row(TOUR)));
+        assert_eq!(window.app().focus(), Some(&pane_row(TOUR)));
         assert!(window.app().whole(&row(TOUR)).is_some(), "it is in view");
         press(&mut window, Key::Enter);
         assert_eq!(
@@ -838,6 +838,27 @@ fn the_focus_goes_with_an_action_into_the_menu_and_out_again() {
         to(&mut window, between);
         assert_eq!(window.app().focus(), Some(&Id::More), "{own:?}: by Tab");
     }
+}
+
+/// Who left the view while an action was in the menu, and has gone to the tree since, keeps the focus there as they come back to a
+/// window with room for all.
+#[test]
+fn who_has_gone_to_the_tree_since_isnt_taken_back_to_the_action() {
+    let mut window = at(SHARE);
+    go_to(&mut window, &Id::View(InView::Begin(Task::DeleteContext)));
+    window.resize((320.0, 720.0));
+    rest(&mut window);
+    assert_eq!(window.app().focus(), Some(&Id::More));
+    let elsewhere = Command::Open(Location::Context(id(TOUR)));
+    window.app_mut().app.ask(elsewhere);
+    rest(&mut window);
+    window.resize((1280.0, 720.0));
+    rest(&mut window);
+    go_to(&mut window, &pane_row(TOUR));
+    window.app_mut().app.ask(Command::Back);
+    rest(&mut window);
+    assert_eq!(state(&window).location(), Location::Context(id(SHARE)));
+    assert_eq!(window.app().focus(), Some(&pane_row(TOUR)));
 }
 
 /// The answer to what a person asked in a dialog closes it whenever it comes, also as a letter they type on is taken over,
