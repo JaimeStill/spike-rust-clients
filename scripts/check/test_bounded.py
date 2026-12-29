@@ -174,10 +174,14 @@ class Bounded(unittest.TestCase):
                 self.assertEqual((code, str(one.parent) in why, str(two.parent) in why), (2, True, True), why)
                 self.assertFalse((self.top / "ran").exists())
                 self.assertEqual(self.in_tree(one, "../../beside", "true", **more), (0, ""), "relative, as Cargo takes it")
-        # What stood before folders were marked is the next builder's.
-        (self.top / "unmarked").mkdir()
-        self.assertEqual(self.in_tree(two, self.top / "unmarked", "true"), (0, ""))
-        self.assertEqual(self.in_tree(one, self.top / "unmarked", "true")[0], 2)
+        # What stood before folders were marked is the next builder's, and so is one whose mark was cut short.
+        for name in ("unmarked", "cut"):
+            with self.subTest(name=name):
+                (self.top / name).mkdir()
+                if name == "cut":
+                    (self.top / name / "built-from").touch()
+                self.assertEqual(self.in_tree(two, self.top / name, "true"), (0, ""))
+                self.assertEqual(self.in_tree(one, self.top / name, "true")[0], 2)
 
     def test_a_trees_own_target_folder_is_no_other_trees(self):
         one, two = self.trees()
