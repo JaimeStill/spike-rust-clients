@@ -17,6 +17,7 @@ use mikoshi_domain::events::{Happening, Put};
 use mikoshi_domain::id::{ContextId, SessionId};
 use mikoshi_fixture::chat::{answered, asked, numbered, pending, turn};
 use mikoshi_fixture::sessions::Kept;
+use mikoshi_state::area::Areas;
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
@@ -166,7 +167,10 @@ impl<'a> Life<'a> {
         call(world, "Tapes");
         let mut state = world.open(&at(TOUR));
         // The list stands beside a chat too, and goes on being read there.
-        world.run(&mut state, Command::SetAreas(true));
+        world.run(
+            &mut state,
+            Command::SetAreas(Areas::OneAtATime, Focus::Elsewhere),
+        );
         world.run(&mut state, SHOW);
         Self {
             world,

@@ -41,7 +41,8 @@ fn region(part: Part) -> Region {
         Part::Notices => Region::Notices,
         Part::Areas => Region::Areas,
         Part::Pane => Region::Pane,
-        Part::View => Region::View,
+        // No layout says yet that it shows both areas, so that part is never there.
+        Part::View | Part::Chat => Region::View,
         Part::Dialog => Region::Dialog,
     }
 }
@@ -49,7 +50,7 @@ fn region(part: Part) -> Region {
 /// What the screen calls a control of the state's.
 fn named(at: &Focus) -> Option<Id> {
     Some(match at {
-        Focus::Elsewhere => return None,
+        Focus::Chat(_) | Focus::Elsewhere => return None,
         Focus::Header(at) => Id::Header(*at),
         Focus::Area(at) => Id::Area(*at),
         Focus::Pane(at) => Id::Pane(*at),
@@ -100,7 +101,7 @@ type Kind = (Part, &'static str);
 fn kind(state: &State, part: Part) -> Kind {
     let name = match part {
         Part::Pane if state.pane_has_chats() => "the chats",
-        Part::Header | Part::Notices | Part::Areas | Part::Pane => "",
+        Part::Header | Part::Notices | Part::Areas | Part::Pane | Part::Chat => "",
         Part::View => match state.view() {
             View::Context(_) => "a context's items",
             View::Item(_) => "an item",
@@ -185,6 +186,8 @@ fn hold_all(options: &[Options]) {
     }
     let missing = Part::ALL
         .iter()
+        // No layout has it yet. The first that does takes this away.
+        .filter(|part| **part != Part::Chat)
         .find(|part| !found.iter().any(|(it, _)| it == *part));
     assert_eq!(missing, None, "no state has it");
     let cases = cases();

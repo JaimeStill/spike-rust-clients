@@ -426,6 +426,9 @@ impl State {
                 topics.extend(ruled.into_iter().map(Topic::Rules));
                 let names = self.conversations.may_name(*context);
                 topics.extend(names.then_some(Topic::Conversations));
+                // The way down is the selected context's. Whether a chat beside the view went with this one its own read says.
+                let beside = self.beside.and_then(|it| it.talk.session());
+                topics.extend(beside.and_then(|it| chat(it.session)));
                 topics
             }
             Happening::Placed { item, .. } | Happening::ItemDeleted(item) => {

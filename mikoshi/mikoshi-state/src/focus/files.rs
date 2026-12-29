@@ -10,7 +10,6 @@ use crate::dialog::Dialog;
 use crate::handed::ListedFile;
 use crate::kit::controls::{Key, Kind};
 use crate::kit::load::Load;
-use crate::location::Location;
 use crate::settings::{self, CodeLines, Layout, Scheme, SetName, Setting, TextSize};
 use crate::state::{Opens, State};
 use crate::uploads::{Stage, Upload, UploadId};
@@ -403,8 +402,7 @@ impl State {
                     places.find(|(handle, at)| *handle == cited.handle && **at == cited.at)?;
                 let name = names.items.iter().find(|(item, _)| *item == at.item);
                 let name = name.map_or_else(|| at.item.to_string(), |(_, name)| name.clone());
-                let (context, item) = (self.selected(), at.item);
-                self.link(name, Location::Item { context, item })
+                self.link(name, self.cited_at(at.item)?)
             }
             (Dialog::Answers { .. }, control) => self.answer_control(control)?,
             _ => return None,
@@ -429,8 +427,7 @@ impl State {
                 },
             },
             (InDialog::SavedAs(_), Some(saved)) => {
-                let (context, item) = (self.selected(), saved.item);
-                self.link(saved.name.clone(), Location::Item { context, item })
+                self.link(saved.name.clone(), self.saved_at(saved.item)?)
             }
             (InDialog::Answer(_), saved) => {
                 let label = match saved {

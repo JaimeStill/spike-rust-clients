@@ -26,6 +26,7 @@ use mikoshi_domain::uploads::{Cancelled, Reached};
 use mikoshi_fixture::relay::{Passed, Run};
 use mikoshi_fixture::speaker::Fault;
 use mikoshi_state::adding::Adding;
+use mikoshi_state::area::{Area, Areas};
 use mikoshi_state::command::{
     Address, Change, Command, Field, FilterEdit, Kind, Pick, Refusal, Task,
 };
@@ -702,7 +703,8 @@ fn in_hand(state: &State) -> impl PartialEq + use<> {
         state.shows_contexts(),
         (state.query().to_owned(), state.chats_typed().to_owned()),
         state.chats_within().map(|it| it.id),
-        state.location().to_string(),
+        (state.location().to_string(), state.view_place()),
+        state.beside(),
     )
 }
 
@@ -810,7 +812,24 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                         read.push((wait.request, at));
                     }
                 }
-                3 => state.set_wide(dice.roll(2) == 0),
+                3 => match [
+                    None,
+                    Some(Areas::Tabs),
+                    Some(Areas::OneAtATime),
+                    Some(Areas::Both),
+                ][dice.roll(4)]
+                {
+                    None => state.set_wide(dice.roll(2) == 0),
+                    Some(areas) => {
+                        let at = [
+                            Focus::Elsewhere,
+                            Focus::View(InView::Message),
+                            Focus::Chat(InView::Message),
+                        ];
+                        let focus = at[dice.roll(3)].clone();
+                        assert_eq!(state.run(Command::SetAreas(areas, focus)), Ok(()));
+                    }
+                },
                 4 => {
                     // The focus lands on a row, which becomes its tree's current one.
                     let rows = state
@@ -940,8 +959,9 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
             // One that turned out to be gone is asked for anew by the same address.
             let again = Location::read(&location.to_string());
             assert_eq!(again.to_string(), location.to_string(), "{told}");
-            if let Some(context) = location.context() {
-                assert_eq!(state.selected(), context, "{told}");
+            if state.beside().is_some() {
+                let view = Area::of(&state.view_place());
+                assert_ne!(view, Some(Area::Chats), "{told}: a chat twice");
             }
             let has_drawer = state.has_drawer() && state.shows_contexts();
             assert!(

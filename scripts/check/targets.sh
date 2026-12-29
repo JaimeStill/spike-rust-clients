@@ -31,6 +31,7 @@ if [ $# -eq 0 ]; then
   cargo check --manifest-path bakeoff/egui-ios/Cargo.toml --target aarch64-apple-ios-sim --locked
   [ -z "${CI:-}" ] || { echo "targets: CI skips the lint for macOS and Windows here, since their own jobs lint"; exit 0; }
 fi
+[ $# -eq 0 ] || compgen -G "./*/$1" >/dev/null || { echo "targets: no workspace has a crate $1" >&2; exit 2; }
 for target in aarch64-apple-darwin x86_64-pc-windows-msvc; do
   for tool in CC CXX AR; do export "${tool}_${target//-/_}=$PWD/scripts/check/no_c.sh"; done
   each_workspace lint
