@@ -11,6 +11,7 @@
 
 mod answers;
 mod areas;
+mod beside;
 mod changes;
 mod chat;
 mod chats_deleted;
@@ -70,6 +71,7 @@ use crate::settings;
 use crate::tree::{Tree, TreeId};
 use crate::uploads;
 use crate::view::View;
+use beside::Beside;
 use changes::Sending;
 use fresh::{Pin, Topic};
 use overlay::{Overlay, Pane};
@@ -223,6 +225,8 @@ pub struct State {
     pane: Pane,
     details: Details,
     has_areas: bool,
+    /// What shows of the chats beside the view, where the layout has both.
+    beside: Option<Beside>,
     /// Where the person was last in each area.
     left: area::Left,
     settings: settings::Model,
@@ -295,6 +299,7 @@ impl State {
                 Pane::Drawer { is_open: false }
             },
             has_areas: false,
+            beside: None,
             left: area::Left::default(),
             settings: settings::Model::new(settings),
             uploads,
@@ -353,9 +358,10 @@ impl State {
         }
     }
 
-    /// Where the client is.
+    /// Where the client is. Of a view and the chats beside it, that is the one which a person went to last.
     pub fn location(&self) -> Location {
-        self.view.location(self.selected)
+        let beside = self.beside.filter(|it| it.is_last);
+        beside.map_or_else(|| self.view_place(), |it| it.talk.location())
     }
 
     /// The selected context, which is the one the location is in, or was in last when it spans every context.
@@ -412,8 +418,8 @@ impl State {
     /// Whether something that shows couldn't be read: a person is told that the service is out of reach, or is offered to
     /// have the view read again.
     fn has_unread(&self) -> bool {
-        let again = Focus::View(InView::Reload);
-        self.unreachable().is_some() || self.control(&again).is_some()
+        let again = [Focus::View, Focus::Chat].map(|part| part(InView::Reload));
+        self.unreachable().is_some() || again.iter().any(|it| self.control(it).is_some())
     }
 
     /// The zone times are shown and typed in.
@@ -550,7 +556,7 @@ impl State {
             | Command::ShowSettings
             | Command::SetWide(_)
             | Command::FitDetails(_)
-            | Command::SetAreas(_)
+            | Command::SetAreas(..)
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
@@ -675,7 +681,7 @@ impl State {
             Command::GoToMissing => self.go_to_missing(),
             Command::Settings(command) => self.apply_settings(command),
             Command::SetWide(is_wide) => self.fit_width(is_wide),
-            Command::SetAreas(has_areas) => self.set_areas(has_areas),
+            Command::SetAreas(areas, focus) => self.set_areas(areas, focus),
             Command::Close => self.close(),
             Command::EditSearch => {
                 self.put_over(None);

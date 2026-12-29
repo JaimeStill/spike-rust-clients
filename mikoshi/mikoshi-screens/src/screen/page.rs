@@ -271,6 +271,8 @@ impl<F: Feed> Screen<F> {
             Part::Pane => Region::Pane,
             Part::View => Region::View,
             Part::Details => Region::Details,
+            // No layout says yet that it shows both areas.
+            Part::Chat => return,
             Part::Dialog => Region::Dialog,
         };
         page.open(Id::Region(region), self.region(region), Vec::new());
@@ -280,6 +282,7 @@ impl<F: Feed> Screen<F> {
             Part::Pane => self.declare_pane(page, &controls, leave),
             Part::View => self.declare_view(page, &controls, leave),
             Part::Details => self.declare_details(page, &controls, leave),
+            Part::Chat => {}
             Part::Dialog => self.declare_dialog(page, &controls, leave),
         }
         page.close();

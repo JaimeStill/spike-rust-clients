@@ -17,7 +17,8 @@ pub(super) fn name(focus: &Focus) -> Option<Id> {
         Focus::Details(control) => Id::Details(*control),
         Focus::Dialog(control) => Id::Dialog(control.clone()),
         Focus::Notices(control) => Id::Notice(control.clone()),
-        Focus::Elsewhere => return None,
+        // No layout says yet that it shows both areas.
+        Focus::Chat(_) | Focus::Elsewhere => return None,
     })
 }
 

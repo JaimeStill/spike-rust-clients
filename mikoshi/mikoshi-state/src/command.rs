@@ -15,9 +15,10 @@ use mikoshi_domain::items::Item;
 use mikoshi_domain::rules::{Effect, NewRule};
 use mikoshi_domain::signals::JobId;
 
+use crate::area::Areas;
 use crate::details::{Fit, Tab};
 use crate::drafts::UnsentId;
-use crate::focus::InDialog;
+use crate::focus::{Focus, InDialog};
 use crate::handed::{Handed, ListedId};
 use crate::kit::controls::node_id;
 use crate::location::Location;
@@ -59,9 +60,9 @@ pub enum Command {
     Settings(settings::Command),
     /// The window has room for the side pane beside the view, or hasn't. The UI tells it when that changes.
     SetWide(bool),
-    /// The layout has a way to each [area](crate::area::Area) that always stands there, and lists the chats beside a chat, or it
-    /// hasn't. The UI tells it when that changes.
-    SetAreas(bool),
+    /// The layout shows the [areas](crate::area::Area) so. The UI tells it when that changes, as the window has room for both or no
+    /// more, and what has the focus then: where there is room for one, the one that a person is in stays.
+    SetAreas(Areas, Focus),
     /// Go to the search field.
     EditSearch,
     /// Leave the search field, keeping its text.
@@ -248,7 +249,7 @@ impl Command {
             | Self::GoToSetting(_)
             | Self::Settings(_)
             | Self::SetWide(_)
-            | Self::SetAreas(_)
+            | Self::SetAreas(..)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -370,9 +371,11 @@ impl Command {
             // Another page may be the one that is read by then.
             Self::TryPage(page) => node_id(&(kind, page)),
             Self::Recording(playing) => node_id(&(kind, std::mem::discriminant(playing))),
-            Self::SetWide(way) | Self::SetAreas(way) => node_id(&(kind, way)),
+            Self::SetWide(way) => node_id(&(kind, way)),
             Self::ShowTab(tab) => node_id(&(kind, tab)),
             Self::FitDetails(fit) => node_id(&(kind, fit)),
+            // The window tells it too, and what has the focus says nothing more of what it does.
+            Self::SetAreas(areas, _) => node_id(&(kind, areas)),
             Self::Expand(tree, context)
             | Self::Collapse(tree, context)
             | Self::ReadMore(tree, context) => node_id(&(kind, tree, context)),
@@ -461,7 +464,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
-            | Self::SetAreas(_)
+            | Self::SetAreas(..)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -554,7 +557,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
-            | Self::SetAreas(_)
+            | Self::SetAreas(..)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -632,7 +635,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
-            | Self::SetAreas(_)
+            | Self::SetAreas(..)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)

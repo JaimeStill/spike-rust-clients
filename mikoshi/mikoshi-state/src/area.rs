@@ -1,8 +1,10 @@
 //! The areas of the client: its contexts with what is in them, and its chats. A layout may show a way to each that always
 //! stands there, and what an area is chosen from beside what was chosen ([`Command::SetAreas`](crate::command::Command::SetAreas)).
 
-use crate::location::Location;
 use mikoshi_domain::id::ContextId;
+
+use crate::location::Location;
+use crate::view::SessionView;
 
 /// One of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -41,6 +43,64 @@ impl Area {
             }
             Location::Chats | Location::Sessions(_) | Location::Session { .. } => Some(Self::Chats),
             Location::Signals | Location::Unknown(_) => None,
+        }
+    }
+}
+
+/// How a layout shows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Areas {
+    /// As tabs of the context that is selected: what is in it, and its chats.
+    Tabs,
+    /// One at a time, with a way to each that always stands there. The chats are listed beside a chat.
+    OneAtATime,
+    /// Both at once: the chats, or one of them, stand [beside](crate::state::State::beside) the view.
+    Both,
+}
+
+/// What shows of the area of the chats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Talk {
+    /// The chats of every context.
+    All,
+    /// What starts one in this context.
+    New(ContextId),
+    /// One of this context's.
+    One(ContextId, SessionView),
+}
+
+impl Talk {
+    /// What `location` shows of it, or `None` where that is elsewhere.
+    pub(crate) fn read(location: &Location) -> Option<Self> {
+        match *location {
+            Location::Chats => Some(Self::All),
+            Location::Sessions(context) => Some(Self::New(context)),
+            Location::Session {
+                context,
+                session,
+                agent,
+            } => Some(Self::One(context, SessionView { session, agent })),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn location(self) -> Location {
+        match self {
+            Self::All => Location::Chats,
+            Self::New(context) => Location::Sessions(context),
+            Self::One(context, SessionView { session, agent }) => Location::Session {
+                context,
+                session,
+                agent,
+            },
+        }
+    }
+
+    /// The session that it shows, if it shows one.
+    pub(crate) fn session(self) -> Option<SessionView> {
+        match self {
+            Self::One(_, view) => Some(view),
+            Self::All | Self::New(_) => None,
         }
     }
 }

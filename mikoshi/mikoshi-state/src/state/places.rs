@@ -10,12 +10,13 @@ use mikoshi_domain::id::{ContextId, ItemId, SessionId};
 use mikoshi_domain::search::{Match, Query};
 use native_core::page::{At, PageRequest};
 
+use super::beside::Beside;
 use super::{Live, State};
-use crate::area::Area;
+use crate::area::{Area, Talk};
 use crate::command::Refusal;
 use crate::dialog::Dialog;
 use crate::doubt::Keep;
-use crate::focus::{Focus, InView};
+use crate::focus::{Focus, InView, all_try};
 use crate::kit::load::Load;
 use crate::location::Location;
 use crate::request::{Covered, Pace, Request, Wait};
@@ -39,6 +40,21 @@ pub(super) struct Step {
     unasked: Option<String>,
     /// What its context was called.
     was_called: Option<Called>,
+    /// What showed of the chats beside it.
+    beside: Option<Beside>,
+}
+
+impl Step {
+    /// What showed of the chats, beside the view or as the view.
+    fn talk(&self) -> Option<Talk> {
+        let beside = self.beside.map(|it| it.talk);
+        beside.or_else(|| Talk::read(&self.view.location(self.context)))
+    }
+
+    /// Whether a view showed that isn't a chat's: of a chat that showed alone, that is all there was.
+    fn has_view(&self) -> bool {
+        Talk::read(&self.view.location(self.context)).is_none()
+    }
 }
 
 /// What a context was called when its path was read. The two are one value, since a step may be in no context while another
@@ -86,7 +102,8 @@ impl State {
     /// Whether a place that is kept whole shows `session`.
     pub(super) fn may_come_back_to(&self, session: SessionId) -> bool {
         let mut near = self.history.near(NEAR);
-        near.any(|step| matches!(&step.view, View::Session(view) if view.session == session))
+        let shown = |step: &Step| step.talk().and_then(Talk::session);
+        near.any(|step| shown(step).is_some_and(|it| it.session == session))
     }
 
     /// Where the client is, to come back to.
@@ -107,7 +124,16 @@ impl State {
             is_let_go: false,
             unasked: self.unasked.clone(),
             was_called: self.was_called.clone(),
+            beside: self.beside,
         }
+    }
+
+    /// A view that was at `place`, as it was left last of those that are kept whole for coming back to, with its number.
+    pub(super) fn kept_at(&self, place: &Location) -> Option<(u64, View)> {
+        let near = self.history.near(NEAR).filter(|step| !step.is_let_go);
+        let own = near.filter(|step| step.view.location(step.context) == *place);
+        let last = own.max_by_key(|step| step.number)?;
+        Some((last.number, last.view.clone()))
     }
 
     /// What the selected context was called when its path was last read, if it was.
@@ -128,12 +154,13 @@ impl State {
     }
 
     pub(super) fn check_back(&self) -> Result<(), Refusal> {
-        let has_back = self.history.has_back() || self.has_details_over();
+        let has_back = self.history.has_back(|step| self.shows_else(step));
+        let has_back = has_back || self.has_details_over();
         has_back.then_some(()).ok_or(Refusal::NowhereToGo)
     }
 
     pub(super) fn check_forward(&self) -> Result<(), Refusal> {
-        let has_forward = self.history.has_forward();
+        let has_forward = self.history.has_forward(|step| self.shows_else(step));
         has_forward.then_some(()).ok_or(Refusal::NowhereToGo)
     }
 
@@ -144,16 +171,23 @@ impl State {
             self.close();
             return;
         }
-        if let Some(to) = self.history.back(self.leave()) {
-            self.let_go_of_far();
-            self.come_back(to);
-        }
+        let mut history = std::mem::take(&mut self.history);
+        let to = history.back(self.leave(), |step| self.shows_else(step));
+        self.history = history;
+        self.come_to(to);
     }
 
     pub(super) fn go_forward(&mut self) {
-        if let Some(to) = self.history.forward(self.leave()) {
-            self.let_go_of_far();
-            self.come_back(to);
+        let mut history = std::mem::take(&mut self.history);
+        let to = history.forward(self.leave(), |step| self.shows_else(step));
+        self.history = history;
+        self.come_to(to);
+    }
+
+    fn come_to(&mut self, step: Option<Step>) {
+        self.let_go_of_far();
+        if let Some(step) = step {
+            self.come_back(step);
         }
     }
 
@@ -208,8 +242,45 @@ impl State {
         }
     }
 
-    /// Shows a place as it was left, at once, and reads it again, but for what a search found.
-    fn come_back(
+    /// Whether anything else shows at a step than what shows. It may not since the room for both areas came or went: a step says
+    /// of the two what its own window had room for.
+    fn shows_else(&self, step: &Step) -> bool {
+        let is_other_view = step.number != self.step;
+        let is_other_talk = step.talk().is_some_and(|it| self.talk() != Some(it));
+        if self.beside.is_some() {
+            step.has_view() && is_other_view || is_other_talk
+        } else if step.beside.is_some_and(|it| it.is_last) {
+            is_other_talk
+        } else {
+            is_other_view
+        }
+    }
+
+    /// Shows what showed at a step, as far as there is room for it.
+    fn come_back(&mut self, step: Step) {
+        let (talk, has_view) = (step.talk(), step.has_view());
+        let was_last = step.beside.map_or(!has_view, |it| it.is_last);
+        if self.beside.is_some() {
+            if has_view && step.number != self.step {
+                self.come_back_to_view(step);
+            }
+            if let Some(talk) = talk.filter(|it| self.talk() != Some(*it)) {
+                self.turn_beside(talk);
+                self.uncover();
+            }
+            if let Some(beside) = &mut self.beside {
+                beside.is_last = was_last;
+            }
+            return;
+        }
+        match talk.filter(|_| was_last && has_view) {
+            Some(talk) => self.show(talk.location()),
+            None => self.come_back_to_view(step),
+        }
+    }
+
+    /// Shows a view as it was left, at once, and reads it again, but for what a search found.
+    fn come_back_to_view(
         &mut self,
         Step {
             number,
@@ -218,6 +289,7 @@ impl State {
             is_let_go: _,
             unasked,
             was_called,
+            beside: _,
         }: Step,
     ) {
         let is_in_one = view.location(context).context().is_some();
@@ -236,11 +308,14 @@ impl State {
     /// it again, and what is typed in the search and wasn't asked stays there. Otherwise that is left behind with the place
     /// it was typed at, unless the same search is asked with other filters.
     pub(super) fn open(&mut self, location: Location) {
+        if let Some(talk) = Talk::read(&location).filter(|_| self.beside.is_some()) {
+            return self.open_beside(talk);
+        }
         let is_same = match (&location, &self.view) {
             (Location::Search { context, terms }, View::Search(view)) => {
                 *context == self.selected && terms.query == view.terms().query
             }
-            _ => location == self.location(),
+            _ => location == self.view_place(),
         };
         // What is asked now is unasked no more, at the place that is left either.
         if let Location::Search { terms, .. } = &location {
@@ -254,6 +329,9 @@ impl State {
             self.conversations.ask_anew();
         }
         self.lead(location);
+        if let Some(beside) = &mut self.beside {
+            beside.is_last = false;
+        }
         if !is_same {
             self.unasked = None;
         }
@@ -262,7 +340,9 @@ impl State {
     /// Goes to `location` as a new step of the history, as an answer leads there and not a person: what they have typed in
     /// the search meanwhile stays.
     pub(super) fn lead(&mut self, location: Location) {
-        if self.location() != location {
+        let is_beside = self.beside.is_some() && Talk::read(&location).is_some();
+        let shown = self.beside().filter(|_| is_beside);
+        if shown.unwrap_or_else(|| self.view_place()) != location {
             let left = self.leave();
             self.history.leave(left);
             self.let_go_of_far();
@@ -280,6 +360,9 @@ impl State {
 
     /// Shows `location` anew, in the place of what shows, as when that is gone.
     pub(super) fn show(&mut self, location: Location) {
+        if let Some(talk) = Talk::read(&location).filter(|_| self.beside.is_some()) {
+            return self.turn_beside(talk);
+        }
         let context = location.context();
         let view = match (location, &mut self.view) {
             // It is up to date by itself, and what it read can't be read again.
@@ -292,14 +375,44 @@ impl State {
 
     /// Shows a view, in a context where it is in one. What a person has typed in the search and not asked stays, whatever
     /// brings the view: only where they went themselves does [`open`](Self::open) drop it, and a step they come back to
-    /// have its own.
+    /// have its own. The chats beside it stay as they are, with all that is written there.
     fn go(&mut self, context: Option<ContextId>, view: View) {
-        self.leave_doubt();
-        let from = self.location();
+        if self.beside.is_none() {
+            self.leave_doubt();
+        }
+        let from = self.view_place();
         if Area::of(&view.location(self.selected)) != Area::of(&from) {
             self.left.note(from.clone());
         }
-        let left = self.here().map(|(address, _)| address);
+        let left = self.address_here();
+        self.turn_to(context, view);
+        if self.view_place() != from {
+            self.undo = None;
+        }
+        if self.address_here() != left {
+            self.drafts.forget_discarded();
+        }
+        if self.beside.is_some() {
+            self.drop_chats();
+        } else {
+            self.open_chat();
+        }
+        let was_covered = self.uncover();
+        // The view's controls are new ones: the focus on one is gone, and the UI takes it to the new heading. What
+        // was over the view goes too, and the focus with it, which goes to the heading as well.
+        self.visits += 1;
+        if was_covered {
+            self.request_focus(Focus::View(InView::Top));
+        }
+    }
+
+    /// Has this be the view, in a context where it is in one. What else follows from that, whoever turns to it says.
+    pub(super) fn turn_to(&mut self, context: Option<ContextId>, view: View) {
+        let is_chat = Talk::read(&view.location(context.unwrap_or(self.selected))).is_some();
+        debug_assert!(
+            self.beside.is_none() || !is_chat,
+            "a chat stands in both places"
+        );
         if let Some(context) = context
             && context != self.selected
         {
@@ -308,24 +421,16 @@ impl State {
             self.tree.go_to(RowKey::Context(context));
         }
         self.view = view;
-        if self.location() != from {
-            self.undo = None;
-        }
         self.begin_signals();
-        if self.here().map(|(address, _)| address) != left {
-            self.drafts.forget_discarded();
-        }
-        self.open_chat();
+    }
+
+    /// Closes what lies over the page, and says whether anything did.
+    pub(super) fn uncover(&mut self) -> bool {
         self.note_listed();
         let was_open = [self.close_drawer(), self.details.close_over()];
         let was_covered = was_open.contains(&true) || self.overlay.is_some();
         self.drop_overlay();
-        // The view's controls are new ones: the focus on one is gone, and the UI takes it to the new heading. What
-        // was over the view goes too, and the focus with it, which goes to the heading as well.
-        self.visits += 1;
-        if was_covered {
-            self.request_focus(Focus::View(InView::Top));
-        }
+        was_covered
     }
 
     /// Has the disk follow where the client is, one write at a time.
@@ -360,7 +465,7 @@ impl State {
     /// [holds a person's words](Self::holds_words) stays with them instead, and says that they can't be sent from there.
     pub(super) fn find_nowhere(&mut self, is_context: bool) {
         self.undo = None;
-        self.view = View::Unknown(self.location().lost());
+        self.view = View::Unknown(self.view_place().lost());
         if is_context {
             // What acts on the selected context has one that is there.
             self.selected = ContextId::ROOT;
@@ -375,7 +480,7 @@ impl State {
     pub(super) fn reload(&mut self) {
         let tries = match self.dialog() {
             Some(Dialog::Rules { read, .. }) => read.tries_again(),
-            _ => self.view_tries_again(),
+            _ => all_try([self.view_tries_again(), self.chat_beside_tries_again()]),
         };
         self.reload_item();
         self.reload_signals();
@@ -389,7 +494,7 @@ impl State {
         self.path.again();
         self.tree.read_again();
         self.view.ask_again();
-        if let View::Session(view) = self.view {
+        if let Some((_, view)) = self.session_shown() {
             self.read_chat_again(view.session);
         }
         self.conversations.ask_anew();
@@ -487,11 +592,11 @@ impl State {
         // One that spans every context is there without the one that was selected, and the root is where the way out
         // leads.
         let is_in_one = self
-            .location()
+            .view_place()
             .context()
             .is_some_and(|it| it != ContextId::ROOT);
         if is_gone && is_in_one {
-            if self.holds_words() {
+            if self.beside.is_none() && self.holds_words() {
                 self.undo_is_gone();
                 // What else it shows was read while the context was there.
                 self.view.read_again();

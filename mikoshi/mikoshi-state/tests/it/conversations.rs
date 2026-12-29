@@ -13,7 +13,9 @@ use mikoshi_domain::error::{Error, Lack};
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::SessionId;
 use mikoshi_fixture::sessions::Kept;
+use mikoshi_state::area::Areas;
 use mikoshi_state::command::{Change, Command, Refusal, Task};
+use mikoshi_state::focus::Focus;
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Pace, Request, Wait};
@@ -105,7 +107,10 @@ fn the_list_shows_beside_a_chat_as_the_layout_changes_under_a_dialog() {
     world.run(&mut state, Command::Begin(Task::CreateContext));
     assert_eq!(state.check(&Command::Reload), Err(Refusal::Covered));
     assert!(!state.shows_conversations());
-    world.run(&mut state, Command::SetAreas(true));
+    world.run(
+        &mut state,
+        Command::SetAreas(Areas::OneAtATime, Focus::Elsewhere),
+    );
     assert!(state.shows_conversations());
     assert_eq!(listed(&state).len(), 2);
 }
