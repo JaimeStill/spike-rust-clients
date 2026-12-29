@@ -49,10 +49,6 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
             // What a letter types goes by the letter, and what it does by the arrow that it may stand for.
             let arrow = self.steered(event, page);
             let meant = arrow.as_ref().unwrap_or(event);
-            if arrow.is_some() {
-                // Then it types nothing, no more than that arrow would.
-                self.typed.spend(event);
-            }
             self.hush_by(meant);
             acting.before = Some(self.focus.hear(meant));
             if self.moves_on(meant, page) {
@@ -360,6 +356,10 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                     .map(Outcome::Command)
             }
             // The field takes them when it's shown, and a list that can show what is in it larger.
+            Event::Text(_) if self.at(event, page).is_field => {
+                self.focus.write_in();
+                None
+            }
             Event::Text(_) | Event::Own(_) | Event::Zoom { .. } => None,
         };
         found.unwrap_or(Outcome::Nothing)
