@@ -265,11 +265,11 @@ fn what_was_chosen_and_written_stays_as_the_layout_changes() {
 }
 
 /// The layout changes with a button of the pointer down, as by the settings of another window: what comes to lie there isn't
-/// pressed as it is let go.
+/// pressed as it is let go. A call that waits may stay where it is meanwhile, and then the press is still for it.
 #[test]
 fn a_press_under_which_the_layout_changes_is_for_nothing_that_came_there() {
     let layouts = [Layout::Standard, Layout::Places];
-    let mut tried = 0;
+    let (mut tried, mut stayed) = (0, 0);
     for size in sizes() {
         with(&[short(31, "c1"), short(32, "c2")]);
         let mut window = opened(size);
@@ -277,32 +277,49 @@ fn a_press_under_which_the_layout_changes_is_for_nothing_that_came_there() {
         go_to(&mut window, &MESSAGE);
         window.text("half a");
         rest(&mut window);
-        let shows = layouts.map(|layout| {
-            support::lay_out(&mut window, layout);
-            rest(&mut window);
-            all_places(&window)
-        });
         let before = stands(&window);
+        // Where the last press left the view, it is brought back to this.
+        let begin = |window: &mut Shown, layout| {
+            support::lay_out(window, layout);
+            go_to(window, &MESSAGE);
+            rest(window);
+            all_places(window)
+        };
+        let shows = layouts.map(|layout| begin(&mut window, layout));
         for (from, to) in [(0, 1), (1, 0)] {
             for (id, place) in &shows[from] {
                 let at = place.center();
-                let mut others = shows[to].iter().filter(|it| it.1.contains(at));
-                if !others.any(|it| it.0 != *id) {
+                let own =
+                    |all: &[(Id, Rect)]| all.iter().any(|it| it.0 == *id && it.1.contains(at));
+                let is_other = |all: &[(Id, Rect)]| {
+                    let mut others = all.iter().filter(|it| it.0 != *id);
+                    others.any(|it| it.1.contains(at))
+                };
+                if !is_other(&shows[to]) {
                     continue;
                 }
-                support::lay_out(&mut window, layouts[from]);
-                rest(&mut window);
+                assert!(
+                    own(&begin(&mut window, layouts[from])),
+                    "{size:?} {id:?} isn't there"
+                );
                 window.point(at);
                 window.button(at, false, true);
                 window.frame();
                 support::lay_out(&mut window, layouts[to]);
                 window.frame();
-                window.button(at, false, false);
+                let lies = all_places(&window);
+                let is_own = own(&lies);
+                // Theirs is still under the pointer: they let go elsewhere.
+                let ends = if is_own { Point::new(1.0, 1.0) } else { at };
+                window.point(ends);
+                window.button(ends, false, false);
                 rest(&mut window);
                 assert_eq!(stands(&window), before, "{size:?} {id:?}");
-                tried += 1;
+                tried += usize::from(is_other(&lies));
+                stayed += usize::from(is_own);
             }
         }
     }
-    assert!(tried > 0, "nothing came to lie where another control was");
+    assert!(tried > 5, "another came to lie there in {tried} only");
+    assert!(stayed > 0, "nothing stayed where it was");
 }
