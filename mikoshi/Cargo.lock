@@ -2905,6 +2905,7 @@ dependencies = [
  "cpal",
  "pulseaudio",
  "ropus",
+ "rustix 1.1.6",
  "symphonia",
 ]
 

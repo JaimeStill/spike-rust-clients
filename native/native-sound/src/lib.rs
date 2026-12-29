@@ -1,4 +1,4 @@
-//! A sound file decoded and played: its place, its pause, its seeks and its volume, with no interface.
+//! A sound file decoded and played: its place, its pause, its seeks, its volume, and how loud it is all along, with no interface.
 //!
 //! # Purpose
 //!
@@ -12,6 +12,10 @@
 //! server, made at the first play. It derives the place that is heard from what the server says that it played. It keeps
 //! nothing on the disk.
 //!
+//! An [`Envelope`] owns a second reading of the same file, from its beginning to its end at once, and derives from it how loud
+//! the sound is at each place. A player can't give that: it reads a little ahead of the ear, and nothing in a pause. The two know
+//! nothing of each other. An envelope is kept for as long as somebody holds it, and is read anew after.
+//!
 //! The rules are [`transport::Transport`]'s, which does nothing itself: it is told what happened and the time, and says
 //! what to do next. The player's thread does that, with an [`Output`]. The [`Source`] has the other thread, one piece ahead, so
 //! that a file which holds it up for ever holds up nothing else.
@@ -19,11 +23,13 @@
 //! # Queries, commands, events, reactors
 //!
 //! - **Queries:** [`Decoder::at`] or [`Decoder::open`] read a file's head, off the thread that draws. [`Player::now`] is
-//!   asked for each frame that shows it.
+//!   asked for each frame that shows it. [`Envelope::known`] and [`Envelope::loudest`] may be, too.
 //! - **Commands:** [`Player::play`], [`Player::pause`], [`Player::seek`] and [`Player::volume`]. Each returns at once, and
 //!   [`Player::now`] shows it from then on.
+//!   [`Envelope::read`] begins one.
 //! - **Events:** [`Event::Ended`] and [`Event::Failed`], told once each from the player's own thread, to wake who looks.
-//!   [`Player::now`] says the same for as long as it holds.
+//!   [`Player::now`] says the same for as long as it holds. An envelope tells nothing: who draws it looks again while it
+//!   is [`Progress::Reading`].
 //!
 //! # How a video joins
 //!
@@ -50,16 +56,22 @@
 //! | A Vorbis file's code books | 4 million numbers in all | [`Fault::Damaged`], before they are made |
 //! | One piece of work with a file: to open it, a seek, the next samples | [`SLOWEST`], 20 seconds | [`Fault::TooSlow`] |
 //! | Without a sample, though it plays, or without an answer of the sound server that is asked to open | 1 second | `is_waiting` in [`Now`], until there is one or it fails |
-//! | Files that are stuck at such work | [`MOST_STUCK`], 3 | [`Fault::Stuck`] for any other. A file that is stuck counts until its work ends, and until its player is dropped too, though the work ended late |
+//! | Files that are stuck at such work | [`MOST_STUCK`], 3 | [`Fault::Stuck`] for any other. A file that is stuck counts until its work ends, and until its player is dropped too, though the work ended late. A sound and its envelope count as two |
+//! | A sound whose envelope is read | [`LONGEST_DRAWN`], 12 hours, in 4.4 MB | It plays. Its envelope isn't begun where the file tells its length, and else ends there |
 //! | Failures in a row | 1,000 packets that give no sound | [`Fault::Damaged`]; fewer are left out |
 //! | A length that is told | 1,000 hours | It is taken as unknown |
 //! | Sound ahead of the ear | 200 ms on Linux, 250 ms elsewhere, and never a second | |
 //! | What the server may take | 3 seconds to open, for each answer, and to take what is written | [`Fault::ServerGone`] |
 //! | The place between two answers | 500 ms by the system's clock | It stands |
 //!
-//! **A dropped player** returns at once. Its threads end by themselves after the piece of work that each is in: milliseconds,
+//! **A dropped player,** or envelope, returns at once. Its threads end by themselves after the piece of work that each is in: milliseconds,
 //! or those 3 seconds where the server hangs. **A decoder that never returns can't be stopped:** its thread, its file and what
-//! it takes of the processor stay until the program ends. A person is told after 20 seconds, and the fourth isn't begun.
+//! it takes of the processor stay until the program ends. A person is told after 20 seconds, and past
+//! [`MOST_STUCK`] such threads nothing more is begun: that is the third file, where each has an envelope too.
+//!
+//! **An envelope gives way to the ear.** On Linux its threads have the lowest priority there is, and everywhere they hand over
+//! only each 20 ms, so that on one slow core too the sound has what it needs. On macOS, Windows and Android they are as any
+//! other, where such a core has short gaps. An hour took 2 to 9 seconds of one core on the laptop that this was made on.
 //!
 //! **Those 20 seconds are looked at** ten times a second, and a look that comes late counts as a tenth of one: a computer that
 //! slept isn't a file that took long, on any system. A disk that gives nothing for 20 seconds is told as the same fault,
@@ -76,6 +88,7 @@ compile_error!("a damaged sound is held to itself by unwinding: build with panic
 
 mod decoder;
 mod desk;
+mod envelope;
 mod fault;
 mod feed;
 mod fit;
@@ -95,6 +108,7 @@ pub mod transport;
 
 pub use decoder::{Decoder, is_aac_in};
 pub use desk::{Ear, Now};
+pub use envelope::{Envelope, Known, LONGEST_DRAWN, Progress};
 pub use fault::Fault;
 pub use feed::{MOST_STUCK, SLOWEST};
 pub use fit::Fit;

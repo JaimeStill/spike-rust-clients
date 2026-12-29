@@ -8,7 +8,8 @@ use std::io::ErrorKind;
 pub enum Fault {
     /// The file can't be read.
     Unreadable(ErrorKind),
-    /// The file is longer than [`LONGEST`](crate::LONGEST).
+    /// The file is longer than [`LONGEST`](crate::LONGEST); of an [`Envelope`](crate::Envelope) also, the sound is longer than
+    /// [`LONGEST_DRAWN`](crate::LONGEST_DRAWN), though it plays.
     TooLong,
     /// The file is of no kind that is known here.
     UnknownKind,
