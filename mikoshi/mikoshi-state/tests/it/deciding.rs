@@ -235,7 +235,7 @@ thread_local! {
     /// How often decisions went with nothing that the client hadn't heard of, and how often while it heard nothing.
     static SURE: Cell<usize> = const { Cell::new(0) };
     static DEAF: Cell<usize> = const { Cell::new(0) };
-    /// Of the calls that nobody could know of, those that the service told nobody of while the client heard everything.
+    /// An excuse and no good sign: of those, the ones where the client heard everything, and the service told nobody (S18).
     static QUIET: Cell<usize> = const { Cell::new(0) };
     /// How often decisions were sent.
     static SENT: Cell<usize> = const { Cell::new(0) };
@@ -1914,8 +1914,8 @@ fn walk_long(count: u32, steps: usize) {
         "{sent} went, {sure} sure, {deaf} deaf; {blind} unknown calls, {quiet} told to nobody"
     );
     assert!(sent > count as usize, "only {sent} were sent");
-    // Nearly all had nothing to excuse as they went. The rest changed after the service had answered the read. Each kind of
-    // what is let go is met, the rarest, a call told to nobody, in the longer walks alone.
+    // Nearly all had nothing to excuse as they went. The rest changed after the service had answered the read. What is let go
+    // is met, but for the rarest, a call told to nobody, which has a test of its own.
     assert!(sure * 20 > sent * 19, "{sure} of {sent}");
     assert!(deaf * 10 > sent, "{deaf} of {sent}");
     assert!(blind > quiet, "{quiet} of {blind}");
@@ -1932,6 +1932,29 @@ fn each_decision_is_the_person_s_own_and_goes_once_in_a_long_walk() {
     walk_long(1_500, 60);
 }
 
+/// A sub-agent asks once more by the name of a call that was decided, as the decisions are on their way, and the service tells
+/// nobody. It takes the decision for that call, which the client can't prevent: the one thing that is let go though it heard
+/// everything. About one walk in a thousand comes here.
+#[test]
+fn a_call_that_the_service_told_nobody_of_is_the_one_excuse_where_all_was_heard() {
+    let mut life = Life::new().after(&[
+        Step::Press(0, Press::Approve),
+        Step::Go(Place::Side),
+        Step::Press(0, Press::Deny),
+    ]);
+    for step in [
+        Step::Send,
+        Step::Read,
+        Step::Theirs(Theirs::Ask { same: true }),
+        Step::Lose { arrived: true },
+    ] {
+        assert!(life.steps().contains(&step), "{step:?}");
+        life.does(step);
+    }
+    life.ends_well();
+    assert_eq!((SENT.get(), BLIND.get(), QUIET.get()), (1, 1, 1));
+}
+
 mod stress {
     use super::*;
 
@@ -1940,6 +1963,5 @@ mod stress {
         let walked = beginnings().iter().map(|life| walk(life, 4)).sum::<usize>();
         assert!(walked > 300_000, "only {walked} were walked");
         walk_long(20_000, 90);
-        assert!(QUIET.get() > 0);
     }
 }

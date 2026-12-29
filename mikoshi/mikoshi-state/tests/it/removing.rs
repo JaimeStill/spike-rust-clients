@@ -577,7 +577,13 @@ impl<'a> Life<'a> {
                     told.iter().any(|it| it.starts_with(&deleted))
                 };
                 let shown = before.as_ref().and_then(|(asked, _)| name_in(asked));
-                let shown = shown.filter(|it| !says(name) && says(it));
+                let mut since_read = trail
+                    .iter()
+                    .rev()
+                    .skip(1)
+                    .take_while(|it| **it != Step::Read);
+                let was_moved = since_read.any(|it| matches!(it, Step::Other(Theirs::Move, _)));
+                let shown = shown.filter(|it| was_moved && !says(name) && says(it));
                 assert!(says(name) || shown.is_some(), "{told:?}: {trail:?}");
                 let Location::Context(here) = self.state.location() else {
                     panic!("{:?}: {trail:?}", self.state.location());

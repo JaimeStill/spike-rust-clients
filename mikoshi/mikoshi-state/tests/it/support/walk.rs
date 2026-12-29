@@ -14,10 +14,19 @@ pub struct Draw(u64);
 
 impl Draw {
     /// One of `steps`, each as likely. It is the same one whatever stands beside it, so that a walk with a step less goes on
-    /// as it did, as far as it can.
+    /// as it did, as far as it can. One that stood there twice would be no likelier for it, so each stands there once.
     pub fn pick<S: Copy + Debug>(self, steps: &[S]) -> S {
-        let first = steps.iter().min_by_key(|it| self.with(&format!("{it:?}")));
-        *first.expect("a step can be taken")
+        let mut named: Vec<_> = steps
+            .iter()
+            .map(|it| {
+                let name = format!("{it:?}");
+                (self.with(&name), name, *it)
+            })
+            .collect();
+        named.sort_unstable_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+        let twice = named.windows(2).find(|it| it[0].1 == it[1].1);
+        assert!(twice.is_none(), "it stands there twice: {twice:?}");
+        named.first().expect("a step can be taken").2
     }
 
     /// Whether something happens that does so once in `sides` steps. What is of another `name` is drawn apart.
@@ -40,7 +49,8 @@ impl Draw {
 ///
 /// # Panics
 ///
-/// Where one of them does, with what the shortest one said.
+/// Where one of them does, with what the shortest one said. Each shorter one that fails on the way says so too, so the last
+/// panic is the one to read, below the line that names the seed.
 pub fn walks(count: u32, beginnings: usize, longest: usize, walk: impl Fn(usize, &[Draw])) {
     let asked = |name| std::env::var_os(name).is_some();
     let mut config = Config {
