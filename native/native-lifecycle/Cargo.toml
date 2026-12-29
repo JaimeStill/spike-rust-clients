@@ -21,6 +21,11 @@ doc = false
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
+# What holds a child to its work.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+seccompiler.workspace = true
+
 [target.'cfg(unix)'.dev-dependencies]
 rustix = { workspace = true, features = ["fs"] }
 
