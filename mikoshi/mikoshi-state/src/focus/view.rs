@@ -15,6 +15,18 @@ use crate::state::State;
 use crate::view::{ItemView, Lead, SearchView, View};
 
 impl State {
+    /// What can be done with the selected context from here. In a layout with areas that belongs to the files, and not to a new
+    /// chat about it; without them its name stands over both, with one set of actions.
+    ///
+    /// A list of one context's chats would be neither: whoever adds it to a layout with areas decides that for it.
+    fn context_tasks(&self) -> &'static [Task] {
+        match self.view() {
+            View::Context(_) => &CONTEXT_TASKS,
+            View::Sessions(_) if !self.has_areas() => &CONTEXT_TASKS,
+            _ => &[],
+        }
+    }
+
     pub(super) fn view_controls(&self) -> Vec<InView> {
         let mut controls = vec![InView::Top, InView::Context, InView::Chat];
         if self.has_areas() {
@@ -26,9 +38,7 @@ impl State {
         }
         // The line that it is in stands over the view.
         controls.insert(0, InView::Undo);
-        if matches!(self.view(), View::Context(_) | View::Sessions(_)) {
-            controls.extend(CONTEXT_TASKS.map(InView::Begin));
-        }
+        controls.extend(self.context_tasks().iter().copied().map(InView::Begin));
         match self.view() {
             // They are beside it, with the way to a new one over them.
             View::Chats if self.lists_chats_beside() => {}
@@ -91,7 +101,7 @@ impl State {
             Some(button)
         };
         match (self.view(), control) {
-            (View::Context(_) | View::Sessions(_), InView::Begin(task)) => {
+            (_, InView::Begin(task)) if self.context_tasks().contains(task) => {
                 Some(self.button(context_label(*task)?, Command::Begin(*task)))
             }
             (_, InView::Undo) => self.altered().map(|_| self.button("Undo", Command::Undo)),
