@@ -521,6 +521,10 @@ the standard, and the factory that built them ([factory](factory.md)), with what
 way.
 Adopting either is Jaime's decision.
 
+Last, after the report, come the one-page designs. The overview of the experiment is made anew in any case. A page for each of the five things that it tests
+is made if Jaime found that the trial, "Way of working", holds as a complete idea. The verdict, what each page shows and their order are in
+[reports](reports.md).
+
 Drawing a thing to try it before it is built ([leading](leading.md)) is a candidate for the guidelines for interfaces.
 
 ## After the spike: the web client follows
