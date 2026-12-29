@@ -108,7 +108,7 @@ impl State {
             command,
             Command::Save(..)
                 | Command::SetWide(_)
-                | Command::SetAreas(_)
+                | Command::SetAreas(..)
                 | Command::SeePages(..)
                 | Command::Settings(settings::Command::Offer(_) | settings::Command::TellOfLook(_))
         ) {

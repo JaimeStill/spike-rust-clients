@@ -4,7 +4,7 @@ use mikoshi_domain::id::SessionId;
 use mikoshi_domain::time::Timestamp;
 use native_core::page::At;
 
-use super::{Control, Offer};
+use super::{Control, InView, Offer};
 use crate::area::Area;
 use crate::command::{Command, Field, Refusal, Task};
 use crate::conversations::List;
@@ -13,6 +13,10 @@ use crate::kit::controls::Kind;
 use crate::kit::list::Rest;
 use crate::location::Location;
 use crate::state::State;
+
+/// What the list of them is called, and what leads to a new one, whose heading that is too.
+pub(super) const CHATS: &str = "Chats";
+pub(super) const NEW_CHAT: &str = "New chat";
 
 /// What reads more of them, and why it can't while that is under way.
 const MORE: &str = "More chats";
@@ -47,6 +51,35 @@ pub(super) struct Named<T> {
     pub one: fn(SessionId) -> T,
     pub more: T,
     pub instead: T,
+}
+
+/// What each of them is in a view, whether the list is the view itself or stands beside one.
+pub(super) const IN_VIEW: Named<InView> = Named {
+    find: InView::FindChat,
+    clear: InView::ClearChats,
+    new: InView::NewChat,
+    within: InView::ChatsWithin,
+    in_all: InView::ChatsOfAll,
+    one: InView::Session,
+    more: InView::Older,
+    instead: InView::LookInAll,
+};
+
+impl OfChats {
+    /// The control that is `control` [in a view](IN_VIEW).
+    pub(super) fn in_view(control: &InView) -> Option<Self> {
+        Some(match control {
+            InView::FindChat => Self::Find,
+            InView::ClearChats => Self::Clear,
+            InView::NewChat => Self::New,
+            InView::ChatsWithin => Self::Within,
+            InView::ChatsOfAll => Self::InAll,
+            InView::Session(id) => Self::One(*id),
+            InView::Older => Self::More,
+            InView::LookInAll => Self::Instead,
+            _ => return None,
+        })
+    }
 }
 
 /// What a row of the list says of a chat.
@@ -114,7 +147,7 @@ impl State {
             OfChats::New => {
                 let within = self.chats_within().map(|it| it.id);
                 let on = within.unwrap_or_else(|| self.selected());
-                self.link("New chat", Location::Sessions(on))
+                self.link(NEW_CHAT, Location::Sessions(on))
             }
             OfChats::One(id) => {
                 let list = self.conversations()?;

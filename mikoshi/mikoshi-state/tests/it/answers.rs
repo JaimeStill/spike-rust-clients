@@ -1,8 +1,8 @@
 //! Every place a session cites.
 
-use crate::support::chat::{chat_path, ended, hear, here, plain, posts, say};
+use crate::support::chat::{agent, chat_path, ended, hear, here, plain, posts, quiet, say};
 use crate::support::states::{at, run};
-use crate::support::{ANALYSIS, PLAIN, PSYOPS, World, item};
+use crate::support::{ANALYSIS, PLAIN, PSYOPS, TOUR, World, context, item};
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_fixture::answers::PDF;
 use mikoshi_fixture::chat::{answered, asked, turn};
@@ -86,6 +86,30 @@ fn every_place_that_is_cited_is_listed_by_its_handle() {
     let item = format!("{}/items/{}", at(PSYOPS), item(PLAIN));
     assert_eq!(state.location(), Location::read(&item));
     assert!(state.dialog().is_none());
+}
+
+/// What a sub-agent cites is in the context that it works over, and the row leads there. One that names another place is
+/// refused, since a dialog lets nothing be opened but what it lists.
+#[test]
+fn what_a_sub_agent_cites_is_opened_in_the_context_it_works_over() {
+    let world = World::new();
+    {
+        let mut chats = world.chats.borrow_mut();
+        let mut workers = chats.workers.iter_mut();
+        let (.., turns) = workers.find(|(id, ..)| *id == agent()).unwrap();
+        *turns = vec![citing(1, &[("h1", item(PLAIN).to_string())])];
+    }
+    let mut state = world.open(&format!("{}?agent={}", chat_path(quiet()), agent()));
+    assert_eq!(state.selected(), context(PSYOPS));
+    world.run(&mut state, Command::Begin(Task::Citations));
+    let link = state.control(&rows(&state)[0]).unwrap();
+    let open = link.kind.click().cloned().unwrap().unwrap();
+    world.run(&mut state, open);
+    let place = Location::Item {
+        context: context(TOUR),
+        item: item(PLAIN),
+    };
+    assert_eq!(state.location(), place);
 }
 
 /// The focus is on a row by its name, so a name that came to mean another row would take the person there.
