@@ -247,6 +247,7 @@ fn what_is_said_of_the_reading_goes_as_that_succeeds_and_the_details_stay() {
         assert!(!says(&window, READ), "nothing is drawn of it");
         assert!(state(&window).shows_details(), "a person has them open");
         assert_eq!(stages(&window).len(), 5);
+        assert!(says(&window, "Processed in 39s on Dec 19, 2026"));
     }
 }
 
@@ -424,8 +425,16 @@ fn where_nothing_is_known_of_them_or_no_more_is_heard_that_is_said() {
         );
         assert_eq!(said(&window), "Reading the stages\u{2026}", "they may come");
         pause(&mut window);
-        assert!(said(&window).starts_with("Nothing is known of its stages"));
-        assert!(stages(&window).is_empty());
+        assert!(said(&window).starts_with("Some details are no longer kept"));
+        let known = stages(&window);
+        // When the item was made, which is no event.
+        assert_eq!(
+            known[0],
+            "Uploaded | Complete | Dec 19, 2026, 4:03:28\u{a0}PM"
+        );
+        let rest = ["Queued", "Processing", "Batches committed", "Ingested"];
+        let rest = rest.map(|name| format!("{name} | Complete | Its time is no longer kept"));
+        assert_eq!(known[1..], rest, "nothing is said to be under way");
 
         // An event that can't be read leaves the rest as it was.
         let mut window = running(size);
@@ -552,14 +561,14 @@ fn what_is_no_longer_kept_of_an_ingest_that_is_over_is_said_so() {
             tell(&mut window, job());
             let kept = [
                 "Queued | Complete | Dec 19, 2026, 4:00:01\u{a0}PM",
-                "Processing | Complete | Dec 19, 2026, 4:00:31\u{a0}PM, took 29s | replica-1",
+                "Processing | Complete | took 29s | replica-1",
             ];
             let plain = [
-                "Uploaded | Complete".to_owned(),
+                "Uploaded | Complete | Dec 19, 2026, 4:03:28\u{a0}PM".to_owned(),
                 kept[0].to_owned(),
                 kept[1].to_owned(),
-                format!("Batches committed | {stands}"),
-                format!("Ingested | {stands}"),
+                format!("Batches committed | {stands} | Its time is no longer kept"),
+                format!("Ingested | {stands} | Its time is no longer kept"),
             ];
             assert_eq!(stages(&window), plain);
             assert!(!says(&window, LOST), "more may come still");

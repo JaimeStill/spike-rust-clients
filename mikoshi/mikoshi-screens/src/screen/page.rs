@@ -532,6 +532,7 @@ impl<F: Feed> Screen<F> {
                 let tab = self.feed.state().details_tab();
                 (tab.name().to_owned(), Role::TabPanel)
             }
+            Region::Took => (self.took().unwrap_or_default(), Role::Text),
             Region::View => (self.main_name().to_owned(), Role::Main),
             Region::Conversation => ("Conversation".to_owned(), Role::Log),
             Region::Path => (

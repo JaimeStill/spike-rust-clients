@@ -11,8 +11,7 @@ use mikoshi_domain::time::Zone;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::signals::SignalsView;
 use native_components::glyph::octicons;
-use native_components::{Theme, glyph, look, row_back, row_ring};
-use native_frame::Effect;
+use native_components::{Marked, Row, RowLaid, Theme, Tone, glyph, look};
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Kind, Many};
 use native_surface::{Backend, Job, Laid, Point, Rect};
@@ -72,7 +71,9 @@ struct Rows<'a> {
     log: &'a EventLog,
     theme: &'a Theme,
     zone: &'a Zone,
+    /// How wide the list is, with its scroll bar, and how far its words keep off its edges.
     width: f32,
+    inset: f32,
 }
 
 /// The members of an event under its type, each by its name.
@@ -200,9 +201,9 @@ impl Many<Id, Command> for Rows<'_> {
     }
 }
 
-/// An event as it is laid out, from its corner.
-#[derive(Default)]
+/// An event as it is laid out, from its corner: the row of a list, as any is, which holds its members and its data too.
 pub(super) struct Lines {
+    row: RowLaid,
     words: Vec<(Point, Rc<Laid>)>,
     /// The box behind its data.
     data: Option<Rect>,
@@ -210,115 +211,113 @@ pub(super) struct Lines {
     sign: Option<(Point, bool)>,
 }
 
-impl Painter<Id> for Rows<'_> {
-    type Laid = Lines;
-
-    fn lay(&self, backend: &mut dyn Backend, index: usize) -> (Rc<Lines>, f32) {
-        let (theme, space) = (self.theme, self.theme.space);
-        let (pad, gap) = (space.xs2, space.xs3);
-        let inner = (self.width - 2.0 * (self.inset() + pad)).max(1.0);
+impl Rows<'_> {
+    /// Finds the place of what an event's row holds, from where its words end, and how high that is.
+    fn lay_held(
+        &self,
+        backend: &mut dyn Backend,
+        (signal, number): (&Signal, u64),
+    ) -> (Lines, f32) {
+        let (theme, gap) = (self.theme, self.theme.space.xs3);
+        let left = self.inset;
+        let inner = (width_inside(self.width) - 2.0 * left).max(1.0);
         let mut lay = |text: &str, style, width: f32| {
             let mut job = Job::new(text, style);
             job.width = width.max(1.0);
             backend.lay(job)
         };
-        let mut words = Vec::new();
-        let mut top = gap;
-        let Some(Arrival { number, event, .. }) = self.arrival(index) else {
-            return (Rc::new(Lines::default()), 0.0);
-        };
         let quiet = theme.small(theme.muted);
-        let signal = match event {
-            Ok(signal) => signal,
-            Err(unreadable) => {
-                let why = unreadable.to_string();
-                let why = lay(&why, theme.small(theme.danger.ink), inner);
-                top += why.height;
-                words.push((Point::new(pad, gap), why));
-                let lines = Lines {
-                    words,
-                    data: None,
-                    sign: None,
-                };
-                return (Rc::new(lines), (top + gap).ceil());
-            }
-        };
-        let when = self.when(signal).map(|it| lay(&it, quiet.clone(), inner));
-        let strong = theme.code(theme.ink).weighing(theme.strong);
-        let kind = lay(&signal.kind, strong, inner);
-        let beside = when.as_ref().map_or(0.0, |it| it.width.ceil() + space.xs);
-        let is_beside = kind.width + beside <= inner;
-        let first = kind.height;
-        words.push((Point::new(pad, top), kind));
-        top += first;
-        if let Some(when) = when {
-            let down = if is_beside {
-                ((first - when.height) / 2.0).round() - first
-            } else {
-                0.0
-            };
-            let left = if is_beside {
-                pad + inner - when.width.ceil()
-            } else {
-                pad
-            };
-            let at = Point::new(left, top + down);
-            if !is_beside {
-                top += when.height;
-            }
-            words.push((at, when));
-        }
+        let mut words = Vec::new();
+        let mut top = 0.0;
         let members = members(self.flow(), signal);
         let names = theme.em(NAMES).min(inner * SHARE).round();
         let mut each = members.iter();
         // Where a name has no room beside what it names, each stands over it, so that none breaks within a word.
         let is_beside = each.all(|(it, _)| lay(it, quiet.clone(), inner).width <= names);
         for (name, said) in members {
-            let (left, down) = if is_beside {
+            let (across, down) = if is_beside {
                 (names + gap, 0.0)
             } else {
                 (0.0, 1.0)
             };
             let name = lay(name, quiet.clone(), inner);
-            let said = lay(&said, theme.small(theme.ink), inner - left);
+            let said = lay(&said, theme.small(theme.ink), inner - across);
             let down = down * name.height;
             let high = name.height.max(down + said.height);
-            words.push((Point::new(pad, top), name));
-            words.push((Point::new(pad + left, top + down), said));
+            words.push((Point::new(left, top), name));
+            words.push((Point::new(left + across, top + down), said));
             top += high;
         }
         let has_data = signal.data != Data::None;
         let label = lay(if has_data { "Data" } else { "No data" }, quiet, inner);
-        let opened = self.opened(*number).filter(|_| has_data);
-        let sign = has_data.then_some((Point::new(pad, top), opened.is_some()));
-        let left = if has_data { label.height + gap } else { 0.0 };
+        let opened = self.opened(number).filter(|_| has_data);
+        let sign = has_data.then_some((Point::new(left, top), opened.is_some()));
+        let across = if has_data { label.height + gap } else { 0.0 };
         let high = label.height;
-        words.push((Point::new(pad + left, top), label));
+        words.push((Point::new(left + across, top), label));
         top += high;
         let mut data = None;
         if let Some(text) = opened {
+            let pad = theme.space.xs2;
             let code = lay(text, theme.code(theme.ink), inner - 2.0 * pad);
-            let around = Rect::sized(Point::new(pad, top + gap), inner, code.height + 2.0 * pad);
+            let high = code.height + 2.0 * pad;
+            let around = Rect::sized(Point::new(left, top + gap), inner, high);
             words.push((around.corner().moved(pad, pad), code));
             data = Some(around);
             top = around.bottom;
         }
-        (Rc::new(Lines { words, data, sign }), (top + gap).ceil())
+        let lines = Lines {
+            row: RowLaid::default(),
+            words,
+            data,
+            sign,
+        };
+        (lines, top)
+    }
+}
+
+impl Painter<Id> for Rows<'_> {
+    type Laid = Lines;
+
+    fn lay(&self, backend: &mut dyn Backend, index: usize) -> (Rc<Lines>, f32) {
+        let number = self.number(index);
+        let event = self.arrival(index).map(|it| &it.event);
+        let (row, held) = match event {
+            Some(Ok(signal)) => {
+                let mut row = Row::new(signal.kind.as_str());
+                row.more = self.when(signal).map(Marked::from).into_iter().collect();
+                (row, Some(self.lay_held(backend, (signal, number))))
+            }
+            Some(Err(unreadable)) => (Row::of(Tone::Trouble, unreadable.to_string()), None),
+            None => (Row::default(), None),
+        };
+        let mut row = row.lay_in(backend, self.theme, (self.width, self.inset));
+        let (mut lines, high) = held.unwrap_or_else(|| {
+            let lines = Lines {
+                row: RowLaid::default(),
+                words: Vec::new(),
+                data: None,
+                sign: None,
+            };
+            (lines, 0.0)
+        });
+        // Nobody can do anything with one that has no data.
+        row.does = lines.sign.is_some();
+        let down = row.hold(high);
+        for (at, _) in &mut lines.words {
+            *at = at.moved(0.0, down);
+        }
+        lines.data = lines.data.map(|it| it.moved(0.0, down));
+        lines.sign = lines.sign.map(|(at, shows)| (at.moved(0.0, down), shows));
+        let height = row.height;
+        (Rc::new(Lines { row, ..lines }), height)
     }
 
     fn paint(&self, ui: &mut Ui<'_, Id>, index: usize, place: Rect, lines: &Lines) {
         let theme = self.theme;
+        let right = place.left + self.width;
         let id = self.id(index);
-        let is_marked = ui.is_marked(&id);
-        let is_at = is_marked || lines.sign.is_some() && ui.pointer_on(&id).is_some();
-        row_back(ui, theme, place, (false, is_at));
-        if index > 0 {
-            let rule = Rect {
-                bottom: place.top + theme.width.thin,
-                ..place
-            };
-            ui.backend.fill(rule, 0.0, theme.rule);
-        }
+        lines.row.show(ui, theme, (&id, place, right), false);
         if let Some(data) = lines.data {
             let data = data.moved(place.left, place.top);
             ui.backend.fill(data, theme.radius.s, theme.bg.raised);
@@ -337,27 +336,14 @@ impl Painter<Id> for Rows<'_> {
             let at = at.moved(place.left, place.top);
             ui.backend.text(at, words, None);
         }
-        if is_marked {
-            row_ring(ui, theme, place);
-        }
     }
 
     fn opened(&self) -> usize {
         self.log.open.len()
     }
 
-    fn around(&self, index: usize) -> (f32, f32) {
-        // Room for the ring of the first and the last, which nothing else is beside.
-        let reach = self.theme.focus_reach / self.theme.scale();
-        let is_last = index + 1 == self.count();
-        (
-            if index == 0 { reach } else { 0.0 },
-            if is_last { reach } else { 0.0 },
-        )
-    }
-
-    fn inset(&self) -> f32 {
-        self.theme.space.xs2 + self.theme.focus_reach
+    fn is_whole(&self) -> bool {
+        true
     }
 }
 
@@ -373,7 +359,7 @@ impl<F: Feed> Screen<F> {
         view.map(SignalsView::counted)
     }
 
-    fn event_rows<'a>(&'a self, log: &'a EventLog, width: f32) -> Option<Rows<'a>> {
+    fn event_rows<'a>(&'a self, log: &'a EventLog, (width, inset): (f32, f32)) -> Option<Rows<'a>> {
         let state = self.feed.state();
         Some(Rows {
             view: state.signals()?,
@@ -381,6 +367,7 @@ impl<F: Feed> Screen<F> {
             theme: &self.theme,
             zone: state.zone(),
             width,
+            inset,
         })
     }
 
@@ -404,7 +391,7 @@ impl<F: Feed> Screen<F> {
 
     /// Declares them in the dialog's body, which they scroll.
     pub(super) fn declare_events<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
-        let rows = self.event_rows(&self.events, 0.0);
+        let rows = self.event_rows(&self.events, (0.0, 0.0));
         let Some(rows) = rows.filter(|rows| rows.count() > 0) else {
             self.declare_said(page, [(Region::NoEvents, true)]);
             return;
@@ -417,9 +404,11 @@ impl<F: Feed> Screen<F> {
     pub(super) fn show_events(&mut self, ui: &mut Ui<'_, Id>, view: Rect, left: f32) {
         let mut log = std::mem::replace(&mut self.events, EventLog::new(0));
         let mut list = std::mem::replace(&mut log.list, List::new(EVENTS, true));
-        let width = width_inside(view.width());
-        let look = look(&self.theme, width);
-        if let Some(rows) = self.event_rows(&log, width) {
+        // Within the edge of the dialog.
+        let place = view.inset(self.theme.width.thin, 0.0);
+        let look = look(&self.theme, width_inside(place.width()));
+        let sizes = (place.width(), left - place.left);
+        if let Some(rows) = self.event_rows(&log, sizes) {
             if rows.count() == 0 {
                 let id = Id::Region(Region::NoEvents);
                 let words = ui.words(NONE, self.theme.small(self.theme.muted));
@@ -427,7 +416,7 @@ impl<F: Feed> Screen<F> {
                 ui.place(&id, Rect::sized(at, words.width.ceil(), words.height));
                 ui.backend.text(at, &words, None);
             } else {
-                list.show(ui, view, &look, &rows, &rows);
+                list.show(ui, place, &look, &rows, &rows);
             }
         }
         log.list = list;
@@ -443,7 +432,7 @@ impl<F: Feed> Screen<F> {
         };
         let log = &mut self.events;
         match act {
-            Act::Go(number) => self.goes_to = Some(Effect::Focus(Id::Event(number))),
+            Act::Go(number) => self.goes_to = Some(Id::Event(number)),
             Act::Show(number) => {
                 if log.open.remove(&number).is_none() {
                     log.open.extend(text(number).map(|text| (number, text)));

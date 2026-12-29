@@ -217,6 +217,8 @@ pub enum Region {
     Panel,
     /// What there is to say of the item that shows, by its place among that: its kind, when it was added.
     Fact(usize),
+    /// When the file that shows was read, and in how long.
+    Took,
     /// Why nothing is heard of them, or nothing known.
     Unheard,
     /// One of them, by its place among the five. It is told as one text.
