@@ -1,18 +1,63 @@
-//! The header, across the top: the web client's controls in its order, each a glyph with its key, around the search.
+//! The header, across the top: the web client's controls in its order, each a glyph, around the search.
+//!
+//! How much of it shows is decided as a frame begins, from the room there is, as the actions on what shows are, so that the page
+//! that is declared and the picture that is drawn have the same. The keys beside the glyphs go first. Then the search is a
+//! button, which has the field take the whole row for as long as a person is in it. Then what matters least goes into a menu.
 
 use super::controls::count;
-use super::page::NOT_UPDATING;
-use super::{Id, Region, Screen, TITLE};
+use super::names::asked;
+use super::page::{Leave, NOT_UPDATING};
+use super::{Command, Id, Region, Screen, TITLE};
 use crate::Feed;
-use mikoshi_state::focus::{BINDINGS, InHeader};
+use mikoshi_state::command::Command as Asked;
+use mikoshi_state::focus::{BINDINGS, Binding, Focus, InHeader};
 use native_components::glyph::octicons;
-use native_components::layout::Breadth;
+use native_components::layout::{Align, Breadth, Part};
 use native_components::{
-    Kind, Theme, field_height, glyph_button, glyph_button_size, name_hint, ring, small_button,
-    small_button_width,
+    Action, Actions, Contents, Kind, field_height, glyph_button, glyph_size, name_hint, ring,
+    small_button, small_button_width,
 };
-use native_surface::{Point, Rect, Segment};
-use native_view::Ui;
+use native_interface::{Control, Key, Kind as Does};
+use native_surface::{Backend, Job, Rect, Segment};
+use native_view::{Page, Ui};
+
+/// How wide the search is at the least where it stands among the others, in em.
+const SEARCH: f32 = 10.0;
+/// What the button of the menu is called, and the one that ends the search.
+const MORE: &str = "More";
+const END: &str = "Close the search";
+
+const FIELD: Id = Id::Header(InHeader::Search);
+
+/// What shows without a menu to go into: the search, the way to the contexts, and what waits for a person. Then the others, of
+/// which the last goes first.
+const BY_WORTH: [InHeader; 9] = [
+    InHeader::Search,
+    InHeader::Contexts,
+    InHeader::Notices,
+    InHeader::Back,
+    InHeader::Upload,
+    InHeader::Forward,
+    InHeader::Settings,
+    InHeader::Help,
+    InHeader::Signals,
+];
+const ALWAYS: usize = 3;
+
+/// How much of the header there is room for.
+#[derive(Default)]
+pub(super) struct Head {
+    /// Whether its keys stand beside the glyphs.
+    has_keys: bool,
+    /// Whether the search is a button, for want of room for its field.
+    is_folded: bool,
+    /// Whether a person is in the search where that is so: its field has the whole row.
+    searches: bool,
+    /// How high the row was that the field takes, so that nothing beneath it moves.
+    high: f32,
+    /// What shows and what is in the menu, where the search is a button.
+    pub(super) actions: Actions<Id>,
+}
 
 /// The icon of each control that has one.
 fn icon(control: InHeader) -> Option<&'static [Segment]> {
@@ -20,7 +65,8 @@ fn icon(control: InHeader) -> Option<&'static [Segment]> {
         InHeader::Contexts => octicons::SIDEBAR,
         InHeader::Back => octicons::ARROW_LEFT,
         InHeader::Forward => octicons::ARROW_RIGHT,
-        InHeader::Search | InHeader::Home => return None,
+        InHeader::Home => return None,
+        InHeader::Search => octicons::SEARCH,
         InHeader::Upload => octicons::UPLOAD,
         InHeader::Notices => octicons::BELL,
         InHeader::Signals => octicons::PULSE,
@@ -29,174 +75,308 @@ fn icon(control: InHeader) -> Option<&'static [Segment]> {
     })
 }
 
-/// One of the header's buttons: its glyph, the [key](Binding::mark) that stands beside it, if one does, and how large it is.
-/// Other keys are in the hint.
-struct Button {
-    control: InHeader,
-    icon: &'static [Segment],
-    key: Option<String>,
-    size: (f32, f32),
+/// Every control of the header with its keys, in its order.
+fn bound() -> impl Iterator<Item = (InHeader, Binding)> {
+    let all = BINDINGS.into_iter();
+    all.filter_map(|it| Some((it.does.in_header()?, it)))
 }
 
-/// A row of the header being filled: where the next thing goes, and how high the row is.
-struct Row {
-    top: f32,
-    left: f32,
-    height: f32,
+/// Whether it stands before the app's name.
+fn is_way(id: &Id) -> bool {
+    matches!(
+        id,
+        Id::Header(InHeader::Contexts | InHeader::Back | InHeader::Forward)
+    )
 }
 
-impl Row {
-    /// The next place this large, in the middle of the row.
-    fn next(&mut self, size: (f32, f32), gap: f32) -> Rect {
-        let top = self.top + ((self.height - size.1) / 2.0).round();
-        let place = Rect::sized(Point::new(self.left, top), size.0, size.1);
-        self.left = place.right + gap;
-        place
+/// Where the focus goes from one of these that is gone: a button to the menu that it went into, the menu to what it held, and
+/// the search from its field to its button and back.
+pub(super) fn instead_of(id: &Id) -> Vec<Id> {
+    match id {
+        &FIELD | Id::EndSearch => vec![Id::ShowSearch],
+        Id::ShowSearch => vec![FIELD],
+        Id::Header(_) => vec![Id::HeaderMenu],
+        _ => BY_WORTH[ALWAYS..]
+            .iter()
+            .map(|it| Id::Header(*it))
+            .collect(),
     }
 }
 
 impl<F: Feed> Screen<F> {
-    /// Shows the header, and returns its bottom. In a wide window it is one row, the search as wide as there is
-    /// room; in a narrow one the search has a row of its own below, and the actions theirs where they don't fit
-    /// beside the title. While what shows isn't kept up to date that is said in the title's place, as messengers say there
-    /// that they connect: it always shows, and the header keeps room for either, so nothing moves as it comes or goes.
+    /// How far the header's row is from the window's edges, how wide it is, and how wide what stands for the app's name is: the
+    /// title, or that nothing updates, which is to need no more room as it comes.
+    fn header_row(&self, backend: &mut dyn Backend) -> (f32, f32, f32) {
+        let theme = &self.theme;
+        let gutter = match Breadth::of(self.wide) {
+            Breadth::Wide => theme.space.s,
+            _ => theme.space.xs,
+        };
+        let title = backend.lay(Job::new(TITLE, theme.title(theme.size.xl)));
+        let sign = small_button_width(backend, theme, NOT_UPDATING);
+        let named = title.width.ceil().max(sign);
+        (gutter, self.wide - 2.0 * gutter, named)
+    }
+
+    /// Decides how much of the header shows, in a window as wide as this frame's.
+    pub(super) fn fit_header(&mut self, backend: &mut dyn Backend) {
+        let theme = &self.theme;
+        let (_, width, named) = self.header_row(backend);
+        let (gap, close, ways) = (theme.space.xs, theme.space.xs2, theme.space.xs3);
+        let mut wide = |has_keys: bool| {
+            let mut all = named + theme.em(SEARCH) + 3.0 * gap;
+            for (control, binding) in bound().filter(|it| icon(it.0).is_some()) {
+                if control == InHeader::Search {
+                    continue;
+                }
+                let key = binding.mark().filter(|_| has_keys);
+                let between = if is_way(&Id::Header(control)) {
+                    ways
+                } else {
+                    close
+                };
+                all += glyph_size(backend, theme, key.as_deref()).0 + between;
+            }
+            all - ways - close
+        };
+        let has_keys = wide(true) <= width;
+        let is_folded = !has_keys && wide(false) > width;
+        let actions = if is_folded {
+            let all = BY_WORTH.iter().filter_map(|control| {
+                let id = match control {
+                    InHeader::Search => Id::ShowSearch,
+                    control => Id::Header(*control),
+                };
+                Some(Action {
+                    id,
+                    name: self.control(&Focus::Header(*control))?.name.to_string(),
+                    others: Vec::new(),
+                    icon: icon(*control)?,
+                    destroys: false,
+                })
+            });
+            let all = all.collect();
+            // Of the gaps around the name one is counted with the buttons.
+            let room = width - named - 2.0 * gap;
+            Actions::icons(backend, theme, (all, ALWAYS), room)
+        } else {
+            Actions::default()
+        };
+        self.head = Head {
+            has_keys,
+            is_folded,
+            actions,
+            searches: is_folded && self.head.searches,
+            high: self.head.high,
+        };
+    }
+
+    /// Has the search's field take the row, where it is a button: the focus is asked for there, which it has to have a place for.
+    pub(super) fn begin_search(&mut self) {
+        self.head.searches = self.head.is_folded;
+    }
+
+    /// Has the header back in its place.
+    pub(super) fn end_search(&mut self) {
+        self.head.searches = false;
+    }
+
+    /// Takes in that the focus is on this now, which ends the search where it is elsewhere.
+    pub(super) fn note_search(&mut self, id: &Id) {
+        if *id == FIELD {
+            self.begin_search();
+        } else if *id != Id::EndSearch {
+            self.end_search();
+        }
+    }
+
+    /// Whether the header has room for its keys.
+    pub(super) fn shows_keys(&self) -> bool {
+        self.head.has_keys
+    }
+
+    /// The key that shows beside a control, if one does: the hint of the others has it.
+    pub(super) fn has_key_beside(&self, control: InHeader) -> bool {
+        let mut all = bound().filter(|it| it.0 == control);
+        control == InHeader::Search
+            || self.head.has_keys && all.any(|(_, binding)| binding.mark().is_some())
+    }
+
+    /// Declares it, what is said in the name's place among it.
+    pub(super) fn declare_header(
+        &self,
+        page: &mut Page<'_, Id, Command>,
+        controls: &[Focus],
+        leave: Leave<'_>,
+    ) {
+        let field = Focus::Header(InHeader::Search);
+        if self.head.searches {
+            self.declare_control(page, &field, leave);
+            let end = Control::button(END, Command::EndSearch);
+            page.open(
+                Id::EndSearch,
+                end,
+                vec![(Key::Escape.into(), Command::EndSearch)],
+            );
+            page.close();
+            return;
+        }
+        let hidden = self.head.actions.in_menu();
+        let is_hidden = |at: &Focus| {
+            let own = super::names::name(at);
+            hidden.iter().any(|it| Some(&it.id) == own.as_ref())
+        };
+        let shown: Vec<_> = controls
+            .iter()
+            .filter(|it| !is_hidden(it))
+            .cloned()
+            .collect();
+        let (ways, rest) = self.before(&shown, |id| !is_way(id));
+        self.declare_controls(page, ways, leave);
+        let is_cut_off = self.feed.state().unreachable().is_some();
+        self.declare_said(page, [(Region::NotUpdating, is_cut_off)]);
+        for at in rest {
+            if self.head.is_folded && *at == field {
+                let about = self.feed.state().search_prompt();
+                let shows = Control {
+                    about: Some(about),
+                    ..Control::button(InHeader::Search.name(), asked(Asked::EditSearch))
+                };
+                page.add(Id::ShowSearch, shows);
+            } else {
+                self.declare_control(page, at, leave);
+            }
+        }
+        let options = self.menu_of(hidden, controls);
+        if !options.is_empty() {
+            page.add(Id::HeaderMenu, Control::new(MORE, Does::Menu { options }));
+        }
+    }
+
+    /// Shows the header, and returns its bottom. While what shows isn't kept up to date that is said in the title's place, as
+    /// messengers say there that they connect: the header keeps room for either, so nothing moves as it comes or goes.
     pub(super) fn header(&mut self, ui: &mut Ui<'_, Id>, window: Rect) -> f32 {
         let theme = self.theme.clone();
-        let search_id = Id::Header(InHeader::Search);
-        let is_wide = Breadth::of(window.width()) == Breadth::Wide;
-        let gutter = if is_wide {
-            theme.space.s
-        } else {
-            theme.space.xs
-        };
-        let inside = window.inset(gutter, theme.space.xs2);
-        let (gap, close) = (theme.space.xs, theme.space.xs2);
+        let (gutter, width, named) = self.header_row(ui.backend);
+        let page = Contents::of(ui, &Id::Region(Region::Header));
+        let search = field_height(&theme, 1, false).max(glyph_size(ui.backend, &theme, None).1);
         let title = ui.words(TITLE, theme.title(theme.size.xl));
-        // Small enough to stand where the title does, so that this makes room for nothing more.
-        let sign = small_button_width(ui, &theme, NOT_UPDATING);
-        let named = title.width.ceil().max(sign);
-        let mut all: Vec<Button> = Vec::new();
-        for binding in BINDINGS {
-            let Some(control) = binding.does.in_header() else {
-                continue;
-            };
-            if let Some(icon) = icon(control) {
-                let key = binding.mark();
-                let size = glyph_button_size(ui, &theme, key.as_deref());
-                all.push(Button {
-                    control,
-                    icon,
-                    key,
-                    size,
-                });
+        let keyed = |id: &Id| match id {
+            Id::Header(control) if self.head.has_keys => {
+                let own = bound().find(|it| it.0 == *control);
+                own.and_then(|it| it.1.mark())
             }
-        }
-        // What stands before the app's name in the page's one order stands before it here.
-        let in_header = BINDINGS.iter().filter_map(|it| it.does.in_header());
-        let before = in_header.take_while(|it| *it != InHeader::Home).count();
-        let (ways, actions) = all.split_at(before);
-        let wide = actions.iter().map(|it| it.size.0).sum::<f32>();
-        let wide = wide + close * actions.len().saturating_sub(1) as f32;
-        let high = all.iter().map(|it| it.size.1).fold(0.0, f32::max);
-        let search = field_height(&theme, 1, false).max(high);
-
-        let mut row = Row {
-            top: inside.top,
-            left: inside.left,
-            height: if is_wide { search } else { high }.max(title.height),
+            _ => None,
         };
-        // What shows is drawn once the header's own height is known, for the header lies beneath all of it.
-        let mut buttons = Vec::with_capacity(all.len());
-        for (index, each) in ways.iter().enumerate() {
-            let is_last = index + 1 == ways.len();
-            let place = row.next(each.size, if is_last { gap } else { theme.space.xs3 });
-            buttons.push((each, place));
-        }
-        if row.left + named > inside.right {
-            row.top += row.height + close;
-            row.left = inside.left;
-        }
-        let name = row.next((named, high.max(title.height)), gap);
-        let least = theme.em(10.0);
-        let is_one_row = is_wide && inside.right - row.left - wide - gap >= least;
-        let mut search_place = None;
-        if is_one_row {
-            search_place = Some(Rect::sized(
-                Point::new(row.left, row.top + ((row.height - search) / 2.0).round()),
-                inside.right - wide - gap - row.left,
-                search,
-            ));
-        }
-        if inside.right - wide >= row.left {
-            row.left = inside.right - wide;
-        } else {
-            row = Row {
-                top: row.top + row.height + close,
-                left: inside.left,
-                height: high,
-            };
-        }
-        for each in actions {
-            if row.left + each.size.0 > inside.right + 0.5 && row.left > inside.left {
-                row.top += high + close;
-                row.left = inside.left;
+        let (mut ways, mut name, mut rest) = (Vec::new(), None, Vec::new());
+        let mut field = None;
+        for id in page.ids() {
+            let own = |size| Part::sized(id.clone(), size).shrink(0.0);
+            match id {
+                Id::Header(InHeader::Home) | Id::Region(Region::NotUpdating) => {
+                    name = Some(own((named, search.max(title.height))));
+                }
+                &FIELD => {
+                    let least = Part::sized(FIELD, (0.0, search));
+                    field = Some(least.flex_share(1.0).min_width(theme.em(SEARCH)));
+                }
+                id => {
+                    let part = own(glyph_size(ui.backend, &theme, keyed(id).as_deref()));
+                    if is_way(id) { &mut ways } else { &mut rest }.push(part);
+                }
             }
-            buttons.push((each, row.next(each.size, close)));
         }
-        let mut bottom = row.top + row.height;
-        let search_place = search_place.unwrap_or_else(|| {
-            let at = Point::new(inside.left, bottom + close);
-            let place = Rect::sized(at, inside.width(), search);
-            bottom = place.bottom;
-            place
-        });
-        let line = (bottom + theme.space.xs2 + theme.width.thin).round();
-        let line = Rect::new(window.left, line - theme.width.thin, window.right, line);
+        let is_field = field.is_some();
+        let ways = (!ways.is_empty()).then(|| Part::row().gap(theme.space.xs3).with(ways));
+        let rest = Part::row().gap(theme.space.xs2).justify_end().with(rest);
+        // Beside the field, which takes what room there is, they need none; else they stand at the row's end, or on the next.
+        let rest = if is_field {
+            rest.shrink(0.0)
+        } else {
+            rest.grow(1.0)
+        };
+        let least = if self.head.searches {
+            self.head.high
+        } else {
+            search
+        };
+        let parts = Part::row()
+            .wrap()
+            .align_items(Align::Center)
+            .gap(theme.space.xs)
+            .row_gap(theme.space.xs2)
+            .min_height(least)
+            .with(ways)
+            .with(name)
+            .with(field)
+            .with([rest]);
+        let measures = &mut self.measures(ui, (width, f32::INFINITY));
+        let places = self.laid(parts, &page, measures, width);
+        if !self.head.searches {
+            self.head.high = places.height();
+        }
+        let (left, top) = (window.left + gutter, window.top + theme.space.xs2);
+        let line = top + places.height() + theme.space.xs2 + theme.width.thin;
+        let line = Rect::new(
+            window.left,
+            line.round() - theme.width.thin,
+            window.right,
+            line.round(),
+        );
         let own = Rect {
             bottom: line.bottom,
             ..window
         };
+        // It lies beneath all that it has.
         ui.place(&Id::Region(Region::Header), own);
-        for (each, place) in buttons {
-            self.glyph(ui, &theme, each, place);
-        }
-        let not_updating = Id::Region(Region::NotUpdating);
-        if ui.control(&not_updating).is_some() {
-            small_button(ui, &theme, Kind::Notice, &not_updating, name);
-        } else {
-            let home = Id::Header(InHeader::Home);
-            let at = Point::new(name.left, name.center().y - title.height / 2.0);
-            let place = Rect::sized(at, title.width.ceil(), title.height);
-            ui.place(&home, place);
-            ui.backend.text(at, &title, None);
-            name_hint(ui, &theme, &home, place);
-            if ui.is_marked(&home) {
-                ring(ui, &theme, place);
+        for id in page.ids() {
+            let Some(place) = places.get(id) else {
+                continue;
+            };
+            let place = place.moved(left, top);
+            match id {
+                &FIELD => self.put(ui, id, place),
+                Id::Header(InHeader::Home) => {
+                    let at = place.corner();
+                    let at = at.moved(0.0, (place.height() - title.height) / 2.0);
+                    let place = Rect::sized(at, title.width.ceil(), title.height);
+                    ui.place(id, place);
+                    ui.backend.text(at, &title, None);
+                    name_hint(ui, &theme, id, place);
+                    if ui.is_marked(id) {
+                        ring(ui, &theme, place);
+                    }
+                }
+                Id::Region(_) => small_button(ui, &theme, Kind::Notice, id, place),
+                Id::HeaderMenu => {
+                    self.head.actions.show_menu(ui, &theme, id, place);
+                    let hidden = self.head.actions.in_menu().iter();
+                    let counted = hidden.map(|it| self.counted(&it.id)).sum();
+                    count(ui, &theme, counted, place);
+                }
+                id => {
+                    let icon = match id {
+                        Id::Header(control) => icon(*control),
+                        Id::ShowSearch => icon(InHeader::Search),
+                        _ => Some(octicons::X),
+                    };
+                    let icon = icon.unwrap_or_default();
+                    glyph_button(ui, &theme, id, (icon, keyed(id).as_deref()), place);
+                    count(ui, &theme, self.counted(id), place);
+                }
             }
         }
-        self.put(ui, &search_id, search_place);
         ui.backend.fill(line, 0.0, theme.rule);
         line.bottom
     }
 
-    /// Shows one of the header's buttons, with what it counts over its glyph.
-    fn glyph(
-        &mut self,
-        ui: &mut Ui<'_, Id>,
-        theme: &Theme,
-        Button {
-            control, icon, key, ..
-        }: &Button,
-        place: Rect,
-    ) {
-        let id = Id::Header(*control);
-        glyph_button(ui, theme, &id, (icon, key.as_deref()), place);
+    /// How many a button of the header counts over its glyph.
+    fn counted(&self, id: &Id) -> usize {
         let state = self.feed.state();
-        let counted = match control {
-            InHeader::Notices => state.notices().len(),
-            InHeader::Upload => state.uploads_going(),
+        match id {
+            Id::Header(InHeader::Notices) => state.notices().len(),
+            Id::Header(InHeader::Upload) => state.uploads_going(),
             _ => 0,
-        };
-        count(ui, theme, counted, place);
+        }
     }
 }

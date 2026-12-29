@@ -7,7 +7,7 @@ use crate::Feed;
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::items::Item;
 use mikoshi_state::command::{Command as Asked, Pick, Refusal};
-use mikoshi_state::focus::{Focus, InView, Offer};
+use mikoshi_state::focus::{Focus, InHeader, InView, Offer};
 use mikoshi_state::state::{Event as Happened, State};
 use native_frame::Effect;
 use native_surface::{Backend, Dialog, Event, Input};
@@ -220,6 +220,9 @@ impl<F: Feed> Screen<F> {
         for event in self.feed.events() {
             match event {
                 Happened::FocusRequested(at) => {
+                    if at == Focus::Header(InHeader::Search) {
+                        self.begin_search();
+                    }
                     asked.extend(name(&at).map(Effect::Focus));
                 }
                 Happened::FocusReturned { from, to } => {
