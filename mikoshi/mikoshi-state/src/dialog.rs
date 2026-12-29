@@ -190,7 +190,8 @@ impl Dialog {
     }
 
     /// The command that goes ahead with what is filled in, or what is missing. It is the same command a person
-    /// could have given with no dialog.
+    /// could have given with no dialog. A chat's name that is still as it was offered is none that they gave: that closes the
+    /// dialog and sends nothing.
     pub fn command(&self, zone: &Zone) -> Result<Command, Refusal> {
         Ok(match self {
             Self::Help
@@ -229,10 +230,16 @@ impl Dialog {
             Self::RenameChat {
                 context,
                 session,
+                offered,
                 name,
                 ..
             } => {
                 let name = SessionName::new(name).map_err(unfinished)?;
+                // Nobody gave it this one: a chat without a name is offered what it is called by, which is a time in this
+                // person's zone. Kept, it would be the chat's name for everyone, and no chat can go without one again.
+                if SessionName::new(offered).is_ok_and(|it| it == name) {
+                    return Ok(Command::Close);
+                }
                 Command::Change(Change::RenameSession(*context, *session, name))
             }
             Self::MoveContext { context, to } => {

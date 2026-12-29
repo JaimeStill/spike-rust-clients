@@ -105,7 +105,9 @@ impl State {
         }
     }
 
-    /// Takes a chat by its new name, wherever it shows. No event tells of that.
+    /// Takes a chat by its new name, wherever it shows, as the answer to the change has it: that comes first, and is the chat as
+    /// the service holds it. The event that tells of a new name says only which chat it is, for that to be read again, which is
+    /// how one that was given elsewhere comes here.
     pub(super) fn session_renamed(&mut self, now: &Session) {
         let waits = self.waits_in(now, true).unwrap_or(false);
         self.chat_altered(now, waits);

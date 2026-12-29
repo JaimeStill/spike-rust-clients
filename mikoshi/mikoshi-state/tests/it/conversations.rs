@@ -379,9 +379,10 @@ fn a_page_that_failed_is_read_again_by_hand_and_after_a_break() {
     assert_eq!(reads(&state), []);
 }
 
-/// No event tells of a session that is given another name, nor of a name that its first message gives it.
+/// The answer to a new name has it in the list before the event that tells of it comes. Of the name that a session's first message gives
+/// it none tells.
 #[test]
-fn what_is_done_here_without_an_event_reads_the_list_again() {
+fn what_is_done_here_shows_in_the_list_before_any_event() {
     let world = world();
     let mut state = world.open(&chat_path(quiet()));
     world.run(&mut state, SHOW);

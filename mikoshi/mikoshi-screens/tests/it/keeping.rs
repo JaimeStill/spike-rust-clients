@@ -220,6 +220,26 @@ fn a_chat_is_renamed_by_the_keyboard_from_its_bar() {
     assert_eq!(window.app().focus(), Some(&rename));
 }
 
+/// Whoever renames a chat from the menu is on its button again after that. What fits beside the name goes by the room alone, however
+/// long the name is, so that a new one puts no action into the menu and takes none out.
+#[test]
+fn a_new_name_of_any_length_leaves_the_bar_and_the_focus_as_they_were() {
+    let mut window = chatting((390.0, 844.0), largest());
+    let before = support::actions(&window);
+    assert!(before.1.iter().any(|it| it.0 == "Rename"), "{before:?}");
+    for name in [LONG_NAME, "a"] {
+        support::act(&mut window, &Id::View(InView::Rename), "Rename");
+        rest(&mut window);
+        assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Name)));
+        window.text(name);
+        press(&mut window, Key::Enter);
+        rest(&mut window);
+        assert!(support::says(&window, name), "{name}");
+        assert_eq!(support::actions(&window), before, "{name}");
+        assert_eq!(window.app().focus(), Some(&Id::More), "{name}");
+    }
+}
+
 /// A person types a name where the dialog opens, and Enter saves it. The next is saved under the name the field shows, by
 /// its button.
 #[test]

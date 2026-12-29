@@ -140,32 +140,34 @@ fn a_look_that_was_sent_before_an_event_says_nothing_of_a_change_in_doubt() {
         (
             at(TOUR),
             Change::RenameContext(tour, name("tours")),
-            Some(put(Put::Renamed)),
+            put(Put::Renamed),
             "Renamed tour to tours.",
         ),
         (
             at(PSYOPS),
             Change::RenameContext(tour, name("tours")),
-            Some(put(Put::Renamed)),
+            put(Put::Renamed),
             "It is called tours now.",
         ),
         (
             at(TOUR),
             Change::MoveContext(tour, there),
-            Some(put(Put::Moved)),
+            put(Put::Moved),
             "Moved tour.",
         ),
         (
             at(TOUR),
             Change::AddRule(tour, rule),
-            Some(Happening::Rules(tour)),
+            Happening::Rules(tour),
             "The rule was added.",
         ),
         (
             chat_path(quiet()),
             renames(quiet(), "Ghosts"),
-            // No event tells of that, but one that can't be read may.
-            None,
+            Happening::SessionPut {
+                context: context(PSYOPS),
+                session: quiet(),
+            },
             "Renamed Chat of Dec 19, 2026, 4:03\u{a0}PM to Ghosts.",
         ),
     ] {
@@ -181,7 +183,7 @@ fn a_look_that_was_sent_before_an_event_says_nothing_of_a_change_in_doubt() {
             .map(|it| (world.answer(&it.request).unwrap(), it))
             .collect();
         world.answer(&sent.request).unwrap();
-        hear(&mut state, event.map_or_else(damaged, happened));
+        hear(&mut state, happened(event));
         for (old, early) in olds {
             state.answer(&early, old);
         }

@@ -500,8 +500,12 @@ fn a_chat_is_given_another_name_from_the_one_it_has_and_is_called_so_wherever_it
     world.run(&mut state, begin(plain()));
     let offered = "Chat of Dec 19, 2026, 4:03 PM";
     assert_eq!(state.dialog().unwrap().text(Field::Name), Some(offered));
-    let as_offered = press(&state, &RENAME).unwrap();
-    assert_eq!(as_offered, Command::Change(renames(plain(), offered)));
+    // It has no name, and what stands for one is a time in this person's zone, which would be its name for everyone.
+    let spaced = Command::Write(Field::Name, format!(" {offered} "));
+    for write in [None, Some(spaced)] {
+        run(&mut state, write);
+        assert_eq!(press(&state, &RENAME), Ok(Command::Close));
+    }
     let blank = Command::Write(Field::Name, " ".to_owned());
     run(&mut state, [blank]);
     let why = press(&state, &RENAME).unwrap_err().to_string();
