@@ -10,7 +10,21 @@ takes. The PDF's process has the least alone.
 `prlimit64`, `sendto`, `socketpair`, `tgkill`), by the same conditions.
 
 **It plays as before.** The helper of main and this one gave the same pictures at the same places, and the same first second of sound, to the bit, for the eight films of the tests and two recordings in AAC: to the end,
-at each 40 ms by a seek, and from the middle to the end. The tests that paint a film passed on a real graphics card.
+at each 40 ms by a seek, and from the middle to the end. The tests of films and of the player passed on a machine with a real graphics card, 69 of 69 on 2026-12-28: `cargo nextest run -p native-egui -p native-surface -p native-video
+-p native-video-helper -E 'test(film) or test(card) or package(native-video) or package(native-video-helper)'`.
 
 **Each refusal was seen to fail once.** Holes in the list, one at a time: 17 on Linux, and 13 rules on macOS 26.7.3 and 27.0.1 ([one run](https://github.com/JaimeStill/spike-rust-clients/actions/runs/52442696925), and [another](https://github.com/JaimeStill/spike-rust-clients/actions/runs/52445685584) that
 names every try that got through). The PDF's program: its answer not heeded, not asked for, and no limit of memory.
+
+## What its reviews left, in a second pull request
+
+- **The filter holds every thread,** by the kernel's own way (`SECCOMP_FILTER_FLAG_TSYNC`, which `seccompiler` gives): that the child calls `confine` before it starts one was all that held them.
+- **The least of a person's limits of memory is kept,** the one that can be raised again too, and a page that takes more is told by that number and not by 1 GiB.
+- **Two more tries on Linux:** `execve` itself, since a start by the standard library fails before it, at a pipe; and `tgkill` at the starter. Two older tries in the video helper's test were blind: they asked about process 1, which the kernel guards
+  by itself. They ask about the process that started the test now.
+- **Nothing asks for "read implies exec",** which the review wanted refused: it doesn't outlive the start of a program (0016).
+- Each was seen to fail once: six faults, one at a time.
+
+**The docs step runs right after lint in CI.** Twice, of the 252 runs of CI that failed or were cancelled since 2026-12-19 (695 in all), a job failed by a broken link in a page, after all its tests: on Linux after 25.6 minutes (a link to a private function, 2026-12-28), and on macOS
+after 12.4 (a link to what only Linux has, this change's own). The step takes 16 to 25 s at the median. The tests run after a broken page too, as a trial of the steps showed
+([run](https://github.com/JaimeStill/spike-rust-clients/actions/runs/52449032906)). Building a crate's pages for the other two systems here takes under half a second after a change, but whatever stands on `native-http` needs a C library that doesn't build here for them, so `check:fast` doesn't.

@@ -509,7 +509,8 @@ Desktop packages, then Android, then the iOS simulator, with narrow layouts. Eac
 generated third-party notices file ([0003](../docs/decisions/0003-licenses.md)). A throwaway mobile
 build runs in CI from M1, so a blocker surfaces early.
 
-Before the first package for Windows, the process that reads a PDF is confined there too ([396](https://github.com/JaimeStill/spike-rust-clients/issues/396)).
+Before the first package for Windows, the process that reads a PDF is confined there too ([396](https://github.com/JaimeStill/spike-rust-clients/issues/396)). Before the first signed one for macOS, it is settled how it is
+confined in that ([403](https://github.com/JaimeStill/spike-rust-clients/issues/403)). On a phone no PDF is shown: iOS lets an app start no process, and on Android nothing of ours confines one yet ([0016](../docs/decisions/0016-pdf.md)).
 
 ## M7. The standard and the report
 
