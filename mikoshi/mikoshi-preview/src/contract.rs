@@ -226,10 +226,10 @@ each_state! {
     the_signals: screen(WIDE, Open::Signals(Relay::Busy)), |it| it.alike > 20, |it| it.controls > 14 && it.lists > 2;
     the_events_on_a_phone: screen(PHONE, Open::Events(Relay::Retried)), |it| it.alike > 1, |it| it.controls > 2;
     files_that_were_dropped: screen(PHONE, Open::Upload(Adding::Listed)), |it| it.alike > 2, |it| it.controls > 8;
-    // The choices of the main agent's two calls. The third is a sub-agent's, on a side of its own.
-    calls_that_wait: talking(WIDE, Open::Nothing, Talk::Asking).decides(2), |it| it.alike > 20, |it| it.controls > 20;
-    // The two choices, the box that allows the one always, and what sends them.
-    calls_that_are_chosen_on: talking(PHONE, Open::Chosen, Talk::Asking).decides(4), |it| it.alike > 5, |it| it.controls > 8;
+    // Approve, Deny and the box for always, of the main agent's two calls. The third is a sub-agent's, on a side of its own.
+    calls_that_wait: talking(WIDE, Open::Nothing, Talk::Asking).decides(6), |it| it.alike > 20, |it| it.controls > 20;
+    // The same, with a decision on each.
+    calls_that_are_chosen_on: talking(PHONE, Open::Chosen, Talk::Asking).decides(6), |it| it.alike > 5, |it| it.controls > 8;
     a_sub_agent_that_ended_as_it_was_written_to: talking(PHONE, Open::Agent(Shown::Ended), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
     a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;
@@ -349,10 +349,10 @@ each_state! {
     what_isnt_updated: screen(WIDE, Open::Away), |it| it.alike > 20, |it| it.controls > 20;
     what_isnt_updated_on_a_phone: screen(PHONE, Open::Away), |it| it.alike > 5, |it| it.controls > 5;
     messages_that_were_not_sent: screen(PHONE, Open::Unsent), |it| it.alike > 5, |it| it.controls > 8;
-    // As on a desktop, the choices of two calls.
-    calls_that_wait_on_a_phone: talking(PHONE, Open::Nothing, Talk::Asking).decides(2), |it| it.alike > 5, |it| it.controls > 8;
-    // The choice of its one call.
-    a_sub_agent_s_call_that_waits: talking(PHONE, Open::Side, Talk::Asking).decides(1), |it| it.alike > 5, |it| it.controls > 8;
+    // As on a desktop.
+    calls_that_wait_on_a_phone: talking(PHONE, Open::Nothing, Talk::Asking).decides(6), |it| it.alike > 5, |it| it.controls > 8;
+    // The same of its one call.
+    a_sub_agent_s_call_that_waits: talking(PHONE, Open::Side, Talk::Asking).decides(3), |it| it.alike > 5, |it| it.controls > 8;
     sub_agents_to_choose_from: talking(WIDE, Open::Nothing, Talk::Agents), |it| it.alike > 20, |it| it.controls > 20 && it.lists > 2;
     sub_agents_on_a_phone: talking(PHONE, Open::Nothing, Talk::Agents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
     a_sub_agent_whose_side_isnt_read: talking(PHONE, Open::Agent(Shown::Unread), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
@@ -361,13 +361,14 @@ each_state! {
     a_sub_agent_with_a_long_name_among_eight: talking(PHONE, Open::Agent(Shown::Failed), Talk::EightAgents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
     a_sub_agent_called_nearly_as_another: talking(PHONE, Open::Agent(Shown::Winter), Talk::EightAgents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
     a_sub_agent_that_there_is_not: talking(PHONE, Open::Agent(Shown::Nobody), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
-    // A choice for each call. Of the next, those of the second, the third and the fourth, since the first was decided.
-    eight_calls_that_wait: talking(PHONE, Open::Nothing, Talk::Waiting(8)).decides(8), |it| it.alike > 5, |it| it.controls > 8;
-    a_call_that_was_decided_elsewhere: talking(PHONE, Open::Passed, Talk::Waiting(3)).decides(3), |it| it.alike > 5, |it| it.controls > 8;
-    // The choice of the call that nobody knows, and that of the one whose agent isn't known.
-    a_call_that_nobody_knows: talking(PHONE, Open::Nothing, Talk::Strange).decides(2), |it| it.alike > 5, |it| it.controls > 8;
-    // The choices of three calls.
-    calls_whose_targets_lie_outside: talking(PHONE, Open::Nothing, Talk::Reaching).decides(3), |it| it.alike > 5, |it| it.controls > 8;
+    // Approve and Deny of each call: the service lists no tool by their name, so no box for always can be ticked. Of the next, those of
+    // the second, the third and the fourth, since the first was decided.
+    eight_calls_that_wait: talking(PHONE, Open::Nothing, Talk::Waiting(8)).decides(16), |it| it.alike > 5, |it| it.controls > 8;
+    a_call_that_was_decided_elsewhere: talking(PHONE, Open::Passed, Talk::Waiting(3)).decides(6), |it| it.alike > 5, |it| it.controls > 8;
+    // The buttons of the call that nobody knows, and those of the one whose agent isn't known.
+    a_call_that_nobody_knows: talking(PHONE, Open::Nothing, Talk::Strange).decides(4), |it| it.alike > 5, |it| it.controls > 8;
+    // Approve and Deny of three calls, and the box of the two on which it can be ticked.
+    calls_whose_targets_lie_outside: talking(PHONE, Open::Nothing, Talk::Reaching).decides(8), |it| it.alike > 5, |it| it.controls > 8;
     what_was_written_in_a_session_that_is_gone: screen(PHONE, Open::Gone), |it| it.alike > 5, |it| it.controls > 8;
     what_was_written_in_a_session_that_is_refused: screen(PHONE, Open::Barred), |it| it.alike > 5, |it| it.controls > 8;
     // Its selects are refused, and count as no click here; the arrows of the steppers they replaced did.
@@ -409,12 +410,12 @@ mod decisions {
             "one that was out of view: {followed:?}"
         );
         let ids: Vec<_> = followed.into_iter().map(|it| it.0).collect();
-        let is_verdict = |id: &client::Id| matches!(id, client::Id::View(InView::Verdict(_)));
+        let approves = |id: &client::Id| matches!(id, client::Id::View(InView::Approve(_)));
+        let denies = |id: &client::Id| matches!(id, client::Id::View(InView::Deny(_)));
         let is_always = |id: &client::Id| matches!(id, client::Id::View(InView::Always(_)));
-        let is_sent = |id: &client::Id| matches!(id, client::Id::View(InView::Decide));
-        assert!(ids.iter().any(is_verdict), "allowed or denied: {ids:?}");
+        assert!(ids.iter().any(approves), "approved: {ids:?}");
+        assert!(ids.iter().any(denies), "denied: {ids:?}");
         assert!(ids.iter().any(is_always), "for always: {ids:?}");
-        assert!(ids.iter().any(is_sent), "sent: {ids:?}");
     }
 }
 

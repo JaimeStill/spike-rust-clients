@@ -201,7 +201,7 @@ pub struct Node {
     pub opens_menu: bool,
     /// `aria-selected`, where it can be.
     pub selected: Option<bool>,
-    /// `aria-checked`, where it can be.
+    /// `aria-checked`, where it can be, and of a button `aria-pressed`.
     pub checked: Option<bool>,
     /// `aria-current="page"`, on the one that leads to what shows. AccessKit 0.24 passes it on in Windows alone.
     pub current: bool,

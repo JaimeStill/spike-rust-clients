@@ -598,7 +598,10 @@ impl State {
             Command::SendAnew(id) => self.check_send_anew(*id),
             Command::Stop(session) => self.check_stop(*session),
             Command::Choose(session, call, choice) => self.check_choose(*session, call, *choice),
-            Command::Decide(session, decisions) => self.check_decide(*session, decisions),
+            Command::Decide(session, call, approves, all) => {
+                self.check_decide(*session, (call, *approves), all)
+            }
+            Command::AddNote(call) => self.check_note(*call),
             Command::Pick(Pick::Files(context)) => self.check_pick(*context),
             Command::Pick(Pick::Place(item)) => self.check_pick_place(item),
             Command::Upload(context, files) => self.check_upload(*context, files),
@@ -713,7 +716,10 @@ impl State {
             Command::SendAnew(id) => self.send_anew(id)?,
             Command::Stop(session) => self.stop(session),
             Command::Choose(session, call, choice) => self.choose(session, &call, choice),
-            Command::Decide(session, decisions) => self.decide(session, decisions),
+            Command::Decide(session, call, approves, all) => {
+                self.decide(session, (&call, approves), all);
+            }
+            Command::AddNote(call) => self.add_note(call),
             Command::Pick(pick) => self.pick(pick),
             Command::Upload(context, files) => self.upload_into(context, files),
             Command::Take(handed) => self.take_files(handed),
@@ -823,6 +829,7 @@ impl State {
         self.follow_always();
         self.send_checked();
         self.tell_of_slow_reads();
+        self.ask_once_more();
         self.follow_stages();
         self.drop_pins();
         self.uploads.settle(self.is_read_only, &mut self.turns);

@@ -119,17 +119,20 @@ fn what_the_service_answers_to_decisions() {
     }
 
     // The client says what the approval adds, and that it won't decide.
-    for choice in [Choice::Approve, Choice::Always(true)] {
-        run(&mut app, Command::Choose(session, asked.clone(), choice));
-    }
+    let always = Command::Choose(session, asked.clone(), Choice::Always(true));
+    run(&mut app, always);
     let chat = app.state().shown_chat().unwrap();
     let call = chat.number(chat.waits_with(asked.id).unwrap()).unwrap();
     let adds = app.state().allows(call).unwrap().to_string();
     assert!(adds.starts_with("Adds a rule to mikoshi-state-ask-"));
     let nothing = "It changes nothing while \u{201c}ask list\u{201d} is there.";
     assert!(adds.ends_with(nothing), "{adds}");
-    let decided = app.state().shown_chat().unwrap().decisions().unwrap();
-    assert_eq!(app.run(Command::Decide(session, decided.clone())), Ok(()));
+    let approve = app.state().decides(session, asked, true).unwrap();
+    let Command::Decide(.., decided) = &approve else {
+        panic!("{approve:?}");
+    };
+    let decided = decided.clone();
+    assert_eq!(app.run(approve), Ok(()));
     app.wait_until(ANSWER, |state| standing(state) != Standing::Sending);
     // While it answers.
     if standing(app.state()) == Standing::Answering {

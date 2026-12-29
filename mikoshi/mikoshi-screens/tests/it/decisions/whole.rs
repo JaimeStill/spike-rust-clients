@@ -132,9 +132,10 @@ fn who_follows_the_end_is_led_to_the_call_and_follows_on_after_it() {
         let card = support::extent(&window, &first);
         assert!(listed.contains(card.corner()), "{size:?}: {card:?}");
         // They read to the button that sends, under which the message to send stands.
-        go_to(&mut window, &SEND);
+        let last = deny(&window, 32);
+        go_to(&mut window, &last);
         window.rest();
-        in_view(&window, &SEND);
+        in_view(&window, &last);
         turned(&mut window, &[]);
         // They go on from what says that the calls are gone, by a press elsewhere.
         window.click(Point::new(2.0, 2.0));
@@ -162,9 +163,10 @@ fn what_a_person_reads_stays_as_the_window_crosses_the_bound() {
     }
 }
 
-/// Each call is read whole before what is chosen on it, and what sends comes after them all.
+/// Each call is read whole before what decides it, what belongs to a decision comes before its buttons, and the message to send
+/// comes after them all.
 #[test]
-fn a_call_shows_whole_over_its_choice_and_what_sends_comes_last() {
+fn a_call_shows_whole_over_its_buttons_and_the_message_to_send_comes_last() {
     for size in SMALL {
         with(&two().pending);
         let mut window = opened(size);
@@ -174,29 +176,36 @@ fn a_call_shows_whole_over_its_choice_and_what_sends_comes_last() {
             [31, 32].map(|it| {
                 let call = call(window, it);
                 let given = Region::AskedPart(call, mikoshi_screens::screen::AskedPart::Given);
-                (Id::Region(given), verdict(window, it))
+                let own = [
+                    InView::Always,
+                    InView::AddNote,
+                    InView::Approve,
+                    InView::Deny,
+                ];
+                (Id::Region(given), own.map(|it| Id::View(it(call))))
             })
         };
         let listed = support::whole(&window, &Id::Region(Region::Listed));
         let [(long, _), _] = ids(&window);
         assert!(support::extent(&window, &long).height() > listed.height());
         let mut last = f32::NEG_INFINITY;
-        for (given, verdict) in ids(&window) {
-            go_to(&mut window, &verdict);
-            window.rest();
-            in_view(&window, &verdict);
-            let (given, choice) = (
-                support::extent(&window, &given),
-                support::extent(&window, &verdict),
-            );
-            assert!(given.bottom <= choice.top && choice.top - given.bottom < 4.0 * text);
-            last = choice.bottom;
+        for (given, own) in ids(&window) {
+            for id in &own {
+                go_to(&mut window, id);
+                window.rest();
+                in_view(&window, id);
+            }
+            let given = support::extent(&window, &given);
+            let [always, note, approve, deny] = own.map(|it| support::extent(&window, &it));
+            assert!(given.bottom <= always.top && always.top - given.bottom < 6.0 * text);
+            assert!(always.bottom <= approve.top && note.bottom <= approve.top);
+            assert!(approve.top <= deny.top);
+            last = deny.bottom;
         }
         go_to(&mut window, &MESSAGE);
         window.rest();
-        let send = support::extent(&window, &SEND);
         let message = support::extent(&window, &MESSAGE);
-        assert!(send.top > last - listed.height() && send.bottom <= message.top);
+        assert!(message.top > last - listed.height());
     }
 }
 
