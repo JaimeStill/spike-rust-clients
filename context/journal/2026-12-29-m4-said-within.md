@@ -16,7 +16,7 @@ finds, and the stand-in for the service. The state's part goes in together with 
 |---|---|
 | The call and the cleaning | `chat::what_was_said_is_looked_for_by_words_and_a_context`, `a_passage_reads_as_what_was_said_does`, `the_words_that_were_looked_for_are_marked_where_they_stand` and `the_stand_in_finds_what_was_said_as_the_service_does` in `mikoshi-domain`, by eight builds with planted faults |
 | The real service at d9cb1e7, started apart, with chats made up for it | A test that wasn't kept: a word in a long answer, in Japanese, in a context and beneath it, and 23 turns over three pages, each once |
-| Whether a service can | `live::what_was_said_is_found_or_the_service_is_known_to_be_older`, which only reads: this experiment's own is older and is told so, and the one at d9cb1e7 finds |
+| Whether a service can | A test that only reads: this experiment's own was older then and was told so, and the one at d9cb1e7 finds. It is `live::what_was_said_is_found` now |
 
 ## The state's part (branch `m4-said-state`, which goes in with the screens)
 
@@ -39,18 +39,38 @@ finds, and the stand-in for the service. The state's part goes in together with 
 Evidence: the 13 tests of `said` in `mikoshi-state`, by eleven builds with planted faults. One of them hung where the limit on what is kept was
 gone; it ends now.
 
-### Owed by the state's part, from its review at 7f60f5d2, to be done with the screens
+### After the review of the state's part at 7f60f5d2
 
-1. **Must: a search that took too long is repeated with nobody asking.** `Sayings::read_again` does it each time the list comes back, on every
-   change of a context while one is chosen, and after missed events: five seconds of the service each time, and the sentence told anew. It
-   leaves such a list alone then. Reload and "more" may try.
-2. **The state clears `turn_sought` once the chat went there.** Else a screen that is made anew, by another layout, jumps back to that turn
-   while an answer streams.
-3. **`Found` says that the list was cut at 1,000,** so that no screen copies the number.
-4. **`what_happens_to_a_chat_happens_to_what_was_said_in_it` passes by another cause than it names:** it reads again from a store that knows
-   already. It asserts before `world.settle` then.
-5. **`awaited_said` sends `found.by`,** and not a second copy of what is asked by.
-6. **"Until these have answered" in `state/conversations.rs` isn't what the code does.** The code is right.
-7. **Where no name is found and the passages failed, a person who listens hears nothing.** The screens' failed row carries it.
-8. **A 404 is told again each time a person comes back to the list with words typed.** It is told once for each service: `show` reads again,
-   and doesn't ask anew.
+1. **A search that took too long is left alone** as the list comes back, as contexts change, and after missed events. Reload may try it, and so may "more".
+2. **`Command::ShowedTurn(number)` clears `turn_sought`,** once the chat went there. The number of an earlier press clears nothing.
+3. **`Found::is_cut` says that the list ended at 1,000.**
+4. `what_happens_to_a_chat_happens_to_what_was_said_in_it` asserts before anything is read again, and has a chat that the person deletes here.
+5. `awaited_said` sends `found.by`.
+6. The page of `state/conversations.rs` says what the code does.
+7. **Owed by the screens:** where no name is found and the passages failed, a person who listens hears nothing. The failed row carries it.
+8. **A service without the route is told of once,** and not at each return to the list.
+
+Evidence: 13 tests of `said`, five of them failing in one or more of three builds with planted faults.
+
+**One test failed once on this branch, and which one isn't known** (638 of 639, at 09:25; the name wasn't kept). It didn't come back: five whole
+runs, two with 32 jobs; 25 repeats of the tests that read a clock; nine of the walks. The search for it found that a walk wasn't the same walk
+again by its seed: the open branches of a tree were read in the order of a hash. They are in the order of their ids now
+(`tree::the_branches_are_read_in_the_same_order_each_time`), and nobody can say whether that was it. The branch hadn't the walk's mend of that
+night either.
+
+### The walk of decisions renames a context
+
+What always adds is said by a context's name, which can change where the call and its place don't. `Theirs::Rename` does that in the ordinary walk. The
+rest of what is said can't change without another call or a move: the tool and the target are the call's own. The tools' list, which says
+by what key a rule on a tool goes, changes only with the service. The walk fails without `check_ticks`, and where the client
+doesn't heed a rename.
+
+**It found that a client which hears no events sends an approval for always under the name from before.** The press reads the calls again, and not what
+contexts are called. The rule is the same one by whichever name, on the same context, so the walk excuses exactly that and nothing else.
+
+## The real service has it since 2026-12-29
+
+This experiment's own Mikoshi runs d9cb1e7a. So the live tests take no older service any more:
+`live::chats_are_found_by_a_word` and `live::what_was_said_is_found` in `mikoshi-domain` pass, and so does
+`live::finding::a_chat_is_found_by_its_name_and_its_contexts` in `mikoshi-state`, for that run beneath the context `isolated`, by a change to
+the test that wasn't kept. It left nothing there.
