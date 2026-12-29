@@ -15,6 +15,7 @@ use mikoshi_state::command::{Address, Change, Command, Field, FilterEdit, Refusa
 use mikoshi_state::details::{Fit, Tab};
 use mikoshi_state::disk::{Disk, Left};
 use mikoshi_state::focus::{Focus, InDetails, InDialog, InView};
+use mikoshi_state::handed::Handed;
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::location::Location;
@@ -1046,7 +1047,9 @@ fn the_details_that_lie_over_an_item_cover_it() {
     // Nor does a dialog open over them, by a key, a script or files that are dropped there.
     let begins = [Task::CreateContext, Task::Upload, Task::DeleteItem].map(Command::Begin);
     let asks = [Command::Reload, Command::ShowHelp, Command::ShowSettings];
-    for command in asks.into_iter().chain(begins) {
+    let dropped = Handed::dropped(vec![PathBuf::from("/terms.md")], Vec::new());
+    let drops = [Command::Take(dropped)];
+    for command in asks.into_iter().chain(begins).chain(drops) {
         assert_eq!(state.check(&command), Err(Refusal::Covered), "{command:?}");
     }
     world.run(&mut state, Command::ShowTab(Tab::Events));

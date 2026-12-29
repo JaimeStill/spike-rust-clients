@@ -430,7 +430,8 @@ fn a_retry_begins_the_stages_anew_before_any_event_says_so() {
     }
     let told = shown(&state).steps().unwrap();
     assert_eq!(told[4].standing, Standing::Failed);
-    assert_eq!(told[4].reason.as_deref(), Some("no model"));
+    // Its job is what it ended with, so why is said there.
+    assert_eq!(told[2].reason.as_deref(), Some("no model"));
 
     let retry = Command::Change(Change::RetryIngest(item(FAILED)));
     world.run(&mut state, retry.clone());

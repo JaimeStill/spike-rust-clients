@@ -832,13 +832,6 @@ mod finding {
     #[test]
     #[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
     fn a_chat_is_found_by_its_name_and_its_contexts() {
-        let mut first = app(Access::ReadOnly);
-        run(&mut first, Command::Open(Location::Chats));
-        run(&mut first, Command::Write(Field::Chats, "a".to_owned()));
-        if let Some(why) = first.state().chats_trouble() {
-            println!("LEFT OUT, as long as the service that runs is older: {why}");
-            return;
-        }
         let sessions = Sessions::new(client(Access::ReadWrite));
         let outer = new_context("Finding a chat");
         let _outer = Cleanup(outer);

@@ -15,8 +15,8 @@ use mikoshi_domain::stages::{Progress, Step};
 use mikoshi_fixture::answers::{DIGEST, SHARE, item};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Change, Command};
-use mikoshi_state::details::Tab;
-use mikoshi_state::focus::InView;
+use mikoshi_state::details::{Fit, Tab};
+use mikoshi_state::focus::{InDetails, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Outcome, Request, Source, Trouble};
 use mikoshi_state::settings::TextSize;
@@ -30,6 +30,7 @@ use native_surface::Wheel;
 
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
 const JOB: &str = "01a2a0c0-0000-7000-8000-00000000000a";
+const MADE: &str = "2026-12-19T16:00:00Z";
 const SIZES: [(f32, f32); 2] = [(1280.0, 720.0), (390.0, 844.0)];
 const DETAILS: Id = Id::View(InView::Details);
 const LINE: Id = Id::Region(Region::Unwhole);
@@ -37,6 +38,8 @@ const READ: &str = "Mikoshi has read all of this file.";
 const READING: &str =
     "Mikoshi is still reading this file. A search finds all of it once that is done.";
 const RETRY: Id = Id::View(InView::Retry);
+const WHY: Id = Id::View(InView::Why);
+const TABS: Id = Id::Details(InDetails::Tabs);
 
 /// A service whose file's ingest stands so as it is read, and which answers a retry like this, or not yet.
 struct Files {
@@ -55,6 +58,8 @@ impl support::Service for Files {
                 let mut detail: mikoshi_domain::items::ItemDetail =
                     serde_json::from_str(&own).unwrap_or_else(|it| panic!("{it}"));
                 detail.item.ingest = self.ingest.clone();
+                // As the event of it says, which the service sends as it makes the item.
+                detail.item.created = MADE.parse().unwrap_or_else(|it| panic!("{it}"));
                 Some(Answer::Item(Box::new(Ok(detail))))
             }
             Request::Change(Change::RetryIngest(_), _) => {
@@ -151,7 +156,9 @@ fn stands(window: &mut Window, ingest: IngestState) {
 
 /// Has it end like this, by its own events and by the read that follows.
 fn finish(window: &mut Window, outcome: IngestState, reason: &str) {
-    tell(window, [step(40, ended(outcome.clone(), reason))]);
+    let work = (outcome == IngestState::Completed).then(|| step(31, Step::Completed));
+    let end = step(40, ended(outcome.clone(), reason));
+    tell(window, work.into_iter().chain([end]));
     stands(window, outcome);
 }
 
@@ -216,7 +223,7 @@ fn each_stage_says_how_it_stands_and_all_of_it_is_drawn_in_its_order() {
             [
                 "Uploaded | Complete | Dec 19, 2026, 4:00:00\u{a0}PM",
                 "Queued | Complete | Dec 19, 2026, 4:00:01\u{a0}PM",
-                "Processing | In progress | since Dec 19, 2026, 4:01:05\u{a0}PM | Attempt 2 | replica-2 | The attempt before failed: no answer",
+                "Processing | In progress | since Dec 19, 2026, 4:01:05\u{a0}PM | Attempt 2 | The attempt before failed: no answer | replica-2",
                 "Batches committed | In progress | since Dec 19, 2026, 4:00:02\u{a0}PM | 2 batches committed",
                 "Ingested | Pending",
             ],
@@ -250,6 +257,143 @@ fn what_is_said_of_the_reading_goes_as_that_succeeds_and_the_details_stay() {
     }
 }
 
+/// How long is said of the ingest that the item stands by, by the events of its job alone: the service's clock is another.
+#[test]
+fn how_long_it_took_is_said_of_the_last_ingest_and_of_its_last_attempt() {
+    let first = [
+        step(1, Step::Queued),
+        step(2, started(1)),
+        step(3, Step::Failed(Some("no answer".to_owned()))),
+        step(4, ended(IngestState::Failed, "no answer")),
+        step(100, Step::Retried),
+    ];
+    let again = [
+        step(101, Step::Queued),
+        step(102, started(1)),
+        step(110, Step::AttemptFailed(Some("no answer".to_owned()))),
+        step(120, started(2)),
+        step(125, Step::Completed),
+    ];
+    let done = || step(300, Step::Ingested);
+    for (told, whole, processing) in [
+        (
+            [&first[..], &again[..], &[done()]].concat(),
+            "Processed in 24s on Dec 19, 2026",
+            "Processing | Complete | the last of 2 attempts took 5s | replica-2",
+        ),
+        // Without its job's own end there is no saying how long.
+        (
+            [&first[..], &again[..4], &[done()]].concat(),
+            "Processed on Dec 19, 2026",
+            "Processing | Complete | Attempt 2 | replica-2",
+        ),
+    ] {
+        let mut window = at(IngestState::Completed, SIZES[0]);
+        let connected = Heard::Stage(Told::Connected { missed: true });
+        tell(&mut window, [connected].into_iter().chain(told));
+        assert!(
+            says(&window, whole),
+            "{:?}",
+            support::declared(&window, Region::Took)
+        );
+        assert_eq!(stages(&window)[2], processing);
+    }
+}
+
+/// What the line over the content says of a failure, and whether there is a way to why, is what the steps say, whoever told them and
+/// whatever is no longer kept.
+#[test]
+fn the_line_and_the_way_to_why_are_what_the_steps_say() {
+    let failed = |why: &str| Step::Failed(Some(why.to_owned()));
+    let over = |why: &str| ended(IngestState::Failed, why);
+    let stopped = Some("It stopped at Processing.");
+    let unsaved = Some("It was processed, but it couldn't be saved for search.");
+    for (steps, more, why) in [
+        (
+            vec![failed("no model"), over("no model")],
+            stopped,
+            Some((2, "no model")),
+        ),
+        // The job alone says why, and after a week it alone says anything.
+        (
+            vec![failed("no model"), over("")],
+            stopped,
+            Some((2, "no model")),
+        ),
+        (vec![failed("no model")], stopped, Some((2, "no model"))),
+        (
+            vec![Step::Completed, over("no space")],
+            unsaved,
+            Some((4, "no space")),
+        ),
+        (vec![over("\n")], stopped, None),
+        // What is told is of another run than the one that the item stands by.
+        (vec![ended(IngestState::Incomplete, "2 of 3")], None, None),
+        (vec![Step::Completed, Step::Ingested], None, None),
+    ] {
+        let mut window = at(IngestState::Failed, SIZES[0]);
+        let case = format!("{steps:?}");
+        let begun = [
+            Heard::Stage(Told::Connected { missed: true }),
+            step(0, Step::Uploaded),
+            step(1, Step::Queued),
+            step(2, started(1)),
+            step(3, Step::Committed(1)),
+        ];
+        let steps = steps.into_iter().map(|it| step(9, it));
+        tell(&mut window, begun.into_iter().chain(steps));
+        pause(&mut window);
+        let own = "Mikoshi couldn't read all of this file, so a search may miss what is in it.";
+        let said = Vec::from_iter([own].into_iter().chain(more)).join(" ");
+        assert_eq!(line(&window), Some(said), "{case}");
+        assert_eq!(support::is_gone(&window, &WHY), why.is_none(), "{case}");
+        let each = stages(&window);
+        let tells = |it: &&String| it.contains(" | no ") || it.contains("2 of 3");
+        let telling: Vec<_> = each.iter().filter(tells).collect();
+        assert_eq!(
+            telling.len(),
+            usize::from(why.is_some()),
+            "{case}: {each:?}"
+        );
+        if let Some((at, why)) = why {
+            assert!(each[at].contains("Failed | Dec 19, 2026, 4:00:09\u{a0}PM"));
+            assert!(each[at].contains(why), "{case}: {each:?}");
+        }
+        // It came that far, and nothing about it is complete.
+        let batches = &each[3];
+        assert!(
+            batches == "Batches committed | 1 batch committed"
+                || more.is_none() && batches.starts_with("Batches committed | Not known"),
+            "{case}: {batches}"
+        );
+    }
+}
+
+/// Why is what another service answered, a page of it or a name with letters that turn the rest.
+#[test]
+fn a_long_reason_says_how_much_of_it_is_left_out_and_hides_nothing() {
+    let reason = format!("a\u{202e}b {}", "word ".repeat(1000));
+    for size in SIZES {
+        let mut window = at(IngestState::Running, size);
+        tell(
+            &mut window,
+            [Heard::Stage(Told::Connected { missed: true })],
+        );
+        let replica = Some("w".repeat(150));
+        let attempt = Some(1);
+        tell(&mut window, [step(2, Step::Started { attempt, replica })]);
+        finish(&mut window, IngestState::Failed, &reason);
+        let said = &stages(&window)[2];
+        assert!(said.contains("| a\\u202eb word word"), "{said}");
+        assert!(said.contains("(3008 more letters don't show.)"), "{said}");
+        assert!(
+            said.ends_with("w\u{2026} (50 more letters don't show.)"),
+            "{said}"
+        );
+        support::apart(&window, "its stages");
+    }
+}
+
 /// All that happened is told again as an item opens, over some frames: here of an ingest that failed twice before.
 #[test]
 fn an_ingest_that_is_over_is_told_as_it_stands_and_why_once_that_is_known() {
@@ -260,7 +404,7 @@ fn an_ingest_that_is_over_is_told_as_it_stands_and_why_once_that_is_known() {
             "no model",
             "Mikoshi couldn't read all of this file, so a search may miss what is in it.",
             Some(
-                "Mikoshi couldn't read all of this file, so a search may miss what is in it. No model.",
+                "Mikoshi couldn't read all of this file, so a search may miss what is in it. It stopped at Processing.",
             ),
         ),
         (
@@ -402,7 +546,7 @@ fn a_stage_that_changes_is_told_once_and_a_batch_never() {
     );
     stands(&mut window, IngestState::Failed);
     heard.hear(&window);
-    assert!(heard.said.len() == 1 && heard.said[0].ends_with("in it. No model."));
+    assert!(heard.said.len() == 1 && heard.said[0].ends_with("It stopped at Processing."));
     let ingest = window.app().page().find(&LINE);
     assert_eq!(ingest.and_then(|it| it.role), Some(Role::Status));
 }
@@ -424,8 +568,16 @@ fn where_nothing_is_known_of_them_or_no_more_is_heard_that_is_said() {
         );
         assert_eq!(said(&window), "Reading the stages\u{2026}", "they may come");
         pause(&mut window);
-        assert!(said(&window).starts_with("Nothing is known of its stages"));
-        assert!(stages(&window).is_empty());
+        assert!(said(&window).starts_with("Some details are no longer kept"));
+        let known = stages(&window);
+        // When the item was made, which is no event.
+        assert_eq!(
+            known[0],
+            "Uploaded | Complete | Dec 19, 2026, 4:00:00\u{a0}PM"
+        );
+        let rest = ["Queued", "Processing", "Batches committed", "Ingested"];
+        let rest = rest.map(|name| format!("{name} | Complete | Its time is no longer kept"));
+        assert_eq!(known[1..], rest, "nothing is said to be under way");
 
         // An event that can't be read leaves the rest as it was.
         let mut window = running(size);
@@ -450,44 +602,53 @@ fn where_nothing_is_known_of_them_or_no_more_is_heard_that_is_said() {
     }
 }
 
-/// Why it failed stands over the content in a few words, without a press, beside what has it done again. All of it is said by the last of
-/// the stages, and to a tool at once.
+/// That a file couldn't be read, and at which step, stands over its content without a press. The service's own words, which can be as
+/// long as a page, are one press away, and so is having it done again.
 #[test]
-fn a_reading_that_failed_says_why_in_a_few_words_where_the_file_shows() {
-    let said = "Mikoshi couldn't read all of this file, so a search may miss what is in it.";
-    let begins = "The model that reads files has answered nothing for a while,";
-    for (reason, few) in [
-        ("no model".to_owned(), "No model.".to_owned()),
-        (
-            format!("{begins} being loaded again\nat 0"),
-            format!("{begins}\u{2026}"),
-        ),
-        ("no model\nat 0".to_owned(), "No model\u{2026}".to_owned()),
-    ] {
-        for size in SIZES {
-            let mut window = answering(IngestState::Running, size, None);
-            let begun = [
-                Heard::Stage(Told::Connected { missed: true }),
-                step(2, started(1)),
-            ];
-            tell(&mut window, begun);
-            finish(&mut window, IngestState::Failed, &reason);
-            pause(&mut window);
-            support::in_view(&window, &LINE);
-            assert!(
-                says(&window, &format!("{said} {few}")),
-                "{size:?}, {reason}"
-            );
-            assert!(
-                support::declared(&window, Region::Unwhole)
-                    .unwrap()
-                    .contains(&reason[2..])
-            );
-            let retry = support::heard(&window, &RETRY).unwrap();
-            assert_eq!(retry.label.as_deref(), Some("Process again"));
-            look_into(&mut window);
-            let last = stages(&window).pop().unwrap();
-            assert!(last.contains(&reason.replace('\n', " | ")), "{last}");
+fn a_reading_that_failed_says_at_which_step_and_leads_to_why() {
+    let said = "Mikoshi couldn't read all of this file, so a search may miss what is in it. It stopped at Processing.";
+    for size in SIZES {
+        let mut window = answering(IngestState::Running, size, None);
+        let begun = [
+            Heard::Stage(Told::Connected { missed: true }),
+            step(2, started(1)),
+        ];
+        tell(&mut window, begun);
+        finish(&mut window, IngestState::Failed, "no model\nat 0");
+        assert!(support::is_gone(&window, &WHY), "more may come still");
+        pause(&mut window);
+        assert_eq!(line(&window).as_deref(), Some(said), "{size:?}");
+        assert!(says(&window, said) && !says(&window, "no model"));
+
+        let own = support::whole(&window, &LINE);
+        let [why, again] = [&WHY, &RETRY].map(|it| support::whole(&window, it));
+        assert!(why.right < again.left && why.top == again.top, "{size:?}");
+        let is_phone = size.0 < 500.0;
+        assert_eq!(why.top >= own.bottom, is_phone, "{size:?}: beneath");
+        assert_eq!(why.left >= own.right, !is_phone, "{size:?}: or beside");
+        let name = |id| support::heard(&window, id).unwrap().label;
+        assert_eq!(name(&WHY).as_deref(), Some("See why"));
+        assert_eq!(name(&RETRY).as_deref(), Some("Process again"));
+        let of = support::heard(&window, &WHY).unwrap().description;
+        assert_eq!(of.as_deref(), Some("Why not all of this file was read"));
+
+        // Also where another tab shows beside the content already, and by the keyboard.
+        for opens_first in [false, true] {
+            window.app_mut().app.ask(Command::ShowTab(Tab::Metadata));
+            window.app_mut().app.ask(Command::ToggleDetails);
+            rest(&mut window);
+            assert!(!state(&window).shows_details());
+            if opens_first && state(&window).details_fit() == Fit::Beside {
+                press(&mut window, Key::Char('i'));
+            }
+            tab_to(&mut window, &WHY);
+            press(&mut window, Key::Enter);
+            assert!(state(&window).shows_details(), "{size:?}");
+            assert_eq!(window.app().focus(), Some(&TABS), "{size:?}");
+            let said = stages(&window).join("\n");
+            let mut why = said.lines().filter(|it| it.contains("no model | at 0"));
+            assert!(why.next().is_some_and(|it| it.starts_with("Processing")));
+            assert_eq!(why.next(), None, "it is said once: {said}");
         }
     }
 }
@@ -624,14 +785,14 @@ fn what_is_no_longer_kept_of_an_ingest_that_is_over_is_said_so() {
             tell(&mut window, job());
             let kept = [
                 "Queued | Complete | Dec 19, 2026, 4:00:01\u{a0}PM",
-                "Processing | Complete | Dec 19, 2026, 4:00:31\u{a0}PM, took 29s | replica-1",
+                "Processing | Complete | took 29s | replica-1",
             ];
             let plain = [
-                "Uploaded | Complete".to_owned(),
+                "Uploaded | Complete | Dec 19, 2026, 4:00:00\u{a0}PM".to_owned(),
                 kept[0].to_owned(),
                 kept[1].to_owned(),
-                format!("Batches committed | {stands}"),
-                format!("Ingested | {stands}"),
+                format!("Batches committed | {stands} | Its time is no longer kept"),
+                format!("Ingested | {stands} | Its time is no longer kept"),
             ];
             assert_eq!(stages(&window), plain);
             assert!(!says(&window, LOST), "more may come still");

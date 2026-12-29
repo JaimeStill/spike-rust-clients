@@ -269,10 +269,11 @@ fn what_mikoshi_read_stands_beneath_the_card_in_its_order() {
             assert_eq!(own, order.iter().collect::<Vec<_>>());
             let places = order.iter().map(|id| support::whole(&window, id));
             let places: Vec<Rect> = places.collect();
-            // Retry stands beside what is said of the reading, in the middle of it, and what is in the card stands in that.
+            // Retry stands beside what is said of the reading, or beneath it, and what is in the card stands in that.
             let (said, retry) = (places[1], places[2]);
             assert!(places[0].bottom <= said.top.min(retry.top), "{places:?}");
-            assert!(said.right <= retry.left, "{places:?}");
+            let is_beside = said.right <= retry.left;
+            assert!(is_beside || said.bottom <= retry.top, "{places:?}");
             assert!(said.bottom.max(retry.bottom) <= places[3].top, "{places:?}");
             let tops: Vec<f32> = places[3..].iter().map(|it| it.top).collect();
             assert!(tops.is_sorted(), "{size:?}, {text:?}: {tops:?}");

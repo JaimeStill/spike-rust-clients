@@ -125,6 +125,13 @@ impl<F: Feed> Screen<F> {
         };
         let state = self.feed.state();
         let ingest = view.ingest().unwrap_or_else(|| item.ingest.clone());
+        let places = state.places_said();
+        let places_are = if places.len() > 1 {
+            "Contexts"
+        } else {
+            "Context"
+        };
+        let places = (!places.is_empty()).then(|| places.join(", "));
         let facts = [
             ("Kind", Some(name_of(&item.media_type))),
             ("Type", made.map(str::to_owned)),
@@ -133,7 +140,7 @@ impl<F: Feed> Screen<F> {
             ("Length", item.duration.map(duration_text)),
             ("Picture size", across),
             ("Added", Some(item.created.local(state.zone()).in_words())),
-            ("Context", state.path_said()),
+            (places_are, places),
             ("Status", Some(status(&ingest).to_owned())),
         ];
         let facts = facts.into_iter();

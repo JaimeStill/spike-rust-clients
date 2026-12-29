@@ -28,6 +28,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::{Answer, Calls, Heard, Listen, Request, Source, Trouble, Wait};
 use mikoshi_state::state::{Start, State};
+use mikoshi_state::tree::TreeId;
 
 /// What a press on Approve, or on Deny, does on a call as it waits now.
 fn press(state: &State, call: InteractionId, approves: bool) -> Result<Command, Refusal> {
@@ -1387,6 +1388,24 @@ fn a_press_on_always_means_another_thing_once_it_says_something_else() {
     let off = Command::Choose(waiting(), ask_of(side), Choice::Always(false));
     let [on, off] = [&always, &off].map(|it| state.meaning(&at, it));
     assert!(on.is_some() && off.is_some() && on != off, "{on:?} {off:?}");
+}
+
+/// While nobody tells what others change, a context's old name can come to be another's. Who reads everything again sees both by
+/// the names that they have by then, in the tree and in what always adds alike.
+#[test]
+fn what_always_adds_is_said_by_the_name_that_all_is_read_by_again() {
+    let world = World::new();
+    let mut state = lost(&world);
+    let side = calls()[1];
+    let [tour, share] = [TOUR, SHARE].map(|it| context(it).to_string());
+    world.store.contexts.rename(&tour, "theirs").unwrap();
+    world.store.contexts.rename(&share, "tour").unwrap();
+    world.run(&mut state, Command::Reload);
+    let tree = state.tree(TreeId::Side).unwrap();
+    let names = tree.names(context(SHARE)).unwrap();
+    assert_eq!(names.last().unwrap(), "tour");
+    let said = adds(&state, side);
+    assert!(said.contains("Adds a rule to theirs and"), "{said}");
 }
 
 /// Also where the person's own choice on the other call brings it to that.
