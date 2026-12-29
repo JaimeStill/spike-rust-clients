@@ -30,18 +30,15 @@ impl<L> History<L> {
         self.ahead.clear();
     }
 
-    /// Goes back from `from`, when there is somewhere to go.
-    pub fn back(&mut self, from: L) -> Option<L> {
-        let to = self.behind.pop()?;
-        self.ahead.push(from);
-        Some(to)
+    /// Goes back from `from` to the nearest place that `is_other`, where there is one. Those that are passed on the way are
+    /// ahead then, in their order, so that none is lost for showing nothing else now.
+    pub fn back(&mut self, from: L, is_other: impl Fn(&L) -> bool) -> Option<L> {
+        step(&mut self.behind, &mut self.ahead, from, is_other)
     }
 
-    /// Goes forward from `from`, when there is somewhere to go.
-    pub fn forward(&mut self, from: L) -> Option<L> {
-        let to = self.ahead.pop()?;
-        self.behind.push(from);
-        Some(to)
+    /// Goes forward from `from` in the same way.
+    pub fn forward(&mut self, from: L, is_other: impl Fn(&L) -> bool) -> Option<L> {
+        step(&mut self.ahead, &mut self.behind, from, is_other)
     }
 
     /// The place just behind.
@@ -80,13 +77,21 @@ impl<L> History<L> {
         })
     }
 
-    /// Whether there is anything to go back to.
-    pub fn has_back(&self) -> bool {
-        !self.behind.is_empty()
+    /// Whether there is a place behind that `is_other`, to go back to.
+    pub fn has_back(&self, is_other: impl Fn(&L) -> bool) -> bool {
+        self.behind.iter().any(is_other)
     }
 
-    /// Whether there is anything to go forward to.
-    pub fn has_forward(&self) -> bool {
-        !self.ahead.is_empty()
+    /// Whether there is one ahead, to go forward to.
+    pub fn has_forward(&self, is_other: impl Fn(&L) -> bool) -> bool {
+        self.ahead.iter().any(is_other)
     }
+}
+
+/// Takes the last of the places `on` this way that `is_other`, and puts `from` and those that are passed on the other way `off`.
+fn step<L>(on: &mut Vec<L>, off: &mut Vec<L>, from: L, is_other: impl Fn(&L) -> bool) -> Option<L> {
+    let at = on.iter().rposition(is_other)?;
+    off.push(from);
+    off.extend(on.drain(at + 1..).rev());
+    on.pop()
 }

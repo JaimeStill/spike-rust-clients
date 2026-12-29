@@ -5,6 +5,7 @@
 
 use crate::organize::{self, failed};
 use crate::support::{self, go_to, in_view, open_at, press, rest, says, start, tab_to};
+use mikoshi_domain::chat::Transcript;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::error::Error;
@@ -35,7 +36,8 @@ const LONG_NAME: &str = "Aufbewahrungsfristen-der-Lagervereinbarungen-und-Zusatz
 /// The state over a session and its analyses, which are kept as the service keeps them.
 struct Service {
     held: Held,
-    is_saved: bool,
+    /// What the session is called, where it was given a name.
+    name: Option<String>,
     /// The turn and the name of each analysis.
     analyses: Vec<(u32, String)>,
     /// Whether an answer to a change comes.
@@ -61,15 +63,28 @@ impl Service {
         )
     }
 
+    /// The session as a read of it gives.
+    fn transcript(&self) -> Transcript {
+        let read = fixture::transcript(SESSION, &self.held);
+        let mut read: Value = serde_json::from_str(&read).unwrap();
+        if let Some(name) = &self.name {
+            read["name"] = json!(name);
+        }
+        if self.is_older {
+            read.as_object_mut().unwrap().remove("expires_at");
+        }
+        serde_json::from_value(read).unwrap()
+    }
+
     fn change(&mut self, change: &Change) -> Result<Outcome, Trouble> {
         if let Some(why) = self.refuses.take() {
             let body = json!({ "detail": why }).to_string();
             return Err(Trouble::Failed(failed((400, body))));
         }
         let outcome = match change {
-            Change::SaveSession(_, _, is_saved) => {
-                self.is_saved = *is_saved;
-                Outcome::SessionSaved(*is_saved)
+            Change::RenameSession(_, _, name) => {
+                self.name = Some(name.as_str().to_owned());
+                Outcome::SessionRenamed(Box::new(self.transcript().session))
             }
             Change::DeleteSession(_, session) => {
                 self.deleted.push(*session);
@@ -93,17 +108,7 @@ impl Service {
 impl support::Service for Service {
     fn answer(&mut self, request: &Request) -> Option<Answer> {
         Some(match request {
-            Request::Session(_, id) => {
-                let read = fixture::transcript(&id.to_string(), &self.held);
-                let mut read: Value = serde_json::from_str(&read).unwrap();
-                assert!(read["saved"].is_boolean(), "{read}");
-                read["saved"] = json!(self.is_saved);
-                if self.is_older {
-                    read.as_object_mut().unwrap().remove("expires_at");
-                }
-                let read = serde_json::from_value(read);
-                Answer::Session(Box::new(Ok(read.unwrap())))
-            }
+            Request::Session(..) => Answer::Session(Box::new(Ok(self.transcript()))),
             Request::Change(..) if self.is_silent => return None,
             Request::Change(change, _) => Answer::Change(self.change(change)),
             Request::SavedAs(..) if self.loses => Answer::SavedAs(Err(lost())),
@@ -159,7 +164,7 @@ fn over(origin: (Value, bool), is_older: bool) -> Service {
     };
     Service {
         held,
-        is_saved: false,
+        name: None,
         analyses: Vec::new(),
         is_silent: false,
         loses: false,
@@ -194,6 +199,46 @@ fn largest() -> TextSize {
 const NAME: fn(u32) -> Id = |seq| Id::Dialog(InDialog::AnswerName(seq));
 const SAVE: fn(u32) -> Id = |seq| Id::Dialog(InDialog::Answer(seq));
 const SAVED: fn(u32) -> Id = |seq| Id::Dialog(InDialog::SavedAs(seq));
+
+/// From the bar to the new name over the chat, by the keyboard alone. The dialog opens in the field, with the name that the chat
+/// has chosen in it, so that what is typed takes its place.
+#[test]
+fn a_chat_is_renamed_by_the_keyboard_from_its_bar() {
+    let mut window = chatting(SIZES[0], TextSize::default());
+    let rename = Id::View(InView::Rename);
+    tab_to(&mut window, &rename);
+    press(&mut window, Key::Enter);
+    let subject = support::words(&window, Region::Subject).unwrap();
+    assert!(subject.starts_with("Rename Chat of "), "{subject}");
+    assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Name)));
+    window.text("Years to keep");
+    rest(&mut window);
+    press(&mut window, Key::Enter);
+    let kept = service(&mut window).name.clone();
+    assert_eq!(kept.as_deref(), Some("Years to keep"));
+    assert!(support::says(&window, "Years to keep"));
+    assert_eq!(window.app().focus(), Some(&rename));
+}
+
+/// Whoever renames a chat from the menu is on its button again after that. What fits beside the name goes by the room alone, however
+/// long the name is, so that a new one puts no action into the menu and takes none out.
+#[test]
+fn a_new_name_of_any_length_leaves_the_bar_and_the_focus_as_they_were() {
+    let mut window = chatting((390.0, 844.0), largest());
+    let before = support::actions(&window);
+    assert!(before.1.iter().any(|it| it.0 == "Rename"), "{before:?}");
+    for name in [LONG_NAME, "a"] {
+        support::act(&mut window, &Id::View(InView::Rename), "Rename");
+        rest(&mut window);
+        assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Name)));
+        window.text(name);
+        press(&mut window, Key::Enter);
+        rest(&mut window);
+        assert!(support::says(&window, name), "{name}");
+        assert_eq!(support::actions(&window), before, "{name}");
+        assert_eq!(window.app().focus(), Some(&Id::More), "{name}");
+    }
+}
 
 /// A person types a name where the dialog opens, and Enter saves it. The next is saved under the name the field shows, by
 /// its button.
@@ -403,7 +448,13 @@ fn a_chat_s_actions_stand_beside_its_name_and_say_why_one_cant_be_done() {
             let case = format!("{size:?}, {text:?}");
             let mut window = chatting(size, text);
             let (shown, menu) = support::actions(&window);
-            let own = [InView::Citations, InView::Answers, InView::Delete].map(Id::View);
+            let own = [
+                InView::Citations,
+                InView::Answers,
+                InView::Rename,
+                InView::Delete,
+            ]
+            .map(Id::View);
             assert_eq!(shown[..], own[..shown.len()], "{case}");
             assert_eq!(shown.len() + menu.len(), own.len(), "{case}");
             let page = window.app().page();
@@ -415,11 +466,12 @@ fn a_chat_s_actions_stand_beside_its_name_and_say_why_one_cant_be_done() {
             let none = "Nothing here cites a source yet.";
             assert_eq!(why(&own[0], "Citations").as_deref(), Some(none), "{case}");
             assert_eq!(why(&own[1], "Answers"), None, "{case}");
-            assert_eq!(why(&own[2], "Delete"), None, "{case}");
+            assert_eq!(why(&own[2], "Rename"), None, "{case}");
+            assert_eq!(why(&own[3], "Delete"), None, "{case}");
             drop(page);
             let head = Id::View(InView::Top);
             assert!(support::extent(&window, &head).right > 0.0, "{case}");
-            support::act(&mut window, &own[2], "Delete");
+            support::act(&mut window, &own[3], "Delete");
             let subject = support::words(&window, Region::Subject).unwrap();
             assert_eq!(
                 subject, "Delete Chat of Dec 19, 2026, 4:03\u{a0}PM?",
@@ -475,6 +527,8 @@ fn delete_at<S: support::Service>(window: &mut support::Shown<S>, delete: &Id) -
     window.click(support::whole(window, &Id::More).center());
     rest(window);
     support::let_click_pass(window);
+    // It is the last of them, which a low window may not show at first.
+    press(window, Key::End);
     support::text_with(window, "Delete").unwrap().rect.center()
 }
 
@@ -526,7 +580,8 @@ fn a_double_click_on_delete_only_asks() {
     let windows = SIZES.map(|size| texts.map(|text| (size, text, false)));
     let windows = |last| windows.into_iter().flatten().chain([last]);
 
-    for (size, text, is_under) in windows(((440.0, 425.0), largest(), true)) {
+    // In the last one Delete is in the menu, and the question's own stands where the menu had it. So it is from 465 high to 510.
+    for (size, text, is_under) in windows(((440.0, 490.0), largest(), true)) {
         let case = format!("a chat at {size:?}, {text:?}");
         let count = |window: &mut Shown| service(window).deleted.len();
         let open = || chatting(size, text);

@@ -47,9 +47,10 @@ build into `target/` at the top. A crate's page is the top of its `src/lib.rs`; 
 - **Give a time limit to any command that could hang,** a wait of your own among them. Wait for a job's exit where it
   has one; a wait on its words matches a whole line that the job alone prints.
 - **Commit as you go,** each commit naming the item it closes, so that a crash or a handoff loses nothing.
-- **Look for the faults reviews keep finding** before handing back: a test, a comment or a record that claims more than the code holds; safety that
-  rests on the order of calls; a read, a walk, or a wait without a stated limit; a test that depends on the machine (its
-  fonts, paths, clock, or speed); an operation with more than one owner (C14); a record left stale.
+- **Look for the faults reviews keep finding** before handing back: a test, a comment or a record that claims more than the code holds; a test that
+  passes with nothing done, or by another cause than it names (count what it did); safety that rests on the order of calls;
+  a read, a walk, or a wait without a stated limit; a test that depends on the machine (its fonts, paths, clock, or
+  speed); an operation with more than one owner (C14); a record left stale.
 - **Test a behaviour once, where it is decided** (C10): not again on each screen, size, backend and system. See each new or changed
   test fail once, by a planted fault, several to a build. What can cost a person their work is in
   [`docs/critical-bases.md`](docs/critical-bases.md).
@@ -69,7 +70,8 @@ build into `target/` at the top. A crate's page is the top of its `src/lib.rs`; 
 ## Local pieces
 
 Git ignores `.agent/`, except its tasks and scripts, and `.state/`, where tools write. `mise run worktree:new` makes a
-worktree with all it needs. `.agent/tmp/` is for `TMPDIR`, `.agent/scratch/` for throwaway files. What a new machine needs
+worktree with all it needs. Two worktrees never share a target folder: Cargo names a workspace's members by their path
+within it, so each would get the other's stale crates. `.agent/tmp/` is for `TMPDIR`, `.agent/scratch/` for throwaway files. What a new machine needs
 is in [`context/leading.md`](context/leading.md).
 
 ## Boundaries

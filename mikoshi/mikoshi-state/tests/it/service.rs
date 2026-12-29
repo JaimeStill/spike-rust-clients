@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use crate::support::service::{create, id, lines, name, pdf};
+use mikoshi_domain::chat::SessionName;
 use mikoshi_domain::contexts::Name;
 use mikoshi_domain::error::Error;
 use mikoshi_fixture::answers::{ROOT, SHARE, TOUR, problem};
@@ -80,7 +81,11 @@ fn only_a_refusal_shows_that_a_change_was_not_done() {
         (403, page(), false),
     ];
     let changes = [
-        Change::SaveSession(id(TOUR), numbered(1).parse().unwrap(), true),
+        Change::RenameSession(
+            id(TOUR),
+            numbered(1).parse().unwrap(),
+            SessionName::new("b").unwrap(),
+        ),
         Change::RemoveRule(id(TOUR), numbered(2).parse().unwrap()),
         Change::DeleteItem(numbered(3).parse().unwrap()),
         Change::RenameContext(id(TOUR), name("b")),

@@ -1,8 +1,8 @@
 //! The list of every context's chats.
 
 use crate::support::chat::{
-    chat_path, damaged, ended, happened, here, plain, posts, quiet, run_all, say, the_events,
-    waiting,
+    chat_path, damaged, ended, happened, here, plain, posts, quiet, renames, run_all, say,
+    the_events, waiting,
 };
 use crate::support::states::run;
 use crate::support::{
@@ -13,7 +13,9 @@ use mikoshi_domain::error::{Error, Lack};
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::SessionId;
 use mikoshi_fixture::sessions::Kept;
+use mikoshi_state::area::Areas;
 use mikoshi_state::command::{Change, Command, Refusal, Task};
+use mikoshi_state::focus::Focus;
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Pace, Request, Wait};
@@ -105,7 +107,10 @@ fn the_list_shows_beside_a_chat_as_the_layout_changes_under_a_dialog() {
     world.run(&mut state, Command::Begin(Task::CreateContext));
     assert_eq!(state.check(&Command::Reload), Err(Refusal::Covered));
     assert!(!state.shows_conversations());
-    world.run(&mut state, Command::SetAreas(true));
+    world.run(
+        &mut state,
+        Command::SetAreas(Areas::OneAtATime, Focus::Elsewhere),
+    );
     assert!(state.shows_conversations());
     assert_eq!(listed(&state).len(), 2);
 }
@@ -379,16 +384,17 @@ fn a_page_that_failed_is_read_again_by_hand_and_after_a_break() {
     assert_eq!(reads(&state), []);
 }
 
-/// No event tells of a session that is saved, nor of a name that its first message gives it.
+/// The answer to a new name has it in the list before the event that tells of it comes. Of the name that a session's first message gives
+/// it none tells.
 #[test]
-fn what_is_done_here_without_an_event_reads_the_list_again() {
+fn what_is_done_here_shows_in_the_list_before_any_event() {
     let world = world();
     let mut state = world.open(&chat_path(quiet()));
     world.run(&mut state, SHOW);
-    let save = Change::SaveSession(context(PSYOPS), quiet(), true);
-    world.run(&mut state, Command::Change(save));
+    world.run(&mut state, Command::Change(renames(quiet(), "Ghosts")));
     let list = state.conversations().unwrap().entries();
-    assert!(list[1].as_ref().unwrap().session.is_saved);
+    let name = list[1].as_ref().unwrap().session.name.as_deref();
+    assert_eq!(name, Some("Ghosts"));
     run(&mut state, [say(here(quiet()), "go")]);
     let post = posts(&state).remove(0);
     assert_eq!(reads(&state), []);

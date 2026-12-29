@@ -350,12 +350,9 @@ impl World {
             | Change::MoveContext(..)
             | Change::DeleteContext { .. }
             | Change::DeleteItem(_)
+            | Change::RenameSession(..)
             | Change::DeleteSession(..) => return None,
             Change::RetryIngest(_) => Outcome::Retried(IngestState::Pending),
-            Change::SaveSession(_, session, is_saved) => {
-                self.chats.borrow_mut().save(*session, *is_saved);
-                Outcome::SessionSaved(*is_saved)
-            }
             Change::SaveAnswer {
                 session, seq, name, ..
             } => {

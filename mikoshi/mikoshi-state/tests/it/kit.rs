@@ -322,17 +322,17 @@ fn a_changed_role_keeps_every_way_of_using_it() {
 #[test]
 fn back_and_forward_retrace_the_way_until_a_new_one_is_taken() {
     let mut history = History::default();
-    assert_eq!(history.back('a'), None);
-    assert_eq!(history.forward('a'), None);
+    assert_eq!(history.back('a', |_| true), None);
+    assert_eq!(history.forward('a', |_| true), None);
     history.leave('a');
     history.leave('b');
-    assert_eq!(history.back('c'), Some('b'));
-    assert_eq!(history.back('b'), Some('a'));
-    assert!(!history.has_back() && history.has_forward());
-    assert_eq!(history.forward('a'), Some('b'));
+    assert_eq!(history.back('c', |_| true), Some('b'));
+    assert_eq!(history.back('b', |_| true), Some('a'));
+    assert!(!history.has_back(|_| true) && history.has_forward(|_| true));
+    assert_eq!(history.forward('a', |_| true), Some('b'));
     history.leave('b');
-    assert!(history.has_back() && !history.has_forward());
-    assert_eq!(history.back('d'), Some('b'));
+    assert!(history.has_back(|_| true) && !history.has_forward(|_| true));
+    assert_eq!(history.back('d', |_| true), Some('b'));
 }
 
 #[test]
@@ -347,16 +347,36 @@ fn back_lets_go_of_the_oldest_place_past_its_limit_and_knows_the_near_ones() {
     let far: Vec<usize> = history.beyond(2).map(|place| *place).collect();
     assert_eq!(far, (2..LIMIT).collect::<Vec<_>>());
     let mut at = LIMIT + 2;
-    while let Some(to) = history.back(at) {
+    while let Some(to) = history.back(at, |_| true) {
         assert_eq!(to, at - 1);
         at = to;
     }
     assert_eq!(at, 2, "the first two are gone");
-    history.forward(at);
+    history.forward(at, |_| true);
     // The next each way, and no more of either.
     assert_eq!(history.near(1).collect::<Vec<_>>(), [&2, &4]);
     let near: Vec<_> = history.nearest(9).map(|place| *place).collect();
     assert_eq!(near[..2], [2, 4]);
+}
+
+/// A place that shows nothing else is passed and not dropped: it may show something else later.
+#[test]
+fn back_and_forward_pass_what_shows_nothing_else_and_lose_none_of_it() {
+    let mut history = History::default();
+    for place in ['a', 'b', 'c', 'd'] {
+        history.leave(place);
+    }
+    let is_other = |it: &char| !['c', 'd'].contains(it);
+    assert!(history.has_back(is_other));
+    assert_eq!(history.back('e', is_other), Some('b'));
+    assert_eq!(history.near(9).collect::<String>(), "aedc");
+    assert_eq!(history.forward('b', is_other), Some('e'));
+    assert_eq!(history.near(9).collect::<String>(), "abcd");
+    // Where nothing else shows, nobody goes anywhere.
+    assert!(!history.has_back(|_| false));
+    assert_eq!(history.back('e', |_| false), None);
+    assert_eq!(history.near(9).collect::<String>(), "abcd");
+    assert!(!history.has_forward(|_| true));
 }
 
 #[test]

@@ -7,6 +7,7 @@ use mikoshi_domain::content::kind::Kind as Shown;
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::rules::Effect;
 use mikoshi_domain::time::Zone;
+use mikoshi_state::area::Areas;
 use mikoshi_state::command::{Change, Choice, Command, Field, FilterEdit, Kind, RuleEdit, Task};
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::handed::{Handed, NotTaken};
@@ -199,13 +200,22 @@ pub fn states() -> Vec<(&'static str, State)> {
             ..Start::in_zone(Zone::UTC)
         })
     };
+    let in_both = |location| {
+        let mut state = world.open(&of_item(PLAIN));
+        world.run(&mut state, Command::SetAreas(Areas::Both, Focus::Elsewhere));
+        world.run(&mut state, Command::Open(location));
+        state
+    };
     let in_areas = |location, is_wide| {
         let mut state = world.open_as(Start {
             location,
             is_wide,
             ..Start::in_zone(Zone::UTC)
         });
-        world.run(&mut state, Command::SetAreas(true));
+        world.run(
+            &mut state,
+            Command::SetAreas(Areas::OneAtATime, Focus::Elsewhere),
+        );
         state
     };
     let after = |path: &str, commands: Vec<Command>| {
@@ -294,6 +304,15 @@ pub fn states() -> Vec<(&'static str, State)> {
             in_areas(Location::Sessions(context(SHARE)), true),
         ),
         ("areas, narrow chats", in_areas(Location::Chats, false)),
+        ("both areas", in_both(Location::Chats)),
+        (
+            "both areas, a chat",
+            in_both(Location::read(&chat_path(waiting()))),
+        ),
+        (
+            "both areas, a new chat",
+            in_both(Location::Sessions(context(SHARE))),
+        ),
     ];
     states.extend(chats(&world));
     states.extend(files(&world));
