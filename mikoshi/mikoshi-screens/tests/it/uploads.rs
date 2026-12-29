@@ -398,6 +398,18 @@ fn uploads_go_on_when_the_dialog_closes_and_the_header_counts_them() {
         support::heard(&window, &button).unwrap().label.unwrap(),
         "Upload, 1 under way"
     );
+    // On a phone the button is in the menu, whose own says it.
+    window.resize((390.0, 720.0));
+    rest(&mut window);
+    assert_eq!(
+        support::heard(&window, &Id::HeaderMenu)
+            .unwrap()
+            .label
+            .unwrap(),
+        "More of the app: Upload, 1 under way"
+    );
+    window.resize((1280.0, 720.0));
+    rest(&mut window);
     let now = Now {
         length: 4_000_000,
         reached: Reached::Nothing,
