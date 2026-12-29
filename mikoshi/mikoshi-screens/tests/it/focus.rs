@@ -12,6 +12,7 @@ use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::Start;
 use native_contract::Driver;
+use native_frame::App as _;
 use native_interface::Key;
 
 fn tab(window: &mut Shown, back: bool) {
@@ -49,6 +50,23 @@ fn tab_goes_through_the_page_in_the_states_order_and_comes_round() {
         let at = stops.iter().position(is_hidden);
         let mut stops = stops;
         stops.retain(|id| !is_hidden(id));
+        // The header has a menu of its own, at its end, and the search may be a button there.
+        let page = window.app().page();
+        let ends = stops.iter().rposition(|id| matches!(id, Id::Header(_)));
+        let ends = ends.unwrap_or_else(|| panic!("no header")) + 1;
+        let menu = page.find(&Id::HeaderMenu).map(|_| Id::HeaderMenu);
+        let at = at.map(|at| at + menu.iter().len());
+        stops.splice(ends..ends, menu);
+        for id in &mut stops {
+            if *id == Id::Header(InHeader::Search) && page.find(id).is_none() {
+                *id = Id::ShowSearch;
+            }
+        }
+        let is_folded = |id: &Id| matches!(id, Id::Header(_)) && page.find(id).is_none();
+        let folded = stops.iter().filter(|id| is_folded(id)).count();
+        let at = at.map(|at| at - folded);
+        stops.retain(|id| !is_folded(id));
+        drop(page);
         if let Some(at) = at {
             stops.insert(at, Id::More);
         }

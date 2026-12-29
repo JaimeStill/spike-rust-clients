@@ -5,15 +5,16 @@ use crate::support::{self, Answers, Shown, focus_on, open, open_at, press, rest,
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::SHARE;
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::command::Command;
-use mikoshi_state::focus::{BINDINGS, InDialog, InHeader};
+use mikoshi_state::command::{Command, Task};
+use mikoshi_state::focus::{BINDINGS, InDialog, InHeader, InView};
 use mikoshi_state::location::Location;
-use mikoshi_state::settings::{Command as Settle, Setting};
+use mikoshi_state::settings::{Command as Settle, Setting, TextSize};
 use mikoshi_state::state::Start;
 use native_contract::{Driver, Mark};
+use native_frame::App as _;
 use native_interface::aria::Role;
-use native_interface::{Key, Modifiers};
-use native_surface::Wheel;
+use native_interface::{Key, Kind, Modifiers};
+use native_surface::{Point, Wheel};
 
 /// What a person finds after using a control: where they are, what is open, and what has the keyboard.
 #[derive(Debug, Clone, PartialEq)]
@@ -70,7 +71,6 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
                 // The system's own keys: see `back_and_forward_are_seen_and_used` and `undo`.
                 continue;
             };
-            let id = Id::Header(control);
             let press = |window: &mut Shown| {
                 let shift = character.is_uppercase();
                 let held = Modifiers {
@@ -82,14 +82,13 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
                 window.rest();
             };
             let mut clicked = start();
-            let at = support::whole(&clicked, &id);
-            clicked.click(at.center());
+            support::press_in_header(&mut clicked, control);
             clicked.rest();
             let expected = found(&clicked);
             assert_ne!(expected, before, "{binding:?} at {width}");
             assert!(!did.contains(&expected), "{binding:?} as another");
             did.push(expected.clone());
-            for from in [InHeader::Contexts, InHeader::Settings] {
+            for from in [InHeader::Contexts, InHeader::Notices] {
                 let mut pressed = start();
                 focus_on(&mut pressed, &Id::Header(from));
                 press(&mut pressed);
@@ -97,7 +96,7 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
             }
             // In a field it is a letter.
             let mut writing = start();
-            focus_on(&mut writing, &Id::Header(InHeader::Search));
+            support::press_in_header(&mut writing, InHeader::Search);
             let there = found(&writing);
             press(&mut writing);
             assert_eq!(found(&writing), there, "{binding:?} at {width}");
@@ -238,13 +237,15 @@ fn back_and_forward_are_seen_and_used() {
         let refused = |window: &Shown, id: &Id| {
             window.told(|heard| heard.nodes[&native_interface::node_id(id)].disabled)
         };
-        // In the header's first row, in order.
-        let row = [&contexts, &back, &forward].map(|id| at(&window, id));
+        // In the header's one row, in order.
+        let row = [&contexts, &back, &Id::Header(InHeader::Home)].map(|id| at(&window, id));
         assert!(row.is_sorted_by(|a, b| a.right < b.left && a.center().y == b.center().y));
         let start = window.app().app.state().location();
-        assert!(refused(&window, &back) && refused(&window, &forward));
+        // The way forward is in the menu where it has no room.
+        let shows_both = width > 1000.0;
+        assert!(refused(&window, &back) && (!shows_both || refused(&window, &forward)));
         press(&mut window, Key::Char('f'));
-        assert!(!refused(&window, &back) && refused(&window, &forward));
+        assert!(!refused(&window, &back) && (!shows_both || refused(&window, &forward)));
         // The hint says the key.
         window.point(at(&window, &back).center());
         wait(&mut window, 0.7);
@@ -253,12 +254,14 @@ fn back_and_forward_are_seen_and_used() {
             1,
             "at {width}"
         );
-        for (id, expected) in [(&back, start), (&forward, Location::Signals)] {
-            window.click(at(&window, id).center());
-            window.rest();
+        for (way, expected) in [
+            (InHeader::Back, start),
+            (InHeader::Forward, Location::Signals),
+        ] {
+            support::press_in_header(&mut window, way);
             assert_eq!(window.app().app.state().location(), expected, "at {width}");
         }
-        assert!(!refused(&window, &back) && refused(&window, &forward));
+        assert!(!refused(&window, &back) && (!shows_both || refused(&window, &forward)));
     }
 }
 
@@ -278,29 +281,32 @@ fn wait(window: &mut Shown, seconds: f32) {
 
 #[test]
 fn a_glyph_s_name_shows_after_half_a_second_of_the_pointer_or_the_keyboard_and_goes_with_it() {
-    for width in [1280.0, 390.0] {
+    // Where there is no room for the key beside the glyph, the hint has it.
+    for (width, notices, upload) in [
+        (1280.0, "Notices", "Upload"),
+        (390.0, "Notices (N)", "Upload (U)"),
+    ] {
         let mut window = open(Start::in_zone(Zone::UTC), silent, width);
-        let settings = Id::Header(InHeader::Settings);
-        let at = support::whole(&window, &settings);
+        let at = support::whole(&window, &Id::Header(InHeader::Notices));
         window.point(at.center());
         wait(&mut window, 0.3);
-        assert_eq!(drawn(&window, "Settings"), 0, "at once, at {width}");
+        assert_eq!(drawn(&window, notices), 0, "at once, at {width}");
         assert!(window.wakes().is_some(), "nothing wakes it to show");
         wait(&mut window, 0.4);
-        assert_eq!(drawn(&window, "Settings"), 1, "at {width}");
+        assert_eq!(drawn(&window, notices), 1, "at {width}");
         window.point(at.center().moved(0.0, 300.0));
         window.frame();
-        assert_eq!(drawn(&window, "Settings"), 0, "it stays, at {width}");
+        assert_eq!(drawn(&window, notices), 0, "it stays, at {width}");
         // By the keyboard, and gone once the focus is.
-        while window.app().focus() != Some(&Id::Header(InHeader::Help)) {
+        while window.app().focus() != Some(&Id::Header(InHeader::Upload)) {
             window.tab(false);
             window.frame();
         }
         wait(&mut window, 0.7);
-        assert_eq!(drawn(&window, "Help"), 1, "at {width}");
+        assert_eq!(drawn(&window, upload), 1, "at {width}");
         window.tab(false);
         window.frame();
-        assert_eq!(drawn(&window, "Help"), 0, "at {width}");
+        assert_eq!(drawn(&window, upload), 0, "at {width}");
     }
 }
 
@@ -442,4 +448,203 @@ fn the_settings_whose_last_control_is_at_their_end_have_no_stop_of_their_own() {
     let around = stops(&mut window);
     assert!(around.len() > 6, "{around:?}");
     assert!(!around.contains(&Id::Region(Region::Body)), "{around:?}");
+}
+
+/// What there is no room for goes into a menu of two at least, and the search, the contexts and what waits for a person never do. More
+/// room shows no fewer, and all of it stands on one row, but on a phone with the largest letters.
+#[test]
+fn the_header_gives_way_by_the_room_it_has() {
+    let all: Vec<InHeader> = BINDINGS
+        .iter()
+        .filter_map(|it| it.does.in_header())
+        .collect();
+    for text in [TextSize::default(), TextSize::Largest] {
+        let mut most = 0;
+        for width in (300_u16..=1300).step_by(20).map(f32::from) {
+            let case = format!("{width}, {text:?}");
+            let window = open_at(
+                support::start(Location::HOME, text),
+                silent as Answers,
+                (width, 800.0),
+            );
+            let page = window.app().page();
+            let stands = |id: &Id| page.find(id).is_some();
+            let menu = page.find(&Id::HeaderMenu).map(|it| it.kind);
+            let menu: Vec<_> = match &menu {
+                Some(Kind::Menu { options }) => {
+                    options.iter().map(|it| it.name.to_string()).collect()
+                }
+                _ => Vec::new(),
+            };
+            assert_ne!(menu.len(), 1, "{case}: {menu:?}");
+            let mut shown = 0;
+            for control in &all {
+                let own = Id::Header(*control);
+                let shows = match control {
+                    InHeader::Search => stands(&own) != stands(&Id::ShowSearch),
+                    _ => stands(&own),
+                };
+                shown += usize::from(shows);
+                let is_in_menu = menu.iter().any(|it| it == control.name());
+                assert_ne!(shows, is_in_menu, "{case}: {control:?}, {menu:?}");
+            }
+            for id in [InHeader::Contexts, InHeader::Notices].map(Id::Header) {
+                assert!(stands(&id), "{case}: {id:?}");
+            }
+            assert!(shown >= most, "{case}: {shown} after {most}");
+            most = shown;
+            let header = support::extent(&window, &Id::Region(Region::Header));
+            let one = support::whole(&window, &Id::Header(InHeader::Contexts));
+            let rows = if text == TextSize::Largest && width < 460.0 {
+                3.0
+            } else {
+                2.0
+            };
+            assert!(
+                header.height() < rows * one.height(),
+                "{case}: {header:?}, {one:?}"
+            );
+            support::apart(&window, &case);
+        }
+        assert_eq!(most, all.len(), "{text:?}: all of it, in a wide one");
+    }
+}
+
+/// The field has the whole row for as long as a person is in it, and nothing beneath it moves.
+#[test]
+fn where_the_search_is_a_button_its_field_takes_the_row_and_gives_it_back() {
+    let field = Id::Header(InHeader::Search);
+    let contexts = Id::Header(InHeader::Contexts);
+    let view = Id::Region(Region::View);
+    for text in [TextSize::default(), TextSize::Largest] {
+        let mut window = open_at(
+            support::start(Location::HOME, text),
+            silent as Answers,
+            (390.0, 844.0),
+        );
+        let before = support::extent(&window, &view);
+        for (way, comes_to) in [
+            ("the cross", Some(Id::ShowSearch)),
+            ("Escape", None),
+            ("Tab", None),
+            ("the key", None),
+        ] {
+            let case = format!("{way}, {text:?}");
+            if way == "the key" {
+                press(&mut window, Key::Char('/'));
+            } else {
+                support::press_in_header(&mut window, InHeader::Search);
+            }
+            assert_eq!(window.app().focus(), Some(&field), "{case}");
+            assert!(support::is_gone(&window, &contexts), "{case}");
+            assert!(
+                support::whole(&window, &field).width() > 200.0,
+                "{case}: {:?}",
+                support::whole(&window, &field)
+            );
+            assert_eq!(support::extent(&window, &view), before, "{case}");
+            match way {
+                "the cross" => window.click(support::whole(&window, &Id::EndSearch).center()),
+                "Tab" => {
+                    window.tab(false);
+                    window.tab(false);
+                }
+                _ => press(&mut window, Key::Escape),
+            }
+            rest(&mut window);
+            assert!(window.app().page().find(&field).is_none(), "{case}");
+            support::whole(&window, &contexts);
+            assert_eq!(support::extent(&window, &view), before, "{case}");
+            if let Some(id) = comes_to {
+                assert_eq!(window.app().focus(), Some(&id), "{case}");
+            }
+        }
+    }
+}
+
+/// A press on another control ends the search, and does what that is for. One on nothing leaves the focus in the field, as
+/// everywhere, and so the field stays: whether it has the row is never known apart from where the keyboard is.
+#[test]
+fn a_press_elsewhere_ends_the_search_where_it_moves_the_focus() {
+    let field = Id::Header(InHeader::Search);
+    for on_nothing in [false, true] {
+        let mut window = open(Start::in_zone(Zone::UTC), silent, 390.0);
+        support::press_in_header(&mut window, InHeader::Search);
+        assert_eq!(window.app().focus(), Some(&field));
+        let new = support::whole(&window, &Id::View(InView::Begin(Task::CreateContext)));
+        let view = support::extent(&window, &Id::Region(Region::View));
+        let at = if on_nothing {
+            Point::new(view.left + 2.0, view.bottom - 2.0)
+        } else {
+            new.center()
+        };
+        let on = window.app().places().filter(|it| it.1.contains(at));
+        let on = on.filter(|it| !matches!(it.0, Id::Region(_))).count();
+        assert_eq!(on == 0, on_nothing, "what is pressed");
+        window.click(at);
+        rest(&mut window);
+        let is_in_it = window.app().focus() == Some(&field);
+        assert_eq!(is_in_it, on_nothing);
+        let has_row = window.app().page().find(&Id::EndSearch).is_some();
+        assert_eq!(has_row, is_in_it, "on nothing: {on_nothing}");
+    }
+}
+
+/// As the window gets narrower the keys beside the glyphs go first, then the search is a button, and then what matters least goes
+/// into the menu, one after another.
+#[test]
+fn what_matters_least_in_the_header_goes_first() {
+    let order = [
+        InHeader::Signals,
+        InHeader::Help,
+        InHeader::Settings,
+        InHeader::Forward,
+        InHeader::Upload,
+        InHeader::Back,
+    ];
+    let (keys, folded) = ("the keys are gone", "the search is a button");
+    let mut went = Vec::new();
+    let mut window = open_at(
+        support::start(Location::HOME, TextSize::Largest),
+        silent as Answers,
+        (1500.0, 800.0),
+    );
+    for width in (300_u16..=1500).rev().step_by(4).map(f32::from) {
+        window.resize((width, 800.0));
+        rest(&mut window);
+        let header = support::extent(&window, &Id::Region(Region::Header));
+        let has_key =
+            |it: &native_contract::Painted| it.text == "U" && header.contains(it.rect.center());
+        if !support::texts(&window).any(has_key) && !went.contains(&keys) {
+            went.push(keys);
+        }
+        let page = window.app().page();
+        if page.find(&Id::ShowSearch).is_some() && !went.contains(&folded) {
+            went.push(folded);
+        }
+        let Some(Kind::Menu { options }) = page.find(&Id::HeaderMenu).map(|it| it.kind) else {
+            continue;
+        };
+        for control in order {
+            let is_in = options.iter().any(|it| it.name == control.name());
+            if is_in && !went.contains(&control.name()) {
+                went.push(control.name());
+            }
+        }
+    }
+    let all = [keys, folded].into_iter().chain(order.map(InHeader::name));
+    assert_eq!(went, all.collect::<Vec<_>>());
+}
+
+/// Whoever is on a button as the window gets narrow is on the menu that has it, and on it again as the window gets wide.
+#[test]
+fn the_focus_goes_with_a_button_into_the_headers_menu_and_out_again() {
+    let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
+    let help = Id::Header(InHeader::Help);
+    focus_on(&mut window, &help);
+    for (width, at) in [(390.0, &Id::HeaderMenu), (1280.0, &help)] {
+        window.resize((width, 800.0));
+        rest(&mut window);
+        assert_eq!(window.app().focus(), Some(at), "{width}");
+    }
 }

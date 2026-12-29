@@ -13,6 +13,7 @@ import sys
 ICONS = [
     ("SIDEBAR", "sidebar-expand", "Shows and hides the side pane."),
     ("UPLOAD", "upload", "Uploads."),
+    ("SEARCH", "search", "Opens the search."),
     ("BELL", "bell", "The notices."),
     ("PULSE", "pulse", "The signal flow."),
     ("QUESTION", "question", "The help."),
