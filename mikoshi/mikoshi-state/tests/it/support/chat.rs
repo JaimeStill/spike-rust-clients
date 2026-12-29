@@ -177,7 +177,7 @@ impl Chats {
                 kept(self::plain(), plain),
             ],
             made: 100,
-            is_older: false,
+            ..Sessions::default()
         };
         Self {
             sessions,

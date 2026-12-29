@@ -16,6 +16,7 @@ use mikoshi_domain::chat::turn::Part;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::recording::Recording;
 use mikoshi_domain::events::Heard as Told;
+use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::{Timestamp, Zone};
 use mikoshi_fixture::chat::called;
 use mikoshi_screens::Feed;
@@ -29,7 +30,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Listen, Request, Source, Trouble};
 use mikoshi_state::settings::{self, Scheme, Setting, Settings, TextSize};
 use mikoshi_state::state::{Event as Happened, Start, State};
-use mikoshi_state::tree::RowKey;
+use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::view::View;
 use native_catalog::{Source as Whose, Themes};
 use native_components::{Enlarge, Scroll};
@@ -54,6 +55,17 @@ pub(crate) enum Since {
     Failed,
     /// Another client changed the context too.
     Overtaken,
+}
+
+/// How the looking for a chat goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Finding {
+    /// Some are found, in a context that was chosen.
+    Some,
+    /// None is there.
+    Nothing,
+    /// The context is being chosen.
+    Within,
 }
 
 /// What is open when it starts.
@@ -106,6 +118,8 @@ pub(crate) enum Open {
     Chats,
     /// Those of every context.
     AllChats,
+    /// The same, as a person looks for some of them.
+    SomeChats(Finding),
     /// A first message that is being written in a context, which another client has deleted since.
     CutOff,
     /// What was there as the service went away.
@@ -322,7 +336,7 @@ impl Client {
                     Open::Agent(Shown::Winter) => session::side(Some(session::WINTER)),
                     Open::Agent(Shown::Nobody) => session::side(Some(session::NOBODY)),
                     Open::Signals(_) | Open::Events(_) => Some(Location::Signals),
-                    Open::AllChats => Some(Location::Chats),
+                    Open::AllChats | Open::SomeChats(_) => Some(Location::Chats),
                     _ => None,
                 })
                 .or_else(|| {
@@ -368,6 +382,7 @@ impl Client {
             Open::Nothing | Open::Item(_) | Open::OldItem(_) | Open::TryingItem(_) => &[],
             Open::Found(_) | Open::Search(_) => &[],
             Open::CutOff | Open::Chats | Open::AllChats | Open::Away | Open::Unsent => &[],
+            Open::SomeChats(_) => &[],
             Open::Gone | Open::Barred => &[],
             Open::Chosen
             | Open::Checking
@@ -432,6 +447,7 @@ impl Client {
                 }
             }
             Open::Delete => client.confirm(),
+            Open::SomeChats(finding) => client.find_chats(finding),
             Open::Renamed(since) => client.rename(since),
             Open::Upload(adding) => client.add_files(adding),
             Open::Rules(ruling) => client.rule(ruling),
@@ -689,6 +705,30 @@ impl Client {
             self.ask(Asked::Reload);
             self.screen.feed_mut().settle();
         }
+    }
+
+    /// Looks for chats among those of a context, of which there are some, or none by these words.
+    fn find_chats(&mut self, finding: Finding) {
+        self.ask(Asked::Begin(Task::LookWithin));
+        self.screen.feed_mut().settle();
+        if finding == Finding::Within {
+            return;
+        }
+        let tree = self.state().tree(TreeId::Target);
+        let first = tree.and_then(|tree| {
+            tree.rows().find_map(|row| match row.key {
+                RowKey::Context(id) if id != ContextId::ROOT => Some(id),
+                _ => None,
+            })
+        });
+        self.ask(Asked::LookWithin(first));
+        let words = if finding == Finding::Some {
+            "wa"
+        } else {
+            "tonnage"
+        };
+        self.ask(Asked::Write(Field::Chats, words.to_owned()));
+        self.screen.feed_mut().settle();
     }
 
     /// Goes ahead with the open dialog, as its button does.

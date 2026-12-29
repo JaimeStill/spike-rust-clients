@@ -13,6 +13,8 @@ pub struct Growing<T, E> {
     rest: Rest<E>,
     /// What was read of it since it was restarted, until that takes the place of the entries.
     anew: Option<Vec<T>>,
+    /// Whether that is of another list than the entries are.
+    is_other: bool,
 }
 
 /// What follows the entries read so far.
@@ -66,6 +68,7 @@ impl<T, E: From<ServiceError>> Growing<T, E> {
             entries: Vec::new(),
             rest: Rest::Reading(PageRequest::default()),
             anew: None,
+            is_other: false,
         }
     }
 
@@ -106,6 +109,18 @@ impl<T, E: From<ServiceError>> Growing<T, E> {
         self.rest = Rest::Reading(page);
     }
 
+    /// Reads another list in place of this one, from its first page, which takes the place of the entries as soon as it is
+    /// read. They show until then, and no longer than that where it can't be read.
+    pub fn replace(&mut self) {
+        self.restart(PageRequest::default());
+        self.is_other = true;
+    }
+
+    /// Whether what is read is another list than the entries are of.
+    pub fn is_replaced(&self) -> bool {
+        self.is_other
+    }
+
     /// The entries read so far, to say something of one that is known by now. The next read says it again.
     pub fn entries_mut(&mut self) -> &mut [T] {
         &mut self.entries
@@ -136,18 +151,22 @@ impl<T, E: From<ServiceError>> Growing<T, E> {
                     Ok(None) => Rest::End,
                     Err(error) => Rest::Failed(page.clone(), error.into()),
                 };
+                let is_other = std::mem::take(&mut self.is_other);
                 if self.anew.is_none() {
                     self.entries.extend(read.items);
-                } else if let Some(whole) = gather(
-                    &mut self.anew,
-                    read.items,
-                    self.entries.len(),
-                    &mut self.rest,
-                ) {
+                    return;
+                }
+                let held = if is_other { 0 } else { self.entries.len() };
+                if let Some(whole) = gather(&mut self.anew, read.items, held, &mut self.rest) {
                     self.entries = whole;
                 }
             }
-            Err(error) => self.rest = Rest::Failed(page.clone(), error),
+            Err(error) => {
+                if self.is_other {
+                    self.entries.clear();
+                }
+                self.rest = Rest::Failed(page.clone(), error);
+            }
         }
     }
 }

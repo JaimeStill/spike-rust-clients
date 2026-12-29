@@ -124,6 +124,7 @@ fn kind(state: &State, part: Part) -> Kind {
             Some(Dialog::CreateContext { .. }) => "a new context",
             Some(Dialog::RenameContext { .. }) => "renaming",
             Some(Dialog::MoveContext { .. }) => "moving",
+            Some(Dialog::LookWithin { .. }) => "a context for the chats",
             Some(Dialog::Delete(_)) => "deleting",
             Some(Dialog::Rules { .. }) => "tool rules",
             Some(Dialog::FilterSearch { .. }) => "a search's filters",
@@ -150,6 +151,7 @@ fn overlays() -> Vec<Asked> {
         Task::DeleteContext,
         Task::DeleteItem,
         Task::FilterSearch,
+        Task::LookWithin,
         Task::Upload,
         Task::EditRules,
         Task::Citations,
@@ -684,6 +686,8 @@ fn cases() -> Vec<Case> {
 
     let own = numbered(1).parse::<SessionId>();
     let own = own.unwrap_or_else(|error| panic!("{error}"));
+    let mut within_which = placed(Open::AllChats, true);
+    within_which.ask(Asked::Begin(Task::LookWithin));
 
     vec![
         (
@@ -702,7 +706,9 @@ fn cases() -> Vec<Case> {
             Part::Pane,
             vec![
                 said(Said::Pane),
+                pane(InPane::FindChat),
                 pane(InPane::NewChat),
+                pane(InPane::ChatsWithin),
                 said(Said::Chats),
                 pane(InPane::Chat(own)),
             ],
@@ -720,9 +726,23 @@ fn cases() -> Vec<Case> {
             vec![
                 said(Said::View),
                 view(Top),
+                view(InView::FindChat),
                 view(InView::NewChat),
+                view(InView::ChatsWithin),
                 said(Said::Chats),
                 view(InView::Session(own)),
+            ],
+        ),
+        (
+            "a context to choose, whose chats show then",
+            within_which,
+            Part::Dialog,
+            vec![
+                said(Said::Dialog),
+                dialog(InDialog::Close),
+                said(Said::Body),
+                said(Said::Subject),
+                said(Said::Targets),
             ],
         ),
         (

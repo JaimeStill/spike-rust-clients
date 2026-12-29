@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use seccompiler::{
     BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
-    SeccompRule, apply_filter,
+    SeccompRule, apply_filter_all_threads,
 };
 
 /// What every child of ours may do, with whatever it gives: compute, on threads of its own, read what is open to it, and
@@ -73,7 +73,8 @@ impl Where {
 pub struct Calls(BTreeMap<libc::c_long, Vec<Vec<Where>>>);
 
 impl Calls {
-    /// What every child of ours takes, and nothing beside. Its memory is its own and never runs as a program.
+    /// What every child of ours takes, and nothing beside. Its memory is its own and never runs as a program: the setting by
+    /// which all that can be read would run (`READ_IMPLIES_EXEC`) doesn't outlive the start of a program of 64 bits.
     pub fn least() -> Self {
         let bits = libc::c_int::cast_unsigned;
         let never_runs = Where::Has(2, bits(libc::PROT_EXEC), 0);
@@ -108,8 +109,8 @@ impl Calls {
         self
     }
 
-    /// Holds the thread that calls this to them, and all that it starts, for as long as they live. `false` where the kernel
-    /// doesn't.
+    /// Holds this process to them, each thread that it has and all that it starts, for as long as it lives. `false` where the
+    /// kernel doesn't, as where one of its threads is held to others already.
     #[must_use = "where it is false, nothing holds"]
     pub fn hold(self) -> bool {
         self.held().is_some()
@@ -149,5 +150,5 @@ fn filter(
     let arch = std::env::consts::ARCH.try_into().ok()?;
     let filter = SeccompFilter::new(rules, others, these, arch).ok()?;
     let program: BpfProgram = filter.try_into().ok()?;
-    apply_filter(&program).ok()
+    apply_filter_all_threads(&program).ok()
 }

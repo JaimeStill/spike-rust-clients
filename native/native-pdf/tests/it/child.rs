@@ -78,7 +78,7 @@ fn one_that_does_wrong_ends_in_an_error() {
     for (name, expected) in [
         ("silent", Error::TooSlow),
         ("dies", makes_no_sense.clone()),
-        ("killed", Error::TooHeavy),
+        ("killed", Error::TooHeavy(native_pdf::HEAVIEST)),
         ("nonsense", makes_no_sense.clone()),
         ("boasts", makes_no_sense.clone()),
         ("another", makes_no_sense.clone()),
