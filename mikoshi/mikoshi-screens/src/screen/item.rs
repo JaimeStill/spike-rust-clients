@@ -142,10 +142,11 @@ impl<F: Feed> Screen<F> {
         let (after, _) = self.before(rest, |id| {
             matches!(id, Id::View(InView::Origin(_) | InView::Prompt))
         });
-        self.declare_controls(page, tabs, leave);
         if self.here.head.scrolls {
             self.open_listed(page);
+            self.declare_said(page, [(Region::Path, self.has_path_over())]);
         }
+        self.declare_controls(page, tabs, leave);
         self.declare_controls(page, name, leave);
         self.declare_path_under(page);
         self.declare_actions(page, actions, leave);
@@ -489,8 +490,7 @@ impl<F: Feed> Screen<F> {
         let (mut placed, tools) = self.masthead(ui, width, tools);
         let head = self.arrange_head(ui, theme, width);
         let mast = placed.under_mast(theme);
-        let beneath_head = head.bottom + theme.space.xs2;
-        let top = mast + beneath_head;
+        let top = mast + head.bottom + theme.space.xs2;
         let told = head.regions.iter().find(|it| is_told(&it.0));
         let told = told.map_or(0.0, |it| head.bottom - it.1.top + theme.space.xs3);
         // How its reading stands and how a download went comes and goes over what a person reads, which stays where it is meanwhile.
@@ -529,34 +529,36 @@ impl<F: Feed> Screen<F> {
             bottom: inside.bottom - beneath,
             ..inside
         };
-        // Where the item's head would leave the content too little, the two scroll as one: the content has all that the strip leaves of
+        // Where the item's head would leave the content too little, all of it scrolls as one: the content has all that the strip leaves of
         // the view, and the head goes away over it. So there is one scroll bar, and not one of the page beside one of the content.
         let is_low = over.height() + said - top < least;
         let is_one = self.here.head.scrolls;
-        self.here.head.is_to_scroll =
-            is_low && stays && details.is_none() && least_left - mast >= few / 2.0;
+        self.here.head.is_to_scroll = is_low && stays && details.is_none();
         if self.here.head.is_to_scroll != is_one {
             ui.backend.wake();
         }
+        let reach = theme.focus_reach;
+        // It begins at the view's own edge then, over which the ring around the first of the tabs has room as before.
         let (top, from) = if is_one {
-            (mast, beneath_head)
+            (-reach, top + reach)
         } else {
             (top, 0.0)
         };
-        let room = if strip.is_some() && !stays {
-            fit(theme.focus_reach, inside, 0.0, few)
+        let room = if strip.is_some() && !stays && !is_one {
+            fit(reach, inside, 0.0, few)
         } else {
             let least = match (is_one, is_low && strip.is_some()) {
                 (true, _) => 0.0,
                 (false, true) => over.height(),
                 (false, false) => least,
             };
-            fit(theme.focus_reach, over, over.height() - top, least)
+            fit(reach, over, over.height() - top, least)
         };
         let place = Rect::new(0.0, top, across, top + room);
         let (mut own, under) = self.arrange_own(ui, theme, (from, across, room), &tools);
         if is_one {
-            own.append(head, 0.0);
+            own.append(std::mem::take(&mut placed), reach);
+            own.append(head, reach + mast);
         } else {
             placed.append(head, mast);
         }

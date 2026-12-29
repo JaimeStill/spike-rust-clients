@@ -372,6 +372,10 @@ impl Placed {
         let moved = |(id, place): (Id, Rect)| (id, place.moved(0.0, down));
         self.controls.extend(other.controls.into_iter().map(moved));
         self.actions.extend(other.actions.into_iter().map(moved));
+        self.tabs.extend(other.tabs.into_iter().map(moved));
+        if other.rule > 0.0 {
+            self.rule = other.rule + down;
+        }
         self.outlines
             .extend(other.outlines.into_iter().map(|it| Outline {
                 rect: it.rect.moved(0.0, down),
@@ -645,13 +649,7 @@ impl<F: Feed> Screen<F> {
             top: (strip.top - theme.focus_reach).max(shown.top),
             ..strip
         });
-        // So does it over the tabs, where all that is beneath them scrolls as one and the view itself has nothing to turn.
-        let tabs = placed.content().filter(|_| self.here.head.scrolls);
-        let tabs = tabs.map(|it| Rect {
-            bottom: shown.top + it.top,
-            ..shown
-        });
-        for place in beneath.into_iter().chain(tabs) {
+        if let Some(place) = beneath {
             let here = &self.here;
             if self.pdf().is_some() {
                 here.leaves.turn_over(ui, place);
@@ -717,6 +715,11 @@ impl<F: Feed> Screen<F> {
     /// itself, so where they stand its path is over them, and said there alone.
     pub(super) fn has_path_under(&self) -> bool {
         self.has_own_name() && self.feed.state().has_areas()
+    }
+
+    /// Whether it is over the tabs, once it is read.
+    pub(super) fn has_path_over(&self) -> bool {
+        !self.has_path_under() && self.feed.state().path_said().is_some()
     }
 
     /// Declares the context after the name that it is under.
