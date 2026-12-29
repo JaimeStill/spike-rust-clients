@@ -38,3 +38,19 @@ finds, and the stand-in for the service. The state's part goes in together with 
 
 Evidence: the 13 tests of `said` in `mikoshi-state`, by eleven builds with planted faults. One of them hung where the limit on what is kept was
 gone; it ends now.
+
+### Owed by the state's part, from its review at 7f60f5d2, to be done with the screens
+
+1. **Must: a search that took too long is repeated with nobody asking.** `Sayings::read_again` does it each time the list comes back, on every
+   change of a context while one is chosen, and after missed events: five seconds of the service each time, and the sentence told anew. It
+   leaves such a list alone then. Reload and "more" may try.
+2. **The state clears `turn_sought` once the chat went there.** Else a screen that is made anew, by another layout, jumps back to that turn
+   while an answer streams.
+3. **`Found` says that the list was cut at 1,000,** so that no screen copies the number.
+4. **`what_happens_to_a_chat_happens_to_what_was_said_in_it` passes by another cause than it names:** it reads again from a store that knows
+   already. It asserts before `world.settle` then.
+5. **`awaited_said` sends `found.by`,** and not a second copy of what is asked by.
+6. **"Until these have answered" in `state/conversations.rs` isn't what the code does.** The code is right.
+7. **Where no name is found and the passages failed, a person who listens hears nothing.** The screens' failed row carries it.
+8. **A 404 is told again each time a person comes back to the list with words typed.** It is told once for each service: `show` reads again,
+   and doesn't ask anew.
