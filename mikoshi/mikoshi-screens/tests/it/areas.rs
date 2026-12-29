@@ -397,7 +397,13 @@ fn the_room_is_divided_among_the_parts_that_are_there() {
     ];
     assert_eq!(place(None), all);
     let [notices, areas, _, view, details, chat] = all;
-    let view = (View, Rect { left: 80.0, ..view.1 });
+    let view = (
+        View,
+        Rect {
+            left: 80.0,
+            ..view.1
+        },
+    );
     assert_eq!(place(Some(Pane)), [notices, areas, view, details, chat]);
 }
 
@@ -425,31 +431,30 @@ fn the_parts_are_drawn_where_the_table_has_them() {
         }
     }
     for (layout, text, width) in cases {
-            let mut start = start(Location::HOME, text);
-            start.left.settings = start.left.settings.with(Setting::Layout(*layout));
-            let window = open(start, three, width);
-            let table = Arrangement::of(*layout, width / text.pixels());
-            let mut drawn = Vec::new();
-            for (part, region) in &regions {
-                let is_there = declared(&window, *region).is_some();
-                assert_eq!(is_there, table.has(*part), "{layout:?} {width} {part:?}");
-                if is_there {
-                    drawn.push((*part, support::extent(&window, &Id::Region(*region))));
-                }
+        let mut start = start(Location::HOME, text);
+        start.left.settings = start.left.settings.with(Setting::Layout(*layout));
+        let window = open(start, three, width);
+        let table = Arrangement::of(*layout, width / text.pixels());
+        let mut drawn = Vec::new();
+        for (part, region) in &regions {
+            let is_there = declared(&window, *region).is_some();
+            assert_eq!(is_there, table.has(*part), "{layout:?} {width} {part:?}");
+            if is_there {
+                drawn.push((*part, support::extent(&window, &Id::Region(*region))));
             }
-            for (from, own) in &drawn {
-                for (to, other) in &drawn {
-                    let right = table.next(*from, Way::Right, |_| true) == Some(*to);
-                    assert!(
-                        !right || own.right <= other.left,
-                        "{layout:?} {from:?} {to:?}"
-                    );
-                    let down = table.next(*from, Way::Down, |_| true) == Some(*to);
-                    assert!(
-                        !down || own.bottom <= other.top,
-                        "{layout:?} {from:?} {to:?}"
-                    );
-                }
+        }
+        for (from, own) in &drawn {
+            for (to, other) in &drawn {
+                let right = table.next(*from, Way::Right, |_| true) == Some(*to);
+                assert!(
+                    !right || own.right <= other.left,
+                    "{layout:?} {from:?} {to:?}"
+                );
+                let down = table.next(*from, Way::Down, |_| true) == Some(*to);
+                assert!(
+                    !down || own.bottom <= other.top,
+                    "{layout:?} {from:?} {to:?}"
+                );
             }
         }
     }
