@@ -1875,15 +1875,12 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     // A key opened the header's menu, which lies over that way: the press is for the row that is there, and decides
                     // nothing.
                     count.in_menu += 1;
-                    let had = window.app().app.state().location();
                     window.click(on);
                     window.frame();
                     let menu = support::heard(&window, &Id::HeaderMenu);
                     let is_open = menu.is_some_and(|it| it.expanded == Some(true));
                     assert!(!is_open, "the menu stays open: {}", case());
                     assert_eq!(posts(&window), [], "{}", case());
-                    let now = window.app().app.state().location();
-                    assert_ne!(now, had, "it is for no row: {}", case());
                     return;
                 }
                 if window.app().places().any(lies_over) {

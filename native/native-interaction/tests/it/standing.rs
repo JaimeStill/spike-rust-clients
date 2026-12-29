@@ -459,12 +459,18 @@ impl World {
             ..self.aim()
         };
         let (mut events, mut keys, mut clicks) = (Vec::new(), 0, 0);
+        // Whether the program sent the focus to the button by what was pressed last. No key is for it then until they go there.
+        let mut is_led = false;
         for act in acts {
             match act {
                 Act::Nothing => {}
-                Act::Tabs { back } => events.push(Event::Tab { back }),
+                Act::Tabs { back } => {
+                    is_led = false;
+                    events.push(Event::Tab { back });
+                }
                 Act::Types(key) => {
-                    keys += 1;
+                    keys += usize::from(!is_led);
+                    count.led += usize::from(is_led);
                     events.push(Event::Key(Press::from(key)));
                 }
                 Act::Clicks {
@@ -472,7 +478,9 @@ impl World {
                     is_other,
                 } => {
                     let aim = if is_other { &other } else { &own };
-                    clicks += usize::from(!is_other);
+                    clicks += usize::from(!is_other && own.is_on());
+                    // What lies on the button is the other one, which isn't at its own place then.
+                    is_led = is_other && does == Does::Leads && !self.is_under;
                     let (down, up) = aim.events(is_finger);
                     events.extend([down, up]);
                 }
@@ -489,13 +497,10 @@ impl World {
             assert_eq!(Some(*it), does_now, "it did what the button hadn't said");
         }
         assert!(may || sent.is_empty(), "it was sent before its time");
+        let is_whole = shows > HIGH - 1.1;
         assert!(
-            clicks > 0 || shows > HIGH - 1.1 || sent.is_empty(),
-            "a key sent it with {shows} of it in view"
-        );
-        assert!(
-            sent.len() <= keys + clicks,
-            "{keys} and {clicks} sent {sent:?}"
+            sent.len() <= clicks + if is_whole { keys } else { 0 },
+            "a key sent it that wasn't for it, with {shows} of it in view: {sent:?} by {clicks} clicks and {keys} keys"
         );
         for act in acts {
             if let Act::Clicks { is_other, .. } = act {
@@ -604,6 +609,8 @@ struct Count {
     held: usize,
     /// Those that counted in a frame with more than them.
     together: usize,
+    /// The keys that came right after the program had sent the focus to the button.
+    led: usize,
 }
 
 /// Knuth's generator, by which a seed gives the same steps on every machine.
@@ -726,12 +733,13 @@ fn walk(seeds: std::ops::Range<u64>) {
         count.keys += own.keys;
         count.held += own.held;
         count.together += own.together;
+        count.led += own.led;
     }
     assert!(
         count.sent > 1_000 && count.kept > 1_000 && count.keys > 100 && count.held > 1_000,
         "{count:?}"
     );
-    assert!(count.together > 1_000, "{count:?}");
+    assert!(count.together > 1_000 && count.led > 1_000, "{count:?}");
 }
 
 /// Goes through these steps, and says how many of its presses were for something.

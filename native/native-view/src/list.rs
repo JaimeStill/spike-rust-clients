@@ -193,8 +193,9 @@ pub struct List<K, T> {
     glide: f64,
     /// By how much the person scrolled it in this frame, while they do.
     scrolled: Option<f64>,
-    /// By how much it moved in this frame to show what they went to.
-    brought: f64,
+    /// By how much it moved in this frame to show what they went to, as by Tab. All that is in it stood still in the page meanwhile,
+    /// though it is elsewhere in the window.
+    moved_for_focus: f64,
     /// Whether a key turned it in this frame.
     is_turned: bool,
     /// Where the person went down on it last, since they scrolled it.
@@ -247,7 +248,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             finger: None,
             glide: 0.0,
             scrolled: None,
-            brought: 0.0,
+            moved_for_focus: 0.0,
             is_turned: false,
             pressed: None,
             is_down: false,
@@ -1241,8 +1242,8 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             rect,
             above: offset,
             below: self.length() - offset,
-            by_hand: self.scrolled.unwrap_or_default() + self.brought,
-            jumped: self.is_turned || self.brought != 0.0,
+            by_hand: self.scrolled.unwrap_or_default() + self.moved_for_focus,
+            jumped: self.is_turned || self.moved_for_focus != 0.0,
         });
     }
 
