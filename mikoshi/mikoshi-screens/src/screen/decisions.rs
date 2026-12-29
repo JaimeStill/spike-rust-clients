@@ -209,6 +209,9 @@ impl Cards {
     }
 
     /// Whether lines may break elsewhere in this frame, by what it [fits](Self::fit).
+    ///
+    /// That is a session's half of one question: whether what is read stays where it is in the window, or goes with the view. For a file
+    /// `arrange_item` answers it by its own means, and one owner for both is issue 407.
     pub(super) fn is_laid_anew(&self) -> bool {
         self.is_laid_anew
     }
