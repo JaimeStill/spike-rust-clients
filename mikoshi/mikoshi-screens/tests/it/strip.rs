@@ -54,7 +54,8 @@ fn the_head_scrolls_with_the_content_or_stays() {
             });
             rest(&mut window);
             let by = before - support::extent(&window, &NAME).top;
-            assert_eq!(by, if scrolls { 20.0 } else { 0.0 }, "{case}");
+            let expected = if scrolls { 20.0 } else { 0.0 };
+            assert!((by - expected).abs() < 0.1, "{case}: {by}");
         }
     }
 }

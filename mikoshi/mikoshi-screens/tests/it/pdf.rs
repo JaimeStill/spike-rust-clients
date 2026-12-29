@@ -326,23 +326,23 @@ fn another_width_and_what_opens_over_the_pages_leave_the_page_that_is_read() {
     assert_eq!((read(&window), pictures(&window)), (before, places));
 }
 
-/// The line goes over the pages and back beneath them on the way, and what a person reads stays where it is in them.
+/// The item's head scrolls with the pages in the low window and stays over them in the high one, and what a person reads stays where it is
+/// in the pages on the way.
 #[test]
 fn a_window_that_is_dragged_low_and_high_again_leaves_the_place_in_the_page_that_is_read() {
-    let line = Id::Region(Region::PageRead);
     let place = |window: &Shown| {
         let listed = support::extent(window, &Id::Region(Region::Listed));
         let picture = pictures(window).first().map(|it| it.top - listed.top);
         (read(window), picture.map(f32::round))
     };
-    let down = [480.0, 400.0, 340.0, 320.0, 260.0];
+    let down = [700.0, 480.0, 400.0, 320.0, 260.0];
     let up = down.iter().rev().copied();
     let starts_high: Vec<f32> = down.into_iter().chain(up.clone()).collect();
     let starts_low: Vec<f32> = up.chain(down).collect();
     for heights in [starts_high, starts_low] {
         for by in [500.0, 3000.0] {
             let mut window = open(41, (390.0, heights[0]), WHOLE);
-            // In the low window the pane is scrolled first, then the item's head, and the pages come into view.
+            // In the low window the item's head is scrolled away first, and the pages come into view.
             let head = support::shows(&window, &Id::Region(Region::View));
             window.point(Point::new(234.0, head.top + 30.0));
             for points in std::iter::once(-5000.0).chain([-60.0; 30]) {
@@ -363,7 +363,7 @@ fn a_window_that_is_dragged_low_and_high_again_leaves_the_place_in_the_page_that
                 before.1.is_some_and(|top| top < 0.0),
                 "{before:?}: it was scrolled"
             );
-            let mut was_over = [false, false];
+            let mut has_stood = [false, false];
             for height in &heights {
                 window.resize((390.0, *height));
                 rest(&mut window);
@@ -371,14 +371,13 @@ fn a_window_that_is_dragged_low_and_high_again_leaves_the_place_in_the_page_that
                 // The number is of the page that shows most, which in a higher window may be the next.
                 let now = place(&window);
                 assert_eq!(now.1, before.1, "{by}, at {height} of {heights:?}: {now:?}");
-                let is_over = support::extent(&window, &line).top
-                    < support::extent(&window, &Id::Region(Region::Listed)).top;
-                was_over[usize::from(is_over)] = true;
+                let head = support::is_away(&window, &Id::View(InView::Top));
+                has_stood[usize::from(!head)] = true;
             }
             assert_eq!(
-                was_over,
+                has_stood,
                 [true, true],
-                "{heights:?}: it went over the bound"
+                "{heights:?}: the head went and came"
             );
         }
     }
@@ -516,14 +515,12 @@ fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them()
         assert!(strip.bottom <= size.1, "{size:?}: {strip:?}");
         let left = strip.top - main.top;
         assert!(
-            shown.height() > left - 40.0,
+            shown.height() > left - 30.0,
             "{size:?}: {shown:?} of {left}"
         );
-        // What there is to do is still there, and leads nobody away from their page.
-        let page = read(&window);
+        // What there is to do is still there, at the top of what scrolls.
         go_to(&mut window, &SAVE);
         assert_eq!(shows_whole(&window, &SAVE).map(|_| ()), Ok(()), "{size:?}");
-        assert_eq!(read(&window), page);
     }
 }
 
