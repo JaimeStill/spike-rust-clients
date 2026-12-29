@@ -527,6 +527,8 @@ fn delete_at<S: support::Service>(window: &mut support::Shown<S>, delete: &Id) -
     window.click(support::whole(window, &Id::More).center());
     rest(window);
     support::let_click_pass(window);
+    // It is the last of them, which a low window may not show at first.
+    press(window, Key::End);
     support::text_with(window, "Delete").unwrap().rect.center()
 }
 
@@ -578,7 +580,8 @@ fn a_double_click_on_delete_only_asks() {
     let windows = SIZES.map(|size| texts.map(|text| (size, text, false)));
     let windows = |last| windows.into_iter().flatten().chain([last]);
 
-    for (size, text, is_under) in windows(((440.0, 690.0), largest(), true)) {
+    // In the last one Delete is in the menu, and the question's own stands where the menu had it. So it is from 465 high to 510.
+    for (size, text, is_under) in windows(((440.0, 490.0), largest(), true)) {
         let case = format!("a chat at {size:?}, {text:?}");
         let count = |window: &mut Shown| service(window).deleted.len();
         let open = || chatting(size, text);
@@ -586,8 +589,8 @@ fn a_double_click_on_delete_only_asks() {
     }
     let regular = TextSize::default();
     let others = [
-        ("a context", context, own, ((400.0, 515.0), regular, true)),
-        ("an item", item, delete, ((400.0, 448.0), regular, true)),
+        ("a context", context, own, ((390.0, 358.0), regular, true)),
+        ("an item", item, delete, ((390.0, 298.0), regular, true)),
     ];
     for (what, path, delete, last) in others {
         for (size, text, is_under) in windows(last) {

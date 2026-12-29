@@ -30,15 +30,15 @@ fn the_wheel_over_the_strip_turns_what_is_over_it() {
     assert_eq!(support::whole(&window, &Id::View(InView::Play)), play);
 }
 
-/// The largest letters leave a phone little room for the content, which scrolls by itself there. Whoever goes to it by the keyboard
-/// reads all that it says of the file, by Page Down alone.
+/// The largest letters leave a low phone little room for the content, which scrolls by itself there. Whoever goes to it by the
+/// keyboard reads all that it says of the file, by Page Down alone.
 #[test]
 fn all_that_is_said_of_a_file_is_read_by_the_keyboard() {
-    let mut window = sound::unasked((390.0, 720.0), *TextSize::ALL.last().unwrap());
+    let mut window = sound::unasked((390.0, 420.0), *TextSize::ALL.last().unwrap());
     let facts = ["Type", "Kind", "Size", "Created"];
     let mut seen = Vec::new();
     tab_to(&mut window, &LISTED);
-    for _ in 0..20 {
+    for turn in 0..20 {
         let content = support::shows(&window, &LISTED);
         for fact in facts {
             let words = support::texts(&window).find(|it| it.text == fact);
@@ -47,9 +47,44 @@ fn all_that_is_said_of_a_file_is_read_by_the_keyboard() {
                 seen.push(fact);
             }
         }
+        assert!(turn > 0 || seen.len() < facts.len(), "all of it shows");
         press(&mut window, Key::PageDown);
     }
     assert_eq!(seen, facts);
+}
+
+/// As the wheel does, a finger that draws the content to its end draws the page from there on, without being lifted.
+#[test]
+fn a_finger_goes_on_from_the_end_of_the_content_to_the_page() {
+    let mut window = sound::unasked((390.0, 500.0), *TextSize::ALL.last().unwrap());
+    let turn = |window: &mut support::Shown, points: f32| {
+        window.wheel(Wheel {
+            points,
+            ..Wheel::default()
+        });
+        rest(window);
+    };
+    // The page by its head, until enough of the content shows.
+    let head = support::extent(&window, &Id::Region(Region::View)).top + 20.0;
+    window.point(Point::new(195.0, head));
+    let by = support::extent(&window, &LISTED).top - 260.0;
+    turn(&mut window, -by);
+    // The content to its end, and back by a little.
+    window.point(support::shows(&window, &LISTED).center());
+    turn(&mut window, -5000.0);
+    turn(&mut window, 40.0);
+    let before = support::extent(&window, &LISTED).top;
+    let at = support::shows(&window, &LISTED).center();
+    window.finger(at, true);
+    window.frame();
+    for step in 1_u8..=12 {
+        window.point(at.moved(0.0, -10.0 * f32::from(step)));
+        window.frame();
+    }
+    window.finger(at.moved(0.0, -120.0), false);
+    rest(&mut window);
+    let by = before - support::extent(&window, &LISTED).top;
+    assert!((40.0..=80.5).contains(&by), "the page went by {by}");
 }
 
 /// For each kind of file its own controls stand at the content's lower edge, cover none of it, stay in view in a low window, and

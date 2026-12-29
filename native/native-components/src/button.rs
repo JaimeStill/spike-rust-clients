@@ -1,5 +1,6 @@
 //! A button.
 
+use crate::kbd::key_size;
 use crate::{Theme, glyph, kbd, kbd_size};
 use native_interface::Control;
 use native_surface::{Backend, Color, Job, Laid, Point, Rect, Segment, Style};
@@ -280,9 +281,7 @@ fn small_row<'a, I: Clone + PartialEq + Hash>(
     theme: &Theme,
     words: &str,
 ) -> Row<'a> {
-    let mut style = theme.small(theme.ink);
-    style.size = theme.size.xs;
-    let words = ui.words(words, style);
+    let words = ui.words(words, smallest(theme));
     Row {
         icon: None,
         width: words.width,
@@ -292,12 +291,16 @@ fn small_row<'a, I: Clone + PartialEq + Hash>(
 }
 
 /// How wide a button of [`small_button`] is at the least to say this.
-pub fn small_button_width<I: Clone + PartialEq + Hash>(
-    ui: &mut Ui<'_, I>,
-    theme: &Theme,
-    words: &str,
-) -> f32 {
-    (small_row(ui, theme, words).width + 2.0 * theme.space.xs3).ceil()
+pub fn small_button_width(backend: &mut dyn Backend, theme: &Theme, words: &str) -> f32 {
+    let words = backend.lay(Job::new(words, smallest(theme)));
+    (words.width + 2.0 * theme.space.xs3).ceil()
+}
+
+fn smallest(theme: &Theme) -> Style {
+    Style {
+        size: theme.size.xs,
+        ..theme.small(theme.ink)
+    }
 }
 
 /// Shows a control of the page as a button with its name in the smallest size, in the middle of a place that it fills: one
@@ -333,19 +336,16 @@ pub fn glyph_button_size<I: Clone + PartialEq + Hash>(
     theme: &Theme,
     key: Option<&str>,
 ) -> (f32, f32) {
-    let (across, down) = (theme.space.xs2, theme.space.xs3);
-    let thin = theme.width.thin;
+    glyph_size(ui.backend, theme, key)
+}
+
+/// The same before there is a frame to show it in, as where what there is room for decides what the frame has.
+pub fn glyph_size(backend: &mut dyn Backend, theme: &Theme, key: Option<&str>) -> (f32, f32) {
+    let around = 2.0 * (theme.space.xs2 + theme.width.thin);
+    let high = action_size(backend, theme, None).1;
+    let key = key.map_or(0.0, |key| theme.space.xs3 + key_size(backend, theme, key).0);
     // Any glyph is as wide.
-    let content = Content {
-        icon: Some(&[]),
-        key,
-        ..Content::default()
-    };
-    let row = Row::new(ui, theme, content, f32::INFINITY);
-    (
-        (row.width + 2.0 * (across + thin)).ceil(),
-        (theme.control(theme.ink).line + 2.0 * (down + thin)).ceil(),
-    )
+    ((theme.size.m + key + around).ceil(), high)
 }
 
 /// Shows a control of the page as a glyph and the key that does the same, where one does, in a place of

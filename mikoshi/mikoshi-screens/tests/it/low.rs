@@ -10,7 +10,7 @@ use mikoshi_fixture::answers::{SHARE, item, occurrence};
 use mikoshi_fixture::chat::{Held, answered, asked, numbered as chat, session, transcript, turn};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Change, Command};
-use mikoshi_state::focus::{BINDINGS, InDialog, InHeader, InView};
+use mikoshi_state::focus::{InDialog, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Heard as Listened, Names, Outcome, Request, Source};
 use mikoshi_state::settings::TextSize;
@@ -18,6 +18,7 @@ use mikoshi_state::state::Start;
 use native_contract::{Driver, Ink};
 use native_core::error::Error as ServiceError;
 use native_core::page::Page;
+use native_frame::App as _;
 use native_interface::aria::Role;
 use native_interface::{Key, Modifiers};
 use native_surface::Wheel;
@@ -400,16 +401,6 @@ fn what_tab_goes_to_shows_though_the_wheel_turns_in_that_frame() {
 fn the_header_says_that_nothing_updates_and_leads_to_why() {
     let sign = Id::Region(Region::NotUpdating);
     let why = Id::Region(Region::Unreachable);
-    let header = [Id::Region(Region::Header)].into_iter();
-    let header = header.chain(
-        BINDINGS
-            .iter()
-            .filter_map(|it| it.does.in_header())
-            // In its place stands the sign.
-            .filter(|it| *it != InHeader::Home)
-            .map(Id::Header),
-    );
-    let header: Vec<Id> = header.collect();
     let last = Id::View(InView::NextPage);
     let list = format!("/contexts/{SHARE}");
     let own = format!("{list}/items/{}", numbered(3));
@@ -432,6 +423,15 @@ fn the_header_says_that_nothing_updates_and_leads_to_why() {
         if path == list {
             tab_to(&mut window, &last);
         }
+        // Of the header what there is room for, but for its name, in whose place stands the sign.
+        let is_there = |id: &Id| match id {
+            Id::Header(control) => *control != InHeader::Home,
+            _ => matches!(id, Id::ShowSearch | Id::HeaderMenu),
+        };
+        let all = window.app().page().ids().into_iter().map(|(_, id)| id);
+        let header = [Id::Region(Region::Header)].into_iter();
+        let header: Vec<Id> = header.chain(all.filter(is_there)).collect();
+        assert!(header.len() >= 5, "{case}: {header:?}");
         let places = |window: &Shown| -> Vec<_> {
             let all = header.iter();
             all.map(|id| window.app().whole(id)).collect()

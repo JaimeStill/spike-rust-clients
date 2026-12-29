@@ -1140,18 +1140,18 @@ fn an_item_that_can_t_be_read_again_says_why_beside_what_was_read_until_it_is_re
 fn a_text_that_has_the_keyboard_comes_into_view_in_a_low_window() {
     let long = "a line of it\n\n".repeat(400);
     let it = text(Kind::Markdown, &long, Part::Whole, None);
-    let mut window = holding(answer::<0>, (390.0, 400.0), it);
+    let mut window = holding(answer::<0>, (390.0, 300.0), it);
     let content = Id::Region(Region::Conversation);
     let before = window.app().places().find(|(id, ..)| **id == content);
     assert!(
-        before.is_none_or(|(_, at, _)| at.top > 380.0),
+        before.is_none_or(|(_, at, _)| at.top > 280.0),
         "it is in view already"
     );
     window.tab(true);
     rest(&mut window);
     assert_eq!(window.app().focus(), Some(&content));
     let at = support::whole(&window, &content);
-    assert!(at.top < 300.0 && at.height() > 60.0, "{at:?}");
+    assert!(at.top < 200.0 && at.height() > 60.0, "{at:?}");
 }
 
 /// Presses Download, scrolls it out of view, and lets the download fail for a reason of several lines. What a person reads by
