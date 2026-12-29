@@ -3,6 +3,12 @@
 use native_interface::Key;
 use native_surface::{Point, Rect};
 
+/// How far the ring of what has the focus reaches around it at the most, in points: what is brought into view, and is higher than the
+/// view, leaves this over it.
+pub const RING: f32 = 5.0;
+/// How much may be cut from what shows whole, in points. The rest is what a sum of places loses.
+const SLACK: f32 = 1.01;
+
 /// Where a control was drawn, and what a click there does.
 pub struct Drawn<I> {
     /// The control.
@@ -164,6 +170,19 @@ impl<'a, I: PartialEq> Layers<'a, I> {
     /// Whether a person can see that a control is there.
     pub fn shows(&self, id: &I) -> bool {
         self.of(id).any(Drawn::is_seen)
+    }
+
+    /// Whether all of a control's height shows, or as much as a view this high has room for, `None` where nothing scrolls it. What a
+    /// view's side cuts off isn't asked: lists scroll up and down alone. What was brought into view shows so, whatever the view's height: that leaves [room](RING) for a ring over the control and for one that
+    /// a part of that stands around it.
+    ///
+    /// What is cut by no more than a point shows whole, as it also [stands where it did](crate::standing) by that. A view may rest at
+    /// half of one, and each place in it is rounded to a pixel, so that a whole one is cut, by which nobody sees a line missing.
+    pub fn shows_whole(&self, id: &I, view: Option<f32>) -> bool {
+        let most = view.map_or(f32::INFINITY, |high| high - 2.0 * RING);
+        self.of(id).next().is_some_and(|it| {
+            it.is_seen() && it.shown.height() >= it.rect.height().min(most) - SLACK
+        })
     }
 
     /// A part of a control, the first that was drawn of it.

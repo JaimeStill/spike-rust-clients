@@ -61,8 +61,14 @@ keep_to_one_tree() {
   if [ ! -f "$of/.cargo/config.toml" ]; then
     # Cargo tags only a folder that it makes itself, and worktree.sh knows a build's folder by the tag.
     [ -d "$builds" ] || { mkdir -p "$builds" && echo "Signature: 8a477f597d28d172789f06886806bc55" >"$builds/CACHEDIR.TAG"; }
-    # Before the run, and never over another's: of two trees that begin at once, one has the folder.
-    (set -o noclobber && echo "$tree" >"$builds/built-from") 2>/dev/null || true
+    # Before the run, whole, and never over another's: of two trees that begin at once, one has the folder. One that is
+    # empty was cut short, and counts as none.
+    if [ ! -s "$builds/built-from" ]; then
+      echo "$tree" >"$builds/built-from.$$"
+      find "$builds" -maxdepth 1 -name built-from -empty -delete
+      ln "$builds/built-from.$$" "$builds/built-from" 2>/dev/null || true
+      rm -f "$builds/built-from.$$"
+    fi
     of=$(<"$builds/built-from")
   fi
   [ "$of" = "$tree" ] && return
@@ -105,6 +111,7 @@ fi
 # The scope is named by the lock, so whoever holds the lock may end what is left in it, by a run that was itself killed.
 unit_of() { echo "mikoshi-build-$(sha256sum <<<"$1" | cut -c1-12).scope"; }
 unit=$(unit_of "$lock")
+keep_to_one_tree # again: the folder may have been removed during the wait, as the sentence tells people to
 end() { timeout 20 systemctl --user stop "$unit" 2>/dev/null || true; }
 end
 teller=
