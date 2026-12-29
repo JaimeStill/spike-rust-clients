@@ -142,10 +142,10 @@ impl<F: Feed> Screen<F> {
         let (after, _) = self.before(rest, |id| {
             matches!(id, Id::View(InView::Origin(_) | InView::Prompt))
         });
+        self.declare_controls(page, tabs, leave);
         if self.here.head.scrolls {
             self.open_listed(page);
         }
-        self.declare_controls(page, tabs, leave);
         self.declare_controls(page, name, leave);
         self.declare_path_under(page);
         self.declare_actions(page, actions, leave);
@@ -456,7 +456,11 @@ impl<F: Feed> Screen<F> {
         let is_quiet = self.unwhole().is_none();
         let is_there = |id: &Id| is_told(id) && !(is_quiet && *id == Id::Region(Region::Unwhole));
         let page = Contents::of(ui, &Id::Region(Region::View)).only(|id| {
-            is_there(id) || matches!(id, Id::View(InView::Top | InView::Retry)) || is_action(id)
+            let is_own = matches!(
+                id,
+                Id::View(InView::Top | InView::Retry) | Id::Region(Region::Path)
+            );
+            is_there(id) || is_own || is_action(id)
         });
         let told = [self.lay_saving(theme), self.lay_copying(theme)];
         let told = told

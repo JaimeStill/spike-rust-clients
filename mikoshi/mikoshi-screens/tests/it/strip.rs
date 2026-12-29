@@ -12,21 +12,50 @@ use native_contract::Driver;
 use native_surface::{Point, Wheel};
 
 const LISTED: Id = Id::Region(Region::Listed);
+const NAME: Id = Id::View(InView::Top);
 
-/// In a low window it has the head scroll away, where the content has nothing more to show.
+/// In a low window it has the head scroll away with the content.
 #[test]
 fn the_wheel_over_the_strip_turns_what_is_over_it() {
     let mut window = sound::unasked((390.0, 360.0), TextSize::default());
     let play = support::whole(&window, &Id::View(InView::Play));
-    let before = support::extent(&window, &LISTED).top;
+    let before = support::extent(&window, &NAME).top;
     window.point(play.center().moved(100.0, 0.0));
     window.wheel(Wheel {
         points: -20.0,
         ..Wheel::default()
     });
     rest(&mut window);
-    assert_eq!(support::extent(&window, &LISTED).top, before - 20.0);
+    assert_eq!(support::extent(&window, &NAME).top, before - 20.0);
     assert_eq!(support::whole(&window, &Id::View(InView::Play)), play);
+}
+
+/// A person never has one scroll bar beside another: where the head leaves the content too little room, it scrolls with that from the
+/// first point on, and where there is room it stays.
+#[test]
+fn the_head_scrolls_with_the_content_or_stays() {
+    let largest = *TextSize::ALL.last().unwrap();
+    for (high, text, scrolls) in [
+        (500.0, largest, true),
+        (360.0, TextSize::default(), true),
+        (844.0, TextSize::default(), false),
+    ] {
+        for (kind, mut window) in [
+            ("a PDF", pdf::nine((390.0, high), text)),
+            ("a sound", sound::unasked((390.0, high), text)),
+        ] {
+            let case = format!("{kind} at {high}, {text:?}");
+            let before = support::extent(&window, &NAME).top;
+            window.point(support::shows(&window, &LISTED).center());
+            window.wheel(Wheel {
+                points: -20.0,
+                ..Wheel::default()
+            });
+            rest(&mut window);
+            let by = before - support::extent(&window, &NAME).top;
+            assert_eq!(by, if scrolls { 20.0 } else { 0.0 }, "{case}");
+        }
+    }
 }
 
 /// As the wheel does, a finger that draws the content to its end draws the page from there on, without being lifted.
