@@ -13,14 +13,11 @@ use crate::focus::cited;
 use crate::kept_answers::SavedAnswer;
 use crate::location::Location;
 use crate::request::{Names, Request};
-use crate::view::View;
 
 impl State {
     /// The side of the session that shows.
     fn shown_side(&self) -> Option<(Option<SubagentId>, &Lane)> {
-        let View::Session(view) = self.view() else {
-            return None;
-        };
+        let (_, view) = self.session_shown()?;
         let lane = self.shown_chat()?.thread.shown()?.lane(view.agent)?;
         Some((view.agent, lane))
     }
@@ -62,27 +59,30 @@ impl State {
                 there.map(|it| it.place()).collect()
             }
             Some(Dialog::Citations { .. }) => {
-                let shown = self.shown_chat().zip(self.shown_side());
-                let context =
-                    shown.map_or(self.selected, |(chat, (agent, _))| chat.works_over(agent));
                 let cited = self.occurrences().into_iter();
-                let link = |(_, at): (_, &Occurrence)| Location::Item {
-                    context,
-                    item: at.item,
-                };
-                cited.map(link).collect()
+                cited.filter_map(|(_, at)| self.cited_at(at.item)).collect()
             }
             Some(Dialog::Answers { .. }) => {
                 let shown = self.shown_chat().into_iter();
                 let saved = shown.flat_map(|chat| self.kept_answers.saved_of(chat.id));
-                let place = |it: &SavedAnswer| Location::Item {
-                    context: self.selected,
-                    item: it.item,
-                };
-                saved.map(place).collect()
+                let place = |it: &SavedAnswer| self.saved_at(it.item);
+                saved.filter_map(place).collect()
             }
             _ => Vec::new(),
         }
+    }
+
+    /// Where an item is found that the side which shows cites: in the context that its agent works over.
+    pub(crate) fn cited_at(&self, item: ItemId) -> Option<Location> {
+        let (_, view) = self.session_shown()?;
+        let context = self.shown_chat()?.works_over(view.agent);
+        Some(Location::Item { context, item })
+    }
+
+    /// Where an analysis is found that an answer of the session which shows was saved as.
+    pub(crate) fn saved_at(&self, item: ItemId) -> Option<Location> {
+        let context = self.shown_chat()?.context();
+        Some(Location::Item { context, item })
     }
 
     pub(super) fn check_begin_citations(&self) -> Result<(), Refusal> {

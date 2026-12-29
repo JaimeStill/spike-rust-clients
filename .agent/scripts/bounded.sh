@@ -25,6 +25,8 @@
 #   --help prints this, and waits for nothing.
 #   Each run adds a line to mikoshi-runs.tsv beside the locks: when it asked, its lane, the seconds it waited, the
 #   seconds it ran, or nothing where it never did, and its exit. The last 10,000 or so are kept.
+#   A target folder serves one tree. Where CARGO_TARGET_DIR names one that another tree's build is in, it doesn't run, with
+#   exit 2. A folder named only within COMMAND isn't seen.
 #   exit 75: it didn't run, for the lock was held or too little memory was free. 124: the time ran out.
 #   Otherwise the command's own; 137 when the command itself was killed, mostly for its memory.
 set -euo pipefail
@@ -44,6 +46,36 @@ if [ "${1:-}" = --limit ]; then
   shift 2
 fi
 [ $# -gt 0 ] || { usage >&2; exit 2; }
+
+# Cargo tells one tree's crates from another's by their dates alone: in one target folder, a build may take the other
+# tree's crate for its own. The tree at hand is the nearest folder above with Cargo's settings, as a copy has no git of
+# its own. A tree's own target/ is known by where it stands, and any other folder by the name of its tree in it.
+# Cargo's build.build-dir would end the fault by construction, each tree building within itself. But copy-work.sh empties
+# a copy each time, which would then build from nothing, unless every script that uses one set a second variable.
+tree=$(pwd -P)
+while [ "$tree" != / ] && [ ! -f "$tree/.cargo/config.toml" ]; do tree=$(dirname "$tree"); done
+builds=$(realpath -m "${CARGO_TARGET_DIR:-$tree/target}")
+keep_to_one_tree() {
+  local of=${builds%/target}
+  [ "$tree" != / ] || return 0
+  if [ ! -f "$of/.cargo/config.toml" ]; then
+    # Cargo tags only a folder that it makes itself, and worktree.sh knows a build's folder by the tag.
+    [ -d "$builds" ] || { mkdir -p "$builds" && echo "Signature: 8a477f597d28d172789f06886806bc55" >"$builds/CACHEDIR.TAG"; }
+    # Before the run, whole, and never over another's: of two trees that begin at once, one has the folder. One that is
+    # empty was cut short, and counts as none.
+    if [ ! -s "$builds/built-from" ]; then
+      echo "$tree" >"$builds/built-from.$$"
+      find "$builds" -maxdepth 1 -name built-from -empty -delete
+      ln "$builds/built-from.$$" "$builds/built-from" 2>/dev/null || true
+      rm -f "$builds/built-from.$$"
+    fi
+    of=$(<"$builds/built-from")
+  fi
+  [ "$of" = "$tree" ] && return
+  echo "bounded: $builds holds the build of $of, whose crates Cargo could take for those of $tree; give this tree a CARGO_TARGET_DIR of its own, or remove that folder if its tree was moved or is gone; it didn't run" >&2
+  return 2
+}
+keep_to_one_tree
 [ -z "${BOUNDED:-}" ] || exec timeout --kill-after=10 "$limit" "$@"
 
 locks="$(git rev-parse --path-format=absolute --git-common-dir)"
@@ -79,6 +111,7 @@ fi
 # The scope is named by the lock, so whoever holds the lock may end what is left in it, by a run that was itself killed.
 unit_of() { echo "mikoshi-build-$(sha256sum <<<"$1" | cut -c1-12).scope"; }
 unit=$(unit_of "$lock")
+keep_to_one_tree # again: the folder may have been removed during the wait, as the sentence tells people to
 end() { timeout 20 systemctl --user stop "$unit" 2>/dev/null || true; }
 end
 teller=
@@ -149,6 +182,7 @@ tell_of_waiting() {
     return
   done
 }
-tell_of_waiting <&- 7>&- 8>&- 9>&- &
+# It speaks on stderr alone. Were stdout left to it, who reads a killed run would wait until it wakes.
+tell_of_waiting <&- >/dev/null 7>&- 8>&- 9>&- &
 teller=$!
 wait "$run"

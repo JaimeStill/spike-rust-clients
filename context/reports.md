@@ -22,7 +22,9 @@ carries the idea, with the words around it. The experiment is too much for one o
 it tests**. Jaime: "it would help us articulate each layer of focus as a complete idea rather than a side note in one design". They aren't the layers of
 [layers](../docs/layers.md). The questions, the drawings, the times and the rules below are the lead's proposal, to which Jaime said yes the same day.
 
-**The trial's verdict,** which is Jaime's: not given yet. Their words and the date go here.
+**The trial's verdict,** which is Jaime's: not given yet. On 2026-12-28, of the first version: "We'll revisit Way of Working at some point tomorrow
+and clean it up. I think we can do better with cleaned up vocabulary and a tighter, more focused articulation of the concept. It's a solid start
+though". It is reworked together with Jaime, and not before.
 
 | Page | Its question | What its drawing shows | When | Where |
 |---|---|---|---|---|
@@ -30,7 +32,7 @@ it tests**. Jaime: "it would help us articulate each layer of focus as a complet
 | Way of working | How much of a project can one person hand over to agents? | One real change, through everyone who handled it | The trial, on 2026-12-28. Made anew at M7 | [YHVM6rHHejQRx4ftaG46sb](https://claude.ai/artifact/YHVM6rHHejQRx4ftaG46sb) |
 | Platform | Could we build other apps on the same foundation? | The crates and how they fit together, with Mikoshi and the notes app on them | M7, once the notes app of M5 has answered it | Not made |
 | App | Can AI agents build a complete app? | Its main screen, with the design's choices around it | M7, once M4 has settled the design, M5 reviewed it and M6 brought the devices | Not made |
-| Design principles: the architecture's, which the lab's web services follow, and not [the interface's](../docs/design-principles.md) | Do the principles we use on the web work for desktop apps? | A few of them, such as a part that is closed but for its public interface, each in a web service's code and in a crate of `native/` | M7, once M5 has reviewed the whole code | Not made |
+| Design principles: the architecture's, which the lab's web services follow, and not [the interface's](../docs/design-principles.md) | Do the principles we use on the web work for desktop apps? | A few of them, such as `downward-dependencies` and `composition-root` of the lab's architecture, each in a web service's code and in a crate of `native/` | M7, once M5 has reviewed the whole code | Not made |
 | Rust standard | What rules should we follow when we write Rust? | One rule's way from a fault to proven in working code, with all the rules along it | M7, after the standard itself | Not made |
 
 - **The trial decides whether the other four are made.** If Jaime finds that one layer doesn't hold as a complete idea, the layers stay parts of the overview. The

@@ -611,11 +611,10 @@ impl Service {
                 let retried = self.items.retry(*item, &write).await?;
                 Ok(Outcome::Retried(retried.state))
             }
-            Change::SaveSession(context, session, is_saved) => {
-                self.sessions
-                    .set_saved(*context, *session, *is_saved, &write)
-                    .await?;
-                Ok(Outcome::SessionSaved(*is_saved))
+            Change::RenameSession(context, session, name) => {
+                let sessions = &self.sessions;
+                let renamed = sessions.rename(*context, *session, name, &write).await?;
+                Ok(Outcome::SessionRenamed(Box::new(renamed)))
             }
             Change::SaveAnswer {
                 context,

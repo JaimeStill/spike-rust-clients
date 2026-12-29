@@ -87,6 +87,12 @@ impl Rooms {
         lists.iter().any(|list| self.cramped.contains(list))
     }
 
+    /// How high the lowest of these is that were shown.
+    pub fn lowest(&self, lists: &[&'static str]) -> Option<f32> {
+        let own = self.rooms.iter().filter(|it| lists.contains(&it.list));
+        own.map(|it| it.rect.height()).reduce(f32::min)
+    }
+
     /// Whether a place is in this list, or lent to it, as far as is known: one that wasn't shown may be anywhere.
     pub fn may_hold(&self, list: &str, at: Option<Point>) -> bool {
         let room = self.rooms.iter().find(|it| it.list == list);

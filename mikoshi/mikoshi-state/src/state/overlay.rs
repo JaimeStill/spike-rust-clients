@@ -108,7 +108,7 @@ impl State {
             command,
             Command::Save(..)
                 | Command::SetWide(_)
-                | Command::SetAreas(_)
+                | Command::SetAreas(..)
                 | Command::SeePages(..)
                 | Command::Settings(settings::Command::Offer(_) | settings::Command::TellOfLook(_))
         ) {
@@ -232,6 +232,7 @@ impl State {
         if *trouble == Some(Trouble::Gone) {
             let name = match dialog {
                 Dialog::Delete(removal) => Some(removal.name()),
+                Dialog::RenameChat { called, .. } => Some(called.clone()),
                 dialog => dialog.subject().map(ToString::to_string),
             };
             let name = name.unwrap_or_else(|| "It".to_owned());
@@ -445,7 +446,9 @@ impl State {
             None => return None,
         };
         Some(Focus::Dialog(match dialog {
-            Dialog::CreateContext { .. } | Dialog::RenameContext { .. } => InDialog::Name,
+            Dialog::CreateContext { .. }
+            | Dialog::RenameContext { .. }
+            | Dialog::RenameChat { .. } => InDialog::Name,
             Dialog::Answers { .. } => self
                 .first_unsaved()
                 .map_or(InDialog::Top, InDialog::AnswerName),

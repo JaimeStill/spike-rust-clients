@@ -5,8 +5,9 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M4, one design ([milestones](milestones.md)). M3 closed on 2026-12-26 ([report](reports.md)), and Jaime reviewed it on 2026-12-28.
 
-**Next action:** M4's first group, the faults and the pieces that need no design, while two or three layouts of the whole app are made
-for Jaime to try. Why the order changed is in [0018](../docs/decisions/0018-one-design.md), and what the review taught is in [the design
+**Next action:** the item's Details, the layouts `split` and `mail`, a sound that shows itself, the chat's new look, moving by direction, and what is
+told about work, as Jaime settled them by drawings on 2026-12-28 ([reports](reports.md)). Of M4's first group a day's trial of typing on a phone is still owed. Jaime tried `places` that day, and keeps their smaller points for
+the final review, so they aren't asked for before. Why the order changed is in [0018](../docs/decisions/0018-one-design.md), and what the review taught is in [the design
 principles](../docs/design-principles.md), which every change to a screen adds to.
 
 93 of 94 rows pass and one differs with its reason, which Jaime accepted ([parity](parity.md)). What is in flight is the list of
@@ -14,7 +15,7 @@ principles](../docs/design-principles.md), which every change to a screen adds t
 
 - **For Jaime to judge in use:** a press on Stop within a double click's time of Send does nothing (A24); and a dialog opens slowly while a screen
   reader listens (A47).
-- **What the lead decided alone since 2026-12-25 is A29 to A52** in [questions](questions.md).
+- **What the lead decided alone since 2026-12-25 is A29 to A54** in [questions](questions.md).
 
 A screen begins at "To add a view", the page of `mikoshi-screens`. Heavy jobs one at a time in each of two lanes, by
 `.agent/scripts/bounded.sh`, and four builders at most. Carried items are

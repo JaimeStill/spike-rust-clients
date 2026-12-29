@@ -14,7 +14,12 @@ pub struct Phrase(Vec<char>);
 impl Phrase {
     /// The phrase of `query`.
     pub fn new(query: &Query) -> Self {
-        Self(collapsed(query.as_str()))
+        Self::of(query.as_str())
+    }
+
+    /// The phrase of these words.
+    pub(crate) fn of(words: &str) -> Self {
+        Self(collapsed(words))
     }
 
     /// Every place it stands in `text`, in bytes, from the first on, and none within another.

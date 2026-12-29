@@ -54,7 +54,7 @@ class Bounded(unittest.TestCase):
             (self.top / name).write_text(text)
             (self.top / name).chmod(0o755)
         self.env = {name: value for name, value in os.environ.items()
-                    if not name.startswith("GIT_") and name != "BOUNDED"}
+                    if not name.startswith("GIT_") and name not in ("BOUNDED", "CARGO_TARGET_DIR")}
         self.env |= {"PATH": f"{self.top}:{os.environ['PATH']}", "SAID": str(self.said), "SHOWN": str(self.shown),
                      "BOUNDED_MEMORY": "1", "BOUNDED_MEMINFO": str(self.meminfo), "BOUNDED_TRIES": "0",
                      "UNITS": str(self.top / "units")}
@@ -63,9 +63,9 @@ class Bounded(unittest.TestCase):
     def has_free(self, gib):
         self.meminfo.write_text(f"MemTotal: 1 kB\nMemAvailable: {gib << 20} kB\n")
 
-    def start(self, *words, stderr=None):
+    def start(self, *words, stderr=None, within=None):
         """A run that says `on` once it has its lane, and goes on until its input ends."""
-        run = subprocess.Popen([str(ASKED), *words, "bash", "-c", "echo on; read -r _ || true"], cwd=self.top,
+        run = subprocess.Popen([str(ASKED), *words, "bash", "-c", "echo on; read -r _ || true"], cwd=within or self.top,
                                env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr)
         self.runs.append(run)
         return run
@@ -149,6 +149,60 @@ class Bounded(unittest.TestCase):
     def bounds(self, *words):
         run = subprocess.run([str(ASKED), *words, "true"], cwd=self.top, env=self.env, capture_output=True, timeout=20)
         return run.returncode, self.said.read_text()
+
+    def in_tree(self, tree, target, *command, **more):
+        """How a run in a tree ends that builds into the target folder named, or into the tree's own."""
+        env = self.env | more | ({"CARGO_TARGET_DIR": str(target)} if target else {})
+        run = subprocess.run([str(ASKED), *command], cwd=tree, env=env, capture_output=True, text=True, timeout=20)
+        return run.returncode, run.stderr
+
+    def trees(self):
+        """Two trees, the second within the first as a copy is, each with a folder to run in."""
+        for tree in (one := self.top / "one", two := one / ".agent/tmp/two"):
+            (tree / ".cargo").mkdir(parents=True)
+            (tree / ".cargo/config.toml").touch()
+            (tree / "native").mkdir()
+        return one / "native", two / "native"
+
+    def test_a_target_folder_serves_one_tree(self):
+        one, two = self.trees()
+        beside = self.top / "beside"
+        self.assertEqual(self.in_tree(one, beside, "true"), (0, ""))
+        for more in ({}, {"BOUNDED": "1"}):
+            with self.subTest(more=more):
+                code, why = self.in_tree(two, beside, "touch", self.top / "ran", **more)
+                self.assertEqual((code, str(one.parent) in why, str(two.parent) in why), (2, True, True), why)
+                self.assertFalse((self.top / "ran").exists())
+                self.assertEqual(self.in_tree(one, "../../beside", "true", **more), (0, ""), "relative, as Cargo takes it")
+        # What stood before folders were marked is the next builder's, and so is one whose mark was cut short.
+        for name in ("unmarked", "cut"):
+            with self.subTest(name=name):
+                (self.top / name).mkdir()
+                if name == "cut":
+                    (self.top / name / "built-from").touch()
+                self.assertEqual(self.in_tree(two, self.top / name, "true"), (0, ""))
+                self.assertEqual(self.in_tree(one, self.top / name, "true")[0], 2)
+
+    def test_a_trees_own_target_folder_is_no_other_trees(self):
+        one, two = self.trees()
+        for tree in (one, two):
+            (tree.parent / "target").mkdir()
+            self.assertEqual(self.in_tree(tree, None, "true"), (0, ""))
+            self.assertEqual(list((tree.parent / "target").iterdir()), [], "it needs no mark")
+        self.assertEqual(self.in_tree(two, one.parent / "target", "true")[0], 2)
+
+    def test_a_new_target_folder_is_marked_before_the_run_and_stays_so_when_that_is_killed(self):
+        one, two = self.trees()
+        beside = self.top / "beside"
+        self.env["CARGO_TARGET_DIR"] = str(beside)
+        first = self.start(within=one)
+        self.assertTrue(self.has_begun(first, 10))
+        self.assertTrue((beside / "CACHEDIR.TAG").exists(), "as Cargo tags a folder that it makes")
+        self.assertEqual(self.in_tree(two, beside, "--light", "true")[0], 2)
+        first.kill()
+        first.communicate(None, 10)
+        self.assertEqual(self.in_tree(two, beside, "true")[0], 2)
+        self.assertEqual(self.in_tree(one, beside, "true"), (0, ""))
 
     def test_the_light_lane_is_small_whatever_it_is_asked(self):
         code, said = self.bounds("--light", "--limit", "900")

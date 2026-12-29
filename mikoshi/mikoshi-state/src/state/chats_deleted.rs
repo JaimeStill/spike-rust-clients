@@ -9,6 +9,7 @@ use super::State;
 use super::fresh::Topic;
 use crate::chat::Chat;
 use crate::command::{NoticeKey, Refusal};
+use crate::dialog::Dialog;
 use crate::doubt::{Aim, Keep};
 use crate::handed::shown;
 use crate::kit::load::Load;
@@ -40,6 +41,28 @@ impl State {
             .filter(|it| it.context == context);
         // The first of those that are as new.
         known.reduce(|known, it| if it.active > known.active { it } else { known })
+    }
+
+    /// Asks for another name of a session, from the one it has.
+    pub(super) fn begin_rename_chat(
+        &mut self,
+        context: ContextId,
+        session: SessionId,
+    ) -> Result<(), Refusal> {
+        let known = self.known_session(context, session);
+        let known = known.ok_or(Refusal::NotThere)?;
+        let called = known.called(self.zone());
+        // In one made of when it began no line ends before AM or PM, by a character that a person can't see and wouldn't type.
+        let made = || called.replace('\u{a0}', " ");
+        let offered = known.name.clone().unwrap_or_else(made);
+        self.ask(Dialog::RenameChat {
+            context,
+            session,
+            called,
+            name: offered.clone(),
+            offered,
+        });
+        Ok(())
     }
 
     /// What tells a session from the others, as it is `known`. As in [`waits_in`](Self::waits_in), a list that is being read

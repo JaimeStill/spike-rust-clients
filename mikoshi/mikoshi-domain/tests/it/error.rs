@@ -102,6 +102,10 @@ fn every_error_of_our_own_is_a_sentence() {
             "This server can't list the chats of all contexts. It is older than this client.",
         ),
         (
+            Error::Lacks(Lack::FindSaid),
+            "This server can't find a chat by what was said in it. It is older than this client.",
+        ),
+        (
             Error::Lacks(Lack::RenameSession),
             "This server can't rename a chat. It is older than this client.",
         ),

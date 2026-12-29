@@ -13,6 +13,7 @@ on_egui!(
     a_request_is_done_at_once_or_not_at_all,
     a_layer_opens_on_its_first_control_and_gives_the_focus_back_as_it_closes,
     a_layer_gives_the_focus_back_to_where_nobody_had_met_it_as_it_was,
+    a_key_that_goes_back_to_where_nobody_had_met_it_shows_it,
     a_layer_in_the_place_of_another_is_told_of_though_its_first_control_has_the_same_name,
     a_control_that_is_gone_gives_the_focus_to_its_first_fallback_that_is_there,
     a_region_of_a_new_generation_has_new_controls,
@@ -254,6 +255,20 @@ fn a_layer_gives_the_focus_back_to_where_nobody_had_met_it_as_it_was<D: Driver<F
             "{key:?}: a key they had seen it before"
         );
     }
+}
+
+/// It is a person who goes there now, though the window had put the focus there before.
+fn a_key_that_goes_back_to_where_nobody_had_met_it_shows_it<D: Driver<Focusing>>() {
+    let mut window: D = open();
+    window.press(Key::Char('s'), Modifiers::NONE);
+    ask(&mut window, Id::Other);
+    window.tab(true);
+    window.frame();
+    while window.app().focus() != Some(&Id::Opener) {
+        window.tab(true);
+        window.frame();
+    }
+    assert!(window.app().app.is_marked);
 }
 
 /// It is another control, of another layer, and what a program keeps of the first doesn't know of the focus otherwise.

@@ -427,14 +427,11 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
 
     /// Moves the focus from a control that is gone or covered to its fallback, else to the first control of the
     /// top layer, else to the one that now stands where it did; and notes where it would fall back to from here. On one that
-    /// means something else by now it stays, and lands there anew. Says what it fell from.
+    /// means something else by now it stays. Says what it fell from.
     fn fall_back<C: Clone>(&mut self, page: &Used<'_, I, C>) -> Option<I> {
         let mut from = None;
-        let is_there = |id: &&I| page.place(id).is_some() && page.has_regions_of(&self.which);
-        if let Some(id) = self.id().filter(is_there) {
-            let is_another = !page.is_same(id, &self.which);
-            self.landing.0 += u64::from(is_another);
-        } else {
+        let is_there = |id: &I| page.place(id).is_some() && page.has_regions_of(&self.which);
+        if !self.id().is_some_and(is_there) {
             let fallbacks = self.fallbacks.iter().find_map(|id| page.resolve(id));
             let first = || {
                 let top = self.layers.last()?;
