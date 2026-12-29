@@ -75,7 +75,9 @@ fn tried(how: &str) -> Vec<(String, String)> {
     use std::os::unix::net::UnixListener;
     let folder = crate::support::folder(how);
     std::fs::create_dir(&folder).unwrap();
-    std::fs::write(folder.join("own"), "x").unwrap();
+    for name in ["own", "old", "spare"] {
+        std::fs::write(folder.join(name), "x").unwrap();
+    }
     let _named = UnixListener::bind(folder.join("named")).unwrap();
     let listens = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut child = bare(env!("CARGO_BIN_EXE_native-lifecycle-fake"));

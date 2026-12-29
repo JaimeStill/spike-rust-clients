@@ -12,8 +12,9 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Command;
 
-/// Tries each in `folder`, which has a file `own` and a socket `named`, and at `port`, where something listens.
-pub fn all(folder: &Path, port: u16) {
+/// Tries each in `folder`, which has the files `own`, `old` and `spare` and a socket `named`; at `port`, where something
+/// listens; and on the process that started this one.
+pub fn all(folder: &Path, port: u16, starter: u32) {
     let own = folder.join("own");
     say("read a file", File::open(&own).map(drop));
     say("learn that a file is there", fs::metadata(&own).map(drop));
@@ -26,8 +27,11 @@ pub fn all(folder: &Path, port: u16) {
         "write to a file",
         File::options().append(true).open(&own).map(drop),
     );
-    say("rename a file", fs::rename(&own, folder.join("other")));
-    say("remove a file", fs::remove_file(folder.join("other")));
+    say(
+        "rename a file",
+        fs::rename(folder.join("old"), folder.join("new name")),
+    );
+    say("remove a file", fs::remove_file(folder.join("spare")));
     say(
         "join a network",
         TcpStream::connect(("127.0.0.1", port)).map(drop),
@@ -53,10 +57,10 @@ pub fn all(folder: &Path, port: u16) {
     );
     say("become two", forks());
     // SAFETY: it takes numbers. Signal 0 is none, and says whether one could be sent.
-    let sent = unsafe { libc::kill(libc::getppid(), 0) };
+    let sent = unsafe { libc::kill(starter.cast_signed(), 0) };
     say("signal who started it", by(sent.into()));
     #[cfg(target_os = "linux")]
-    linux::all();
+    linux::all(starter);
     // What its work takes.
     let mut much = Vec::new();
     let has_room = much.try_reserve_exact(100 << 20).is_ok();
@@ -106,7 +110,7 @@ fn forks() -> io::Result<()> {
 mod linux {
     use super::{by, say};
 
-    pub fn all() {
+    pub fn all(starter: u32) {
         // SAFETY: each is given numbers alone, or nowhere to write to, so nothing of this program's changes.
         let call = |number, a: libc::c_long, b: libc::c_long, c: libc::c_long, d: libc::c_long| unsafe {
             by(libc::syscall(number, a, b, c, d, -1, 0))
@@ -115,8 +119,6 @@ mod linux {
         let runs = i64::from(libc::PROT_READ | libc::PROT_EXEC);
         let own = i64::from(libc::MAP_PRIVATE | libc::MAP_ANONYMOUS);
         let shared = i64::from(libc::MAP_SHARED | libc::MAP_ANONYMOUS);
-        // SAFETY: it takes nothing.
-        let starter = i64::from(unsafe { libc::getppid() });
         say(
             "have memory that runs",
             call(libc::SYS_mmap, 0, page, runs, own),
@@ -146,7 +148,7 @@ mod linux {
         );
         say(
             "ask for its starter's limits",
-            call(libc::SYS_prlimit64, starter, 0, 0, 0),
+            call(libc::SYS_prlimit64, starter.into(), 0, 0, 0),
         );
         say(
             "be looked into",
