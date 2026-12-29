@@ -148,14 +148,18 @@ deny = [
   { crate = "gstreamer-base", wrappers = ["gstreamer-app", "gstreamer-video"] },
   { crate = "glib", wrappers = ["gstreamer", "gstreamer-app", "gstreamer-base", "gstreamer-video"] },
   { crate = "landlock", wrappers = ["native-video-helper"] },
-  { crate = "seccompiler", wrappers = ["native-video-helper"] },
+  { crate = "seccompiler", wrappers = [
+    "native-lifecycle",
+    "native-pdf",  # test edge: a kernel that refuses to confine its program
+    "native-video-helper",  # test edge: as native-pdf
+  ] },
   # cpal's on Linux, where nothing of ours builds cpal: scripts/check/deps.sh holds that no ALSA is linked there.
   { crate = "alsa", wrappers = ["cpal"] },
   # Our own crates, by layer: each beneath the ones above it that may use it. A crate nothing here depends on
   # can't be listed, since cargo-deny bans a crate with no parent: native-components, native-pdf,
   # native-video-helper.
-  # native-lifecycle: layer 2, on the standard library and the system's own (libc) alone, so that what starts a program may
-  # stand on it, and a program that is started.
+  # native-lifecycle: layer 2, on the standard library, the system's own (libc, rustix) and what holds a child to its work
+  # (seccompiler) alone, so that what starts a program may stand on it, and a program that is started.
   { crate = "native-lifecycle", wrappers = ["native-pdf", "native-video", "native-video-helper"] },
   # native-open: layer 2.
   { crate = "native-open", wrappers = ["native-egui"] },

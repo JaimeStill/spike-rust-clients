@@ -8,9 +8,10 @@ added. Each path is one of these, and one that is none of them plans everything:
 
 - a file in a crate's folder: that crate, and every crate that depends on it, in any workspace;
 - a workspace's own manifest or lock file: every crate of it, and those that depend on them;
-- a phone or sample workflow: what it builds. A sample is built before a merge only for that and for a change in its own folder:
-  what it stands on is checked by itself, and the night builds the samples on it. So until the night nothing compiles the
-  platform's code for Android, checks the phone samples with cargo deny, or builds the Android sample on a changed bakeoff/egui;
+- the workflow of one of the three samples, for the desktop, Android and iOS (BUILDS): that sample. Before a merge a sample is
+  built only for that and for a change in its own folder: what it stands on is checked by itself, and the night builds all
+  three on it. So until the night nothing compiles the platform's code for Android, checks a sample with cargo deny, or
+  builds the Android sample on a changed bakeoff/egui;
 - a script, a task, or a workspace's deny.toml, and of scripts/check/ the steps that CI's policy job alone runs, with
   the scripts' own tests: the policy steps alone (POLICY);
 - a record or a document that no Rust source includes: nothing (NOTHING).
