@@ -55,6 +55,8 @@
 //!   sub-agent that works beside calls that wait;
 //! - two things that the service tells of a sub-agent and this one doesn't: the `tool_call` of a new call, before it asks for it, and
 //!   that the sub-agent has ended (`subagent_finished`);
+//! - that a chat which doesn't show and still owes a read isn't read until the person comes back. The walk takes that read for one
+//!   that came, and fails by that on some seeds, 20270102 among them. The app is right there (issue 434);
 //! - an event of an answer that is lost by itself: an answer is heard to a point, and not after it;
 //! - the words of a message, which `kept` follows.
 
@@ -1672,11 +1674,11 @@ impl Life {
                         let own = self.had_heard.iter().find(|it| it.0 == of);
                         own.map_or(self.home.share, |it| it.1)
                     });
-                    let is_so = |line: usize| {
-                        let says = |it: &[String; 2]| said[line].starts_with(&it[line]);
-                        says(&now) || is_new && says(&heard)
-                    };
-                    is_so(0) && is_so(1)
+                    // The box's label is known whole, and of the line under it the beginning.
+                    let is_label = said[0] == now[0] || is_new && said[0] == heard[0];
+                    let is_place =
+                        said[1].starts_with(&now[1]) || is_new && said[1].starts_with(&heard[1]);
+                    is_label && is_place
                 });
                 *taken == decision(&own.chosen) && (is_told || !adds_rule)
             });
