@@ -120,7 +120,7 @@ fn kind(state: &State, part: Part) -> Kind {
             Some(Dialog::Events) => "the events",
             Some(Dialog::Answers { .. }) => "the answers",
             Some(Dialog::CreateContext { .. }) => "a new context",
-            Some(Dialog::RenameContext { .. }) => "renaming",
+            Some(Dialog::RenameContext { .. } | Dialog::RenameChat { .. }) => "renaming",
             Some(Dialog::MoveContext { .. }) => "moving",
             Some(Dialog::LookWithin { .. }) => "a context for the chats",
             Some(Dialog::Delete(_)) => "deleting",

@@ -95,8 +95,10 @@ fn alter_became(
         {
             Err(Trouble::Gone)
         }
-        // Deleted after it was read.
-        (Change::RenameContext(..), Err(Trouble::Failed(error))) if error.is_gone() => {
+        // Deleted after it was read, or before a chat was renamed, which nothing reads first.
+        (Change::RenameContext(..) | Change::RenameSession(..), Err(Trouble::Failed(error)))
+            if error.is_gone() =>
+        {
             Err(Trouble::Gone)
         }
         (Change::CreateContext(new), Err(Trouble::Failed(error)))
@@ -182,7 +184,7 @@ impl State {
             | Change::MoveContext(context, _)
             | Change::DeleteContext { context, .. } => self.check_not_root(*context),
             Change::RetryIngest(item) => self.check_retry(*item),
-            Change::DeleteItem(_) | Change::SaveSession(..) | Change::RemoveRule(..) => Ok(()),
+            Change::DeleteItem(_) | Change::RenameSession(..) | Change::RemoveRule(..) => Ok(()),
             Change::DeleteSession(_, session) => {
                 self.check_idle(*session)?;
                 // Only the chat that a person was asked about goes, and only as they were shown it. Whether a command is the
@@ -266,7 +268,6 @@ impl State {
         }
         let is_undo = sending.is_undo();
         let said = self.altered().filter(|_| is_undo).map(str::to_owned);
-        let said = said.or_else(|| self.said_of_unsaved(&sending.change, &result));
         let report = Report {
             change: sending.change,
             result,
@@ -319,9 +320,7 @@ impl State {
             (Change::RetryIngest(item), Outcome::Retried(state)) => {
                 self.ingest_retried(*item, state);
             }
-            (Change::SaveSession(_, session, _), Outcome::SessionSaved(is_saved)) => {
-                self.session_saved(*session, *is_saved);
-            }
+            (_, Outcome::SessionRenamed(session)) => self.session_renamed(session),
             (change @ Change::SaveAnswer { seq, .. }, Outcome::AnswerSaved(item)) => {
                 let (seq, item, name) = (*seq, item.id, item.name.clone());
                 self.answer_saved(change, SavedAnswer { seq, item, name });
@@ -397,7 +396,7 @@ impl State {
         let text = match change {
             Change::AddRule(..)
             | Change::RemoveRule(..)
-            | Change::SaveSession(..)
+            | Change::RenameSession(..)
             | Change::DeleteSession(..)
             | Change::SaveAnswer { .. } => noticed(change, sending.name(), trouble),
             _ => trouble.to_string(),

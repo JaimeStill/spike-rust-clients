@@ -22,7 +22,7 @@ use mikoshi_domain::rules::{Effect, NewRule, Rules};
 use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::app::App;
 use mikoshi_state::chat::Standing;
-use mikoshi_state::command::{Address, Change, Choice, Command, Field, Refusal, Task};
+use mikoshi_state::command::{Address, Choice, Command, Field, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::State;
@@ -195,17 +195,6 @@ fn an_answer_whose_save_is_not_heard_of_is_found_and_saved_once() {
     app.wait_until(ANSWER, has_answer);
     assert!(has_answer(app.state()), "no answer came");
     finish(&mut app);
-
-    let is_saved = || {
-        let read = runtime().block_on(sessions.find(on, session)).unwrap();
-        read.session.is_saved
-    };
-    for wanted in [true, false] {
-        let save = Change::SaveSession(on, session, wanted);
-        run(&mut app, Command::Change(save));
-        finish(&mut app);
-        assert_eq!(is_saved(), wanted);
-    }
 
     run(&mut app, Command::Begin(Task::Answers));
     let named = Command::Write(Field::AnswerName(1), format!("{made}.md"));

@@ -30,7 +30,7 @@ type Face = (&'static [Segment], Option<&'static str>);
 
 /// Every control that is an action on what shows, and there is no other list of them. Each has a face for each thing that its
 /// button does by turns ([`Screen::face`]).
-static ALL: [(InView, &[Face]); 10] = [
+static ALL: [(InView, &[Face]); 11] = [
     (
         InView::Begin(Task::RenameContext),
         &[(octicons::PENCIL, None)],
@@ -47,6 +47,7 @@ static ALL: [(InView, &[Face]); 10] = [
     ),
     (InView::Citations, &[(octicons::QUOTE, None)]),
     (InView::Answers, &[(octicons::NOTE, None)]),
+    (InView::Rename, &[(octicons::PENCIL, None)]),
     (
         InView::Begin(Task::DeleteContext),
         &[(octicons::TRASH, None)],

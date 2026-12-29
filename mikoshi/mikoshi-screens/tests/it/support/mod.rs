@@ -359,6 +359,7 @@ pub fn actions<F: Feed>(window: &Window<Screen<F>>) -> (Vec<Id>, Vec<(String, Op
                     | InView::OpenCopy
                     | InView::Citations
                     | InView::Answers
+                    | InView::Rename
                     | InView::Delete
             )
         )
