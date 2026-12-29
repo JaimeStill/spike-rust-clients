@@ -68,7 +68,8 @@ fn at_no_height_does_the_page_scroll_beside_the_content() {
         window.resize((390.0, f32::from(high)));
         rest(&mut window);
         let before = support::extent(&window, &LISTED).top;
-        window.point(support::shows(&window, &LISTED).center());
+        // Over the name, where nothing but the page has a use for the wheel.
+        window.point(support::shows(&window, &NAME).center());
         for points in [-5000.0, 5000.0] {
             window.wheel(Wheel {
                 points,
