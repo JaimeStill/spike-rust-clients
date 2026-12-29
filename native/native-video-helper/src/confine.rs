@@ -298,6 +298,9 @@ mod tests {
     fn a_call_on_the_list_does_no_more_than_decoding_takes() {
         let (ours, _theirs) = UnixStream::pair().unwrap();
         let (own, socket) = (i64::from(std::process::id()), ours.as_raw_fd().into());
+        // The person's too: of the system's own, the kernel refuses these whatever the list says.
+        let other = rustix::process::getppid().unwrap();
+        let other = other.as_raw_nonzero().get().into();
         let page = 4_096;
         let shared = (libc::MAP_SHARED | libc::MAP_ANONYMOUS).into();
         let private = (libc::MAP_PRIVATE | libc::MAP_ANONYMOUS).into();
@@ -313,8 +316,8 @@ mod tests {
             is_refused(libc::SYS_prctl, given(libc::PR_SET_PTRACER.into(), -1)),
             is_refused(libc::SYS_prctl, given(libc::PR_SET_DUMPABLE.into(), 1)),
             // The limits of another process, a signal to one, and a new one.
-            is_refused(libc::SYS_prlimit64, given(1, 0)),
-            is_refused(libc::SYS_tgkill, given(1, 1)),
+            is_refused(libc::SYS_prlimit64, given(other, 0)),
+            is_refused(libc::SYS_tgkill, given(other, other)),
             is_refused(libc::SYS_clone, given(libc::CLONE_VM.into(), 0)),
         ];
         assert_eq!(refused, [true; 8]);
