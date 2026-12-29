@@ -174,7 +174,7 @@ pub enum Command {
     Recording(Playing),
     /// Show or hide the details of the item that shows.
     ToggleDetails,
-    /// Show this tab of them.
+    /// Show this tab of them, and open them where they are closed.
     ShowTab(Tab),
     /// This is how much room there is for them. The UI tells it when that changes.
     FitDetails(Fit),

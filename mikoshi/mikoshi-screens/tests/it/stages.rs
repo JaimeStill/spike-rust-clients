@@ -15,8 +15,8 @@ use mikoshi_domain::stages::{Progress, Step};
 use mikoshi_fixture::answers::{DIGEST, SHARE, item};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Change, Command};
-use mikoshi_state::details::Tab;
-use mikoshi_state::focus::InView;
+use mikoshi_state::details::{Fit, Tab};
+use mikoshi_state::focus::{InDetails, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Outcome, Request, Source, Trouble};
 use mikoshi_state::settings::TextSize;
@@ -37,6 +37,8 @@ const READ: &str = "Mikoshi has read all of this file.";
 const READING: &str =
     "Mikoshi is still reading this file. A search finds all of it once that is done.";
 const RETRY: Id = Id::View(InView::Retry);
+const WHY: Id = Id::View(InView::Why);
+const TABS: Id = Id::Details(InDetails::Tabs);
 
 /// A service whose file's ingest stands so as it is read, and which answers a retry like this, or not yet.
 struct Files {
@@ -261,7 +263,7 @@ fn an_ingest_that_is_over_is_told_as_it_stands_and_why_once_that_is_known() {
             "no model",
             "Mikoshi couldn't read all of this file, so a search may miss what is in it.",
             Some(
-                "Mikoshi couldn't read all of this file, so a search may miss what is in it. No model.",
+                "Mikoshi couldn't read all of this file, so a search may miss what is in it. It stopped at Processing.",
             ),
         ),
         (
@@ -459,44 +461,49 @@ fn where_nothing_is_known_of_them_or_no_more_is_heard_that_is_said() {
     }
 }
 
-/// Why it failed stands over the content in a few words, without a press, beside what has it done again. All of it is said by the last of
-/// the stages, and to a tool at once.
+/// That a file couldn't be read, and at which step, stands over its content without a press. The service's own words, which can be as
+/// long as a page, are one press away, and so is having it done again.
 #[test]
-fn a_reading_that_failed_says_why_in_a_few_words_where_the_file_shows() {
-    let said = "Mikoshi couldn't read all of this file, so a search may miss what is in it.";
-    let begins = "The model that reads files has answered nothing for a while,";
-    for (reason, few) in [
-        ("no model".to_owned(), "No model.".to_owned()),
-        (
-            format!("{begins} being loaded again\nat 0"),
-            format!("{begins}\u{2026}"),
-        ),
-        ("no model\nat 0".to_owned(), "No model\u{2026}".to_owned()),
-    ] {
-        for size in SIZES {
-            let mut window = answering(IngestState::Running, size, None);
-            let begun = [
-                Heard::Stage(Told::Connected { missed: true }),
-                step(2, started(1)),
-            ];
-            tell(&mut window, begun);
-            finish(&mut window, IngestState::Failed, &reason);
-            pause(&mut window);
-            support::in_view(&window, &LINE);
-            assert!(
-                says(&window, &format!("{said} {few}")),
-                "{size:?}, {reason}"
-            );
-            assert!(
-                support::declared(&window, Region::Unwhole)
-                    .unwrap()
-                    .contains(&reason[2..])
-            );
-            let retry = support::heard(&window, &RETRY).unwrap();
-            assert_eq!(retry.label.as_deref(), Some("Process again"));
-            look_into(&mut window);
+fn a_reading_that_failed_says_at_which_step_and_leads_to_why() {
+    let said = "Mikoshi couldn't read all of this file, so a search may miss what is in it. It stopped at Processing.";
+    for size in SIZES {
+        let mut window = answering(IngestState::Running, size, None);
+        let begun = [
+            Heard::Stage(Told::Connected { missed: true }),
+            step(2, started(1)),
+        ];
+        tell(&mut window, begun);
+        finish(&mut window, IngestState::Failed, "no model\nat 0");
+        assert!(support::is_gone(&window, &WHY), "more may come still");
+        pause(&mut window);
+        assert_eq!(line(&window).as_deref(), Some(said), "{size:?}");
+        assert!(says(&window, said) && !says(&window, "no model"));
+
+        let own = support::whole(&window, &LINE);
+        let [why, again] = [&WHY, &RETRY].map(|it| support::whole(&window, it));
+        assert!(why.right < again.left && why.top == again.top, "{size:?}");
+        let is_phone = size.0 < 500.0;
+        assert_eq!(why.top >= own.bottom, is_phone, "{size:?}: beneath");
+        assert_eq!(why.left >= own.right, !is_phone, "{size:?}: or beside");
+        let name = |id| support::heard(&window, id).unwrap().label;
+        assert_eq!(name(&WHY).as_deref(), Some("See why"));
+        assert_eq!(name(&RETRY).as_deref(), Some("Process again"));
+
+        // Also where another tab shows beside the content already, and by the keyboard.
+        for opens_first in [false, true] {
+            window.app_mut().app.ask(Command::ShowTab(Tab::Metadata));
+            window.app_mut().app.ask(Command::ToggleDetails);
+            rest(&mut window);
+            assert!(!state(&window).shows_details());
+            if opens_first && state(&window).details_fit() == Fit::Beside {
+                press(&mut window, Key::Char('i'));
+            }
+            tab_to(&mut window, &WHY);
+            press(&mut window, Key::Enter);
+            assert!(state(&window).shows_details(), "{size:?}");
+            assert_eq!(window.app().focus(), Some(&TABS), "{size:?}");
             let last = stages(&window).pop().unwrap();
-            assert!(last.contains(&reason.replace('\n', " | ")), "{last}");
+            assert!(last.contains("no model | at 0"), "{last}");
         }
     }
 }

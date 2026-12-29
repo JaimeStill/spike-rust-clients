@@ -434,6 +434,8 @@ pub enum InView {
     NextPage,
     /// How many items a page has.
     PageSize,
+    /// The button that leads to why the item's ingest failed.
+    Why,
     /// The button that retries the item's ingest.
     Retry,
     /// The button that starts giving the chat another name.

@@ -465,6 +465,14 @@ impl ItemView {
         (!is_untold).then(|| told.each(&ingest))
     }
 
+    /// Why its ingest failed, once all that is kept has been told: what came before is told again, too, and why an earlier attempt
+    /// failed is no news.
+    pub fn why_it_failed(&self) -> Option<&str> {
+        let stages = self.stages().filter(|it| it.knows_history())?;
+        let has_failed = self.ingest()? == IngestState::Failed;
+        stages.stages().reason().filter(|_| has_failed)
+    }
+
     /// The state of its ingest, as the events or the item tell it.
     pub fn ingest(&self) -> Option<IngestState> {
         let read = &self.detail.shown()?.item.ingest;

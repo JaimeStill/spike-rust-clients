@@ -7,7 +7,6 @@
 use super::session::{Piece, Placed};
 use super::{Command, Id, Region, Screen, StagePart};
 use crate::Feed;
-use mikoshi_domain::error::sentence;
 use mikoshi_domain::items::IngestState;
 use mikoshi_domain::signals::duration_text;
 use mikoshi_domain::stages::{Stage, Standing};
@@ -29,9 +28,6 @@ const READING: &str = "Reading the stages\u{2026}";
 const REAWAITED: &str = "Reconnecting\u{2026}";
 /// What is said once nothing more is heard of it.
 const UNHEARD: &str = "What happens from here on isn't heard. Open the file again to go on.";
-
-/// How many letters of why a file couldn't be read stand over its content at the most.
-const WHY: usize = 60;
 
 /// How a stage stands, in the web client's words.
 fn standing(stage: &Stage) -> &'static str {
@@ -80,56 +76,33 @@ fn reading(state: &IngestState) -> Option<&'static str> {
     })
 }
 
-/// The beginning of why something failed, as whole words, where that is long.
-fn in_few(why: &str) -> String {
-    let line = why.lines().next().unwrap_or_default();
-    let Some((end, _)) = line.char_indices().nth(WHY) else {
-        let is_all = line.len() == why.len();
-        return if is_all {
-            line.to_owned()
-        } else {
-            format!("{line}\u{2026}")
-        };
-    };
-    let is_word = line[end..].starts_with(' ');
-    let word = line[..end].rfind(' ').filter(|_| !is_word);
-    let end = word.unwrap_or(end);
-    format!("{}\u{2026}", &line[..end])
-}
-
 impl<F: Feed> Screen<F> {
     fn steps(&self) -> Option<[Stage; 5]> {
         self.item()?.steps()
     }
 
-    /// What is said beneath the item's actions for as long as not all of it is read, with why it failed in a few words: all of that
-    /// is among what happened to it, since it can be as long as a page.
+    /// What is said beneath the item's actions for as long as not all of it is read. Where it failed it names the step at which it
+    /// did, as that is called among the events, where the service's own words are.
     pub(super) fn unwhole(&self) -> Option<String> {
         let own = reading(&self.item()?.ingest()?)?;
-        let why = self.why_unread().map(|why| in_few(&why));
-        Some(why.map_or_else(|| own.to_owned(), |why| format!("{own} {why}")))
+        let at = self.item()?.why_it_failed().and_then(|_| {
+            let steps = self.steps()?;
+            let failed = steps.iter().find(|it| it.standing == Standing::Failed)?;
+            Some(failed.name)
+        });
+        Some(at.map_or_else(|| own.to_owned(), |at| format!("{own} It stopped at {at}.")))
     }
 
-    /// Why the ingest ended as it did, where that is known.
-    fn why_unread(&self) -> Option<String> {
-        let ingest = self.item()?.ingest()?;
-        // What came before is told again, too, and why an earlier attempt failed is no news.
-        let stages = self.item()?.stages().filter(|it| it.knows_history());
-        let why = stages.filter(|_| ingest.is_ended())?.stages().reason();
-        why.map(sentence)
-    }
-
-    /// The same as a tool is told it: with the stage that is under way, or why it failed, and once all of it is read that too,
-    /// which is seen as the line goes.
+    /// The same as a tool is told it: with the stage that is under way, and once all of it is read that too, which is seen as the
+    /// line goes.
     pub(super) fn unwhole_told(&self) -> Option<String> {
-        let ingest = self.item()?.ingest()?;
-        let Some(own) = reading(&ingest) else {
-            let is_read = ingest == IngestState::Completed;
+        let Some(own) = self.unwhole() else {
+            let is_read = self.item()?.ingest()? == IngestState::Completed;
             return is_read.then(|| READ.to_owned());
         };
-        Some(match self.why_unread().or_else(|| self.stage_told()) {
+        Some(match self.stage_told() {
             Some(more) => format!("{own} {more}"),
-            None => own.to_owned(),
+            None => own,
         })
     }
 
