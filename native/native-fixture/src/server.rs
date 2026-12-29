@@ -183,6 +183,8 @@ impl Service {
         thread::spawn(move || {
             for (index, stream) in listener.incoming().enumerate() {
                 let mut stream = stream.unwrap();
+                // An answer goes out in pieces, and each would wait some 40 ms for the one before to be acknowledged.
+                _ = stream.set_nodelay(true);
                 let connection = Arc::clone(&connection);
                 let (sender, ended) = (sender.clone(), ended.clone());
                 let failed = Arc::clone(&failed);
