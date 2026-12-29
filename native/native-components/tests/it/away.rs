@@ -165,7 +165,12 @@ fn on<D: Driver<Sheet>>(id: u8) -> D {
 }
 
 fn scroll<D: Driver<Sheet>>(window: &mut D, points: f32) {
-    window.point(Point::new(290.0, 150.0));
+    scroll_at(window, 150.0, points);
+}
+
+/// With the pointer this far down, which is to be in the view.
+fn scroll_at<D: Driver<Sheet>>(window: &mut D, y: f32, points: f32) {
+    window.point(Point::new(290.0, y));
     window.frame();
     window.wheel(Wheel { points, lines: 0.0 });
     window.frame();
@@ -291,8 +296,13 @@ fn a_key_presses_what_can_t_be_taken_back_in_a_view_of_any_height<D: Driver<Shee
     let mut lower = 0;
     for high in (1..=60).chain([100, 300]) {
         let mut window = on_final::<D>(high as f32);
-        scroll(&mut window, -900.0);
+        scroll_at(&mut window, high as f32 / 2.0, -900.0);
         window.stand();
+        let (is_cut, all) = cut(&window);
+        assert!(
+            is_cut >= all,
+            "{high}: {is_cut} of {all}, it isn't out of view"
+        );
         window.press(Key::Enter, Modifiers::NONE);
         window.stand();
         assert_eq!(window.app().app.ran, [0; 0], "{high}: unseen");
