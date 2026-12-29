@@ -163,6 +163,15 @@ expect_used = "deny"
 debug = "line-tables-only"
 opt-level = 1
 
+# Not optimized: these four take longer to optimize than their tests gain by it. All of native's tests, built and run, take
+# 95 s so and 150 without these lines. Only the whole says so: mikoshi-domain gained alone too, and cost its workspace 40 s,
+# since every test beneath the screens runs through it. So measure the whole before adding one (0019).
+[profile.dev.package]
+native-components.opt-level = 0
+native-design.opt-level = 0
+native-egui.opt-level = 0
+native-http.opt-level = 0
+
 [profile.release]
 codegen-units = 1
 lto = "thin"
