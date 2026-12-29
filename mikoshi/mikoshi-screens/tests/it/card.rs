@@ -371,7 +371,7 @@ fn a_reading_that_isn_t_whole_says_what_a_search_may_miss() {
         ),
         (
             IngestState::Cancelled,
-            Some("The reading of this file was stopped, so a search may miss what is in it."),
+            Some("Reading this file was cancelled, so a search may miss what is in it."),
         ),
     ] {
         let files = Files { ingest, ..word() };

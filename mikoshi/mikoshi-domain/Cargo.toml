@@ -25,6 +25,7 @@ native-sound.workspace = true
 native-video.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+unicode-segmentation.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

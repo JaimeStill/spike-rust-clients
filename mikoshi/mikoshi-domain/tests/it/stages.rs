@@ -98,6 +98,7 @@ fn letters_of(stages: &[Stage; 5]) -> String {
         Standing::Active => 'a',
         Standing::Complete => 'c',
         Standing::Failed => 'f',
+        Standing::Cancelled => 'x',
         Standing::Unknown => 'u',
         Standing::Partly => 'o',
     };
@@ -376,10 +377,7 @@ fn why_it_failed_is_said_once_by_whoever_says_it() {
         (vec![ended(own("no space"))], [space, None]),
         // The service ends the ingest, and has the job stopped for that.
         (vec![ended(own("no space")), Step::Cancelled], [space, None]),
-        (
-            vec![Step::Cancelled, ended(None)],
-            [Some("The job was cancelled."), None],
-        ),
+        (vec![Step::Cancelled, ended(None)], [None, None]),
     ];
     for (steps, expected) in cases {
         let mut stages = Stages::default();
@@ -394,6 +392,38 @@ fn why_it_failed_is_said_once_by_whoever_says_it() {
         let [_, _, processing, _, ingested] = &each;
         let said = [processing, ingested].map(|it| it.reason.as_deref());
         assert_eq!(said, expected, "{steps:?}");
+    }
+}
+
+/// Somebody had it stopped, which is no failure, unless the service had: that ends the ingest as failed first, and says why.
+#[test]
+fn what_was_cancelled_is_not_said_to_have_failed() {
+    let ended = |outcome: &IngestState| Step::Ended {
+        outcome: outcome.clone(),
+        reason: None,
+    };
+    let (stopped, failed) = (IngestState::Cancelled, IngestState::Failed);
+    for (steps, read, expected) in [
+        (vec![Step::Cancelled, ended(&stopped)], &stopped, "ccxux"),
+        (vec![ended(&stopped)], &stopped, "ccxux"),
+        (vec![Step::Cancelled], &stopped, "ccxuu"),
+        (vec![Step::Cancelled], &IngestState::Running, "ccxpp"),
+        (vec![ended(&failed), Step::Cancelled], &failed, "ccfuf"),
+        (vec![Step::Cancelled], &failed, "ccfuu"),
+    ] {
+        let mut stages = Stages::default();
+        for step in [Step::Queued].iter().chain(&steps) {
+            stages.take(Progress {
+                time: None,
+                job: Some(J1.to_owned()),
+                step: step.clone(),
+            });
+        }
+        assert_eq!(
+            letters_of(&stages.each(read)),
+            expected,
+            "{steps:?}, {read:?}"
+        );
     }
 }
 

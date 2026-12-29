@@ -372,7 +372,12 @@ fn the_line_and_the_way_to_why_are_what_the_steps_say() {
 /// Why is what another service answered, a page of it or a name with letters that turn the rest.
 #[test]
 fn a_long_reason_says_how_much_of_it_is_left_out_and_hides_nothing() {
-    let reason = format!("a\u{202e}b {}", "word ".repeat(1000));
+    // The last letter that shows is one that turns the rest, and is written whole by its number.
+    let reason = format!(
+        "a\u{202e}b {}\u{202e}{}",
+        "x".repeat(1995),
+        "y".repeat(1000)
+    );
     for size in SIZES {
         let mut window = at(IngestState::Running, size);
         tell(
@@ -384,8 +389,11 @@ fn a_long_reason_says_how_much_of_it_is_left_out_and_hides_nothing() {
         tell(&mut window, [step(2, Step::Started { attempt, replica })]);
         finish(&mut window, IngestState::Failed, &reason);
         let said = &stages(&window)[2];
-        assert!(said.contains("| a\\u202eb word word"), "{said}");
-        assert!(said.contains("(3008 more letters don't show.)"), "{said}");
+        assert!(said.contains("| a\\u202eb xxx"), "{said}");
+        assert!(
+            said.contains("x\\u202e\u{2026} (1000 more letters don't show.)"),
+            "{said}"
+        );
         assert!(
             said.ends_with("w\u{2026} (50 more letters don't show.)"),
             "{said}"
@@ -410,7 +418,7 @@ fn an_ingest_that_is_over_is_told_as_it_stands_and_why_once_that_is_known() {
         (
             IngestState::Cancelled,
             "",
-            "The reading of this file was stopped, so a search may miss what is in it.",
+            "Reading this file was cancelled, so a search may miss what is in it.",
             None,
         ),
         (
@@ -441,6 +449,7 @@ fn an_ingest_that_is_over_is_told_as_it_stands_and_why_once_that_is_known() {
             step(22, started(3)),
             step(23, Step::Committed(1)),
             step(24, ended(outcome.clone(), reason)),
+            step(25, Step::Cancelled),
         ];
         for it in told {
             tell(&mut window, [it]);
@@ -450,6 +459,9 @@ fn an_ingest_that_is_over_is_told_as_it_stands_and_why_once_that_is_known() {
         pause(&mut window);
         heard.hear(&window);
         assert_eq!(heard.said, Vec::from_iter(then), "{outcome:?}");
+        // What was cancelled says so itself.
+        let has_why = outcome == IngestState::Failed;
+        assert_eq!(support::is_gone(&window, &WHY), !has_why, "{outcome:?}");
     }
 }
 

@@ -1,7 +1,7 @@
 //! What an agent wrote for a tool, set out for a person to read, with what hides or turns letters made to show.
 
 use mikoshi_domain::hidden::{is_hidden, marked, marked_strictly};
-use mikoshi_domain::legible::{json, plain};
+use mikoshi_domain::legible::{first, json, plain};
 
 #[test]
 fn json_is_set_out_with_everything_that_was_written() {
@@ -139,4 +139,15 @@ fn a_long_run_of_spaces_shows_by_how_many_they_are() {
         assert_eq!(marked(&text(&few)), text(&few));
         assert_eq!(marked(&text(&many)), text("\u{FFFD}"));
     }
+}
+
+/// A letter is what a person takes for one, and none is cut from its accent or its family.
+#[test]
+fn the_first_letters_are_whole_and_the_rest_is_counted_as_a_person_counts_it() {
+    let text = "e\u{301}\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{202e}ab";
+    assert_eq!(first(text, 1), Some(("e\u{301}", 4)));
+    let (two, left) = first(text, 2).unwrap();
+    assert_eq!((two.chars().count(), left), (7, 3));
+    assert_eq!(first(text, 4).unwrap().1, 1);
+    assert_eq!((first(text, 5), first("", 0)), (None, None));
 }

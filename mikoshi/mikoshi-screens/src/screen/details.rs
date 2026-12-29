@@ -46,7 +46,7 @@ fn status(ingest: &IngestState) -> &str {
         IngestState::Completed => "Ready",
         IngestState::Failed => "Couldn't be read",
         IngestState::Incomplete => "Read in part",
-        IngestState::Cancelled => "Stopped",
+        IngestState::Cancelled => "Cancelled",
         IngestState::Unknown(other) => other.as_str(),
     }
 }

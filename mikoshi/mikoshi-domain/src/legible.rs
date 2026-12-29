@@ -12,6 +12,7 @@ use std::fmt::Write as _;
 
 use crate::hidden::{is_hidden, long_space};
 use serde::de::IgnoredAny;
+use unicode_segmentation::UnicodeSegmentation as _;
 
 /// How deep a level is set in at most: what a call gave is anyone's text, and thousands of brackets, each further in than
 /// the last, would come to far more than what was read.
@@ -69,6 +70,14 @@ pub(crate) fn compact(json: &str) -> String {
         rest = after;
     }
     out
+}
+
+/// The first `most` letters of a text and how many more there are, or none where that is all of it. A letter is what a person takes
+/// for one, with its accents: an extended grapheme cluster of Unicode's.
+pub fn first(text: &str, most: usize) -> Option<(&str, usize)> {
+    let mut left = text.grapheme_indices(true).skip(most);
+    let (end, _) = left.next()?;
+    Some((&text[..end], left.count() + 1))
 }
 
 /// Any text as it is, with each character that hides or turns others by its number, and each long run of spaces within a
