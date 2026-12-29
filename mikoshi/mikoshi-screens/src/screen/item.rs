@@ -23,6 +23,9 @@ use std::rc::Rc;
 
 /// How many lines of the content show at the least over a strip that stays in view.
 const SEEN: f32 = 4.0;
+/// How wide the head has to be, in em, for what is said of the reading to stand beside what can be done about it, whichever of
+/// that is there: a few words to a line, as a phone has room for, are more lines than the content can spare.
+const BESIDE: f32 = 33.0;
 
 /// Whether an item's name and what can be done with it scroll with its content, for want of room for both. The page says so before
 /// anything is laid out, so what a frame finds holds from the next on.
@@ -134,7 +137,7 @@ impl<F: Feed> Screen<F> {
         let (actions, rest) = self.before(own, |id| !is_action(id));
         // In place of what can't be shown there is a card.
         let has_card = self.has_card();
-        let (again, rest) = self.before(rest, |id| *id != Id::View(InView::Retry));
+        let (again, rest) = self.before(rest, |id| !is_of_reading(id));
         let (tools, rest) = self.before(rest, is_after);
         // What reads the item again, and the button for the rest of a text, stand over that.
         let is_over = |id: &Id| matches!(id, Id::View(InView::Reload | InView::Fetch));
@@ -433,9 +436,10 @@ impl<F: Feed> Screen<F> {
         Some(says.told())
     }
 
-    /// How the item's reading stands, for as long as not all of it is read, with what reads it again beside that. It goes as
+    /// How the item's reading stands, for as long as not all of it is read, with what leads to why and what reads it again beside
+    /// that, or beneath where the room is a phone's. It goes as
     /// the reading succeeds, and never by itself.
-    fn lay_unwhole(&self, theme: &Theme) -> Option<Piece> {
+    fn lay_unwhole(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Option<Piece> {
         let ingest = self.item()?.ingest()?;
         let ink = if ingest.is_ended() {
             theme.danger.ink
@@ -444,10 +448,28 @@ impl<F: Feed> Screen<F> {
         };
         let words = Part::words(Job::new(self.unwhole()?, theme.reading(ink)));
         let words = words.key(Id::Region(Region::Unwhole));
-        let again = self.control(&Focus::View(InView::Retry));
-        let again = again.map(|_| Part::named(Id::View(InView::Retry)).shrink(0.0));
-        let row = Part::row().gap(theme.space.xs).align_items(Align::Center);
-        Some(row.with([words.flex_share(1.0).min_width(0.0)]).with(again))
+        let own = [InView::Why, InView::Retry].into_iter();
+        let own = own.filter(|it| self.control(&Focus::View(it.clone())).is_some());
+        let own: Vec<_> = own.map(Id::View).collect();
+        let gap = theme.space.xs;
+        let sizes = own.iter().map(|it| self.size(ui, it, width).0 + gap);
+        let is_one_row = sizes.sum::<f32>() - gap <= width;
+        let own = own
+            .into_iter()
+            .map(|it| Part::named(it).shrink(0.0).align_self(Align::End));
+        let own: Vec<_> = own.collect();
+        let row = || Part::row().gap(gap).align_items(Align::Center);
+        if own.is_empty() || width >= theme.em(BESIDE) {
+            let words = words.flex_share(1.0).min_width(0.0);
+            return Some(row().with([words]).with(own));
+        }
+        // The largest letters leave a phone room for one of them.
+        let own = if is_one_row {
+            row().align_self(Align::End).with(own)
+        } else {
+            Part::column().gap(theme.space.xs2).with(own)
+        };
+        Some(Part::column().gap(theme.space.xs2).with([words, own]))
     }
 
     /// Finds the place of the item's name, of what can be done with it beside that, and beneath of how its reading stands, and
@@ -458,7 +480,7 @@ impl<F: Feed> Screen<F> {
         let is_there = |id: &Id| is_told(id) && !(is_quiet && *id == Id::Region(Region::Unwhole));
         let says_path = self.has_path_under() && !self.is_path_beside();
         let page = Contents::of(ui, &Id::Region(Region::View)).only(|id| {
-            let is_own = matches!(id, Id::View(InView::Top | InView::Retry));
+            let is_own = *id == Id::View(InView::Top) || is_of_reading(id);
             let is_path = says_path && *id == Id::Region(Region::Path);
             is_there(id) || is_own || is_path || is_action(id)
         });
@@ -470,7 +492,7 @@ impl<F: Feed> Screen<F> {
         let head = Part::column()
             .gap(theme.space.xs3)
             .with([self.lay_head(theme)])
-            .with(self.lay_unwhole(theme));
+            .with(self.lay_unwhole(ui, theme, width));
         let mut head = self.settled(ui, &page, head.with(told), width);
         if self.has_path_under() {
             place_path(ui, &mut head);
@@ -721,6 +743,11 @@ impl<F: Feed> Screen<F> {
         };
         (own, under)
     }
+}
+
+/// Whether it is what can be done where not all of the item was read.
+fn is_of_reading(id: &Id) -> bool {
+    matches!(id, Id::View(InView::Why | InView::Retry))
 }
 
 /// Whether it says how something went that was asked for of the item, or how its reading stands.

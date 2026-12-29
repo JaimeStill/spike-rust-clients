@@ -13,7 +13,7 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::items::{IngestState, Item, ItemDetail, Making, Origin, Provenance};
 use mikoshi_domain::search::{Conditions, Query, Search};
-use mikoshi_domain::stages::{Stage, Stages};
+use mikoshi_domain::stages::{Stage, Stages, Standing};
 use native_core::page::{At, PageRequest};
 
 use crate::kit::list::{Growing, again};
@@ -456,13 +456,23 @@ impl ItemView {
         self.stages.as_ref()
     }
 
-    /// The stages themselves. `None` for an ingest that is over and of which no event tells, since the service
-    /// keeps its events for a week only, and five stages that wait would be a lie.
+    /// The stages themselves. `None` for an ingest that is over for as long as its events may come still. The service keeps those for a
+    /// week only, and after that the stages stand as the item says that they ended.
     pub fn steps(&self) -> Option<[Stage; 5]> {
-        let told = &self.stages.as_ref()?.stages;
-        let ingest = self.ingest()?;
-        let is_untold = *told == Stages::default() && ingest.is_ended();
+        let view = self.stages.as_ref()?;
+        let (told, ingest) = (&view.stages, self.ingest()?);
+        let is_untold = *told == Stages::default() && ingest.is_ended() && !view.knows_history();
         (!is_untold).then(|| told.each(&ingest))
+    }
+
+    /// The step at which its ingest failed, as [`Self::steps`] has it, and which of them it is, once all that is kept has been told:
+    /// what came before is told again, too, and where an earlier attempt failed is no news. Why is that step's
+    /// [reason](Stage::reason), where anybody says so.
+    pub fn failed_at(&self) -> Option<(usize, Stage)> {
+        self.stages().filter(|it| it.knows_history())?;
+        self.ingest().filter(IngestState::is_ended)?;
+        let mut steps = self.steps()?.into_iter().enumerate();
+        steps.find(|(_, it)| it.standing == Standing::Failed)
     }
 
     /// The state of its ingest, as the events or the item tell it.

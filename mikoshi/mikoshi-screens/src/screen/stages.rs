@@ -7,8 +7,8 @@
 use super::session::{Piece, Placed};
 use super::{Command, Id, Region, Screen, StagePart};
 use crate::Feed;
-use mikoshi_domain::error::sentence;
 use mikoshi_domain::items::IngestState;
+use mikoshi_domain::legible;
 use mikoshi_domain::signals::duration_text;
 use mikoshi_domain::stages::{Stage, Standing};
 use mikoshi_domain::time::Timestamp;
@@ -18,37 +18,52 @@ use native_components::{Contents, StepMark, Theme, said, step_size};
 use native_interface::Text;
 use native_view::{Page, Ui};
 
-/// What is said of an ingest that is over and of which no event came.
-const UNKEPT: &str =
-    "Nothing is known of its stages: the service keeps what happened for a week only.";
-/// What is said over the stages where that is so of some.
+/// What is said over the stages where some of what happened in them is gone, and of each of those.
 const PART_UNKEPT: &str =
     "Some details are no longer kept: the service keeps what happened for a week only.";
+const NO_TIME: &str = "Its time is no longer kept";
 /// What a tool is told once all of it is read.
 const READ: &str = "Mikoshi has read all of this file.";
+/// Where the job did its part and the service couldn't keep what it made.
+const UNSAVED: &str = "It was processed, but it couldn't be saved for search.";
 const READING: &str = "Reading the stages\u{2026}";
 /// What is said while the stream of them is opened again.
 const REAWAITED: &str = "Reconnecting\u{2026}";
 /// What is said once nothing more is heard of it.
 const UNHEARD: &str = "What happens from here on isn't heard. Open the file again to go on.";
 
-/// How many letters of why a file couldn't be read stand over its content at the most.
-const WHY: usize = 60;
+/// How many letters show of why a step failed, which can hold a whole answer of another service, and of a worker's name.
+const MOST_OF_WHY: usize = 2000;
+const MOST_OF_NAME: usize = 100;
 
-/// How a stage stands, in the web client's words.
-fn standing(stage: &Stage) -> &'static str {
-    match stage.standing {
+/// The step after the job's own work, in which what that read is kept for search.
+const INGESTED: usize = 4;
+
+/// How a stage stands, in the web client's words, and none of one that came only so far: what it says of itself is all that is so.
+fn standing(stage: &Stage) -> Option<&'static str> {
+    Some(match stage.standing {
         Standing::Pending => "Pending",
         Standing::Active => "In progress",
         Standing::Complete => "Complete",
         Standing::Failed => "Failed",
         Standing::Unknown => "Not known",
-    }
+        Standing::Partly => return None,
+    })
 }
 
 /// The number of an attempt that isn't the first.
 fn again(stage: &Stage) -> Option<u32> {
     stage.attempt.filter(|attempt| *attempt > 1)
+}
+
+/// How long it took, and where it was tried again how long the last attempt did, which is all that its times are of.
+fn took(stage: &Stage) -> Option<String> {
+    let (began, ended) = stage.began.zip(stage.ended)?;
+    let took = (began <= ended).then(|| duration_text(ended.since(began)))?;
+    Some(match again(stage) {
+        Some(attempts) => format!("the last of {attempts} attempts took {took}"),
+        None => format!("took {took}"),
+    })
 }
 
 /// The mark of the stage in this place.
@@ -59,7 +74,19 @@ fn mark(at: usize, stage: &Stage) -> StepMark {
         Standing::Active => StepMark::Active,
         Standing::Complete => StepMark::Done,
         Standing::Failed => StepMark::Failed,
+        Standing::Partly => StepMark::Partly,
     }
+}
+
+/// What the service was told by others, with what would hide or turn a letter shown by its number, and how much more there is than the
+/// first `most` letters.
+fn quoted(text: &str, most: usize) -> String {
+    let text = legible::plain(text.trim());
+    let Some((end, _)) = text.char_indices().nth(most) else {
+        return text.into_owned();
+    };
+    let left = text[end..].chars().count();
+    format!("{}\u{2026} ({left} more letters don't show.)", &text[..end])
 }
 
 /// Where the reading isn't whole, what that means for who searches. Nothing of a state that this client doesn't know.
@@ -82,90 +109,107 @@ fn reading(state: &IngestState) -> Option<&'static str> {
     })
 }
 
-/// The beginning of why something failed, as whole words, where that is long.
-fn in_few(why: &str) -> String {
-    let line = why.lines().next().unwrap_or_default();
-    let Some((end, _)) = line.char_indices().nth(WHY) else {
-        let is_all = line.len() == why.len();
-        return if is_all {
-            line.to_owned()
-        } else {
-            format!("{line}\u{2026}")
-        };
-    };
-    let is_word = line[end..].starts_with(' ');
-    let word = line[..end].rfind(' ').filter(|_| !is_word);
-    let end = word.unwrap_or(end);
-    format!("{}\u{2026}", &line[..end])
-}
-
 impl<F: Feed> Screen<F> {
     fn steps(&self) -> Option<[Stage; 5]> {
         self.item()?.steps()
     }
 
-    /// What is said beneath the item's actions for as long as not all of it is read, with why it failed in a few words: all of that
-    /// is among what happened to it, since it can be as long as a page.
+    /// What is said beneath the item's actions for as long as not all of it is read. Where it failed it names the step at which it
+    /// did, as that is called among the events, where the service's own words are.
     pub(super) fn unwhole(&self) -> Option<String> {
-        let own = reading(&self.item()?.ingest()?)?;
-        let why = self.why_unread().map(|why| in_few(&why));
-        Some(why.map_or_else(|| own.to_owned(), |why| format!("{own} {why}")))
-    }
-
-    /// Why the ingest ended as it did, where that is known.
-    fn why_unread(&self) -> Option<String> {
         let ingest = self.item()?.ingest()?;
-        // What came before is told again, too, and why an earlier attempt failed is no news.
-        let stages = self.item()?.stages().filter(|it| it.knows_history());
-        let why = stages.filter(|_| ingest.is_ended())?.stages().reason();
-        why.map(sentence)
-    }
-
-    /// The same as a tool is told it: with the stage that is under way, or why it failed, and once all of it is read that too,
-    /// which is seen as the line goes.
-    pub(super) fn unwhole_told(&self) -> Option<String> {
-        let ingest = self.item()?.ingest()?;
-        let Some(own) = reading(&ingest) else {
-            let is_read = ingest == IngestState::Completed;
-            return is_read.then(|| READ.to_owned());
-        };
-        Some(match self.why_unread().or_else(|| self.stage_told()) {
-            Some(more) => format!("{own} {more}"),
+        let own = reading(&ingest)?;
+        // One that is incomplete or was stopped says so itself.
+        let at = self
+            .item()?
+            .failed_at()
+            .filter(|_| ingest == IngestState::Failed);
+        Some(match at {
             None => own.to_owned(),
+            Some((INGESTED, _)) => format!("{own} {UNSAVED}"),
+            Some((_, stage)) => format!("{own} It stopped at {}.", stage.name),
         })
     }
 
-    /// When a stage began that goes on, or when it ended and how long it took. The state has no clock, so how long one has
-    /// gone on isn't said.
-    fn when(&self, stage: &Stage) -> Option<String> {
+    /// The same as a tool is told it: with the stage that is under way, and once all of it is read that too, which is seen as the
+    /// line goes.
+    pub(super) fn unwhole_told(&self) -> Option<String> {
+        let Some(own) = self.unwhole() else {
+            let is_read = self.item()?.ingest()? == IngestState::Completed;
+            return is_read.then(|| READ.to_owned());
+        };
+        Some(match self.stage_told() {
+            Some(more) => format!("{own} {more}"),
+            None => own,
+        })
+    }
+
+    /// When the file was read, and in how long since it was queued for that.
+    pub(super) fn took(&self) -> Option<String> {
+        let [_, queued, processing, _, ingested] = self.steps()?;
+        if ingested.standing != Standing::Complete {
+            return None;
+        }
+        // The queue and the job's end are told by one clock, and that all was saved by another. It may have been read again long after it
+        // was uploaded.
+        let own = queued.ended.zip(processing.ended);
+        let took = own.filter(|(began, ended)| began <= ended);
+        let took = took.map(|(began, ended)| format!(" in {}", duration_text(ended.since(began))));
+        let day = processing.ended.or(ingested.ended)?;
+        let day = day.local(self.feed.state().zone()).date_in_words();
+        Some(format!("Processed{} on {day}", took.unwrap_or_default()))
+    }
+
+    /// When the file was uploaded, since when a stage goes on, or how long one took, or when it ended where that isn't known. The
+    /// state has no clock, so how long one has gone on isn't said.
+    fn when(&self, at: usize, stage: &Stage) -> Option<String> {
         let zone = self.feed.state().zone();
-        let at = |time: Timestamp| time.local(zone).in_words_to_the_second();
+        let said = |time: Timestamp| time.local(zone).in_words_to_the_second();
+        if at == 0 {
+            let is_there = stage.standing == Standing::Complete;
+            // The item's own, which is kept for as long as that, and stands among its facts too.
+            let made = self.detail().map(|it| it.item.created);
+            return made.filter(|_| is_there).map(said);
+        }
+        if stage.is_unkept {
+            return Some(NO_TIME.to_owned());
+        }
         if stage.standing == Standing::Active {
-            return stage.began.map(|began| format!("since {}", at(began)));
+            return stage.began.map(|began| format!("since {}", said(began)));
         }
         let ended = stage.ended?;
-        let began = stage.began.filter(|began| *began <= ended);
-        let took = began.map(|began| format!(", took {}", duration_text(ended.since(began))));
-        Some(at(ended) + &took.unwrap_or_default())
+        Some(match took(stage) {
+            Some(took) if stage.standing == Standing::Complete => took,
+            Some(took) => format!("{}, {took}", said(ended)),
+            None => said(ended),
+        })
     }
 
     /// What is said of a stage, in order.
-    fn parts_of(&self, stage: &Stage) -> Vec<(StagePart, String)> {
+    fn parts_of(&self, at: usize, stage: &Stage) -> Vec<(StagePart, String)> {
         // One that goes on failed before.
-        let reason = stage.reason.as_ref().map(|why| match stage.standing {
+        let reason = stage.reason.as_ref().map(|it| quoted(it, MOST_OF_WHY));
+        let reason = reason.map(|why| match stage.standing {
             Standing::Active => format!("The attempt before failed: {why}"),
-            _ => why.clone(),
+            _ => why,
         });
+        let when = self.when(at, stage);
+        // Where it is said how long the last one took, so is which that was.
+        let attempt = again(stage).filter(|_| took(stage).is_none());
         let parts = [
             (StagePart::Name, Some(stage.name.to_owned())),
-            (StagePart::Standing, Some(standing(stage).to_owned())),
-            (StagePart::When, self.when(stage)),
+            (StagePart::Standing, standing(stage).map(str::to_owned)),
+            (StagePart::When, when),
             (
                 StagePart::Attempt,
-                again(stage).map(|attempt| format!("Attempt {attempt}")),
+                attempt.map(|attempt| format!("Attempt {attempt}")),
             ),
-            (StagePart::Note, stage.note.clone()),
+            // Why comes before which machine it was: that is what a person came for.
             (StagePart::Reason, reason),
+            (
+                StagePart::Note,
+                stage.note.as_ref().map(|it| quoted(it, MOST_OF_NAME)),
+            ),
         ];
         let parts = parts.into_iter();
         parts.filter_map(|(part, it)| Some((part, it?))).collect()
@@ -181,9 +225,10 @@ impl<F: Feed> Screen<F> {
             Live::Reconnecting => Some(REAWAITED.to_owned()),
             Live::Ended => Some(UNHEARD.to_owned()),
             Live::Connected if stages.knows_history() => match steps {
-                None => Some(UNKEPT.to_owned()),
+                None => None,
                 Some(each) => {
-                    let lacks_some = each.iter().any(|it| it.is_unkept);
+                    // When it was uploaded the item says too.
+                    let lacks_some = each.iter().skip(1).any(|it| it.is_unkept);
                     lacks_some.then(|| PART_UNKEPT.to_owned())
                 }
             },
@@ -211,9 +256,13 @@ impl<F: Feed> Screen<F> {
 
     /// Declares them, beneath what is said of all of them.
     pub(super) fn declare_stages(&self, page: &mut Page<'_, Id, Command>) {
-        self.declare_said(page, [(Region::Unheard, self.stages_said().is_some())]);
+        let said = [
+            (Region::Took, self.took().is_some()),
+            (Region::Unheard, self.stages_said().is_some()),
+        ];
+        self.declare_said(page, said);
         for (at, stage) in self.steps().iter().flatten().enumerate() {
-            let parts = self.parts_of(stage).into_iter().map(|(part, said)| {
+            let parts = self.parts_of(at, stage).into_iter().map(|(part, said)| {
                 let id = Id::Region(Region::StagePart(at, part));
                 (id, Text::from(said))
             });
@@ -228,6 +277,9 @@ impl<F: Feed> Screen<F> {
         let mut parts = Part::column().gap(theme.space.xs);
         for id in page.ids() {
             match id {
+                Id::Region(Region::Took) => {
+                    parts = parts.with([said(ui, id, theme.small(theme.ink))]);
+                }
                 Id::Region(Region::Unheard) => {
                     parts = parts.with([said(ui, id, theme.small(theme.muted))]);
                 }
