@@ -5,9 +5,14 @@
 use std::fs;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
-use native_sound::{Decoder, Fault, Piece, Read, Source};
+use native_sound::{Decoder, Fault, Piece, Read, Shape, Source};
+
+/// Far longer than anything here takes.
+pub const PATIENCE: Duration = Duration::from_secs(20);
 
 /// The left channel of each `sweep` file at a frame: a tone that climbs from 200 Hz by 1,400 Hz a second, so that no two
 /// places sound the same. The right one is half as loud.
@@ -129,4 +134,57 @@ pub fn off(samples: &[f32], at: u64, rate: u32) -> (i64, f64) {
         .map(|lag| (lag, error(lag)))
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .unwrap()
+}
+
+/// Waits for what another thread brings about.
+pub fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
+    let begin = Instant::now();
+    while !holds() {
+        assert!(begin.elapsed() < PATIENCE, "never: {what}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// A source of one channel and 1,000 frames a second that is told what to answer, and says when it was dropped.
+pub struct Told {
+    pub asks: Arc<AtomicU32>,
+    pub is_gone: Arc<AtomicBool>,
+    pub length: Option<Duration>,
+    answer: Box<dyn FnMut(u32) -> Result<Read, Fault> + Send>,
+    number: u32,
+}
+
+impl Told {
+    pub fn new(answer: impl FnMut(u32) -> Result<Read, Fault> + Send + 'static) -> Self {
+        Self {
+            asks: Arc::default(),
+            is_gone: Arc::default(),
+            length: Some(Duration::from_secs(10)),
+            answer: Box::new(answer),
+            number: 0,
+        }
+    }
+}
+
+impl Source for Told {
+    fn shape(&self) -> Shape {
+        Shape::new(1_000, 1).unwrap()
+    }
+    fn length(&self) -> Option<Duration> {
+        self.length
+    }
+    fn seek(&mut self, number: u32, _: Duration) -> Result<(), Fault> {
+        self.number = number;
+        Ok(())
+    }
+    fn read(&mut self) -> Result<Read, Fault> {
+        self.asks.fetch_add(1, Ordering::Relaxed);
+        (self.answer)(self.number)
+    }
+}
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        self.is_gone.store(true, Ordering::Release);
+    }
 }

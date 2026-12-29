@@ -1,0 +1,124 @@
+//! [`Heights`]: the loudest sample of each hundredth of a second, in one byte, and of each 64 of those.
+
+use std::ops::Range;
+use std::time::Duration;
+
+use crate::{Fault, LONGEST_DRAWN, Shape};
+
+/// How many heights a second has.
+const RATE: u64 = 100;
+/// How long each stands for, in nanoseconds.
+const EACH: u128 = 1_000_000_000 / RATE as u128;
+/// How many of them one of the coarser ones holds, so that a long stretch is looked through in a 64th of the time.
+const GROUP: usize = 64;
+
+/// What is known of a sound's loudness, from its beginning on.
+#[derive(Debug)]
+pub(super) struct Heights {
+    shape: Shape,
+    fine: Vec<u8>,
+    coarse: Vec<u8>,
+    /// How many frames were taken in, wherever they said that they belong.
+    taken: u64,
+}
+
+impl Heights {
+    pub fn new(shape: Shape) -> Self {
+        Self {
+            shape,
+            fine: Vec::new(),
+            coarse: Vec::new(),
+            taken: 0,
+        }
+    }
+
+    /// Takes these samples in, from this frame on. What was skipped before them counts as silent.
+    ///
+    /// Fails for what is past [`LONGEST_DRAWN`], and for more than that in all: a file may say of every piece that it is the
+    /// first.
+    pub fn take(&mut self, at: u64, samples: &[f32]) -> Result<(), Fault> {
+        let channels = self.shape.channels();
+        let count = u64::try_from(samples.len() / channels).unwrap_or(u64::MAX);
+        self.taken = self.taken.saturating_add(count);
+        let most = self.shape.frames(LONGEST_DRAWN);
+        if self.taken.max(at.saturating_add(count)) > most {
+            return Err(Fault::TooLong);
+        }
+        let rate = u64::from(self.shape.rate());
+        let (mut at, mut rest) = (at, samples);
+        while rest.len() >= channels {
+            let place = at * RATE / rate;
+            let next = ((place + 1) * rate).div_ceil(RATE);
+            let frames = usize::try_from(next - at).unwrap_or(usize::MAX);
+            let (these, after) = rest.split_at(rest.len().min(frames.saturating_mul(channels)));
+            self.raise(usize::try_from(place).unwrap_or(usize::MAX), byte(these));
+            (at, rest) = (next, after);
+        }
+        Ok(())
+    }
+
+    fn raise(&mut self, place: usize, height: u8) {
+        for (heights, place) in [(&mut self.fine, place), (&mut self.coarse, place / GROUP)] {
+            if heights.len() <= place {
+                heights.resize(place + 1, 0);
+            }
+            heights[place] = heights[place].max(height);
+        }
+    }
+
+    /// How many of them are known for good. The last one may still rise, until the end.
+    fn firm(&self, is_over: bool) -> usize {
+        self.fine.len().saturating_sub(usize::from(!is_over))
+    }
+
+    /// Up to where that is.
+    pub fn until(&self, is_over: bool) -> Duration {
+        let firm = u64::try_from(self.firm(is_over)).unwrap_or(u64::MAX);
+        Duration::from_millis(firm.saturating_mul(1_000 / RATE))
+    }
+
+    /// The loudest of a stretch, in nanoseconds from the beginning, or `None` while not all of it is known.
+    pub fn loudest(&self, stretch: Range<u128>, is_over: bool) -> Option<f32> {
+        let place = |at: u128| usize::try_from(at).unwrap_or(usize::MAX);
+        // Each hundredth belongs to the stretch that it begins in, so that none is in two and none is left out. A stretch
+        // that none begins in has the one that it lies in.
+        let mut from = place(stretch.start.div_ceil(EACH));
+        let mut to = place(stretch.end.div_ceil(EACH));
+        if to <= from {
+            from = place(stretch.start / EACH);
+            to = from.saturating_add(1);
+        }
+        let firm = self.firm(is_over);
+        if from >= firm || (to > firm && !is_over) {
+            return None;
+        }
+        let height = f32::from(self.highest(from..to.min(firm))) / 255.0;
+        Some(height * height)
+    }
+
+    fn highest(&self, places: Range<usize>) -> u8 {
+        let top = |heights: &[u8]| heights.iter().fold(0, |top: u8, &height| top.max(height));
+        let groups = places.start.div_ceil(GROUP)..places.end / GROUP;
+        if groups.is_empty() {
+            return top(&self.fine[places]);
+        }
+        let before = top(&self.fine[places.start..groups.start * GROUP]);
+        let after = top(&self.fine[groups.end * GROUP..places.end]);
+        before.max(after).max(top(&self.coarse[groups]))
+    }
+}
+
+/// The root of the loudest, so that a byte tells quiet sounds apart too: a hundredth of the loudest is 26 of 255, where it
+/// would be 3 by itself.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "it is from 0 to 255"
+)]
+fn byte(samples: &[f32]) -> u8 {
+    // What is no number is never the louder one.
+    let loudest = samples
+        .iter()
+        .fold(0.0_f32, |top, sample| top.max(sample.abs()));
+    (loudest.min(1.0).sqrt() * 255.0).round() as u8
+}
