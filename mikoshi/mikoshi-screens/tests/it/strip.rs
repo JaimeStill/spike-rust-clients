@@ -2,12 +2,14 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{self, rest};
+use crate::support::{self, press, rest, tab_to};
 use crate::{film, pdf, sound};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::focus::InView;
 use mikoshi_state::settings::TextSize;
+use native_components::InPlayer;
 use native_contract::Driver;
+use native_interface::Key;
 use native_surface::{Point, Wheel};
 
 const LISTED: Id = Id::Region(Region::Listed);
@@ -28,6 +30,28 @@ fn the_wheel_over_the_strip_turns_what_is_over_it() {
     assert_eq!(support::whole(&window, &Id::View(InView::Play)), play);
 }
 
+/// The largest letters leave a phone little room for the content, which scrolls by itself there. Whoever goes to it by the keyboard
+/// reads all that it says of the file, by Page Down alone.
+#[test]
+fn all_that_is_said_of_a_file_is_read_by_the_keyboard() {
+    let mut window = sound::unasked((390.0, 720.0), *TextSize::ALL.last().unwrap());
+    let facts = ["Type", "Kind", "Size", "Created"];
+    let mut seen = Vec::new();
+    tab_to(&mut window, &LISTED);
+    for _ in 0..20 {
+        let content = support::shows(&window, &LISTED);
+        for fact in facts {
+            let words = support::texts(&window).find(|it| it.text == fact);
+            let shows = words.is_some_and(|it| it.rect.cut(&content) == it.rect);
+            if shows && !seen.contains(&fact) {
+                seen.push(fact);
+            }
+        }
+        press(&mut window, Key::PageDown);
+    }
+    assert_eq!(seen, facts);
+}
+
 /// For each kind of file its own controls stand at the content's lower edge, cover none of it, stay in view in a low window, and
 /// have none of the file's own actions among them.
 #[test]
@@ -46,17 +70,26 @@ fn a_viewers_controls_stand_on_one_strip_beneath_the_content() {
                 ("a PDF", pdf::nine(size, text), Id::PageNumber),
                 ("a sound", sound::unasked(size, text), play.clone()),
                 ("a video", film::unasked(size, text), play),
+                (
+                    "a video that plays",
+                    film::played(size, text, film::film((320, 180))).0,
+                    Id::Player(InPlayer::Bar),
+                ),
             ];
             for (what, mut window, control) in kinds {
                 let case = format!("{what} at {size:?}, {text:?}");
                 let view = support::extent(&window, &Id::Region(Region::View));
                 // In a low window the head is over what there is room for, and is scrolled away.
                 window.point(Point::new(view.center().x, view.top + 30.0));
-                window.wheel(Wheel {
-                    points: -5000.0,
-                    ..Wheel::default()
-                });
-                rest(&mut window);
+                // Once for the content, if that is what is under the pointer, and once for all of it.
+                for _ in 0..2 {
+                    window.wheel(Wheel {
+                        points: -5000.0,
+                        ..Wheel::default()
+                    });
+                    // One that plays asks for frames for as long as it does.
+                    (0..90).for_each(|_| window.frame());
+                }
                 let own = support::whole(&window, &control);
                 let content = support::extent(&window, &LISTED);
                 assert!(content.bottom <= own.top, "{case}: {content:?}, {own:?}");

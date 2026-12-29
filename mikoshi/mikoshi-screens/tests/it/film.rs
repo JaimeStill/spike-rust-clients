@@ -91,7 +91,7 @@ pub(crate) fn unasked(size: (f32, f32), text: TextSize) -> Shown {
 }
 
 /// It is open, and was asked to play.
-fn played(size: (f32, f32), text: TextSize, made: Made) -> (Shown, Recording) {
+pub(crate) fn played(size: (f32, f32), text: TextSize, made: Made) -> (Shown, Recording) {
     let mut window = unasked(size, text);
     go_to(&mut window, &PLAY);
     window.click(support::whole(&window, &PLAY).center());
@@ -102,7 +102,7 @@ fn played(size: (f32, f32), text: TextSize, made: Made) -> (Shown, Recording) {
     (window, film)
 }
 
-fn film(shape: (u32, u32)) -> Made {
+pub(crate) fn film(shape: (u32, u32)) -> Made {
     Made::sound(LONG).watched(shape)
 }
 

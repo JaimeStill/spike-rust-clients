@@ -609,7 +609,7 @@ fn the_line_beneath_the_pages_is_in_view_and_leaves_enough_of_the_page() {
             let listed = support::extent(&window, &Id::Region(Region::Listed));
             let least = 5.0 * window.app().app.theme().reading(Default::default()).line;
             assert!(
-                listed.height() >= least.min(0.2 * size.1),
+                listed.height() >= least.min(0.3 * size.1),
                 "{size:?}, {text:?}: {listed:?}"
             );
             go_to(&mut window, &PAGES);
@@ -628,27 +628,32 @@ fn the_line_beneath_the_pages_is_in_view_and_leaves_enough_of_the_page() {
     }
 }
 
-/// Whatever the window's height, the strip beneath the pages is whole and over none of them. Where it would leave them but a few
-/// lines, as in a low window with the largest letters, it is where a person can go to it.
+/// Whatever the window's height, the strip beneath the pages is whole as they open and over none of them. Where it would leave them but
+/// a few lines, as in a low window with the largest letters, it scrolls with them, and is where a person can go to it.
 #[test]
 fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
     let line = Id::Region(Region::PageRead);
     for width in [390.0, 1280.0] {
         for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
-            for height in (320_u16..=900).step_by(20).map(f32::from) {
+            let mut stood = [0, 0];
+            for height in (300_u16..=900).step_by(20).map(f32::from) {
+                if text == TextSize::Largest && width < 400.0 && height < 320.0 {
+                    // The header alone leaves the view less than the strip is high.
+                    continue;
+                }
                 let mut window = nine((width, height), text);
                 let case = format!("{width} by {height}, {text:?}");
                 let shows = shows_whole(&window, &line).map(|_| ());
-                if shows.is_err() && text == TextSize::Largest && height < 580.0 {
-                    // There it would leave but a few lines of the pages, or fewer once it says what is wrong with one, so it scrolls
-                    // with them.
+                stood[usize::from(shows.is_ok())] += 1;
+                if shows.is_err() {
                     go_to(&mut window, &Id::PageNumber);
                     let shows = shows_whole(&window, &Id::PageNumber).map(|_| ());
                     assert_eq!(shows, Ok(()), "{case}");
                     continue;
                 }
-                assert_eq!(shows, Ok(()), "{case}");
-                // What of it lies lower comes into view as the head is scrolled away.
+                let save = shows_whole(&window, &SAVE).map(|_| ());
+                assert_eq!(save, Ok(()), "{case}");
+                // What of the content lies lower comes into view as the head is scrolled away.
                 let top = support::extent(&window, &line).top;
                 let content = Id::Region(Region::Listed);
                 let shown = window.app().places().filter(|it| *it.0 == content);
@@ -656,6 +661,12 @@ fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
                 let ends = shown.map(|it| it.bottom).fold(0.0, f32::max);
                 assert!(ends <= top, "{case}: {ends} over {top}");
             }
+            // Only a very low window has it scroll, so with regular letters the lowest here at the most.
+            let is_right = match text {
+                TextSize::Largest => stood.iter().all(|it| *it > 0),
+                _ => stood[0] <= 1,
+            };
+            assert!(is_right, "{width}, {text:?}: {stood:?}");
         }
     }
 }
