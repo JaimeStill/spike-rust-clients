@@ -558,7 +558,7 @@ fn a_double_click_on_delete_only_asks() {
     let windows = SIZES.map(|size| texts.map(|text| (size, text, false)));
     let windows = |last| windows.into_iter().flatten().chain([last]);
 
-    for (size, text, is_under) in windows(((440.0, 600.0), largest(), true)) {
+    for (size, text, is_under) in windows(((440.0, 690.0), largest(), true)) {
         let case = format!("a chat at {size:?}, {text:?}");
         let count = |window: &mut Shown| service(window).deleted.len();
         let open = || chatting(size, text);

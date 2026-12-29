@@ -495,13 +495,13 @@ const UNNAMED: &str = "Chat of Dec 19, 2026, 4:03\u{a0}PM";
 #[test]
 fn a_chat_is_given_another_name_from_the_one_it_has_and_is_called_so_wherever_it_shows() {
     let world = World::new();
-    let mut state = world.open(&chat_path(quiet()));
+    let mut state = world.open(&chat_path(plain()));
     world.run(&mut state, Command::Open(Location::Chats));
-    world.run(&mut state, begin(quiet()));
+    world.run(&mut state, begin(plain()));
     let offered = "Chat of Dec 19, 2026, 4:03 PM";
     assert_eq!(state.dialog().unwrap().text(Field::Name), Some(offered));
     let as_offered = press(&state, &RENAME).unwrap();
-    assert_eq!(as_offered, Command::Change(renames(quiet(), offered)));
+    assert_eq!(as_offered, Command::Change(renames(plain(), offered)));
     let blank = Command::Write(Field::Name, " ".to_owned());
     run(&mut state, [blank]);
     let why = press(&state, &RENAME).unwrap_err().to_string();
@@ -514,11 +514,11 @@ fn a_chat_is_given_another_name_from_the_one_it_has_and_is_called_so_wherever_it
     world.run(&mut state, rename.clone());
     assert_eq!(state.told(), [format!("Renamed {UNNAMED} to Of ghosts.")]);
     assert_eq!(state.dialog(), None);
-    assert_eq!(called(&state, quiet()).as_deref(), Some("Of ghosts"));
+    assert_eq!(called(&state, plain()).as_deref(), Some("Of ghosts"));
     let list = state.conversations().unwrap().entries();
     let names = list.iter().flatten().map(|it| it.session.name.as_deref());
     let names: Vec<_> = names.flatten().collect();
-    assert_eq!(names, ["Of ghosts"], "{list:?}");
+    assert_eq!(names, ["Of ghosts"]);
     world.run(&mut state, rename);
     assert_eq!(state.told(), ["It is called Of ghosts already."]);
 }
