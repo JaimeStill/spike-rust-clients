@@ -2,8 +2,8 @@
 
 A proposal to [`standards-lab/architecture`](https://github.com/standards-lab/architecture), which is read-only here. Jaime asked on 2026-12-28 for
 tests that are "fast, efficient, and cover all of our critical bases", and for a page that the Standards Lab can use. This repository tries it as C10 of
-its [standards](../../STANDARDS.md), by [decision 0019](../decisions/0019-economical-tests.md). It goes up once the numbers at its end are whole, and
-with what they taught.
+its [standards](../../STANDARDS.md), by [decision 0019](../decisions/0019-economical-tests.md). It goes up once Jaime has read it. The last
+row of its numbers needs two weeks more.
 
 It is written for any project, whatever its language or size. What a language adds, such as where a test's file stands, is its own standard's to say. The
 lab's Go standard does so in [tests and documentation](https://github.com/standards-lab/architecture/blob/main/standards/go-elemental/principles/tests-and-docs.md).
@@ -82,11 +82,22 @@ This repository, a client of about 2,900 tests on three systems, on 2026-12-28.
 
 | | Before | After |
 |---|---|---|
-| Test-seconds of a full run on Linux | 3,536 | to be measured |
-| A pull request that changes the app: Linux, macOS, Windows | 19 to 30, 19 to 31, and 23 to 45 minutes | to be measured |
-| Machine minutes after each merge | 154 to 170 | none; to be measured for a night |
-| Faults that a night found and a pull request had let through | not known | to be counted, for two weeks |
+| A pull request that changes seven parts of the app: its test jobs on Linux, macOS and Windows | 23, 20 and 39 minutes | 14, 9 and 12 minutes |
+| How long its author waits for the slowest of them | 39 minutes | 14 minutes |
+| Tests that it runs on Linux, and on each of the other two | 2,989 and 2,961 | 2,193 and 1,257 |
+| Machine minutes for everything such a pull request starts | 116 | 38 |
+| Machine minutes after each merge | 154 to 170 | none |
+| Machine minutes of a night | 132, twice | 127, 124 and 127 |
+| Faults that a night found and a pull request had let through | not known | counted from 2026-12-29, for two weeks |
 
+The first four rows are one pull request and a second one made to start the same work on the code of a day later, each run once, with the same parts already built. The machines
+are hired and differ, so the minutes are rounded and a small difference says nothing. The numbers and the runs behind them are in the
+[journal](../../context/journal/2026-12-29-m4-testing-page.md).
+
+- **Two kinds of saving stand in one number.** Some of it is the same proof for less: cheaper tests, and builds that aren't made twice. The rest is
+  proof that moved: on Windows and macOS the screens' own tests, and on Linux those of a second way of drawing, now wait for the night. A pull request
+  shows less than it did, and a fault that only those tests find is known a day later. The last row is there to say whether that was right.
+- **The night costs what it did.** The cuts were made where a person waits. A night of two hours of machine time, once a day, wasn't worth more work.
 - **The cost was one proof, repeated.** A walk that tries every control of a screen ran on each of 137 states, each time over the whole frame of the
   application: 51% of all test time. The tests that hold most of what guards a
   person's work took 5%.
