@@ -21,5 +21,10 @@ libc.workspace = true
 [dev-dependencies]
 native-http.workspace = true
 
+# To start the program where the kernel refuses to confine it.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+libc.workspace = true
+seccompiler.workspace = true
+
 [lints]
 workspace = true

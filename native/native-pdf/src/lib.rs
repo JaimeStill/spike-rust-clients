@@ -149,6 +149,8 @@ pub enum Error {
     /// The process was ended by the system, or ended itself without an answer, as one does that needs more than
     /// [`HEAVIEST`].
     TooHeavy,
+    /// The system doesn't confine the process, which so read nothing of the file.
+    Unconfined,
     /// The process couldn't be started, or what it said made no sense, for this reason, which is the system's or for whoever
     /// works on this: [`technical`](Self::technical) has it, and [`fmt::Display`] leaves it out.
     Failed(String),
@@ -181,7 +183,11 @@ impl Error {
             | Self::NoPage(_)
             | Self::Shapeless
             | Self::Unreadable => true,
-            Self::TooSlow | Self::TooHeavy | Self::Failed(_) | Self::Unwanted => false,
+            Self::TooSlow
+            | Self::TooHeavy
+            | Self::Unconfined
+            | Self::Failed(_)
+            | Self::Unwanted => false,
         }
     }
 }
@@ -216,6 +222,7 @@ impl fmt::Display for Error {
                     "The program that draws it ended early, as it does where {most} MB of memory aren't enough."
                 )
             }
+            Self::Unconfined => f.write_str("It can't be opened safely on this system."),
             Self::Failed(_) => f.write_str("The program that draws it failed."),
             Self::Unwanted => f.write_str("It wasn't wanted any more."),
         }

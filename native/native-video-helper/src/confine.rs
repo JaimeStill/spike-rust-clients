@@ -1,7 +1,6 @@
 //! What the kernel is asked to hold this program to, before it loads anything that reads the file: Landlock for the files,
 //! and a list of system calls for the rest.
 
-use std::collections::BTreeMap;
 use std::os::fd::AsFd;
 
 use landlock::{
@@ -9,30 +8,20 @@ use landlock::{
     RulesetAttr as _, RulesetCreatedAttr as _, RulesetError, RulesetStatus, Scope,
     path_beneath_rules,
 };
-use rustix::process::{Resource, Rlimit, setrlimit};
-use seccompiler::{
-    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
-    SeccompRule, apply_filter,
-};
+use native_lifecycle::child::{Calls, Where, limit};
 
 /// The most memory, in bytes: 1 GB. H.264 of 1080p by FFmpeg takes 220 MB.
 const HEAVIEST: u64 = 1 << 30;
 
 /// Limits the memory that it may ask for, and leaves no copy of it on the disk if it fails.
 pub fn memory() -> bool {
-    let limit = |to| Rlimit {
-        current: Some(to),
-        maximum: Some(to),
-    };
-    // Not the address space, of which each thread takes much and uses little.
-    setrlimit(Resource::Data, limit(HEAVIEST)).is_ok()
-        && setrlimit(Resource::Core, limit(0)).is_ok()
+    limit(HEAVIEST)
 }
 
 /// Confines the thread that calls this, and all that it starts, to what decoding `file` takes. `false` where the kernel
 /// doesn't.
 pub fn confine(file: impl AsFd) -> bool {
-    files(file).unwrap_or(false) && calls().is_some()
+    files(file).unwrap_or(false) && calls().hold()
 }
 
 fn files(file: impl AsFd) -> Result<bool, RulesetError> {
@@ -56,16 +45,12 @@ fn files(file: impl AsFd) -> Result<bool, RulesetError> {
     Ok(status.ruleset != RulesetStatus::NotEnforced && status.no_new_privs)
 }
 
-/// What decoding calls, with whatever it gives. [`given`] has the calls that are let through for some of it alone. All else is
-/// answered with "not allowed", so that a library that only tries goes on: among it are `execve`, `connect`, `socket`,
-/// `ptrace`, `kill` and `ioctl`. `docs/decisions/0012-media.md` says which of these were seen, and what each leaves open.
+/// What decoding calls beside what every child of ours may ([`Calls::least`]), with whatever it gives. [`calls`] has those that are
+/// let through for some of it alone. Among what is refused are `execve`, `connect`, `socket`, `ptrace`, `kill` and `ioctl`.
+/// `docs/decisions/0012-media.md` says which of these were seen, and what each leaves open.
 const CALLS: &[libc::c_long] = &[
-    // Memory. A decoder's own tables of machine code are made by `mmap` and `mprotect` too, and so is a library's code.
-    libc::SYS_brk,
-    libc::SYS_madvise,
+    // A decoder's own tables of machine code are made by `mmap` and `mprotect`, and so is a library's code.
     libc::SYS_mprotect,
-    libc::SYS_mremap,
-    libc::SYS_munmap,
     // The file, the libraries and what the system says of itself, each held by Landlock to where it lies.
     libc::SYS_close,
     libc::SYS_faccessat,
@@ -75,42 +60,20 @@ const CALLS: &[libc::c_long] = &[
     libc::SYS_newfstatat,
     libc::SYS_openat,
     libc::SYS_pread64,
-    libc::SYS_read,
     libc::SYS_readlinkat,
     libc::SYS_statx,
     // The socket to the program that started it, and `/dev/null`.
     libc::SYS_recvfrom,
-    libc::SYS_write,
     libc::SYS_writev,
-    // Threads. The filter can't look into what `clone3` is given, so that is answered as by a kernel without it, and the C
-    // library then takes `clone`.
-    libc::SYS_clone3,
-    libc::SYS_exit,
-    libc::SYS_exit_group,
-    libc::SYS_futex,
-    libc::SYS_gettid,
-    libc::SYS_rseq,
-    libc::SYS_sched_getaffinity,
-    libc::SYS_sched_yield,
-    libc::SYS_set_robust_list,
     // GStreamer's and GLib's waking of one thread by another: which of these, is by their version.
     libc::SYS_eventfd2,
     libc::SYS_pipe2,
     libc::SYS_ppoll,
     // The time, and waiting for it.
     libc::SYS_clock_getres,
-    libc::SYS_clock_gettime,
     libc::SYS_clock_nanosleep,
     libc::SYS_nanosleep,
-    libc::SYS_restart_syscall,
-    // Signals: a library asks which are handled, and Rust sees by one that a stack is full.
-    libc::SYS_rt_sigaction,
-    libc::SYS_rt_sigprocmask,
-    libc::SYS_rt_sigreturn,
-    libc::SYS_sigaltstack,
-    // What a library asks of the machine: a thread's name, chance for a table's keys, the processor and the memory.
-    libc::SYS_getpid,
-    libc::SYS_getrandom,
+    // What a library asks of the machine: the processor and the memory.
     libc::SYS_sysinfo,
     libc::SYS_uname,
     // The same, as older libraries of an x86 call it.
@@ -124,99 +87,46 @@ const CALLS: &[libc::c_long] = &[
     libc::SYS_stat,
 ];
 
-/// The calls that are let through for some of what they are given. Each rule of a call is enough, and holds where all its
-/// conditions do. The filter sees numbers, and never what an address points to.
-fn given() -> Option<Vec<(libc::c_long, Vec<SeccompRule>)>> {
-    let bits = |it: libc::c_int| u64::from(it.unsigned_abs());
-    let of = |index, long, by, to| SeccompCondition::new(index, long, by, to).ok();
-    let is = |index, to| of(index, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, to);
-    let has = |index, mask, to| {
-        let by = SeccompCmpOp::MaskedEq(bits(mask));
-        of(index, SeccompCmpArgLen::Dword, by, bits(to))
-    };
-    let rule = |conditions| SeccompRule::new(conditions).ok();
-    let command = |it| rule(vec![is(1, bits(it))?]);
-    let own = u64::from(std::process::id());
-    Some(vec![
-        (
+fn calls() -> Calls {
+    let bits = libc::c_int::cast_unsigned;
+    let command = |it| Where::Is(1, bits(it));
+    let own = std::process::id();
+    Calls::least()
+        .with(CALLS)
+        .with_where(libc::SYS_fcntl, &[command(libc::F_GETFD)])
+        .with_where(libc::SYS_fcntl, &[command(libc::F_SETFD)])
+        .with_where(libc::SYS_fcntl, &[command(libc::F_GETFL)])
+        .with_where(libc::SYS_fcntl, &[command(libc::F_DUPFD_CLOEXEC)])
+        // No signal is asked for when a socket has something to read.
+        .with_where(
             libc::SYS_fcntl,
-            vec![
-                command(libc::F_GETFD)?,
-                command(libc::F_SETFD)?,
-                command(libc::F_GETFL)?,
-                command(libc::F_DUPFD_CLOEXEC)?,
-                // No signal is asked for when a socket has something to read.
-                rule(vec![is(1, bits(libc::F_SETFL))?, has(2, libc::O_ASYNC, 0)?])?,
+            &[
+                command(libc::F_SETFL),
+                Where::Has(2, bits(libc::O_ASYNC), 0),
             ],
-        ),
+        )
         // Of a file, or its own: what is shared and of no file isn't counted by the limit of memory.
-        (
+        .with_where(
             libc::SYS_mmap,
-            vec![
-                rule(vec![has(3, libc::MAP_ANONYMOUS, 0)?])?,
-                rule(vec![has(3, libc::MAP_TYPE, libc::MAP_PRIVATE)?])?,
-            ],
-        ),
+            &[Where::Has(3, bits(libc::MAP_ANONYMOUS), 0)],
+        )
+        .with_where(
+            libc::SYS_mmap,
+            &[Where::Has(3, bits(libc::MAP_TYPE), bits(libc::MAP_PRIVATE))],
+        )
         // To who is joined to the socket, and to none by an address.
-        (
-            libc::SYS_sendto,
-            vec![rule(vec![of(
-                4,
-                SeccompCmpArgLen::Qword,
-                SeccompCmpOp::Eq,
-                0,
-            )?])?],
-        ),
+        .with_where(libc::SYS_sendto, &[Where::IsNone(4)])
         // Of streams: one of packets can send to any socket that has a name. Its kind has flags beside it.
-        (
+        .with_where(
             libc::SYS_socketpair,
-            vec![rule(vec![
-                is(0, bits(libc::AF_UNIX))?,
-                has(1, 0xF, libc::SOCK_STREAM)?,
-            ])?],
-        ),
-        // The name of a thread.
-        (
-            libc::SYS_prctl,
-            vec![rule(vec![is(0, bits(libc::PR_SET_NAME))?])?],
-        ),
-        // A thread, and never a process.
-        (
-            libc::SYS_clone,
-            vec![rule(vec![has(0, libc::CLONE_THREAD, libc::CLONE_THREAD)?])?],
-        ),
-        // The first says which process is meant: this one, by its number or, for its limits, by zero.
-        (libc::SYS_tgkill, vec![rule(vec![is(0, own)?])?]),
-        (
-            libc::SYS_prlimit64,
-            vec![rule(vec![is(0, own)?])?, rule(vec![is(0, 0)?])?],
-        ),
-    ])
-}
-
-fn calls() -> Option<()> {
-    let mut rules: BTreeMap<_, _> = CALLS.iter().map(|&call| (call, vec![])).collect();
-    rules.extend(given()?);
-    let not_allowed = SeccompAction::Errno(libc::EPERM.unsigned_abs());
-    let not_there = SeccompAction::Errno(libc::ENOSYS.unsigned_abs());
-    // Both hold, and the one that refuses counts.
-    filter(
-        [(libc::SYS_clone3, vec![])].into(),
-        SeccompAction::Allow,
-        not_there,
-    )?;
-    filter(rules, not_allowed, SeccompAction::Allow)
-}
-
-fn filter(
-    rules: BTreeMap<libc::c_long, Vec<SeccompRule>>,
-    others: SeccompAction,
-    these: SeccompAction,
-) -> Option<()> {
-    let arch = std::env::consts::ARCH.try_into().ok()?;
-    let filter = SeccompFilter::new(rules, others, these, arch).ok()?;
-    let program: BpfProgram = filter.try_into().ok()?;
-    apply_filter(&program).ok()
+            &[
+                Where::Is(0, bits(libc::AF_UNIX)),
+                Where::Has(1, 0xF, bits(libc::SOCK_STREAM)),
+            ],
+        )
+        // The first says which process is meant: this one, by its number or by zero.
+        .with_where(libc::SYS_prlimit64, &[Where::Is(0, own)])
+        .with_where(libc::SYS_prlimit64, &[Where::Is(0, 0)])
 }
 
 #[cfg(test)]
@@ -334,7 +244,7 @@ mod tests {
     fn held<T: Send>(does: impl FnOnce() -> T + Send) -> T {
         std::thread::scope(|threads| {
             let held = threads.spawn(|| {
-                calls().unwrap();
+                assert!(calls().hold());
                 does()
             });
             held.join().unwrap()

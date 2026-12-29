@@ -66,3 +66,51 @@ fn it_is_gone_once_it_is_dropped() {
     // Its end of the pipe closed with it.
     assert_eq!(output.read(&mut begun).unwrap(), 0);
 }
+
+/// What a child of ours that was taken over tries (`fake/tries.rs`), and what came of each, `confined` or not.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn tried(how: &str) -> Vec<(String, String)> {
+    use std::io::Write as _;
+    use std::net::TcpListener;
+    use std::os::unix::net::UnixListener;
+    let folder = crate::support::folder(how);
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("own"), "x").unwrap();
+    let _named = UnixListener::bind(folder.join("named")).unwrap();
+    let listens = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut child = bare(env!("CARGO_BIN_EXE_native-lifecycle-fake"));
+    child
+        .arg(how)
+        .arg(&folder)
+        .arg(listens.local_addr().unwrap().port().to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    let mut child = Child::start(child).unwrap();
+    let (mut input, mut output) = child.pipes().unwrap();
+    input.write_all(b"x").unwrap();
+    let mut said = String::new();
+    output.read_to_string(&mut said).unwrap();
+    let lines = said.lines().map(|it| it.split_once(": ").unwrap());
+    lines
+        .map(|(what, came)| (what.to_owned(), came.to_owned()))
+        .collect()
+}
+
+/// Each goes through where it isn't confined, by which it is known to be a try of that.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_child_that_is_confined_does_its_work_and_nothing_else() {
+    let free = tried("tries");
+    let refused: Vec<_> = free.iter().filter(|it| it.1 != "went through").collect();
+    assert!(refused.is_empty() && free.len() > 15, "{free:?}");
+    let not_allowed = format!("refused by Some({})", libc::EPERM);
+    for (what, came) in tried("confined") {
+        let is_work = what.starts_with("its work");
+        let expected = if is_work {
+            "went through"
+        } else {
+            &not_allowed
+        };
+        assert_eq!(came, expected, "{what}");
+    }
+}
