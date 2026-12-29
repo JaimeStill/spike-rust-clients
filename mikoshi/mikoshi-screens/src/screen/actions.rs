@@ -20,7 +20,7 @@ use native_components::{Action, Actions, Theme, tab_size};
 use native_frame::Effect;
 use native_interface::{Control, Kind, SelectOption};
 use native_surface::{Backend, Job, Point, Rect, Segment};
-use native_view::Page;
+use native_view::{Page, width_inside};
 
 /// What the button of the menu is called.
 const MORE: &str = "More actions";
@@ -115,6 +115,12 @@ impl<F: Feed> Screen<F> {
         self.fit_details(room);
         let head = &mut self.here.head;
         head.scrolls = head.is_to_scroll;
+        // It stands beside the content's scroll bar then.
+        let room = if head.scrolls {
+            width_inside(room)
+        } else {
+            room
+        };
         let own = self.feed.state().order_in(Of::View);
         let all: Vec<_> = own.iter().filter_map(|at| self.action(at)).collect();
         let is_kept = |it: &&Action<Id>| matches!(&it.id, Id::View(at) if is_kept(at));
