@@ -361,7 +361,7 @@ pub struct Used {
     pub steered: usize,
     /// How many acts were looked at again after three frames that nobody asked for, and showed no more.
     pub rested: usize,
-    /// How many controls whose press can't be taken back were followed until they took one.
+    /// How many controls whose press can't be taken back were followed until the window told them as ready for one.
     pub stood: usize,
 }
 
@@ -416,7 +416,7 @@ where
     let mut used = Used::default();
     the_first_key_shows_where_the_focus_is::<D, A>(&open);
     tab_goes_round::<D, A>(&open);
-    used.stood = stands::what_cant_be_taken_back_waits::<D, A>(&open).len();
+    used.stood = stands::what_cant_be_taken_back_is_told_as_ready::<D, A>(&open).len();
     used.sent += keys_send_once::<D, A>(&open);
     fields_take_text::<D, A>(&open);
     used.sent += click_sends_once::<D, A>(&open);
@@ -448,19 +448,19 @@ where
     rest::all_of_it_comes::<D, A>(&Open { app: &open, width }, is_tried)
 }
 
-/// Keeps the one rule that a press is for what [can't be taken back](native_interface::Control::is_final) once that has stood for
-/// half a second, frame by frame, in a window this wide, which is then made so high that all of the page shows. Returns those that it
+/// Keeps the one rule that what [can't be taken back](native_interface::Control::is_final) is told as ready for a press once it has
+/// stood for half a second, frame by frame, in a window this wide, which is then made so high that all of the page shows. Returns those that it
 /// followed, so that a test can say which there have to be, each with whether it was out of view until then.
 ///
 /// # Panics
 ///
-/// Where one takes a press a frame too early or too late, or something else moves meanwhile.
+/// Where one is told as ready a frame too early or too late, or is never in view, or something else moves meanwhile.
 pub fn keep_stands<D, A>(width: f32, open: impl Fn(Look) -> A) -> Vec<(A::Id, bool)>
 where
     D: Driver<A>,
     A: App<Id: Debug>,
 {
-    stands::what_cant_be_taken_back_waits::<D, A>(&Open { app: &open, width })
+    stands::what_cant_be_taken_back_is_told_as_ready::<D, A>(&Open { app: &open, width })
 }
 
 /// Keeps the rules of what a backend draws and tells of a page, in a window that starts this wide, or panics.
@@ -1118,7 +1118,11 @@ where
 
 /// A letter that means a command isn't typed as well, also where the command takes the focus to a field, and however
 /// long its key is held.
-fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
+fn letters_that_are_commands_type_nothing<D, A>(open: &Open<'_, A>)
+where
+    D: Driver<A>,
+    A: App<Id: Debug, Command: PartialEq + Debug>,
+{
     let letters = |window: &D| -> Vec<char> {
         let page = window.used();
         page.shortcuts.iter().map(|it| it.character).collect()
@@ -1163,11 +1167,12 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
 }
 
 /// A letter that means a command means none with Control, Alt, or Meta held, and types nothing. Where the page hears that
-/// press as a key of its own, such as the one that copies, that is what it does.
-fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>(
-    window: &mut D,
-    letter: char,
-) {
+/// press as a key of its own, such as the one that copies, it does that and no more.
+fn held_with_another_key_a_letter_is_no_command<D, A>(window: &mut D, letter: char)
+where
+    D: Driver<A>,
+    A: App<Id: Debug, Command: PartialEq + Debug>,
+{
     let (control, alt, meta) = (true, true, true);
     let none = Modifiers::NONE;
     for modifiers in [
@@ -1186,17 +1191,19 @@ fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>
             modifiers: heard,
             ..key.into()
         };
-        if window.used().keys().any(|known| *known == press) {
-            continue;
-        }
+        let is_known = window.used().keys().any(|known| *known == press);
+        let on = window.app().focus.clone().filter(|_| is_known);
+        let means = on.and_then(|on| window.used().pressed(&on, &press));
         let app = window.app();
-        let before = (app.ran, app.edits);
+        let (from, edits) = (app.sent.len(), app.edits);
         window.press(key, modifiers);
         settle(window);
         let app = window.app();
+        let sent = &app.sent[from..];
         assert!(
-            (app.ran, app.edits) == before,
-            "keys: {letter:?} did something with {modifiers:?} held"
+            sent.iter().eq(&means) && app.edits == edits,
+            "keys: {letter:?} with {modifiers:?} held sent {sent:?} in the place of {means:?}, and was typed {} times",
+            app.edits - edits
         );
     }
 }
@@ -1810,6 +1817,13 @@ pub struct Painted {
     styles: Vec<(Range<usize>, Style)>,
     /// Each color in it, and what is behind.
     inks: Vec<(Color, Color)>,
+}
+
+impl Painted {
+    /// Whether any of it is in this color.
+    pub fn has_ink(&self, color: Color) -> bool {
+        self.inks.iter().any(|(ink, _)| *ink == color)
+    }
 }
 
 impl Painted {

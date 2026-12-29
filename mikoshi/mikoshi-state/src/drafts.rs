@@ -318,12 +318,14 @@ impl Model {
         self.written().any(|to| is_in(*to, session))
     }
 
-    /// Where something is written which wasn't sent.
+    /// Where something is written which wasn't sent. Blanks alone are nothing: they can't be sent, and [`strand`](Self::strand)
+    /// keeps none.
     fn written(&self) -> impl Iterator<Item = &Draft> {
         let apart = self.unsent.iter().filter(|it| it.is_apart);
         let apart = apart.filter(|it| !it.is_discarded);
-        let drafts = self.drafts.iter().map(|(to, _)| to);
-        drafts.chain(apart.map(|it| &it.to))
+        let drafts = self.drafts.iter();
+        let drafts = drafts.filter(|(_, text)| !NewMessage::is_blank(text));
+        drafts.map(|(to, _)| to).chain(apart.map(|it| &it.to))
     }
 
     /// Whether a message of this session came back and is there still, and whether one of those is in doubt that a look at

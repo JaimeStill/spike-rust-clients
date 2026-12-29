@@ -1,6 +1,7 @@
 //! The sessions of a context as they show: the message that starts one, and those there are, newest first, in the web
 //! client's order.
 
+use super::actions::is_action;
 use super::names::{is_below, is_beside};
 use super::page::Leave;
 use super::page::is_row;
@@ -9,7 +10,7 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::command::Address;
 use mikoshi_state::focus::{Focus, InView};
-use native_components::{Asks, Row, Theme, Tone, in_lines};
+use native_components::{Row, Theme, Tone};
 use native_surface::{Job, Point, Rect};
 use native_view::{Page, Ui};
 use std::rc::Rc;
@@ -31,8 +32,10 @@ impl<F: Feed> Screen<F> {
         let is_again = |id: &Id| matches!(id, Id::View(InView::Reload | InView::Chats));
         let (tools, rest) = self.before(controls, |id| is_again(id) || is_row(id));
         let (heading, tools) = self.before(tools, is_below);
+        let (heading, actions) = self.before(heading, is_action);
         let (beside, tools) = self.before(tools, |id| !is_beside(id));
         self.declare_controls(page, heading, leave);
+        self.declare_actions(page, actions, leave);
         self.declare_beside(page, beside, leave);
         let (again, rows) = self.before(rest, is_row);
         self.declare_controls(page, tools, leave);
@@ -74,7 +77,7 @@ impl<F: Feed> Screen<F> {
             job.width = width;
             ui.backend.lay(job)
         };
-        let mut top = placed.rule + space.xs;
+        let mut top = placed.under_mast(theme);
         let (composer, height) = self.composer(ui, (width, inside.height()));
         if let Some(beside) = self.arrange_beside(ui, theme, width) {
             let free = inside.height() - top - height - space.xs2;
@@ -136,9 +139,10 @@ impl<F: Feed> Screen<F> {
             if tools.iter().any(is_row) {
                 // Beside the heading, so that the list stays where it is while it is read again.
                 let from = title.right + space.xs;
-                let (words, _) = in_lines(ui, &said, (quiet, (end - from).max(1.0)), 1);
-                let down = title.top + ((title.height() - words.height) / 2.0).round();
-                placed.says(ui, Region::Standing, Point::new(from, down), words);
+                let high = theme.small(theme.muted).line;
+                let down = title.top + ((title.height() - high) / 2.0).round();
+                let place = Rect::new(from, down, end.max(from + 1.0), down + high);
+                placed.lines.push((Id::Region(Region::Standing), place));
             } else {
                 let mut job = Job::new(&said, quiet);
                 job.width = width;
@@ -208,12 +212,11 @@ impl<F: Feed> Screen<F> {
         let Id::View(InView::Session(session)) = &id else {
             return top;
         };
-        let Some((used, kept)) = self.said_beside(*session) else {
+        let Some(used) = self.said_beside(*session) else {
             return top;
         };
         let name = ui.control(&id).map_or("", |it| it.name.as_str());
         let row = Row {
-            mark: kept.map(|it| (it, Asks::Notice)),
             more: vec![used.into()],
             ..Row::new(name)
         };

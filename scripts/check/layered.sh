@@ -6,6 +6,7 @@
 # Each package is built with the features the full check gives it, where every member's dev-dependencies unify
 # theirs, so that a target with required-features builds as it does there. CI's jobs and the agent's check:fast both
 # run it.
+# CHECK_EXCLUDE names crates that the step test leaves out, as test.sh does.
 #
 # usage: scripts/check/layered.sh lint|docs|test PLAN [ARGS...]   ARGS go to nextest, for test
 set -euo pipefail
@@ -43,7 +44,13 @@ case "$step" in
   docs) kinds=crate ;;
   *) echo "layered: no step $step" >&2; exit 2 ;;
 esac
-[ "$step" != test ] || begin_left_out
+if [ "$step" = test ]; then
+  begin_left_out
+  for crate in ${CHECK_EXCLUDE:-}; do
+    ! grep -q " $crate$" <<<"$plan" || echo "== not tested here, on this system: $crate" >&2
+    plan=$(awk -v crate="$crate" '$3 != crate' <<<"$plan")
+  done
+fi
 # As workspaces.sh does: a failure in native/ doesn't keep mikoshi/ from its turn.
 failed=
 for workspace in native mikoshi; do

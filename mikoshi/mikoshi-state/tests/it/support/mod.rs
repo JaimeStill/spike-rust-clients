@@ -3,9 +3,11 @@
 pub mod chat;
 pub mod files;
 pub mod live;
+pub mod orders;
 pub mod service;
 pub mod states;
 pub mod stream;
+pub mod walk;
 
 use std::cell::RefCell;
 use std::num::NonZeroUsize;

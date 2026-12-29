@@ -114,20 +114,20 @@ fn each_control_that_the_focus_comes_to_shows_whole() {
                 let Some(id) = window.app().focus().cloned() else {
                     continue;
                 };
-                let Id::View(control) = id.clone() else {
+                if !matches!(id, Id::View(_) | Id::More) {
                     continue;
-                };
+                }
                 let (shown, all) = (support::whole(&window, &id), support::whole(&whole, &id));
                 let is_whole = (shown.height() - all.height()).abs() < 1.0;
                 assert!(
                     is_whole && shown.bottom <= height,
-                    "{path} at {height}: {control:?} is at {shown:?}, and {} high of itself",
+                    "{path} at {height}: {id:?} is at {shown:?}, and {} high of itself",
                     all.height()
                 );
-                if seen.contains(&control) {
+                if seen.contains(&id) {
                     break;
                 }
-                seen.push(control);
+                seen.push(id);
             }
             assert!(seen.len() >= least, "{path} at {height}: only {seen:?}");
         }
@@ -296,8 +296,7 @@ fn the_focus_shows_after_a_delete_that_the_keyboard_confirms() {
             "{height}: the path is away"
         );
         press(&mut window, Key::Enter);
-        tab_to(&mut window, &Id::View(InView::Delete));
-        press(&mut window, Key::Enter);
+        support::act(&mut window, &Id::View(InView::Delete), "Delete");
         tab_to(&mut window, &Id::Dialog(InDialog::Confirm));
         press(&mut window, Key::Enter);
         let state = window.app().app.state();
@@ -415,7 +414,8 @@ fn the_header_says_that_nothing_updates_and_leads_to_why() {
     let list = format!("/contexts/{SHARE}");
     let own = format!("{list}/items/{}", numbered(3));
     let talk = format!("{list}/chat/{}", chat(1));
-    // Why is away in a low window at the largest text: who is on the last of the page has it scrolled over the top.
+    // Why is away in a low window at the largest text: who is on the last of the page has it scrolled over the top. In the high
+    // one a few points of its box still show there, beneath the header.
     for (path, size, text, is_away) in [
         (&*list, (390.0, 844.0), TextSize::Largest, false),
         (&list, (390.0, 500.0), TextSize::Largest, true),

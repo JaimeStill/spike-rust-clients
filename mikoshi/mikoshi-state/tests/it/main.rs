@@ -26,6 +26,8 @@ mod live_agents;
 mod live_ask;
 mod live_chat;
 mod location;
+mod messages;
+mod orders;
 mod places;
 #[cfg(test)]
 mod removing;

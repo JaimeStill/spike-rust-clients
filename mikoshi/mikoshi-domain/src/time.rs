@@ -110,9 +110,10 @@ impl LocalTime {
         }
     }
 
-    /// The date and the time to the minute in words, as in "Dec 22, 2026, 11:12 AM".
+    /// The date and the time to the minute in words, as in "Dec 22, 2026, 11:12 AM". Here and in the others no line breaks before
+    /// AM or PM: the space there holds the two together.
     pub fn in_words(self) -> String {
-        self.0.strftime("%b %-d, %Y, %-I:%M %p").to_string()
+        self.0.strftime("%b %-d, %Y, %-I:%M\u{a0}%p").to_string()
     }
 
     /// The date alone in words, as in "Dec 22, 2026": what a row of a list has room for.
@@ -120,14 +121,23 @@ impl LocalTime {
         self.0.strftime("%b %-d, %Y").to_string()
     }
 
+    /// When it was, in as few words as say it `now`: the time alone on the same day, as in "11:12 AM", and else the date alone.
+    pub fn shortly_in_words(self, now: Self) -> String {
+        if self.0.date() == now.0.date() {
+            self.0.strftime("%-I:%M\u{a0}%p").to_string()
+        } else {
+            self.date_in_words()
+        }
+    }
+
     /// The time of day to the second in words, as in "11:12:05 AM".
     pub fn clock_in_words(self) -> String {
-        self.0.strftime("%-I:%M:%S %p").to_string()
+        self.0.strftime("%-I:%M:%S\u{a0}%p").to_string()
     }
 
     /// The same to the second, as in "Dec 22, 2026, 11:12:05 AM".
     pub fn in_words_to_the_second(self) -> String {
-        self.0.strftime("%b %-d, %Y, %-I:%M:%S %p").to_string()
+        self.0.strftime("%b %-d, %Y, %-I:%M:%S\u{a0}%p").to_string()
     }
 }
 

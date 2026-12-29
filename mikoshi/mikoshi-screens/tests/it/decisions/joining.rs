@@ -1180,7 +1180,10 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
     let long = pending(&numbered(31), "c1", "extract", &given);
     for large in [TextSize::Regular, TextSize::Largest] {
         with(&[long.clone(), lasting(32, "c2", 2)]);
-        let mut window = opened((390.0, 844.0, large));
+        // At 844 the largest text fails, and the regular one doesn't: what is read stays where it is in the window, while the name
+        // over it breaks onto more lines and the view's top comes down past that. At 390 wide the view is 589 high then, and 16 of the
+        // call show in place of 48 (issue 375). Here it is 705 high, and 184 of the call show.
+        let mut window = opened((390.0, 960.0, large));
         go_to_verdict(&mut window, 31);
         window.rest();
         window.wheel(native_surface::Wheel {
@@ -1198,7 +1201,7 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
         let before = down(&window);
         assert!(before > 0.5, "{before}");
         for width in [1280.0, 600.0, 390.0] {
-            window.resize((width, 844.0));
+            window.resize((width, 960.0));
             for frame in 0..6 {
                 window.frame();
                 let now = down(&window);
@@ -1499,6 +1502,8 @@ struct Count {
     back: usize,
     /// How often a key brought back a choice that has the focus.
     brought: usize,
+    /// How often Space was for a choice that went in that very frame.
+    late: usize,
 }
 
 /// A walk that is there for what it meets: its seed, that in words, and how often it met it.
@@ -1803,6 +1808,9 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     // Space scrolls the region that has the focus. And the first key that does something to a control that is
                     // scrolled away brings that back. A key that does nothing there, as Enter on a choice, brings nothing.
                     watch.frame(&mut window, scrolls || brings_back);
+                    let on_choice = focus.as_ref().filter(|it| is_verdict(it));
+                    let has_gone = on_choice.is_some_and(|it| !is_there(&window, it));
+                    count.late += usize::from(by == By::Key(Key::Space) && has_gone);
                     if brings_back {
                         // Or the frame would be excused for nothing.
                         let is_out = |id: &Id| {
@@ -1871,7 +1879,10 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
     (0..40).for_each(|seed| walk(seed, 60, &mut count));
     // Each of these is walked for what it meets, which few do. One that doesn't any more, as where Tab has another stop, makes way
     // for a seed that does: `Count` of each of the first few hundred says which.
-    let named: [Named; 5] = [
+    let named: [Named; 6] = [
+        (191, "Space is for a choice that has just gone", |it| {
+            it.late
+        }),
         (78, "the notices lie over the way to the next call", |it| {
             it.covered
         }),

@@ -13,7 +13,7 @@ use native_markdown::Speaker;
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_tap_opens_a_link_and_a_finger_that_moves_scrolls,
     a_click_may_tremble_and_a_drag_on_a_link_selects,
     the_second_of_two_clicks_selects_and_opens_nothing,

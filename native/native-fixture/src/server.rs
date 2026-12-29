@@ -2,13 +2,14 @@
 //!
 //! [`Service::answering`] gives whole answers in order, [`Service::routed`] decides each from its request,
 //! [`Service::handled`] gets its connection too, and [`Service::scripted`] goes down to the bytes of each write. Every connection has a thread of its own,
-//! so one that a test holds back doesn't hold back the others.
+//! so one that a test holds back doesn't hold back the others. What fails there fails the test, as it lets go of the service.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -78,6 +79,7 @@ pub struct Service {
     address: SocketAddr,
     requests: Receiver<Received>,
     endings: Receiver<()>,
+    failure: Arc<Mutex<Option<String>>>,
     runtime: OnceLock<Runtime>,
 }
 
@@ -176,14 +178,29 @@ impl Service {
         let address = listener.local_addr().unwrap();
         let (sender, requests) = channel();
         let (ended, endings) = channel();
+        let failure = Arc::new(Mutex::new(None));
+        let failed = Arc::clone(&failure);
         thread::spawn(move || {
             for (index, stream) in listener.incoming().enumerate() {
                 let mut stream = stream.unwrap();
+                // An answer goes out in pieces, and each would wait some 40 ms for the one before to be acknowledged.
+                _ = stream.set_nodelay(true);
                 let connection = Arc::clone(&connection);
                 let (sender, ended) = (sender.clone(), ended.clone());
+                let failed = Arc::clone(&failed);
                 thread::spawn(move || {
-                    if connection(index, &mut stream, &sender) {
-                        _ = ended.send(());
+                    let answered = || connection(index, &mut stream, &sender);
+                    match catch_unwind(AssertUnwindSafe(answered)) {
+                        Ok(true) => _ = ended.send(()),
+                        Ok(false) => {}
+                        // It is noted before the stream is let go of, so whoever sees the connection end finds it.
+                        Err(panic) => {
+                            let said = panic.downcast_ref::<String>().cloned();
+                            let said = said
+                                .or_else(|| panic.downcast_ref().map(|it: &&str| (*it).to_owned()));
+                            let mut failed = failed.lock().unwrap_or_else(PoisonError::into_inner);
+                            failed.get_or_insert(said.unwrap_or_default());
+                        }
                     }
                 });
             }
@@ -192,6 +209,7 @@ impl Service {
             address,
             requests,
             endings,
+            failure,
             runtime: OnceLock::new(),
         }
     }
@@ -256,6 +274,20 @@ impl Service {
     pub fn is_quiet(&self) -> bool {
         let wait = Duration::from_millis(200);
         self.requests.recv_timeout(wait).is_err()
+    }
+}
+
+/// What a connection's thread asserts holds for the test that owns the service, or that would fail where nobody looks.
+impl Drop for Service {
+    fn drop(&mut self) {
+        let failure = self
+            .failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(said) = failure.filter(|_| !thread::panicking()) {
+            panic!("a connection of the service failed: {said}");
+        }
     }
 }
 
@@ -361,10 +393,10 @@ pub fn json_and_stay(stream: &mut TcpStream, body: &str) {
     );
 }
 
-/// Opens an event stream that goes on until [`end`], or breaks when the connection closes first.
+/// Opens an event stream that goes on until [`end`], or breaks when the connection closes first. It says that the connection
+/// ends with it, as it does: a client that kept it would lose its next request there now and then.
 pub fn open_events(stream: &mut TcpStream) {
-    let head =
-        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n";
+    let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n";
     write(stream, head);
 }
 

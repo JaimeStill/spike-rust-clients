@@ -326,6 +326,8 @@ session() {
   python3 "$root/.agent/scripts/look-pointer.py" "$width" "$height" <&5 2>>"$log" &
   hand=$!
   await "the keyboard and pointer" has_input
+  # In the corner, where nothing answers it. In the middle, where sway has it, it would light a row or have a hint cover others.
+  echo 'move 0 0' >&5
   if [ -n "$ime" ]; then start_ime; fi
   if [ "$want_tree" = yes ]; then
     log=/tmp/bus.log

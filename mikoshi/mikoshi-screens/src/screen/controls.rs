@@ -167,7 +167,6 @@ impl<F: Feed> Screen<F> {
     fn is_first(&self, id: &Id) -> bool {
         match id {
             Id::View(InView::Play) => !matches!(self.playback(), Some(Playback::Coming(_))),
-            Id::View(InView::Save) => self.has_card() && !self.is_saving() && !self.is_recording(),
             _ => false,
         }
     }
@@ -178,9 +177,6 @@ impl<F: Feed> Screen<F> {
             _ if self.destroys(id) => Some(octicons::TRASH),
             Id::View(InView::Play) if self.playback() == Some(Playback::Unasked) => {
                 Some(octicons::PLAY)
-            }
-            Id::View(InView::Save) if self.has_card() && !self.is_saving() => {
-                Some(octicons::DOWNLOAD)
             }
             _ => None,
         }
@@ -269,6 +265,7 @@ impl<F: Feed> Screen<F> {
                 self.only_page(ui, id, rect);
             }
             Does::Choice { .. } => choice(ui, &theme, id, rect),
+            Does::Menu { .. } => self.actions.show_menu(ui, &theme, id, rect),
             Does::Select { .. } => {
                 let label = label_at(ui, &theme, id, rect.width());
                 select(ui, &theme, id, (rect, label, unchosen(id)));

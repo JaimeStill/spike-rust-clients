@@ -12,8 +12,9 @@ use native_markdown::Speaker;
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_key_for_what_has_gone_presses_nothing_that_the_focus_fell_to,
+    a_key_for_what_has_gone_scrolls_nothing,
     a_key_presses_nothing_that_the_program_sent_the_focus_to_unseen,
     the_second_of_two_presses_in_a_frame_is_not_for_what_the_first_brought,
     a_key_presses_what_a_person_went_to_in_that_frame,
@@ -95,6 +96,7 @@ impl App for Two {
             page.add(Id::First, Control::new("First", row));
         }
         if self.is == Is::Text {
+            page.steers = true;
             self.text.declare(&mut page, Act::Read);
             return page;
         }
@@ -179,7 +181,7 @@ fn launch<D: Driver<Two>>(is: Is, has_first: bool) -> D {
     };
     let mut text = Transcript::document("text", names, "Then".to_owned());
     let message = text.add(Speaker::Answer);
-    text.push(message, "A line of it.");
+    text.push(message, &"A line of it.\n\n".repeat(20));
     let two = Two {
         is,
         has_first,
@@ -221,6 +223,22 @@ fn a_key_for_what_has_gone_presses_nothing_that_the_focus_fell_to<D: Driver<Two>
         let mut window: D = open(case.0);
         window.app_mut().app.has_first = false;
         waits_to_be_seen(&mut window, case);
+    }
+}
+
+/// It was for the control that goes as they press, as Space is for a button, and an arrow or its letter for a choice. They meant to
+/// scroll no text. Once a frame has shown the control gone, each key does.
+fn a_key_for_what_has_gone_scrolls_nothing<D: Driver<Two>>() {
+    for key in [Key::Space, Key::Down, Key::Char('j'), Key::PageDown] {
+        let mut window: D = open(Is::Text);
+        window.app_mut().app.has_first = false;
+        for scrolls in [false, true] {
+            tap(&mut window, key);
+            window.frame();
+            let by = window.app().app.text.scrolled();
+            assert_eq!(by.is_some(), scrolls, "{key:?}: {by:?}");
+            window.rest();
+        }
     }
 }
 

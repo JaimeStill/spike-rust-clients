@@ -335,7 +335,7 @@ impl<F: Feed> Screen<F> {
         let (width, space) = (inside.width(), theme.space);
         let (mut placed, tools) = self.masthead(ui, width, tools);
         // How it stands, and the button at the end of that line.
-        let top = placed.rule + space.xs;
+        let top = placed.under_mast(theme);
         let filters = Id::View(InView::Filters);
         let (wide, high) = self.size(ui, &filters, width);
         let across = (width - wide - space.xs).max(1.0);
@@ -367,14 +367,14 @@ impl<F: Feed> Screen<F> {
         self.here.turn_to(shows);
         let results = self.results();
         if let Some(rows) = results.and_then(|it| Rows::new(self.feed.state(), it)) {
-            let free = inside.height() - top - space.s;
+            let free = inside.height() - top;
             let room = self.room_of_rows(theme, inside, free);
             let high = self.here.items.fit(ui, theme, room, &rows);
             let place = Rect::sized(Point::new(-room.2, top), room.0, high);
             top = place.bottom;
             placed.items = Some(place);
         }
-        placed.bottom = top + space.s;
+        placed.bottom = top;
         placed
     }
 

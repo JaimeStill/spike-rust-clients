@@ -17,7 +17,7 @@ use mikoshi_fixture::contexts::{Context as Kept, Contexts, Refusal as Answered};
 use mikoshi_screens::Feed;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Change, Command, Field, FilterEdit, Kind, Refusal, Task};
-use mikoshi_state::focus::{InDialog, InFilter, InHeader, InPane, InView};
+use mikoshi_state::focus::{InDialog, InFilter, InPane, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Heard, Names, Outcome, Request, Source, Trouble};
 use mikoshi_state::settings::TextSize;
@@ -43,7 +43,7 @@ pub const PSYOPS: usize = 2;
 pub const TAPES: usize = 3;
 pub const TOUR: usize = 4;
 pub const RECORDS: usize = 5;
-const ITEM: usize = 90;
+pub const ITEM: usize = 90;
 
 /// The state over contexts that are kept, answered at once.
 pub struct Service {
@@ -56,6 +56,8 @@ pub struct Service {
     is_silent: bool,
     /// Whether that answer comes as the next command runs, such as a letter that is typed.
     comes_with_a_command: bool,
+    /// How often it was told to delete a context or an item.
+    pub deleted: usize,
 }
 
 fn parse<T: DeserializeOwned>(json: &str) -> T {
@@ -181,6 +183,9 @@ impl support::Service for Service {
             }),
             Request::Pause(_) => Answer::Paused,
             Request::Change(change, _) => {
+                if matches!(change, Change::DeleteContext { .. } | Change::DeleteItem(_)) {
+                    self.deleted += 1;
+                }
                 if self.is_silent {
                     return None;
                 }
@@ -227,6 +232,7 @@ pub fn opened(path: &str, size: (f32, f32), text: TextSize) -> Shown {
         refused: Vec::new(),
         is_silent: false,
         comes_with_a_command: false,
+        deleted: 0,
     };
     open_at(start(Location::read(path), text), service, size)
 }
@@ -237,8 +243,14 @@ pub fn at(number: usize) -> Shown {
 }
 
 pub fn begin(window: &mut Shown, task: Task) {
-    go_to(window, &Id::Pane(InPane::Begin(task)));
-    press(window, Key::Enter);
+    let word = match task {
+        Task::CreateContext => "New context",
+        Task::RenameContext => "Rename",
+        Task::MoveContext => "Move",
+        Task::EditRules => "Tool rules",
+        _ => "Delete",
+    };
+    support::act(window, &Id::View(InView::Begin(task)), word);
     assert!(state(window).dialog().is_some(), "{task:?} opens");
 }
 
@@ -325,8 +337,7 @@ fn has_glyph(window: &Shown, id: &Id) -> bool {
 fn an_item_is_deleted_after_each_context_that_loses_it_is_named() {
     let path = format!("/contexts/{}/items/{}", numbered(PSYOPS), numbered(ITEM));
     let mut window = opened(&path, (390.0, 720.0), TextSize::default());
-    go_to(&mut window, &Id::View(InView::Delete));
-    press(&mut window, Key::Enter);
+    support::act(&mut window, &Id::View(InView::Delete), "Delete");
     assert_eq!(
         support::words(&window, Region::Subject).unwrap(),
         "Delete tape.pdf?"
@@ -387,10 +398,6 @@ fn a_context_is_moved_to_one_chosen_by_keys_in_a_tree_of_the_dialog() {
     ] {
         let path = format!("/contexts/{}", numbered(TAPES));
         let mut window = opened(&path, size, text);
-        if size.0 < 768.0 {
-            go_to(&mut window, &Id::Header(InHeader::Contexts));
-            press(&mut window, Key::Enter);
-        }
         begin(&mut window, Task::MoveContext);
         assert_eq!(
             support::words(&window, Region::Subject).unwrap(),
@@ -695,36 +702,163 @@ fn a_name_that_is_taken_keeps_the_dialog_and_a_free_one_is_taken_at_once() {
             .as_deref(),
         Some("shared, explicit")
     );
-    let opener = Id::Pane(InPane::Begin(Task::RenameContext));
+    let opener = Id::View(InView::Begin(Task::RenameContext));
     assert_eq!(window.app().focus(), Some(&opener));
 }
 
-/// The root offers New alone, and a query context everything but New; each that isn't there to use says why.
+/// The same actions are there for each context. The root can't be renamed, moved or deleted, and a query context holds no other:
+/// each that can't be used says why.
 #[test]
 fn what_cannot_be_done_on_a_context_says_why() {
     let tasks = [
         Task::CreateContext,
         Task::RenameContext,
         Task::MoveContext,
+        Task::EditRules,
         Task::DeleteContext,
     ];
-    // One that isn't offered isn't there.
     let usable = |path: &str| {
         let window = opened(path, (1280.0, 720.0), TextSize::default());
         tasks.map(|task| {
-            let at = node_id(&Id::Pane(InPane::Begin(task)));
-            let node = window.told(|heard| heard.nodes.get(&at).cloned())?;
+            let at = node_id(&Id::View(InView::Begin(task)));
+            let node = window.told(|heard| heard.nodes[&at].clone());
             let is_said = node.description.is_some();
             assert_eq!(node.disabled, is_said, "{task:?} says why");
-            Some(!node.disabled)
+            !node.disabled
         })
     };
-    assert_eq!(usable("/"), [Some(true), None, None, None]);
+    assert_eq!(usable("/"), [true, false, false, true, false]);
     let query = format!("/contexts/{}", numbered(RECORDS));
-    assert_eq!(
-        usable(&query),
-        [Some(false), Some(true), Some(true), Some(true)]
-    );
+    assert_eq!(usable(&query), [false, true, true, true, true]);
+}
+
+/// The same five in the same order at every width, all in sight or the last ones in a menu, and each is done from there by the
+/// keyboard. What a dialog was opened from has the focus again as that is closed.
+#[test]
+fn what_can_be_done_with_a_context_is_done_by_the_keyboard_at_every_width() {
+    let all = [
+        (Task::CreateContext, "New context"),
+        (Task::RenameContext, "Rename"),
+        (Task::MoveContext, "Move"),
+        (Task::EditRules, "Tool rules"),
+        (Task::DeleteContext, "Delete"),
+    ];
+    let path = format!("/contexts/{}", numbered(SHARE));
+    let mut menus = 0;
+    for width in [1280.0, 900.0, 640.0, 390.0, 320.0] {
+        for text in [TextSize::default(), TextSize::Largest] {
+            let case = format!("{width}, {text:?}");
+            let mut window = opened(&path, (width, 720.0), text);
+            let (shown, menu) = support::actions(&window);
+            let first = Id::View(InView::Begin(Task::CreateContext));
+            assert_eq!(
+                shown.first(),
+                Some(&first),
+                "{case}: the main one is hidden"
+            );
+            assert_ne!(menu.len(), 1, "{case}");
+            menus += usize::from(!menu.is_empty());
+            // They end where everything ends, also where the tabs leave them the least room.
+            let view = support::extent(&window, &Id::Region(Region::View));
+            let margin = support::extent(&window, &Id::View(InView::Context)).left - view.left;
+            let last = if menu.is_empty() {
+                shown.last().unwrap()
+            } else {
+                &Id::More
+            };
+            let right = support::extent(&window, last).right;
+            assert!(
+                (view.right - margin - right).abs() < 1.0,
+                "{case}: {last:?} ends at {right}"
+            );
+            // They fold as far as they can before they take a line of their own.
+            let main = support::extent(&window, &first);
+            let tab = support::extent(&window, &Id::View(InView::Context));
+            if main.top >= tab.bottom {
+                assert_eq!(shown.len(), 1, "{case}: {shown:?}");
+                assert!(main.width() < 1.2 * main.height(), "{case}: {main:?}");
+            }
+            for (at, (task, word)) in all.into_iter().enumerate() {
+                let id = Id::View(InView::Begin(task));
+                let from = match shown.get(at) {
+                    Some(own) => {
+                        assert_eq!(*own, id, "{case}");
+                        support::whole(&window, own);
+                        id.clone()
+                    }
+                    None => {
+                        assert_eq!(menu[at - shown.len()], (word.to_owned(), None), "{case}");
+                        Id::More
+                    }
+                };
+                support::act(&mut window, &id, word);
+                assert!(state(&window).dialog().is_some(), "{case}: {word}");
+                press(&mut window, Key::Escape);
+                rest(&mut window);
+                assert!(state(&window).dialog().is_none(), "{case}: {word}");
+                assert_eq!(window.app().focus(), Some(&from), "{case}: {word}");
+            }
+            support::apart(&window, &case);
+        }
+    }
+    assert!((3..10).contains(&menus), "{menus}");
+}
+
+/// A window that becomes narrower while an action has the focus takes that to the menu that the action is in now, and back to
+/// it as there is room again, also while others are still in the menu. Who came to the menu by themselves stays there.
+#[test]
+fn the_focus_goes_with_an_action_into_the_menu_and_out_again() {
+    let of = |task| Id::View(InView::Begin(task));
+    let (delete, rename) = (of(Task::DeleteContext), of(Task::RenameContext));
+    let mut window = at(SHARE);
+    let to = |window: &mut Shown, wide: f32| {
+        window.resize((wide, 720.0));
+        rest(window);
+        support::actions(window)
+    };
+    // The first width at which Rename shows and others are in the menu still, and one at which it is in there too.
+    let is_between = |(shown, menu): (Vec<Id>, Vec<_>)| shown.contains(&rename) && !menu.is_empty();
+    let mut widths = (0..50).map(|step| 320.0 + 10.0 * step as f32);
+    let between = widths.find(|wide| is_between(to(&mut window, *wide)));
+    let (between, narrow) = (between.unwrap(), 320.0);
+    for (own, wide) in [(delete, 1280.0), (rename, between)] {
+        to(&mut window, wide);
+        go_to(&mut window, &own);
+        for _ in 0..2 {
+            to(&mut window, narrow);
+            assert_eq!(window.app().focus(), Some(&Id::More), "{own:?}");
+            to(&mut window, wide);
+            assert_eq!(window.app().focus(), Some(&own), "{own:?}");
+        }
+        to(&mut window, narrow);
+        for is_back in [true, false] {
+            window.tab(is_back);
+            rest(&mut window);
+        }
+        to(&mut window, between);
+        assert_eq!(window.app().focus(), Some(&Id::More), "{own:?}: by Tab");
+    }
+}
+
+/// Who left the view while an action was in the menu, and has gone to the tree since, keeps the focus there as they come back to a
+/// window with room for all.
+#[test]
+fn who_has_gone_to_the_tree_since_isnt_taken_back_to_the_action() {
+    let mut window = at(SHARE);
+    go_to(&mut window, &Id::View(InView::Begin(Task::DeleteContext)));
+    window.resize((320.0, 720.0));
+    rest(&mut window);
+    assert_eq!(window.app().focus(), Some(&Id::More));
+    let elsewhere = Command::Open(Location::Context(id(TOUR)));
+    window.app_mut().app.ask(elsewhere);
+    rest(&mut window);
+    window.resize((1280.0, 720.0));
+    rest(&mut window);
+    go_to(&mut window, &pane_row(TOUR));
+    window.app_mut().app.ask(Command::Back);
+    rest(&mut window);
+    assert_eq!(state(&window).location(), Location::Context(id(SHARE)));
+    assert_eq!(window.app().focus(), Some(&pane_row(TOUR)));
 }
 
 /// The answer to what a person asked in a dialog closes it whenever it comes, also as a letter they type on is taken over,

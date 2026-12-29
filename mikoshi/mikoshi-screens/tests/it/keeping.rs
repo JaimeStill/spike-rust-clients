@@ -3,13 +3,13 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::organize::failed;
+use crate::organize::{self, failed};
 use crate::support::{self, go_to, in_view, open_at, press, rest, says, start, tab_to};
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events;
-use mikoshi_domain::id::ItemId;
+use mikoshi_domain::id::{ItemId, SessionId};
 use mikoshi_domain::items::ItemDetail;
 use mikoshi_fixture::answers::{PDF, SHARE, TOUR, item, occurrence};
 use mikoshi_fixture::chat::{self as fixture, AGENT, Held, SESSION, answered, asked, numbered};
@@ -23,7 +23,8 @@ use mikoshi_state::view::Lead;
 use native_contract::Driver;
 use native_core::error::Error as ServiceError;
 use native_frame::App;
-use native_interface::{Key, Kind as Means};
+use native_interface::Key;
+use native_surface::Point;
 use serde_json::{Value, json};
 
 type Shown = support::Shown<Service>;
@@ -43,6 +44,8 @@ struct Service {
     loses: bool,
     /// Whether it deletes a session by its age, as an older service does.
     is_older: bool,
+    /// The chats that it was told to delete.
+    deleted: Vec<SessionId>,
     /// Why the next change isn't made.
     refuses: Option<&'static str>,
     /// Where the item that shows came from, and whether what that names is gone.
@@ -68,7 +71,10 @@ impl Service {
                 self.is_saved = *is_saved;
                 Outcome::SessionSaved(*is_saved)
             }
-            Change::DeleteSession(..) => Outcome::SessionDeleted,
+            Change::DeleteSession(_, session) => {
+                self.deleted.push(*session);
+                Outcome::SessionDeleted
+            }
             Change::SaveAnswer { seq, name, .. } => {
                 let name = name.clone().unwrap_or(format!("answer-{seq}.md"));
                 self.analyses.push((*seq, name));
@@ -87,9 +93,9 @@ impl Service {
 impl support::Service for Service {
     fn answer(&mut self, request: &Request) -> Option<Answer> {
         Some(match request {
-            Request::Session(..) => {
-                let mut read: Value =
-                    serde_json::from_str(&fixture::transcript(SESSION, &self.held)).unwrap();
+            Request::Session(_, id) => {
+                let read = fixture::transcript(&id.to_string(), &self.held);
+                let mut read: Value = serde_json::from_str(&read).unwrap();
                 assert!(read["saved"].is_boolean(), "{read}");
                 read["saved"] = json!(self.is_saved);
                 if self.is_older {
@@ -158,6 +164,7 @@ fn over(origin: (Value, bool), is_older: bool) -> Service {
         is_silent: false,
         loses: false,
         is_older,
+        deleted: Vec::new(),
         refuses: None,
         origin: origin.0,
         has_lost: origin.1,
@@ -362,49 +369,6 @@ fn an_answer_on_its_way_holds_the_others() {
     }
 }
 
-/// The control says what becomes of the session before it is pressed, and what became of it is told after.
-#[test]
-fn a_session_says_what_becomes_of_it_saved_or_not() {
-    let when = "30 days after its last message or its unsaving, unless the server is set otherwise";
-    let kept = "the server keeps it until it is deleted, saved or not".to_owned();
-    let services = [
-        (
-            false,
-            kept.clone(),
-            kept,
-            "The session is no longer saved.".to_owned(),
-        ),
-        (
-            true,
-            format!("until it is saved, the server deletes it {when}"),
-            format!("the server keeps it; once unsaved, it is deleted {when}"),
-            format!("The session is no longer saved. The server deletes it {when}."),
-        ),
-    ];
-    for (is_older, before, after, said) in services {
-        let keep = Id::View(InView::Keep);
-        let place = Location::read(&format!("/contexts/{SHARE}/chat/{SESSION}"));
-        let service_of = over((Value::Null, false), is_older);
-        let mut window = open_at(start(place, TextSize::default()), service_of, SIZES[0]);
-        let about = |window: &Shown| support::heard(window, &keep).unwrap().description.unwrap();
-        assert_eq!(about(&window), before);
-        go_to(&mut window, &keep);
-        press(&mut window, Key::Space);
-        assert!(service(&mut window).is_saved);
-        assert_eq!(about(&window), after);
-        press(&mut window, Key::Space);
-        assert!(!service(&mut window).is_saved);
-        let told = window.told(|heard| {
-            let said = heard
-                .nodes
-                .values()
-                .filter_map(|it| it.label.clone().or(it.value.clone()));
-            said.collect::<Vec<_>>()
-        });
-        assert!(told.iter().any(|it| *it == said.as_str()), "{told:?}");
-    }
-}
-
 /// The dialog of a chat's delete is drawn as every other one is, and leaves the person at the chats of its context.
 #[test]
 fn a_chat_is_deleted_after_what_goes_with_it_is_said() {
@@ -416,11 +380,11 @@ fn a_chat_is_deleted_after_what_goes_with_it_is_said() {
         window.app_mut().app.ask(begin);
         rest(&mut window);
         let subject = support::words(&window, Region::Subject).unwrap();
-        assert_eq!(subject, "Delete Chat of Dec 19, 2026, 4:03 PM?");
+        assert_eq!(subject, "Delete Chat of Dec 19, 2026, 4:03\u{a0}PM?");
         let costs = support::words(&window, Region::Costs).unwrap();
         let goes = "Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
         // This service gives no way to its context, so nothing is said of where it is.
-        let last = "Something last happened in it on Dec 19, 2026, 4:03 PM.";
+        let last = "Something last happened in it on Dec 19, 2026, 4:03\u{a0}PM.";
         assert_eq!(costs, format!("{last} {goes}"));
         in_view(&window, &confirm);
         go_to(&mut window, &confirm);
@@ -431,29 +395,188 @@ fn a_chat_is_deleted_after_what_goes_with_it_is_said() {
     }
 }
 
-/// While the box is being sent it is refused, as every change is, and says why to who asks: a click on it then turns nothing.
-/// Once the service has answered, the next does.
+/// What can be done with a chat stands beside its name, in the same order at every width, and what can't be done now says why.
 #[test]
-fn a_click_on_the_box_while_it_is_sent_turns_nothing() {
-    let keep = Id::View(InView::Keep);
-    let mut window = chatting(SIZES[0], TextSize::default());
-    go_to(&mut window, &keep);
-    let at = support::whole(&window, &keep).center();
-    service(&mut window).is_silent = true;
-    window.click(at);
-    window.click(at);
-    let about = support::heard(&window, &keep).unwrap().description;
-    assert!(about.unwrap().contains(&Refusal::Busy.to_string()));
-    let is_checked = |window: &Shown| {
-        let kind = window.app().page().find(&keep).unwrap().kind;
-        matches!(kind, Means::Check { checked: true, .. })
+fn a_chat_s_actions_stand_beside_its_name_and_say_why_one_cant_be_done() {
+    for size in SIZES {
+        for text in [TextSize::default(), largest()] {
+            let case = format!("{size:?}, {text:?}");
+            let mut window = chatting(size, text);
+            let (shown, menu) = support::actions(&window);
+            let own = [InView::Citations, InView::Answers, InView::Delete].map(Id::View);
+            assert_eq!(shown[..], own[..shown.len()], "{case}");
+            assert_eq!(shown.len() + menu.len(), own.len(), "{case}");
+            let page = window.app().page();
+            let why = |id: &Id, word: &str| {
+                let hidden = menu.iter().find(|it| it.0 == word);
+                let own = page.find(id).map(|it| it.refused);
+                own.unwrap_or_else(|| hidden.unwrap().1.clone())
+            };
+            let none = "Nothing here cites a source yet.";
+            assert_eq!(why(&own[0], "Citations").as_deref(), Some(none), "{case}");
+            assert_eq!(why(&own[1], "Answers"), None, "{case}");
+            assert_eq!(why(&own[2], "Delete"), None, "{case}");
+            drop(page);
+            let head = Id::View(InView::Top);
+            assert!(support::extent(&window, &head).right > 0.0, "{case}");
+            support::act(&mut window, &own[2], "Delete");
+            let subject = support::words(&window, Region::Subject).unwrap();
+            assert_eq!(
+                subject, "Delete Chat of Dec 19, 2026, 4:03\u{a0}PM?",
+                "{case}"
+            );
+        }
+    }
+}
+
+/// A press on Delete deletes nothing: it asks, and what it asks about is the chat that it began on. Where another shows by the
+/// time that it ends, it asks nothing.
+#[test]
+fn a_press_on_delete_only_asks_and_never_about_a_chat_that_came_under_it() {
+    for size in SIZES {
+        let mut window = chatting(size, TextSize::default());
+        let delete = Id::View(InView::Delete);
+        let at = support::whole(&window, &delete).center();
+        window.click(at);
+        rest(&mut window);
+        assert!(support::state(&window).dialog().is_some(), "{size:?}");
+        assert_eq!(service(&mut window).deleted, []);
+        window.app_mut().app.ask(Command::Close);
+        rest(&mut window);
+        support::let_click_pass(&mut window);
+
+        window.button(at, false, true);
+        window.frame();
+        let other = Location::Session {
+            context: SHARE.parse().unwrap(),
+            session: numbered(77).parse().unwrap(),
+            agent: None,
+        };
+        window.app_mut().app.ask(Command::Open(other.clone()));
+        window.frame();
+        window.frame();
+        assert_eq!(support::state(&window).location(), other);
+        assert_eq!(support::whole(&window, &delete).center(), at, "{size:?}");
+        window.button(at, false, false);
+        rest(&mut window);
+        assert!(support::state(&window).dialog().is_none(), "{size:?}");
+        assert_eq!(service(&mut window).deleted, []);
+    }
+}
+
+/// Where a person presses to delete what shows: the bar's own button, or in the menu, which they open first. In a low window
+/// either may have to be brought into view.
+fn delete_at<S: support::Service>(window: &mut support::Shown<S>, delete: &Id) -> Point {
+    if support::actions(window).0.contains(delete) {
+        go_to(window, delete);
+        return support::whole(window, delete).center();
+    }
+    go_to(window, &Id::More);
+    window.click(support::whole(window, &Id::More).center());
+    rest(window);
+    support::let_click_pass(window);
+    support::text_with(window, "Delete").unwrap().rect.center()
+}
+
+/// Clicks twice at the place of Delete, and after that once at the question's own. `is_under` says that the question's own Delete has
+/// come there by the second click.
+///
+/// A click draws a frame as the button goes down and one as it goes up, and the question shows in the latter. So the second click is in the
+/// frame right after that, or eleven frames later.
+fn click_delete_twice<S: support::Service>(
+    open: impl Fn() -> support::Shown<S>,
+    delete: &Id,
+    deleted: impl Fn(&mut support::Shown<S>) -> usize,
+    (case, is_under): (&str, bool),
+) {
+    let confirm = Id::Dialog(InDialog::Confirm);
+    for later in [1, 12] {
+        let mut window = open();
+        let at = delete_at(&mut window, delete);
+        window.click(at);
+        for _ in 1..later {
+            window.frame();
+        }
+        let own = window.app().extent(&confirm);
+        let own = own.unwrap_or_else(|| panic!("{case}: it doesn't ask"));
+        assert!(!is_under || own.contains(at), "{case}: {own:?}, {at:?}");
+        window.click(at);
+        rest(&mut window);
+        let count = deleted(&mut window);
+        assert_eq!(count, 0, "{case}, {later} frames on");
+        // One click of its own there is meant, once the time of a double click has passed.
+        support::let_click_pass(&mut window);
+        support::in_view(&window, &confirm);
+        window.click(support::extent(&window, &confirm).center());
+        rest(&mut window);
+        let count = deleted(&mut window);
+        assert_eq!(count, 1, "{case}: a click of its own");
+    }
+}
+
+/// A double click on Delete deletes nothing: not a chat, a context or an item, not from the menu either, and not where the
+/// question's own Delete comes to lie under the pointer, as it does in the last window of each.
+#[test]
+fn a_double_click_on_delete_only_asks() {
+    let context = format!("/contexts/{}", organize::numbered(organize::PSYOPS));
+    let item = format!("{context}/items/{}", organize::numbered(organize::ITEM));
+    let own = Id::View(InView::Begin(Task::DeleteContext));
+    let delete = Id::View(InView::Delete);
+    let texts = [TextSize::default(), largest()];
+    let windows = SIZES.map(|size| texts.map(|text| (size, text, false)));
+    let windows = |last| windows.into_iter().flatten().chain([last]);
+
+    for (size, text, is_under) in windows(((440.0, 600.0), largest(), true)) {
+        let case = format!("a chat at {size:?}, {text:?}");
+        let count = |window: &mut Shown| service(window).deleted.len();
+        let open = || chatting(size, text);
+        click_delete_twice(open, &delete, count, (&case, is_under));
+    }
+    let regular = TextSize::default();
+    let others = [
+        ("a context", context, own, ((400.0, 515.0), regular, true)),
+        ("an item", item, delete, ((400.0, 448.0), regular, true)),
+    ];
+    for (what, path, delete, last) in others {
+        for (size, text, is_under) in windows(last) {
+            let case = format!("{what} at {size:?}, {text:?}");
+            let count = |window: &mut organize::Shown| {
+                let service = &window.app_mut().app.feed_mut().answer;
+                service.deleted
+            };
+            let open = || organize::opened(&path, size, text);
+            click_delete_twice(open, &delete, count, (&case, is_under));
+        }
+    }
+}
+
+/// The menu that was opened over one chat isn't there for the next, and a press where its Delete was asks nothing.
+///
+/// An open menu stands as it opened, so one that outlived its chat would ask about the next where a person saw the first. Two things
+/// close it, each by itself: the focus leaves the button, as another chat is another view, and what stays on a button of another
+/// view lands there anew. With both out this fails, and with either alone it doesn't.
+#[test]
+fn the_menu_of_a_chat_closes_as_another_comes_under_it() {
+    let mut window = chatting(SIZES[1], largest());
+    let delete = Id::View(InView::Delete);
+    assert!(
+        !support::actions(&window).0.contains(&delete),
+        "in the menu"
+    );
+    let at = delete_at(&mut window, &delete);
+    let other = Location::Session {
+        context: SHARE.parse().unwrap(),
+        session: numbered(77).parse().unwrap(),
+        agent: None,
     };
-    assert!(!is_checked(&window));
-    service(&mut window).is_silent = false;
+    window.app_mut().app.ask(Command::Open(other.clone()));
     rest(&mut window);
-    assert!(is_checked(&window), "only the first was sent");
+    assert_eq!(support::state(&window).location(), other);
+    assert!(support::text_with(&window, "Delete").is_none(), "it closed");
     window.click(at);
-    assert!(!is_checked(&window));
+    rest(&mut window);
+    assert!(support::state(&window).dialog().is_none());
+    assert_eq!(service(&mut window).deleted, []);
 }
 
 /// The origin of an analysis, with these over what all have.
@@ -567,7 +690,7 @@ fn each_kind_of_analysis_says_where_it_came_from() {
     });
     let window = open(bound.clone());
     let approved = format!(
-        "Approval: Approved Dec 19, 2026, 4:01 PM, decision {}, request r-1",
+        "Approval: Approved Dec 19, 2026, 4:01\u{a0}PM, decision {}, request r-1",
         numbered(8)
     );
     let expected = [
@@ -691,18 +814,4 @@ fn an_enter_for_the_link_to_an_analysis_that_goes_saves_the_answer_no_second_tim
     assert_eq!(service(&mut window).analyses.len(), 1);
     press(&mut window, Key::Enter);
     assert_eq!(service(&mut window).analyses.len(), 2);
-}
-
-/// Another client saves the session as a person goes to: that press isn't to unsave it.
-#[test]
-fn a_press_that_saves_a_session_never_unsaves_it() {
-    support::a_press_is_for_what_it_did(
-        || chatting(SIZES[0], TextSize::default()),
-        &Id::View(InView::Keep),
-        |window| {
-            service(window).is_saved = true;
-            window.app_mut().app.ask(Command::Reload);
-        },
-        |window| service(window).is_saved.to_string(),
-    );
 }

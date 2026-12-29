@@ -1,5 +1,6 @@
 //! What the toolkit, which owns the focus, needs to keep it, and what a control does as the focus lands on it.
 
+use super::actions::{instead_of, is_action};
 use super::names::{field_of, name};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
@@ -87,6 +88,7 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::Dialog(InDialog::SavedAs(seq)) => vec![Id::Dialog(InDialog::AnswerName(*seq))],
         // Once all of the text is there, which was asked for by it.
         Id::View(InView::Fetch | InView::FetchBelow) => vec![Id::Region(Region::Conversation)],
+        id if is_action(id) => instead_of(id),
         // The bar has its place once the recording is here.
         Id::View(InView::Play) => vec![Id::Player(InPlayer::Play)],
         // How loud it is goes where the window has no room for it.
@@ -201,6 +203,7 @@ impl<F: Feed> Screen<F> {
         self.filling.go_to(filled_in(id));
         self.say_of_left();
         self.note_focus(id);
+        self.note_action(id, from);
         if let Id::Event(number) = id {
             self.events.note(*number);
         }

@@ -9,6 +9,9 @@ on:
   # Every pull request, so that its gate, the job named ios, always reports and can be required; the simulator runs
   # only when the plan, scripts/check/plan.sh, says the pull request touches what it builds.
   pull_request:
+  # And each night, on what main then is: what it stands on changed without it.
+  schedule:
+    - cron: '47 7 * * *'
   workflow_dispatch:
 
 permissions:
@@ -21,13 +24,16 @@ defaults:
 
 concurrency:
   group: ios-${{ github.ref }}
-  # A pull request's newer push replaces its run; each push to main is checked whole, to its end.
+  # A pull request's newer push replaces its run.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # For how the earlier runs of this commit ended.
     outputs:
       run: ${{ steps.plan.outputs.ios }}
     steps:
@@ -36,6 +42,8 @@ jobs:
           fetch-depth: 2
       - id: plan
         run: scripts/check/plan.sh >>"$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   simulator:
     needs: plan
@@ -46,10 +54,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
           install_args: rust aqua:EmbarkStudios/cargo-deny
       - run: rustup target add aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          # As in ci.yml: pull requests start from main's, and save none.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: native -> ../bakeoff/egui-ios/target
       - run: cargo deny --locked --all-features check
         working-directory: bakeoff/egui-ios

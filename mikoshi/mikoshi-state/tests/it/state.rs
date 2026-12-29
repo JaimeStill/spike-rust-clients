@@ -417,7 +417,13 @@ fn every_task_says_why_it_cannot_begin() {
     assert_eq!(root.check(&begin(Task::CreateContext)), Ok(()));
     for task in [Task::RenameContext, Task::MoveContext, Task::DeleteContext] {
         assert_eq!(root.check(&begin(task)), Err(Refusal::Root));
-        assert_eq!(root.control(&Focus::Pane(InPane::Begin(task))), None);
+        assert_eq!(
+            root.control(&Focus::View(InView::Begin(task)))
+                .unwrap()
+                .kind
+                .click(),
+            Some(&Err(Refusal::Root))
+        );
     }
     for task in [Task::DeleteItem, Task::FilterSearch] {
         assert_eq!(root.check(&begin(task)), Err(Refusal::NotThere));

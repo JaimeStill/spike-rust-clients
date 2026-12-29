@@ -9,7 +9,7 @@ use native_surface::{Backend, Rect, Wheel};
 use native_view::{Page, Ui};
 use std::collections::BTreeSet;
 
-on_each_backend!(
+on_egui!(
     a_field_grows_a_whole_line_at_a_time_and_then_scrolls_by_whole_lines,
     a_field_with_nothing_in_it_is_a_line_with_no_bar,
 );

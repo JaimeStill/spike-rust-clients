@@ -31,6 +31,9 @@ pub const PIECE: usize = 12;
 /// The context it's in, by its number.
 pub const IN: u64 = 7;
 
+/// What it is called, in the list and over what it holds.
+pub const NAME: &str = "How long must we keep records?";
+
 /// What is said in it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Talk {
@@ -467,7 +470,9 @@ pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
         Talk::Unanswered => unanswered(),
         _ => said,
     };
-    let json = transcript(SESSION, &held);
+    // The first name in it is its own.
+    let name = format!(r#""name":"{NAME}""#);
+    let json = transcript(SESSION, &held).replacen(r#""name":null"#, &name, 1);
     let json = json.replace(SHARE, &name_of(IN)?.to_string());
     Some(serde_json::from_str(&json).map_err(|error| {
         let trouble = ServiceError::Decode {

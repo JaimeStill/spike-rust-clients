@@ -121,7 +121,7 @@ fn the_latest_job_to_start_is_first_and_each_has_its_files_name() {
     assert_eq!(tape.start, moment(200), "the item was made before it");
     assert_eq!(
         tape.option(&Zone::UTC),
-        "ghost-tape-3.ogg \u{b7} Dec 19, 2026, 4:03:00 PM"
+        "ghost-tape-3.ogg \u{b7} Dec 19, 2026, 4:03:00\u{a0}PM"
     );
 }
 
@@ -758,7 +758,22 @@ fn a_job_is_told_from_another_of_its_name_by_the_time_it_started() {
     let whole = job.option(&Zone::UTC);
     assert!(whole.starts_with(TAPE) && whole.ends_with(&short));
     let start = "2026-12-22T23:12:05Z".parse::<Timestamp>().unwrap();
-    assert_eq!(start.local(&Zone::UTC).clock_in_words(), "11:12:05 PM");
+    assert_eq!(start.local(&Zone::UTC).clock_in_words(), "11:12:05\u{a0}PM");
+}
+
+/// What was used today says the time, and else the day: which day it is, is by the person's own clock.
+#[test]
+fn a_time_of_today_is_said_without_its_date_and_another_without_its_time() {
+    let at = |zone: &str| {
+        let zone = Zone::named(zone).unwrap();
+        move |time: &str| time.parse::<Timestamp>().unwrap().local(&zone)
+    };
+    let (here, there) = (at("UTC"), at("Asia/Tokyo"));
+    let (used, now) = ("2026-12-22T14:12:05Z", "2026-12-22T23:59:00Z");
+    assert_eq!(here(used).shortly_in_words(here(now)), "2:12\u{a0}PM");
+    assert_eq!(there(used).shortly_in_words(there(now)), "Dec 22, 2026");
+    let next = here("2026-12-23T00:00:00Z");
+    assert_eq!(here(used).shortly_in_words(next), "Dec 22, 2026");
 }
 
 #[test]

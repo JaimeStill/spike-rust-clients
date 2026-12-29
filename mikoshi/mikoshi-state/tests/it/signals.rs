@@ -524,7 +524,7 @@ fn what_shows_is_of_one_moment_and_says_how_long_it_stays() {
     let shown = state.signals_at(moment(20_300)).unwrap();
     let started = |name: &str, second: &str| {
         (
-            format!("{name} \u{b7} Dec 19, 2026, 11:03:{second} AM"),
+            format!("{name} \u{b7} Dec 19, 2026, 11:03:{second}\u{a0}AM"),
             true,
         )
     };

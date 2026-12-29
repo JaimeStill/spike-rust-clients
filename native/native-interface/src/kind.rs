@@ -1,6 +1,6 @@
 //! What a control is to a person, with the command that each way of using it sends.
 
-use crate::{Key, Modifiers, Press, SelectOption, Slider};
+use crate::{Key, Modifiers, Press, SelectOption, Slider, opens};
 
 /// What a control is to a person, and the command each way of using it sends.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +56,13 @@ pub enum Kind<C> {
         /// The options, in their order.
         options: Vec<SelectOption<C>>,
     },
+    /// A button that opens a list of actions: WAI-ARIA's menu button. What drives the window opens and closes the list, as a
+    /// [select's](Self::Select), and a program hears only the command of the action that was chosen. Nothing in it is
+    /// chosen before, so an option's [state](SelectOption::state) means nothing here, and its [name](SelectOption::name) is what it does.
+    Menu {
+        /// The actions, in their order. One that [is refused](SelectOption::refused) is there all the same, and says why.
+        options: Vec<SelectOption<C>>,
+    },
     /// A value between two ends, which a person drags, or moves by the arrows, Page Up, Page Down, Home and End.
     /// [`Page::slide`](crate::Page::slide) says what each new value sends.
     Slider(Slider),
@@ -84,7 +91,27 @@ impl<C> Kind<C> {
             | Self::Lines
             | Self::Choice { .. }
             | Self::Select { .. }
+            | Self::Menu { .. }
             | Self::Slider(_) => None,
+        }
+    }
+
+    /// What a list of it has that opens over everything, and which of that is chosen: the options of a select, or the actions
+    /// of a menu, of which none is. All others have none.
+    pub fn opens(&self) -> Option<(&[SelectOption<C>], Option<usize>)> {
+        match self {
+            Self::Select { chosen, options } => Some((options, *chosen)),
+            Self::Menu { options } => Some((options, None)),
+            _ => None,
+        }
+    }
+
+    /// Whether a press opens that list while it is closed. A letter opens a select's, and is the page's on a menu.
+    pub fn opened_by(&self, press: &Press) -> bool {
+        match self {
+            Self::Select { .. } => opens(press),
+            Self::Menu { .. } => opens(press) && !matches!(press.key, Key::Char(_)),
+            _ => false,
         }
     }
 
@@ -98,13 +125,14 @@ impl<C> Kind<C> {
         matches!(self, Self::Area { .. } | Self::Lines)
     }
 
-    /// The command that choosing one of a choice's or a select's options sends, by the option's place. In a select the one
-    /// that is chosen sends nothing.
+    /// The command that choosing one of a choice's, a select's or a menu's options sends, by the option's place. In a select the
+    /// one that is chosen sends nothing, and neither does one that is [refused](SelectOption::refused).
     pub fn pick(&self, option: usize) -> Option<&C> {
         match self {
-            Self::Select { chosen, options } => {
-                let option = options.get(option).filter(|_| *chosen != Some(option));
-                option.map(|it| &it.sends)
+            Self::Select { .. } | Self::Menu { .. } => {
+                let (options, chosen) = self.opens()?;
+                let found = options.get(option).filter(|_| chosen != Some(option));
+                found.filter(|it| it.refused.is_none()).map(|it| &it.sends)
             }
             Self::Choice { options, .. } => options.get(option).map(|(_, command)| command),
             _ => None,
@@ -151,6 +179,9 @@ impl<C> Kind<C> {
             },
             Self::Select { chosen, options } => Kind::Select {
                 chosen,
+                options: options.into_iter().map(|it| it.map(&change)).collect(),
+            },
+            Self::Menu { options } => Kind::Menu {
                 options: options.into_iter().map(|it| it.map(&change)).collect(),
             },
             Self::Row {

@@ -77,11 +77,15 @@ pub(super) struct Place {
     pub(super) last_beside: Option<Id>,
     /// The items of a context, or the matches of a search.
     pub(super) items: EntryList<Id>,
+    /// How wide an item's view was, and where what scrolls in it began beneath its name.
+    pub(super) began: Option<(f32, f32)>,
     /// What the items are: others start at their top.
     shows: Option<Shows>,
     /// The control of the view that has the focus, or had it as the place was left; none while the focus is elsewhere,
     /// where Back leaves it.
     pub(super) focus: Option<Id>,
+    /// The action that the focus left for the menu, as it went in there. It comes back to that once it shows again.
+    pub(super) left_for_menu: Option<Id>,
 }
 
 impl Place {
@@ -118,8 +122,10 @@ impl Place {
             beside: Body::new(BESIDE),
             last_beside: None,
             items: EntryList::new(ITEMS),
+            began: None,
             shows: None,
             focus: None,
+            left_for_menu: None,
         }
     }
 }
@@ -147,6 +153,7 @@ fn is_in_view(id: &Id) -> bool {
         | Id::Fold(_)
         | Id::Player(_)
         | Id::PageNumber
+        | Id::More
         | Id::Larger
         | Id::Smaller => true,
         Id::Region(region) => {
