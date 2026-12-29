@@ -7,7 +7,7 @@ Rust, and is archived once the web client has what it needs from it.
 ## What it answered
 
 **What foundation does a native client need?** One like Web Elemental's: layers that depend downward and parts that are cheap to replace. The
-platform is 22 crates in `native/`, in nine [layers](../docs/layers.md) that a check enforces, and Mikoshi's desktop client stands on
+platform is 23 crates in `native/`, in nine [layers](../docs/layers.md) that a check enforces, and Mikoshi's desktop client stands on
 them in `mikoshi/`. 93 of the web client's 94 features [pass](parity.md) and one differs by choice. Jaime tried the last build on the day it ended
 and had only small things to say.
 
@@ -23,7 +23,8 @@ use, and by none of the agents' reviews. That is why designs are drawn first now
 - That a second app can stand on the `native-*` crates. Only Mikoshi's client does.
 - Phones. The crates build for Android and iOS, and typing on Android's own keyboard never worked in a test (issue 57).
 - Installers and signed packages. None was made.
-- Windows and macOS in daily use. The tests run there, and nobody has worked with the app there.
+- Windows and macOS in daily use. Nobody has worked with the app there. A pull request builds it there and tests the crates that meet the system;
+  the tests of the app's screens run there only in a whole run, which has to be started by hand now.
 - Use by anyone but Jaime.
 - Video outside Linux, and sound in AAC outside Linux: there the client offers a download.
 - The app's screens are tested on a drawing backend of our own, and the app ships with another, egui, which has tests of its own.
@@ -39,12 +40,12 @@ These branches are on GitHub, and none is in `main`.
 
 | Branch | What it is | Where it stands |
 |---|---|---|
-| `m4-sound-wave` | A sound shows its wave as it plays (D28) | Pull request 430, closed. Accepted at f670431e; five later changes aren't tested |
+| `m4-sound-wave` | A sound shows its wave as it plays (D28) | Pull request 430, closed. Accepted at f670431e. The client wasn't built with the five changes after that |
 | `m4-files-bar` | A file's page has one scroll bar in a low window; why a file failed is easier to find (D20, D33) | Tests passed at 23d44266. Never reviewed |
 | `m4-reading-2` | A chat stays in place while someone reads (issue 407) | One random test fails, seed 64: a waiting approval moves by 4 points |
 | `m4-split-beside` | The layout `split` | Never compiled |
 | `m4-mail-state` | What the layout `mail` needs beneath its screens | Accepted at 019bb118. No screen uses it |
-| `m4-said-state` | Search in what was said in the chats | Accepted at 9ae3ff45. No screen uses it |
+| `m4-said-state` | Search in what was said in the chats | Accepted at 9ae3ff45; one change after that wasn't reviewed. No screen uses it |
 
 Of [the milestones](milestones.md), the rest of M4, and M5 to M7, weren't done: the chat's new look, moving by direction, notices, the
 notes app, the comparison with a web view, devices and releases.

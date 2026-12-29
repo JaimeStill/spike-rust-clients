@@ -358,6 +358,31 @@ fn a_file_is_said_to_be_where_it_is_placed_and_not_where_it_was_opened() {
     assert_eq!(state.places_said(), ["share/psyops", "voyage"]);
 }
 
+/// However many contexts hold a file, the names of 20 are read.
+#[test]
+fn of_a_file_in_many_contexts_some_are_named_and_the_others_counted() {
+    let world = World::new();
+    let places: Vec<String> = (100..122).map(|it| context(it).to_string()).collect();
+    let places: Vec<&str> = places.iter().map(String::as_str).collect();
+    let own = item(50);
+    let held = Held::file(&own.to_string(), "kept", "text/markdown", b"", &places);
+    world.store.put(held);
+    let mut state = State::new(Start {
+        location: Location::read(&format!("/contexts/{}/items/{own}", ContextId::ROOT)),
+        ..Start::in_zone(Zone::UTC)
+    });
+    let asked = std::cell::Cell::new(0);
+    state.settle_with(|request| {
+        if let Request::Names(_, contexts, _) = request {
+            asked.set(asked.get() + contexts.len());
+        }
+        world.answer(request)
+    });
+    assert_eq!(asked.get(), 20);
+    let said = state.places_said();
+    assert_eq!((said.len(), said[20].as_str()), (21, "and 2 more"));
+}
+
 #[test]
 fn a_bound_analysis_leads_to_both_contexts_and_to_what_its_sub_agent_did() {
     let world = World::new();

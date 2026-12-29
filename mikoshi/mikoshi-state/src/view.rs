@@ -19,6 +19,7 @@ use native_core::page::{At, PageRequest};
 use crate::kit::list::{Growing, again};
 use crate::kit::load::Load;
 use crate::location::{Location, Terms, UnknownPath};
+use crate::removal::NAMED;
 use crate::request::{Covered, Found, Names, Paging, Request};
 use crate::signals::SignalsView;
 use crate::state::Live;
@@ -766,7 +767,7 @@ impl View {
                         _ => {}
                     }
                 }
-                for place in view.placements() {
+                for place in view.placements().iter().take(NAMED) {
                     if *place != context && !contexts.contains(place) {
                         contexts.push(*place);
                     }

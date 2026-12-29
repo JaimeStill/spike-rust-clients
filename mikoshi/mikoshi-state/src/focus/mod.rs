@@ -28,6 +28,7 @@ use crate::kit::controls::{Key, Kind, Modifiers, Place, Press, Shortcut, node_id
 use crate::kit::load::Load;
 use crate::location::{Location, Terms};
 use crate::numbers::CallNumber;
+use crate::removal::NAMED;
 use crate::state::{Live, State};
 use crate::tree::{RowKey, Tree, TreeId};
 use crate::uploads::UploadId;
@@ -897,7 +898,8 @@ impl State {
     }
 
     /// What the contexts are called that the item on view is placed in, the earliest first: each by its path, or by its id where
-    /// that can't be read. One that isn't read yet is left out. None for an item that only a filter puts where it is.
+    /// that isn't known. Until any are read, only the chosen one is said. Of more than [`NAMED`], how many more there are. None for
+    /// an item that only a filter puts where it is.
     pub fn places_said(&self) -> Vec<String> {
         let View::Item(view) = self.view() else {
             return Vec::new();
@@ -909,7 +911,11 @@ impl State {
             view.names()?;
             Some(view::origin_label(view, &Location::Context(*id)))
         };
-        view.placements().iter().filter_map(called).collect()
+        let places = view.placements();
+        let more = places.len().saturating_sub(NAMED);
+        let more = (more > 0).then(|| format!("and {more} more"));
+        let named = places.iter().take(NAMED).filter_map(called);
+        named.chain(more).collect()
     }
 
     /// Whether a person can type in a field now, whatever covers it, or why not. It is what a write there is told, and

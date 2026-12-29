@@ -85,12 +85,12 @@ This repository is a desktop client with about 2,900 tests, which run on Linux, 
 | Tests in those jobs, on Linux and on each of the other two | 2,989 and 2,961 | 2,193 and 1,257 |
 | Machine time for everything that such a pull request starts | 116 minutes | 38 minutes |
 | Machine time for a full run | 119 to 170 minutes, after every merge | 124 to 132 minutes, once a night |
-| Faults that a night found after a pull request had let them through | not known | not known: the project ended before we could count them |
+| Faults that a night found after a pull request had let them through | not known | one on the first day, in a test and not in the app; the project ended that day |
 
 The first four rows compare one pull request with a second one that was made to start the same checks a day later. Each ran once, on rented machines that vary in speed, so
 small differences mean nothing. Some of the full runs before the change ended in a failure, which may have made them shorter. The runs are listed in the [journal](../../context/journal/2026-12-29-m4-testing-page.md).
 
-- **On Windows and macOS, most of the saving comes from running less before a merge.** The tests of the app's screens now run there only at night, and that is about 95% of the test time
+- **On Windows and macOS, most of the saving comes from running less before a merge.** The tests of the app's screens then ran there only at night, and that is about 95% of the test time
   saved on Windows and all of it on macOS, counted over all threads. Of the time saved on building, at least a quarter to two fifths comes from cheaper builds. On Linux everything still runs before a merge except the tests of a
   second way of drawing and some repeated ones. If a test that waits for the night finds a fault, we hear about it up to a day later. The project ended before we could count how often that happens.
 - **A full run costs about as much as it did.** We save by running it once a day and not after every merge.
