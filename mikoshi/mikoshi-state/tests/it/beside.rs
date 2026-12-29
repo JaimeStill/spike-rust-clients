@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::chat::{Session, Transcript};
-use mikoshi_domain::events::Happening;
+use mikoshi_domain::events::{Happening, Heard as Told};
 use mikoshi_domain::id::SessionId;
 use mikoshi_fixture::answers::SHARE as SHARE_ID;
 use mikoshi_fixture::chat::{self as fixture, numbered};
@@ -23,7 +23,9 @@ use crate::support::chat::{
     said, say, text, the_events, took, waiting,
 };
 use crate::support::states::{at, of_item, run, states};
-use crate::support::{ANALYSIS, Frame, PLAIN, PSYOPS, SHARE, TOUR, World, context, gone, item};
+use crate::support::{
+    ANALYSIS, Frame, PLAIN, PSYOPS, SHARE, TOUR, World, context, gone, item, refusal,
+};
 
 fn chat(session: SessionId) -> Location {
     Location::read(&chat_path(session))
@@ -420,6 +422,35 @@ fn a_view_and_the_chat_beside_it_are_each_read_by_themselves() {
         assert_eq!(asked(&state), [expected]);
         world.settle(&mut state);
     }
+}
+
+/// Each says of itself alone that it couldn't be read, and offers to try again. What failed in a break that was too short to be
+/// told of is read again as after a long one, beside the view too.
+#[test]
+fn a_chat_that_cannot_be_read_says_so_beside_a_view_that_can() {
+    let world = World::new();
+    let mut state = both(&world, chat(quiet()));
+    let of_chat = Request::Session(context(PSYOPS), quiet());
+    let read = |state: &State| {
+        let waits = state.waits_for().into_iter();
+        waits.map(|it| it.request).any(|it| it == of_chat)
+    };
+    run(&mut state, [Command::Reload]);
+    state.settle_with(|request| {
+        let fails = *request == of_chat;
+        fails
+            .then(|| request.failed(refusal(500, "no")))
+            .or_else(|| world.answer(request))
+    });
+    let again = |part: fn(InView) -> Focus| part(InView::Reload);
+    assert_eq!(state.control(&again(Focus::View)), None);
+    assert_eq!(does(&state, &again(Focus::Chat)), Some(Command::Reload));
+    assert!(!read(&state));
+    let events = the_events(&state);
+    hear(&mut state, &events, [Heard::Events(Told::Reconnecting)]);
+    let back = Told::Connected { missed: false };
+    hear(&mut state, &events, [Heard::Events(back)]);
+    assert!(read(&state));
 }
 
 /// What a person wrote in a chat whose context is gone stays, and the view isn't kept for it.
