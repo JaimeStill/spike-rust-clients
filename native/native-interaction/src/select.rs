@@ -1,9 +1,13 @@
-//! The list of a select, open over everything.
+//! The list of a select or a menu, open over everything.
 //!
 //! [`Select`] owns which one is open, as a browser does: a program declares a [`Select`](native_interface::Kind::Select) and
 //! hears only the command of the option that a person chose. The [focus](crate::focus) stays on the select, and a list is
 //! open for one landing of it, so that whatever moves the focus closes the list, and none can be opened anywhere else, in
 //! whatever order a frame's events come. An accessibility tool is told that the active option has the focus.
+//!
+//! A [menu](native_interface::Kind::Menu)'s list is the same one, of actions: what is said here of a select holds of the button
+//! that opens it. Nothing in it is chosen, a tool is told of it only while it is open, and an action that can't be done
+//! now stays in it, says why, and leaves it open.
 //!
 //! It lies over all that was shown, wherever its select is: in a part that scrolls, in a dialog, or on the page. So what
 //! lies under it gets neither a press nor the wheel. How it looks, how far it is scrolled and where it lies are for whoever
@@ -24,14 +28,14 @@ use super::places::{Part, Places};
 use crate::Used;
 use native_interface::aria::{Action, Bounds, Node, NodeId, Role};
 use native_interface::{
-    Control, Kind, Press, SelectOption, Selected, Selecting, node_id, opens, option_id,
+    Control, Kind, Press, SelectOption, Selected, Selecting, node_id, option_id,
 };
 use native_surface::Point;
 use std::collections::HashSet;
 use std::hash::Hash;
 
 /// The name of the list, of which one is open at most.
-pub const LIST: &str = "options of a select";
+pub const LIST: &str = "open list";
 
 /// What is said of an option that is gone, on the screen and to a tool.
 pub const GONE: &str = "Gone";
@@ -85,9 +89,7 @@ impl<I> Open<I> {
     /// Where the option of the list is among those that the select has now, and `None` where it has gone.
     fn now<C>(&self, index: usize, control: &Control<C>) -> Option<usize> {
         let id = self.offers.get(index)?.option.id();
-        let Kind::Select { options, .. } = &control.kind else {
-            return None;
-        };
+        let (options, _) = control.kind.opens()?;
         if options.get(index).is_some_and(|it| it.id() == id) {
             return Some(index);
         }
@@ -117,14 +119,13 @@ impl<I> Default for Select<I> {
     }
 }
 
-/// The options of a select that can have a list, and the one that is chosen: it can be used, and has options.
+/// The options of a select or a menu that can have a list, and the one that is chosen: it can be used, and has options.
 fn openable<C>(control: &Control<C>) -> Option<(&[SelectOption<C>], Option<usize>)> {
-    match &control.kind {
-        Kind::Select { options, chosen } if control.refused.is_none() && !options.is_empty() => {
-            Some((options, *chosen))
-        }
-        _ => None,
-    }
+    let list = control
+        .kind
+        .opens()
+        .filter(|(options, _)| !options.is_empty());
+    list.filter(|_| control.refused.is_none())
 }
 
 impl<I: Clone + PartialEq + Hash> Select<I> {
@@ -214,10 +215,15 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
             option: it.without_command(),
             is_gone: false,
         });
+        let selecting = if matches!(control.kind, Kind::Menu { .. }) {
+            Selecting::open_menu(press, &names)
+        } else {
+            Selecting::open(press, now.unwrap_or_default(), &names, chosen)
+        };
         self.list = Some(Open {
             landing: focus.landing(),
             opening: self.opened,
-            selecting: Selecting::open(press, now.unwrap_or_default(), &names, chosen),
+            selecting,
             offers: offers.collect(),
             chosen,
             places: Places::default(),
@@ -227,7 +233,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
     }
 
     /// Chooses the option at a place of the open list, by the select as it is now, and closes the list. One that is gone chooses
-    /// nothing, and the list stays. Says the command for it, if it wasn't chosen already.
+    /// nothing, nor one that says why it can't be chosen or can't be by now, and the list stays. Says the command for it, if it wasn't chosen already.
     fn choose<C: Clone>(
         &mut self,
         focus: &Focus<I>,
@@ -236,17 +242,26 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
     ) -> Option<C> {
         let (_, open) = self.open(focus)?;
         let now = open.now(index?, control)?;
+        let refused =
+            |option: Option<&SelectOption<_>>| option.is_some_and(|it| it.refused.is_some());
+        let is_said = open.offers[index?].option.refused.is_some();
+        if is_said || refused(control.kind.opens()?.0.get(now)) {
+            return None;
+        }
         self.close();
         control.kind.pick(now).cloned()
     }
 
-    /// Chooses the active option of the list that is open, as Tab does before it goes on.
+    /// Chooses the active option of the list that is open, as Tab does before it goes on. In a menu it only goes on.
     pub fn choose_active<C: Clone>(
         &mut self,
         focus: &Focus<I>,
         page: &Used<'_, I, C>,
     ) -> Option<C> {
         let (id, open) = self.open(focus)?;
+        if !open.selecting.tab_chooses() {
+            return None;
+        }
         let active = open.selecting.active();
         let control = page.find(id)?;
         self.choose(focus, &control, active)
@@ -287,21 +302,19 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
         page: &Used<'_, I, C>,
     ) -> Option<Outcome<I, C>> {
         let control = page.find(focus.id()?)?;
-        if !matches!(control.kind, Kind::Select { .. }) {
-            return None;
-        }
+        control.kind.opens()?;
         let Some(open) = self.open_mut(focus) else {
             let first = Press {
                 repeated: false,
                 ..*press
             };
-            if opens(press) {
+            if control.kind.opened_by(press) {
                 self.begin(focus, &control, Some((press, now)));
                 // Part of it may be scrolled out of view. Where all of it is, the press never comes here.
                 return Some(Outcome::Reveal);
             }
             // Held down, it means nothing else.
-            return opens(&first).then_some(Outcome::Nothing);
+            return control.kind.opened_by(&first).then_some(Outcome::Nothing);
         };
         let done = open.select(|it, names| it.press(press, now, names));
         open.is_due = true;
@@ -376,9 +389,7 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
     ) -> Option<Outcome<I, C>> {
         let id = page.named(node).filter(|id| !page.covers(id))?;
         let control = page.find(&id)?;
-        let Kind::Select { options, .. } = &control.kind else {
-            return None;
-        };
+        let (options, _) = control.kind.opens()?;
         if control.refused.is_some() {
             return (action != Action::Focus).then_some(Outcome::Nothing);
         }
@@ -410,44 +421,58 @@ impl<I: Clone + PartialEq + Hash> Select<I> {
     }
 
     /// What an accessibility tool reads in a select: the list, first, and its options. While that is closed it holds the chosen
-    /// one alone, for the tools that learn from there what is chosen (AT-SPI has no other place for that).
+    /// one alone, for the tools that learn from there what is chosen (AT-SPI has no other place for that). Of a closed menu there
+    /// is nothing to read.
     pub fn told<C>(&self, focus: &Focus<I>, id: &I, control: &Control<C>) -> Vec<(NodeId, Node)> {
-        let Kind::Select { chosen, options } = &control.kind else {
+        let Some((options, chosen)) = control.kind.opens() else {
             return Vec::new();
         };
         let open = self.open(focus).filter(|(own, _)| *own == id);
         let open = open.map(|(_, open)| open);
+        let is_menu = matches!(control.kind, Kind::Menu { .. });
+        if is_menu && open.is_none() {
+            return Vec::new();
+        }
+        let (whole, each) = if is_menu {
+            (Role::Menu, Role::MenuItem)
+        } else {
+            (Role::Listbox, Role::Option)
+        };
         let bounds = |part: Part| open.and_then(|it| it.places.of(id, part)).map(Bounds::from);
-        let mut list = Node::new(Role::Listbox);
+        let mut list = Node::new(whole);
         list.label = Some(control.name.clone());
         list.size = Some(open.map_or(options.len(), |it| it.offers.len()));
         list.bounds = bounds(Part::List);
         let mut told = Vec::new();
-        let shown: Vec<(usize, String, bool)> = match open {
+        let shown: Vec<(usize, String, Option<String>)> = match open {
             Some(open) => {
                 let offers = open.offers.iter().enumerate();
-                let offers = offers.map(|(index, it)| (index, it.option.said(), it.is_gone));
+                let why = |it: &Offer| match it.is_gone {
+                    true => Some(GONE.to_owned()),
+                    false => it.option.refused.clone(),
+                };
+                let offers = offers.map(|(index, it)| (index, it.option.said(), why(it)));
                 offers.collect()
             }
             None => {
                 let own = chosen.and_then(|index| Some((index, options.get(index)?)));
-                own.map(|(index, it)| (index, it.said(), false))
+                own.map(|(index, it)| (index, it.said(), None))
                     .into_iter()
                     .collect()
             }
         };
-        let chosen = open.map_or(*chosen, |it| it.chosen);
-        for (index, said, is_gone) in shown {
-            let mut node = Node::new(Role::Option);
+        let chosen = open.map_or(chosen, |it| it.chosen);
+        for (index, said, why) in shown {
+            let mut node = Node::new(each);
             node.label = Some(said.into());
-            node.description = is_gone.then(|| GONE.to_owned());
-            node.selected = Some(chosen == Some(index));
+            node.selected = (!is_menu).then_some(chosen == Some(index));
             // Counted from 1, as ARIA counts. The size is the list's.
             node.position = Some(index + 1);
-            node.disabled = control.refused.is_some() || is_gone;
+            node.disabled = control.refused.is_some() || why.is_some();
             if !node.disabled {
                 node.actions = vec![Action::Click, Action::Focus];
             }
+            node.description = why;
             node.bounds = bounds(Part::Option(index));
             let own = option_id(id, index);
             list.children.push(own);

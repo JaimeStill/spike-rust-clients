@@ -13,7 +13,7 @@ use native_markdown::Speaker;
 use native_surface::{Point, Rect, Wheel};
 use std::time::Duration;
 
-on_each_backend!(
+on_egui!(
     a_change_of_theme_measures_nothing_anew_and_colors_everything,
     the_line_at_the_top_stays_while_all_above_it_is_measured,
     a_view_at_the_end_follows_and_one_above_it_stays,

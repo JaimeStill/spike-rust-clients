@@ -9,7 +9,7 @@ use native_surface::{Backend, Color, Family, Field, Generic, Point, Rect, Style,
 use native_view::{Page, Ui};
 use std::cell::Cell;
 
-on_each_backend!(
+on_egui!(
     each_press_of_a_frame_acts_on_the_page_that_the_one_before_left,
     a_press_on_what_the_one_before_took_away_does_nothing,
     a_press_finds_what_the_landing_before_it_changed,

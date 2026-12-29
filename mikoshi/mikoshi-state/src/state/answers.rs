@@ -88,7 +88,7 @@ impl State {
     pub(super) fn check_begin_citations(&self) -> Result<(), Refusal> {
         let side = self.shown_side();
         let has_any = side.is_some_and(|(_, lane)| !lane.citations().is_empty());
-        has_any.then_some(()).ok_or(Refusal::NotThere)
+        has_any.then_some(()).ok_or(Refusal::CitesNothing)
     }
 
     pub(super) fn begin_citations(&mut self) {
@@ -120,8 +120,11 @@ impl State {
     }
 
     pub(super) fn check_begin_answers(&self) -> Result<(), Refusal> {
+        if self.shown_side().is_some_and(|(agent, _)| agent.is_some()) {
+            return Err(Refusal::MainAnswers);
+        }
         let has_any = !self.answers().is_empty();
-        has_any.then_some(()).ok_or(Refusal::NotThere)
+        has_any.then_some(()).ok_or(Refusal::NoAnswer)
     }
 }
 

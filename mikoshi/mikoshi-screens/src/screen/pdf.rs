@@ -67,12 +67,11 @@ const UNTOLD: &str =
 fn is_foot(id: &Id) -> bool {
     matches!(
         id,
-        Id::Region(
-            Region::Damage | Region::PageNote | Region::Saved | Region::NoPage | Region::PageRead
-        ) | Id::PageNumber
+        Id::Region(Region::Damage | Region::PageNote | Region::NoPage | Region::PageRead)
+            | Id::PageNumber
             | Id::Larger
             | Id::Smaller
-            | Id::View(InView::TryPage | InView::Save)
+            | Id::View(InView::TryPage)
     )
 }
 
@@ -164,7 +163,6 @@ impl<F: Feed> Screen<F> {
         let said = [
             (Region::Damage, self.pdf().is_some_and(Pdf::is_damaged)),
             (Region::PageNote, has_pages && self.page_note().is_some()),
-            (Region::Saved, has_pages && self.saving_said().is_some()),
             (Region::NoPage, self.no_page().is_some()),
         ];
         self.declare_said(page, said);
@@ -316,9 +314,6 @@ impl<F: Feed> Screen<F> {
         let note = self
             .page_note()
             .and_then(|(said, is_trouble)| words(Region::PageNote, &said, is_trouble));
-        let saved = self
-            .saving_said()
-            .and_then(|(said, has_failed)| words(Region::Saved, &said, has_failed));
         let no_page = self
             .no_page()
             .and_then(|said| words(Region::NoPage, &said, true));
@@ -337,9 +332,8 @@ impl<F: Feed> Screen<F> {
         let glyph = glyph_button_size(ui, theme, None);
         let sizes = [Id::Smaller, Id::Larger].map(|id| Part::sized(id, glyph).shrink(0.0));
         let sizes = Part::row().gap(theme.space.xs3).with(sizes);
-        let does = [InView::TryPage, InView::Save].map(Id::View);
-        let does = does.into_iter().filter(|id| has(id));
-        let does = does.map(|id| Part::named(id).shrink(0.0));
+        let again = Id::View(InView::TryPage);
+        let does = has(&again).then(|| Part::named(again).shrink(0.0));
         let gap = theme.space.xs2;
         let does = Part::row().gap(gap).justify_end().grow(1.0).with(does);
         let line = Part::row().wrap().gap(gap).align_items(Align::Center);
@@ -349,7 +343,6 @@ impl<F: Feed> Screen<F> {
             .gap(theme.space.xs3)
             .with(damage)
             .with(note)
-            .with(saved)
             .with(no_page)
             .with([line.with([read, sizes, does])]);
         let mut measures = self.measures(ui, (width, f32::INFINITY));

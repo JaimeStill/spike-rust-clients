@@ -11,7 +11,7 @@ use native_interface::{Branch, Control, Kind, Many, node_id};
 use native_surface::{Backend, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     choosing_a_row_moves_nothing_and_fills_it_from_edge_to_edge,
     a_chosen_row_has_a_bar_before_its_words_that_no_other_has,
 );

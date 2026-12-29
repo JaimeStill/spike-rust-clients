@@ -443,7 +443,12 @@ fn no_answer(request: &Request) -> Option<Answer> {
 #[test]
 fn what_is_said_is_heard_where_it_belongs_among_the_controls() {
     let mut wrong = Vec::new();
-    for (told, client, part, wanted) in cases() {
+    for (told, client, part, mut wanted) in cases() {
+        // The name of an item and of a chat stands with its actions, beneath the tabs.
+        let is_named = matches!(client.state().view(), View::Item(_) | View::Session(_));
+        if is_named && let Some(at) = wanted.iter().position(|it| *it == Id::View(InView::Top)) {
+            wanted[at..=at + 3].rotate_left(1);
+        }
         let heard = heard(&client, part, &wanted);
         if heard != wanted {
             wrong.push(format!("{told}:\n  heard  {heard:?}\n  wanted {wanted:?}"));
@@ -468,15 +473,7 @@ fn cases() -> Vec<Case> {
         let top = [said(Said::View), view(Top), said(Said::Path)];
         top.into_iter().chain(tabs)
     };
-    let within = |rest: Vec<Id>| -> Vec<Id> {
-        let is_item = rest.first() == Some(&said(Said::Listed));
-        let mut ids: Vec<Id> = head().chain(rest).collect();
-        if is_item {
-            // Its name stands within what scrolls.
-            ids[1..=5].rotate_left(1);
-        }
-        ids
-    };
+    let within = |rest: Vec<Id>| -> Vec<Id> { head().chain(rest).collect() };
     // The same while the service can't be reached.
     let cut_off = |rest: Vec<Id>| {
         let mut ids = within(rest);
@@ -743,10 +740,10 @@ fn cases() -> Vec<Case> {
             open(Open::Item(Held::Analysis(Made::Bound))),
             Part::View,
             within(
-                [said(Said::Listed), view(InView::Delete)]
+                [view(Save), view(InView::Delete), said(Said::Listed)]
                     .into_iter()
                     .chain(facts())
-                    .chain([view(Save), said(Said::Conversation)])
+                    .chain([said(Said::Conversation)])
                     .chain(came_from)
                     .collect(),
             ),
@@ -1121,12 +1118,11 @@ fn cases() -> Vec<Case> {
             open(Open::Item(Held::Long(Shows::Beginning))),
             Part::View,
             within(
-                [said(Said::Listed), view(InView::Delete)]
+                [view(Save), view(InView::Delete), said(Said::Listed)]
                     .into_iter()
                     .chain(facts())
                     .chain([
                         view(InView::Stages),
-                        view(Save),
                         said(Said::Standing),
                         view(InView::Fetch),
                         said(Said::Conversation),
@@ -1141,11 +1137,11 @@ fn cases() -> Vec<Case> {
             open(Open::Item(Held::Unshown)),
             Part::View,
             within(
-                [said(Said::Listed), view(InView::Delete)]
+                [view(Save), view(InView::Delete), said(Said::Listed)]
                     .into_iter()
                     .chain(facts())
                     .chain([Said::Card, Said::CardHead, Said::CardMore].map(said))
-                    .chain([view(Save), view(InView::Stages)])
+                    .chain([view(InView::Stages)])
                     .collect(),
             ),
         ),
@@ -1154,11 +1150,11 @@ fn cases() -> Vec<Case> {
             open(Open::OldItem(Held::Unshown)),
             Part::View,
             within(
-                [said(Said::Listed), view(InView::Delete)]
+                [view(Save), view(InView::Delete), said(Said::Listed)]
                     .into_iter()
                     .chain(facts())
                     .chain([Said::Card, Said::CardHead, Said::CardMore].map(said))
-                    .chain([view(Save), view(InView::Stages)])
+                    .chain([view(InView::Stages)])
                     .chain([said(Said::Failure), view(Reload)])
                     .collect(),
             ),
@@ -1168,10 +1164,10 @@ fn cases() -> Vec<Case> {
             open(Open::OldItem(Held::Long(Shows::Beginning))),
             Part::View,
             within(
-                [said(Said::Listed), view(InView::Delete)]
+                [view(Save), view(InView::Delete), said(Said::Listed)]
                     .into_iter()
                     .chain(facts())
-                    .chain([view(InView::Stages), view(Save), said(Said::Failure)])
+                    .chain([view(InView::Stages), said(Said::Failure)])
                     .chain([view(Reload), view(InView::Fetch), said(Said::Conversation)])
                     .chain([said(Said::Below), view(InView::FetchBelow)])
                     .collect(),
@@ -1182,11 +1178,12 @@ fn cases() -> Vec<Case> {
             open(Open::Item(Held::Picture)),
             Part::View,
             within(
-                [said(Said::Listed), view(InView::Delete)]
+                [Save, OpenCopy, InView::Delete]
+                    .map(view)
                     .into_iter()
+                    .chain([said(Said::Listed)])
                     .chain(facts())
-                    .chain([view(OpenCopy), said(Said::Copied)])
-                    .chain([view(Save), said(Said::Picture)])
+                    .chain([said(Said::Picture)])
                     .collect(),
             ),
         ),
@@ -1205,13 +1202,7 @@ fn cases() -> Vec<Case> {
             "the side pane",
             open(Open::Nothing),
             Part::Pane,
-            vec![
-                said(Said::Pane),
-                said(Said::Selected),
-                pane(InPane::Begin(Task::CreateContext)),
-                pane(InPane::Begin(Task::RenameContext)),
-                said(Said::Contexts),
-            ],
+            vec![said(Said::Pane), said(Said::Contexts)],
         ),
         (
             "a context that was renamed",

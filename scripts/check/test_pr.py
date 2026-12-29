@@ -17,9 +17,12 @@ case "$*" in
   "run list"*) [ -f "$RUNS" ] || exit 1; jq -r "${*: -1}" "$RUNS" ;;
   "run view"*) jq -r --arg id "$3" ".[] | select(.databaseId == (\$id | tonumber)) | ${*: -1}" "$RUNS" ;;
   *nameWithOwner*) echo one/two ;;
+  *statusCheckRollup*) [ -f "$OPEN" ] || exit 1; jq -r "${*: -1}" "$OPEN"; [ ! -f "$OPEN.next" ] || mv "$OPEN.next" "$OPEN" ;;
+  *headRefName*) for number in ${HEADS:-7}; do printf '%s\t%s\tslice\n' "$number" "$(git rev-parse slice)"; done ;;
+  *autoMergeRequest*) echo "${AUTO:-on}" ;;
+  *"--json state"*) echo MERGED ;;
   *"--json number"*) echo 7 ;;
   *rules/branches*) echo '["reviewed"]' ;;
-  *headRefOid*) git rev-parse HEAD ;;
   *isDraft*) echo true ;;
   *"--json url"*) echo https://example.test/7 ;;
 esac
@@ -37,6 +40,7 @@ class Pr(unittest.TestCase):
         (self.top / "gh").chmod(0o755)
         self.env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
         self.env |= {"PATH": f"{self.top}:{os.environ['PATH']}", "SAID": str(self.said), "RUNS": str(self.top / "runs"),
+                     "OPEN": str(self.top / "open"), "PR_WATCH_EVERY": "0",
                      "GIT_CONFIG_GLOBAL": "/dev/null",
                      "GIT_CONFIG_SYSTEM": "/dev/null"}
         for who in ("AUTHOR", "COMMITTER"):
@@ -68,13 +72,13 @@ class Pr(unittest.TestCase):
 
     def pr(self, *words):
         ran = subprocess.run([str(ASKED), *words], cwd=self.work, env=self.env, capture_output=True, text=True, timeout=30)
-        return ran.returncode, ran.stderr, self.said.read_text()
+        return ran.returncode, ran.stderr, self.said.read_text(), ran.stdout
 
     def test_ready_names_the_files_in_conflict_and_marks_nothing(self):
         self.write("told", "ours")
         self.git("push", "-q", "origin", "slice")
         self.main_moves("told")
-        code, told, asked = self.pr("ready", self.git("rev-parse", "HEAD"))
+        code, told, asked, _ = self.pr("ready", self.git("rev-parse", "HEAD"))
         self.assertEqual(code, 1, told)
         self.assertIn("pr:   told\n", told)
         for marks in ("statuses", "pr ready", "pr merge"):
@@ -84,7 +88,7 @@ class Pr(unittest.TestCase):
         self.write("told", "ours")
         self.git("push", "-q", "origin", "slice")
         self.main_moves("other")
-        code, told, asked = self.pr("ready", self.git("rev-parse", "HEAD"))
+        code, told, asked, _ = self.pr("ready", self.git("rev-parse", "HEAD"))
         self.assertEqual(code, 0, told)
         for marks in ("statuses", "pr ready", "pr merge"):
             self.assertIn(marks, asked)
@@ -94,7 +98,7 @@ class Pr(unittest.TestCase):
         self.git("push", "-q", "origin", "slice")
         # The branch is still fetched, and its commit is what git fetched last.
         self.git("-C", str(self.top / "hub"), "update-ref", "-d", "refs/heads/main")
-        code, told, asked = self.pr("ready", self.git("rev-parse", "HEAD"))
+        code, told, asked, _ = self.pr("ready", self.git("rev-parse", "HEAD"))
         self.assertEqual(code, 1, told)
         self.assertIn("main couldn't be fetched", told)
         for marks in ("statuses", "pr ready", "pr merge"):
@@ -113,7 +117,7 @@ class Pr(unittest.TestCase):
 
     def marked(self):
         self.git("push", "-q", "origin", "slice")
-        code, told, asked = self.pr("ready", self.git("rev-parse", "HEAD"))
+        code, told, asked, _ = self.pr("ready", self.git("rev-parse", "HEAD"))
         self.assertEqual(code, 0, told)
         for marks in ("statuses", "pr ready", "pr merge"):
             self.assertIn(marks, asked)
@@ -151,10 +155,100 @@ class Pr(unittest.TestCase):
         (self.top / "runs").unlink()
         self.assertIn("isn't known", self.marked())
 
+    def test_ready_finds_the_pull_request_by_its_commit_from_any_folder(self):
+        self.write("told", "ours")
+        self.git("push", "-q", "origin", "slice")
+        reviewed = self.git("rev-parse", "HEAD")
+        self.git("switch", "-q", "--detach", "main")
+        code, told, asked, _ = self.pr("ready", reviewed)
+        self.assertEqual(code, 0, told)
+        self.assertIn(f"pr merge 7 --auto --merge --match-head-commit {reviewed}", asked)
+
+    def test_ready_marks_nothing_for_a_commit_that_is_not_the_head_of_one_pull_request(self):
+        self.write("told", "ours")
+        self.git("push", "-q", "origin", "slice")
+        for heads, commit in (("7", self.git("rev-parse", "main")), ("7", self.git("rev-parse", "--short", "slice")),
+                              ("7 8", self.git("rev-parse", "slice"))):
+            with self.subTest(heads=heads, commit=commit):
+                self.env["HEADS"] = heads
+                code, told, asked, _ = self.pr("ready", commit)
+                self.assertEqual(code, 2, told)
+                for marks in ("statuses", "pr ready", "pr merge"):
+                    self.assertNotIn(marks, asked)
+
+    def test_ready_says_when_it_will_not_merge_by_itself(self):
+        self.write("told", "ours")
+        self.git("push", "-q", "origin", "slice")
+        self.env["AUTO"] = "off"
+        code, told, _, _ = self.pr("ready", self.git("rev-parse", "HEAD"))
+        self.assertEqual(code, 1, told)
+        self.assertIn("auto-merge isn't on", told)
+
+    def open(self, *turns):
+        """What GitHub has open, at one look and at the next: a number, whether it conflicts, and each check's runs in order."""
+        for at, ones in zip(("open", "open.next"), turns, strict=False):
+            (self.top / at).write_text(json.dumps([
+                {"number": number, "isDraft": draft, "mergeable": mergeable, "statusCheckRollup": [
+                    {"workflowName": "ci", "name": name, "conclusion": how, "startedAt": str(run)}
+                    for name, runs in checks.items() for run, how in enumerate(runs)]}
+                for number, draft, mergeable, checks in ones]))
+
+    def test_watch_ends_at_a_merge_and_moves_the_main_folder(self):
+        self.main_moves("other")
+        self.git("switch", "-q", "--detach", "slice")
+        waits = (8, False, "MERGEABLE", {"test": [""]})
+        self.open([(7, False, "MERGEABLE", {"test": ["CANCELLED", "SUCCESS"]}), waits], [waits])
+        self.assertEqual(self.pr("watch")[0], 0)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.git("rev-parse", "main"))
+
+    def test_watch_leaves_a_main_folder_that_holds_work(self):
+        self.main_moves("other")
+        self.git("switch", "-q", "--detach", "slice")
+        (self.work / "told").write_text("not committed\n")
+        self.open([(7, False, "MERGEABLE", {})], [])
+        code, told, _, _ = self.pr("watch")
+        self.assertEqual(code, 0, told)
+        self.assertIn("stays where it is", told)
+        self.assertEqual((self.work / "told").read_text(), "not committed\n")
+
+    def test_watch_leaves_a_main_folder_where_a_heavy_job_runs(self):
+        self.main_moves("other")
+        self.git("switch", "-q", "--detach", "slice")
+        (self.top / "bounded.sh").write_text("read -r _\n")
+        job = subprocess.Popen(["bash", str(self.top / "bounded.sh")], cwd=self.work, stdin=subprocess.PIPE)
+        self.addCleanup(job.wait, 20)
+        self.addCleanup(job.stdin.close)
+        self.open([(7, False, "MERGEABLE", {})], [])
+        self.assertIn("stays where it is", self.pr("watch")[1])
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.git("rev-parse", "slice"))
+
+    def test_watch_says_when_git_sees_no_conflict_where_github_does(self):
+        self.write("told", "ours")
+        self.git("push", "-q", "origin", "slice:refs/pull/7/head")
+        self.open([(7, False, "CONFLICTING", {})])
+        self.assertIn("git sees no conflict there", self.pr("watch")[3])
+        self.main_moves("told")
+        self.assertNotIn("git sees no conflict", self.pr("watch")[3])
+
+    def test_watch_tells_a_merge_beside_a_failure(self):
+        self.main_moves("other")
+        self.git("switch", "-q", "--detach", "slice")
+        self.open([(7, False, "MERGEABLE", {}), (8, False, "MERGEABLE", {})], [(8, False, "MERGEABLE", {"test": ["FAILURE"]})])
+        self.assertEqual(self.pr("watch")[0], 1)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.git("rev-parse", "main"))
+
+    def test_watch_ends_at_a_failure_or_a_conflict_and_passes_over_a_draft(self):
+        draft = (6, True, "CONFLICTING", {"test": ["FAILURE"]})
+        for one, code in (((7, False, "MERGEABLE", {"test": ["SUCCESS", "FAILURE"]}), 1), ((7, False, "CONFLICTING", {}), 1),
+                          (draft, 2)):
+            with self.subTest(one=one):
+                self.open([draft, one])
+                self.assertEqual(self.pr("watch")[0], code)
+
     def test_a_push_warns_of_a_conflict_and_is_made(self):
         self.write("told", "ours")
         self.main_moves("told")
-        code, told, _ = self.pr()
+        code, told, _, _ = self.pr()
         self.assertEqual(code, 0, told)
         self.assertIn("pr:   told\n", told)
         self.assertEqual(self.git("ls-remote", "origin", "slice").split()[0], self.git("rev-parse", "HEAD"))

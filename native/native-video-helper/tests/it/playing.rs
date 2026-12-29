@@ -302,7 +302,8 @@ mod stress {
     }
 
     /// GStreamer's threads may be at work as a file ends in an error, and wait for ever for one that takes the pipeline down.
-    /// On a busy computer 3 to 6 starts of 100 end so, and half of them waited: so there are four at once.
+    /// On a busy computer 3 to 6 starts of 100 end so, and half of them waited: so there is one at once for each processor, and four at
+    /// least. No more than 24, as many as were tried.
     #[test]
     fn a_file_that_fails_as_it_is_sought_in_is_told_at_once() {
         let mut bytes = read("steps.mp4");
@@ -310,8 +311,9 @@ mod stress {
             bytes[at] = byte;
         }
         let failed = AtomicU32::new(0);
+        let at_once = std::thread::available_parallelism().map_or(4, |it| it.get().clamp(4, 24));
         std::thread::scope(|threads| {
-            for _ in 0..4 {
+            for _ in 0..at_once {
                 threads.spawn(|| {
                     for _ in 0..200 {
                         let mut bench = of(&bytes, Nowhere).unwrap();
@@ -332,7 +334,7 @@ mod stress {
                 });
             }
         });
-        println!("{failed:?} of 800 failed");
+        println!("{failed:?} of {} failed", at_once * 200);
         assert!(failed.into_inner() > 0, "none was as this looks for");
     }
 }

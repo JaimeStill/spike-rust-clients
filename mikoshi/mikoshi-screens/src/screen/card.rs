@@ -1,10 +1,9 @@
-//! An item that can't be shown: a card that says what it is and hands it over, and beneath that what Mikoshi made of it, as
+//! An item that can't be shown: a card that says what it is, and beneath that what Mikoshi made of it, as
 //! far as there is something: the passage by which a search found it, and how its reading stands.
 //!
 //! What is said stands in regions that the page is declared from and the layout is held to. The stages of its ingest come
 //! last, beneath the button that opens them, so that it moves nothing over it.
 
-use super::copying::OPEN;
 use super::icons::icon_of;
 use super::item::Far;
 use super::page::Leave;
@@ -20,9 +19,8 @@ use mikoshi_domain::phrase::Phrase;
 use mikoshi_domain::search::{Match, Query};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::{ContentView, ItemView};
-use native_components::glyph::octicons;
 use native_components::layout::{Align, Part};
-use native_components::{Content, Contents, Marked, Theme, glyph, label_size_within, said};
+use native_components::{Contents, Marked, Theme, glyph, said};
 use native_surface::{Job, Point, Rect, Segment, Style, TextAlign};
 use native_view::{Page, Ui};
 
@@ -32,9 +30,6 @@ const WORDS: f32 = 36.0;
 const PASSAGE: f32 = 48.0;
 
 const CARD: Id = Id::Region(Region::Card);
-/// The first of what hands the file over, and what it says.
-const SAVE: Id = Id::View(InView::Save);
-pub(super) const SAVES: [&str; 2] = ["Download", "Stop saving"];
 
 /// How a person gets it open in another program: at once where the button for a copy stands beside the download, or by that.
 pub(super) fn to_open(opens: bool) -> &'static str {
@@ -226,7 +221,7 @@ impl<F: Feed> Screen<F> {
     pub(super) fn declare_file(
         &self,
         page: &mut Page<'_, Id, Command>,
-        (save, ingest): (&[Focus], &[Focus]),
+        (play, ingest): (&[Focus], &[Focus]),
         leave: Leave<'_>,
     ) {
         page.open(CARD, self.region(Region::Card), Vec::new());
@@ -240,14 +235,9 @@ impl<F: Feed> Screen<F> {
             (Region::CardMore, has_more),
         ];
         self.declare_said(page, said);
-        let (play, save) = self.before(save, |id| *id == SAVE);
         self.declare_controls(page, play, leave);
         self.declare_bar(page);
         self.declare_said(page, [(Region::CardNote, self.recording_note().is_some())]);
-        self.declare_controls(page, save, leave);
-        let is_told = self.copying_said(Far::Exact).is_some();
-        self.declare_said(page, [(Region::Copied, is_told)]);
-        self.declare_said(page, [(Region::Saved, self.saving_said().is_some())]);
         page.close();
         for region in [
             Region::FoundBy,
@@ -260,35 +250,6 @@ impl<F: Feed> Screen<F> {
         }
         self.declare_controls(page, ingest, leave);
         self.declare_stages(page);
-    }
-
-    /// What hands the file over: the download, and a copy opened in another program beside it, beneath it where there is no
-    /// room. Each is in a place as wide as the widest of what it says, so that neither moves the other.
-    fn lay_handing(&self, ui: &mut Ui<'_, Id>, theme: &Theme, ids: &[Id], width: f32) -> Piece {
-        let space = theme.space;
-        let mut widths = Vec::new();
-        let mut parts = Vec::new();
-        if ids.contains(&SAVE) {
-            let first = Content {
-                icon: Some(octicons::DOWNLOAD),
-                words: Some(SAVES[0]),
-                key: None,
-            };
-            let sizes = [first, SAVES[1].into()];
-            let sizes = sizes.map(|it| label_size_within(ui, theme, it, width).0);
-            let wide = sizes[0].max(sizes[1]);
-            let place = Part::column().align_items(Align::Center).width(wide);
-            widths.push(wide);
-            parts.push(place.with([Part::named(SAVE)]));
-        }
-        if ids.contains(&OPEN) {
-            let wide = self.open_width(ui, theme, width);
-            widths.push(wide);
-            parts.push(self.lay_open(wide));
-        }
-        let fits = widths.iter().sum::<f32>() + space.xs <= width;
-        let all = if fits { Part::row() } else { Part::column() };
-        all.gap(space.xs).margin_top(space.s).with(parts)
     }
 
     /// Finds the place of all of it but the stages, from its own corner, where it is this wide.
@@ -351,22 +312,10 @@ impl<F: Feed> Screen<F> {
             .with([told]);
         own = own.with([parts]);
         own = own.with(self.lay_playing(ui, theme, page.ids(), inner));
-        // Beside what it is of. It comes with the bar, or as the sound server goes, and only then moves the download.
+        // Beside what it is of. It comes with the bar, or as the sound server goes.
         let quiet = theme.small(theme.muted);
         let note = has(Region::CardNote).map(|id| middle(ui, &id, quiet, words));
         own = own.with(note.map(|it| it.margin_top(space.xs)));
-        own = own.with([self.lay_handing(ui, theme, page.ids(), inner)]);
-        let copied = has(Region::Copied).and_then(|_| {
-            let told = self.lay_copying(theme, (words, TextAlign::Center))?;
-            // Clear of the ring around what was pressed.
-            Some(told.margin_top(theme.focus_reach))
-        });
-        own = own.with(copied);
-        if let Some(saved) = has(Region::Saved) {
-            let saved = middle(ui, &saved, self.saving_style(theme), words);
-            // Clear of the ring around what was pressed.
-            own = own.with([saved.margin_top(theme.focus_reach)]);
-        }
 
         let quote = theme.width.thick + space.s;
         let passage = self.passage();
@@ -459,13 +408,11 @@ fn is_here(id: &Id) -> bool {
                 | Region::CardMore
                 | Region::CardNote
                 | Region::Picture
-                | Region::Saved
-                | Region::Copied
                 | Region::FoundBy
                 | Region::AsRead
                 | Region::Passage
                 | Region::Unwhole
         )
     );
-    is_said || *id == SAVE || *id == OPEN || is_playing(id) || is_ingest(id)
+    is_said || is_playing(id) || is_ingest(id)
 }

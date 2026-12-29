@@ -132,8 +132,12 @@ fn pos(at: Point) -> Pos2 {
 }
 
 /// egui's name for a key.
-fn known(key: Key) -> Option<egui::Key> {
-    Some(match key {
+///
+/// # Panics
+///
+/// For one that it has no name for. Its text alone would take the modifiers and the repeat of the key before it.
+fn known(key: Key) -> egui::Key {
+    match key {
         Key::Enter => egui::Key::Enter,
         Key::Space => egui::Key::Space,
         Key::Escape => egui::Key::Escape,
@@ -147,8 +151,12 @@ fn known(key: Key) -> Option<egui::Key> {
         Key::PageDown => egui::Key::PageDown,
         // egui has no key for this one, and egui-winit then names the key at its place, here a US keyboard's.
         Key::Char('~') => egui::Key::Backtick,
-        Key::Char(typed) => return egui::Key::from_name(&typed.to_uppercase().to_string()),
-    })
+        Key::Char(typed) => {
+            egui::Key::from_name(&typed.to_uppercase().to_string()).unwrap_or_else(|| {
+                panic!("egui has no key for {typed:?}: name here the one that egui-winit tells")
+            })
+        }
+    }
 }
 
 /// What is held, as egui-winit says it.
@@ -262,16 +270,14 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         if has_meta {
             self.hold_meta(true, modifiers);
         }
-        if let Some(key) = known(key) {
-            self.event(Event::Key {
-                key,
-                physical_key: None,
-                pressed: is_down,
-                // It never says that a key repeats.
-                repeat: false,
-                modifiers,
-            });
-        }
+        self.event(Event::Key {
+            key: known(key),
+            physical_key: None,
+            pressed: is_down,
+            // It never says that a key repeats.
+            repeat: false,
+            modifiers,
+        });
         let typed = match key {
             Key::Char(typed) => Some(typed),
             Key::Space => Some(' '),

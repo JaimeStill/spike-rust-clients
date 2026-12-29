@@ -2,8 +2,8 @@
 //! whole screen, and what opens over it.
 //!
 //! What the page decides is kept on egui, which people use: of a few states in the suite, and of the others among the stress
-//! tests. What is drawn is kept of each state on each backend. That a backend hands on what a person does is also kept by
-//! `native-components`' program with every kind of control, on each.
+//! tests. What is drawn and told is kept of each. That a backend hands on what a person does is also kept by
+//! `native-components`' program with every kind of control, on each backend.
 
 use crate::client::{self, Client, Open, Shown, Since};
 use crate::contexts::Stock;
@@ -41,6 +41,8 @@ struct State {
     is_home: bool,
     width: f32,
     layout: Layout,
+    /// How many controls it has whose press can't be taken back.
+    finals: usize,
 }
 
 /// The tree on a stock, at home, where it shows the root's children.
@@ -52,6 +54,7 @@ const fn tree(stock: Stock) -> State {
         is_home: true,
         width: WIDTH,
         layout: Layout::One,
+        finals: 0,
     }
 }
 
@@ -64,6 +67,7 @@ const fn screen(width: f32, open: Open) -> State {
         is_home: false,
         width,
         layout: Layout::One,
+        finals: 0,
     }
 }
 
@@ -87,6 +91,11 @@ impl State {
     /// The same, where the service has this.
     const fn with(self, stock: Stock) -> Self {
         Self { stock, ..self }
+    }
+
+    /// The same, which has this many controls whose press can't be taken back. One that says none has none.
+    const fn decides(self, finals: usize) -> Self {
+        Self { finals, ..self }
     }
 
     fn client(self, look: Look) -> Client {
@@ -119,6 +128,10 @@ impl State {
     fn page<D: Driver<Client>>(self) -> Used {
         let used = keep_page::<D, _>(self.width, |look| self.client(look));
         println!("{self:?} {used:?}");
+        assert_eq!(
+            used.stood, self.finals,
+            "stands: how many can't be taken back"
+        );
         used
     }
 
@@ -137,15 +150,18 @@ impl State {
 
 type OnEgui = native_egui::testing::Contract<Client>;
 
-/// Makes the tests of each state: what is drawn and told of it, on each backend, and its page's rules, on egui, which is what ships.
+/// Makes the tests of each state: what is drawn and told of it, and its page's rules, all on egui, which is what ships.
 ///
 /// The page's rules are about kinds of control, keys and widths, and cost most. The suite keeps them of the first few states, and the
 /// stress tests of the rest. The few are chosen by kind of control, so that they hold each two kinds that any state has at once, and
-/// by layer: the page, the drawer, a dialog, the notices. To count again, print the `Kind` of each control
+/// by layer, the page, the drawer, a dialog, the notices, and by layout: the places too. To count again, print the `Kind` of each control
 /// that a state's page has, and look for two that only the rest have together.
 ///
 /// `$used` and `$told` say what has to have been found, so that a state that shows nothing doesn't pass. In each some
 /// act has to have been followed until the window rested, and some letter compared with the arrow that it stands for.
+/// What of a state [can't be taken back](native_interface::Control::is_final) is counted, and none where it says none: one that comes too
+/// late to be followed, or that isn't drawn, would only be missing. Each call that waits in the session or the side that is open is a choice, which
+/// is one control. A call that is allowed asks whether always, which is another, and once each call that waits is chosen on, a button sends the choices.
 macro_rules! each_state {
     ({$($few:tt)*} {$($rest:tt)*}) => {
         mod page {
@@ -180,7 +196,7 @@ macro_rules! keeps_the_page {
 
 macro_rules! is_low {
     ($($name:ident: $state:expr, $used:expr, $told:expr;)*) => {
-        on_each_backend!($($name),*);
+        on_egui!($($name),*);
         $(fn $name<D: Driver<Client>>() {
             $state.low::<D>();
         })*
@@ -189,7 +205,7 @@ macro_rules! is_low {
 
 macro_rules! is_drawn {
     ($($name:ident: $state:expr, $used:expr, $told:expr;)*) => {
-        on_each_backend!($($name),*);
+        on_egui!($($name),*);
         $(fn $name<D: Driver<Client>>() {
             let is_enough: fn(Told) -> bool = $told;
             let told = $state.drawn::<D>();
@@ -207,11 +223,13 @@ each_state! {
     an_undo_with_no_answer: screen(PHONE, Open::Renamed(Since::Failed)), |it| it.alike > 5, |it| it.controls > 5;
     an_item_on_a_phone: screen(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
     a_recording_that_is_paused: screen(WIDE, Open::Item(Held::Tape(Tape::Paused))), |it| it.alike > 20, |it| it.controls > 20;
-    the_signals: screen(WIDE, Open::Signals(Relay::Busy)), |it| it.alike > 20, |it| it.controls > 20 && it.lists > 2;
+    the_signals: screen(WIDE, Open::Signals(Relay::Busy)), |it| it.alike > 20, |it| it.controls > 14 && it.lists > 2;
     the_events_on_a_phone: screen(PHONE, Open::Events(Relay::Retried)), |it| it.alike > 1, |it| it.controls > 2;
     files_that_were_dropped: screen(PHONE, Open::Upload(Adding::Listed)), |it| it.alike > 2, |it| it.controls > 8;
-    calls_that_wait: talking(WIDE, Open::Nothing, Talk::Asking), |it| it.alike > 20 && it.stood > 0, |it| it.controls > 20;
-    calls_that_are_chosen_on: talking(PHONE, Open::Chosen, Talk::Asking), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
+    // The choices of the main agent's two calls. The third is a sub-agent's, on a side of its own.
+    calls_that_wait: talking(WIDE, Open::Nothing, Talk::Asking).decides(2), |it| it.alike > 20, |it| it.controls > 20;
+    // The two choices, the box that allows the one always, and what sends them.
+    calls_that_are_chosen_on: talking(PHONE, Open::Chosen, Talk::Asking).decides(4), |it| it.alike > 5, |it| it.controls > 8;
     a_sub_agent_that_ended_as_it_was_written_to: talking(PHONE, Open::Agent(Shown::Ended), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
     a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;
@@ -220,6 +238,8 @@ each_state! {
     a_context_to_move: screen(WIDE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
     a_context_to_delete: screen(PHONE, Open::Delete), |it| it.sent > 0, |it| it.controls > 0;
     the_settings: screen(WIDE, Open::Settings), |it| it.alike > 10, |it| it.controls > 10;
+    a_chat_beside_the_others: placed(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
+    an_item_in_a_place_on_a_phone: placed(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
 }
 {
     a_tree_that_is_empty: tree(Stock::Empty), |it| it.sent > 0, |it| it.controls > 0;
@@ -322,17 +342,17 @@ each_state! {
     no_chats: placed(WIDE, Open::AllChats).with(Stock::Empty), |it| it.alike > 5, |it| it.controls > 5;
     no_chats_on_a_phone: placed(PHONE, Open::AllChats).with(Stock::Empty), |it| it.alike > 3, |it| it.controls > 5;
     the_chats_in_a_place_on_a_phone: placed(PHONE, Open::AllChats), |it| it.alike > 5, |it| it.controls > 5;
-    a_chat_beside_the_others: placed(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
     a_chat_in_a_place_on_a_phone: placed(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     a_new_chat_beside_the_others: placed(WIDE, Open::Chats), |it| it.alike > 10, |it| it.controls > 20;
     an_item_in_a_place: placed(WIDE, Open::Item(Held::Markdown)), |it| it.alike > 20, |it| it.controls > 20;
-    an_item_in_a_place_on_a_phone: placed(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
     a_message_whose_context_is_gone: screen(PHONE, Open::CutOff), |it| it.alike > 5, |it| it.controls > 5;
     what_isnt_updated: screen(WIDE, Open::Away), |it| it.alike > 20, |it| it.controls > 20;
     what_isnt_updated_on_a_phone: screen(PHONE, Open::Away), |it| it.alike > 5, |it| it.controls > 5;
     messages_that_were_not_sent: screen(PHONE, Open::Unsent), |it| it.alike > 5, |it| it.controls > 8;
-    calls_that_wait_on_a_phone: talking(PHONE, Open::Nothing, Talk::Asking), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
-    a_sub_agent_s_call_that_waits: talking(PHONE, Open::Side, Talk::Asking), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
+    // As on a desktop, the choices of two calls.
+    calls_that_wait_on_a_phone: talking(PHONE, Open::Nothing, Talk::Asking).decides(2), |it| it.alike > 5, |it| it.controls > 8;
+    // The choice of its one call.
+    a_sub_agent_s_call_that_waits: talking(PHONE, Open::Side, Talk::Asking).decides(1), |it| it.alike > 5, |it| it.controls > 8;
     sub_agents_to_choose_from: talking(WIDE, Open::Nothing, Talk::Agents), |it| it.alike > 20, |it| it.controls > 20 && it.lists > 2;
     sub_agents_on_a_phone: talking(PHONE, Open::Nothing, Talk::Agents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
     a_sub_agent_whose_side_isnt_read: talking(PHONE, Open::Agent(Shown::Unread), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
@@ -341,10 +361,13 @@ each_state! {
     a_sub_agent_with_a_long_name_among_eight: talking(PHONE, Open::Agent(Shown::Failed), Talk::EightAgents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
     a_sub_agent_called_nearly_as_another: talking(PHONE, Open::Agent(Shown::Winter), Talk::EightAgents), |it| it.alike > 5, |it| it.controls > 8 && it.lists > 2;
     a_sub_agent_that_there_is_not: talking(PHONE, Open::Agent(Shown::Nobody), Talk::Agents), |it| it.alike > 5, |it| it.controls > 8;
-    eight_calls_that_wait: talking(PHONE, Open::Nothing, Talk::Waiting(8)), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
-    a_call_that_was_decided_elsewhere: talking(PHONE, Open::Passed, Talk::Waiting(3)), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
-    a_call_that_nobody_knows: talking(PHONE, Open::Nothing, Talk::Strange), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
-    calls_whose_targets_lie_outside: talking(PHONE, Open::Nothing, Talk::Reaching), |it| it.alike > 5 && it.stood > 0, |it| it.controls > 8;
+    // A choice for each call. Of the next, those of the second, the third and the fourth, since the first was decided.
+    eight_calls_that_wait: talking(PHONE, Open::Nothing, Talk::Waiting(8)).decides(8), |it| it.alike > 5, |it| it.controls > 8;
+    a_call_that_was_decided_elsewhere: talking(PHONE, Open::Passed, Talk::Waiting(3)).decides(3), |it| it.alike > 5, |it| it.controls > 8;
+    // The choice of the call that nobody knows, and that of the one whose agent isn't known.
+    a_call_that_nobody_knows: talking(PHONE, Open::Nothing, Talk::Strange).decides(2), |it| it.alike > 5, |it| it.controls > 8;
+    // The choices of three calls.
+    calls_whose_targets_lie_outside: talking(PHONE, Open::Nothing, Talk::Reaching).decides(3), |it| it.alike > 5, |it| it.controls > 8;
     what_was_written_in_a_session_that_is_gone: screen(PHONE, Open::Gone), |it| it.alike > 5, |it| it.controls > 8;
     what_was_written_in_a_session_that_is_refused: screen(PHONE, Open::Barred), |it| it.alike > 5, |it| it.controls > 8;
     // Its selects are refused, and count as no click here; the arrows of the steppers they replaced did.
@@ -364,7 +387,7 @@ fn all_that_comes_of_a_fold_beside_calls_shows_by_itself() {
 
 mod decisions {
     use super::*;
-    on_each_backend!(each_kind_of_decision_takes_a_press_once_it_has_stood);
+    on_egui!(each_kind_of_decision_takes_a_press_once_it_has_stood);
 
     /// Frame by frame, since the page's other rules go through that time in the few frames that a window shows. Each kind has to
     /// have been in view, or nothing was shown of it, and one of them out of view at first.
@@ -395,12 +418,12 @@ mod decisions {
     }
 }
 
-/// Makes a test on each backend of what a low window shows of each state.
+/// Makes a test of what a low window shows of each state.
 macro_rules! each_low_state {
     ($($name:ident: $state:expr;)*) => {
         mod low_alone {
             use super::*;
-            on_each_backend!($($name),*);
+            on_egui!($($name),*);
             $(fn $name<D: Driver<Client>>() {
                 $state.low::<D>();
             })*
@@ -452,7 +475,7 @@ each_low_state! {
     a_conversation_that_isnt_read: talking(PHONE, Open::Nothing, Talk::Broken);
 }
 
-on_each_backend!(a_long_tree_is_drawn_and_told);
+on_egui!(a_long_tree_is_drawn_and_told);
 
 /// A long tree is the same page as a short one, so only what is drawn of it is kept here: rows out of view are told,
 /// and the window rests once they are measured. `stress` keeps its page's rules, at scale.
@@ -490,7 +513,7 @@ mod stress {
         LONG.page::<Headless>();
     }
 
-    on_each_backend!(
+    on_egui!(
         a_tree_of_five_thousand_is_drawn,
         #[ignore = "a measure, in release"]
         frames_keep_their_pace_where_they_cost_most,

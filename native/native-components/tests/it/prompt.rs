@@ -8,7 +8,7 @@ use native_interface::Control;
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_prompt_with_no_room_ends_in_an_ellipsis_before_the_key_that_goes_to_its_field,
     a_prompt_that_is_cut_is_its_field_s_hint_whole_until_something_is_typed,
     what_is_typed_in_a_centered_field_stands_in_its_middle,

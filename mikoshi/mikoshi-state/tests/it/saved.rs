@@ -18,8 +18,8 @@ use mikoshi_domain::id::SessionId;
 use mikoshi_fixture::chat::{answered, asked, turn};
 use mikoshi_state::chat::Chat;
 use mikoshi_state::command::{Change, Command, Field, Refusal, Task};
-use mikoshi_state::focus::{Focus, InDialog, InView};
-use mikoshi_state::kit::controls::{Key, Kind, Press, route};
+use mikoshi_state::focus::{Focus, InDialog};
+use mikoshi_state::kit::controls::{Key, Press, route};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Request, Wait};
 use mikoshi_state::state::State;
@@ -483,20 +483,24 @@ fn is_saved(state: &State, session: SessionId) -> bool {
     thread.session().is_saved
 }
 
-const KEEP: Focus = Focus::View(InView::Keep);
+/// Saves the session that shows, or saves it no longer.
+fn keep(state: &State) -> Command {
+    let chat = state.shown_chat().unwrap();
+    let is_saved = is_saved(state, chat.id());
+    Command::Change(Change::SaveSession(chat.context(), chat.id(), !is_saved))
+}
 
 #[test]
 fn a_session_is_saved_and_unsaved_and_a_person_is_told_what_becomes_of_it() {
     let world = World::new();
     let mut state = world.open(&chat_path(quiet()));
     let toggle = |state: &mut State| {
-        let toggle = press(state, &KEEP).unwrap();
+        let toggle = keep(state);
         world.run(state, toggle);
         state.told()
     };
     assert_eq!(toggle(&mut state), ["Saved the session."]);
-    let keep = state.control(&KEEP).unwrap();
-    assert!(matches!(keep.kind, Kind::Check { checked: true, .. }));
+    assert!(is_saved(&state, quiet()));
     assert_eq!(toggle(&mut state), ["The session is no longer saved."]);
     assert!(!is_saved(&state, quiet()));
     let kept = "the server keeps it until it is deleted, saved or not";
@@ -516,7 +520,7 @@ fn an_older_service_deletes_a_session_that_is_no_longer_saved_and_a_person_is_to
         "Saved the session.".to_owned(),
         format!("The session is no longer saved. The server deletes it {when}."),
     ] {
-        let toggle = press(&state, &KEEP).unwrap();
+        let toggle = keep(&state);
         world.run(&mut state, toggle);
         assert_eq!(state.told(), [expected]);
     }
@@ -535,7 +539,7 @@ fn a_session_whose_save_got_no_answer_shows_as_the_service_has_it() {
             hear(&mut state, &post, stream);
         }
         let edition = state.shown_chat().unwrap().edition();
-        let save = press(&state, &KEEP).unwrap();
+        let save = keep(&state);
         run(&mut state, [save.clone()]);
         lose_answer(&world, &mut state, arrives);
         let said = notices(&state).remove(0);
@@ -579,7 +583,7 @@ fn a_read_for_a_doubt_leaves_the_session_that_an_answer_streams_into_as_it_is() 
     let post = posts(&opened).remove(0);
     let stream = [Heard::Started, took(61, "go"), text(None, "one ")];
     hear(&mut opened, &post, stream);
-    let save = press(&opened, &KEEP).unwrap();
+    let save = keep(&opened);
     run(&mut opened, [save]);
     lose_answer(&world, &mut opened, true);
     let is_read = |wait: &&Wait| matches!(wait.request, Request::Session(..));
@@ -608,7 +612,7 @@ fn a_read_for_a_doubt_leaves_the_session_that_an_answer_streams_into_as_it_is() 
 fn a_session_that_cannot_be_saved_says_why() {
     let world = World::new();
     let mut state = world.open(&chat_path(plain()));
-    let save = press(&state, &KEEP).unwrap();
+    let save = keep(&state);
     run(&mut state, [save.clone()]);
     let own = sent(&state);
     state.answer(&own, own.request.failed(refusal(403, "no")));

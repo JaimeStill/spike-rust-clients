@@ -17,7 +17,7 @@ principles](../docs/design-principles.md), which every change to a screen adds t
 - **What the lead decided alone since 2026-12-25 is A29 to A52** in [questions](questions.md).
 
 A screen begins at "To add a view", the page of `mikoshi-screens`. Heavy jobs one at a time in each of two lanes, by
-`.agent/scripts/bounded.sh`, and one or two builders at once. Carried items are
+`.agent/scripts/bounded.sh`, and four builders at most. Carried items are
 [issues](https://github.com/JaimeStill/spike-rust-clients/issues). What follows this project is in
 [horizons](horizons.md), [the drone's ground station](follow-on-drone.md), [compute for tasks](follow-on-compute.md) and [machine states](follow-on-machine-states.md).
 
@@ -37,7 +37,7 @@ ended with every stage complete, and its text was read back whole, on 2026-12-23
 - Done in M3: settings drive the theme, the app shell, the client's own screens, what the client tells a person,
   settings a person can use, and the page as a person meets it. The [journal](journal/) holds each, with its evidence;
   [parity](parity.md) holds each feature's status.
-- After each merge, put the main folder at the newest record (`git checkout --detach origin/main`): a new session is
+- After each merge the main folder goes to the newest record (`mise run pr -- watch` does it): a new session is
   shown this file from there. What a new worktree needs is in [CLAUDE.md](../CLAUDE.md), a new machine in
   [leading](leading.md).
 

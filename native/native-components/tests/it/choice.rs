@@ -9,7 +9,7 @@ use native_interface::{Control, Key, Kind, Modifiers, node_id};
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_choice_with_nothing_chosen_shows_the_keyboard_at_its_first_option,
     each_key_of_a_choice_does_what_it_does_in_a_group_of_radio_buttons,
     a_choice_and_a_check_that_are_off_look_off

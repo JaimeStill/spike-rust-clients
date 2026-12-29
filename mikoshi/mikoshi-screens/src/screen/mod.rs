@@ -14,6 +14,7 @@
 //! kept of each place a person has been at (`places`). This module holds the screen's ids and commands,
 //! and its frame: what the toolkit calls, in order.
 
+mod actions;
 mod answers;
 mod areas;
 mod body;
@@ -91,8 +92,8 @@ use native_catalog::{Event, Themes};
 use native_components::layout::Breadth;
 use native_components::tokens::Scheme;
 use native_components::{
-    Body, Command as Reading, Destination, EntryList, Grip, InPlayer, Lead, LeafRoom, LinkKey,
-    Theme, Tree,
+    Actions, Body, Command as Reading, Destination, EntryList, Grip, InPlayer, Lead, LeafRoom,
+    LinkKey, Theme, Tree,
 };
 use native_frame::Effect;
 use native_surface::{Backend, Color, Files, Input, Point, Rect};
@@ -123,6 +124,8 @@ pub enum Id {
     Dialog(InDialog),
     /// A control of a notice, by what the notice is about, so that it stays the same one as others come and go.
     Notice(InNotices),
+    /// The button that opens the menu of the actions that have no room in their bar.
+    More,
     /// A region, or what says something.
     Region(Region),
     /// A link in the conversation.
@@ -202,8 +205,6 @@ pub enum Region {
     Sending,
     /// Why the items or the sessions, or more of these, can't be read, or a search failed.
     Unlisted,
-    /// The path of the selected context, over its actions.
-    Selected,
     /// What there is to say of the item that shows, by its place among that: its type, how its ingest stands.
     Fact(usize),
     /// The stages of the ingest of the file that shows, where they are open.
@@ -522,7 +523,10 @@ pub struct Screen<F> {
     events: EventLog,
     /// The moment that the frame is of, from its start.
     now: Timestamp,
-    /// How high the window is, and how a press in it stands.
+    /// What can be done with what shows, as the bar has room for it.
+    actions: Actions<Id>,
+    /// How wide and high the window is, and how a press in it stands.
+    wide: f32,
     high: f32,
     pressing: Pressing,
 }
@@ -580,6 +584,8 @@ impl<F: Feed> Screen<F> {
             stands: None,
             events: EventLog::new(0),
             now,
+            actions: Actions::default(),
+            wide: 1280.0,
             high: f32::INFINITY,
             pressing: Pressing::default(),
         };
@@ -704,13 +710,13 @@ impl<F: Feed> native_frame::App for Screen<F> {
         Some(self.theme.bg.base)
     }
 
-    fn begin(&mut self, input: &Input, pressing: Pressing, _backend: &mut dyn Backend) {
+    fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         let is_wide = Breadth::of(input.size.0) == Breadth::Wide;
         if self.feed.state().is_wide() != is_wide {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }
         self.pressing = pressing;
-        self.high = input.size.1;
+        (self.wide, self.high) = input.size;
         self.see_pages(input.time);
         self.end_over(input);
         self.press_on(input);
@@ -726,6 +732,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
             .is_checking()
             .then(|| self.checks_since.unwrap_or(self.now));
         self.look_at_recording();
+        self.fit_actions(backend);
     }
 
     fn page(&self) -> Page<'_, Id, Command> {
@@ -765,6 +772,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
             Command::Focused(id, from) => self.focused(&id, from.as_ref()),
         }
         self.look_at_recording();
+        self.fit_actions(backend);
     }
 
     fn events(&mut self) -> Vec<Effect<Id>> {
@@ -775,7 +783,6 @@ impl<F: Feed> native_frame::App for Screen<F> {
         let window = ui.window();
         self.altered_seen.set(None);
         self.ask_system(ui.backend);
-        self.restyle(window.width());
         let theme = self.theme.clone();
         ui.backend.fill(window, 0.0, theme.bg.base);
         let header = self.header(ui, window);
@@ -785,9 +792,8 @@ impl<F: Feed> native_frame::App for Screen<F> {
         };
         let mut view = self.areas(ui, view);
         let left = view.left;
-        let is_docked = self.feed.state().shows_contexts() && !self.feed.state().has_drawer();
-        if is_docked {
-            let wide = theme.em(PANE).min(window.width() * 0.45).round();
+        let wide = self.docked(window.width());
+        if wide > 0.0 {
             view.left += wide;
             let pane = Rect {
                 left,

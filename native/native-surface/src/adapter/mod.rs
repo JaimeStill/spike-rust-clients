@@ -180,6 +180,8 @@ fn accesskit_role(role: Role, multiline: bool) -> ak::Role {
         Role::Combobox => ak::Role::ComboBox,
         Role::Listbox => ak::Role::ListBox,
         Role::Option => ak::Role::ListBoxOption,
+        Role::Menu => ak::Role::Menu,
+        Role::MenuItem => ak::Role::MenuItem,
         Role::Slider => ak::Role::Slider,
         Role::Tree => ak::Role::Tree,
         Role::TreeItem => ak::Role::TreeItem,
@@ -224,6 +226,8 @@ fn aria_role(role: ak::Role) -> Role {
         ak::Role::ComboBox => Role::Combobox,
         ak::Role::ListBox => Role::Listbox,
         ak::Role::ListBoxOption => Role::Option,
+        ak::Role::Menu => Role::Menu,
+        ak::Role::MenuItem => Role::MenuItem,
         ak::Role::Slider => Role::Slider,
         ak::Role::Tree => Role::Tree,
         ak::Role::TreeItem => Role::TreeItem,
@@ -261,6 +265,9 @@ fn accesskit_node(node: Node) -> ak::Node {
     }
     if let Some(expanded) = node.expanded {
         it.set_expanded(expanded);
+    }
+    if node.opens_menu {
+        it.set_has_popup(ak::HasPopup::Menu);
     }
     if let Some(selected) = node.selected {
         it.set_selected(selected);
@@ -376,6 +383,7 @@ fn aria_node(node: &ak::Node) -> Node {
         position: node.position_in_set().map(|it| it + 1),
         size: node.size_of_set(),
         expanded: node.is_expanded(),
+        opens_menu: node.has_popup() == Some(ak::HasPopup::Menu),
         selected: node.is_selected(),
         checked: node.toggled().map(|it| it == ak::Toggled::True),
         current: node.aria_current() == Some(ak::AriaCurrent::Page),
@@ -463,6 +471,8 @@ mod tests {
         Combobox => ComboBox,
         Listbox => ListBox,
         Option => ListBoxOption,
+        Menu => Menu,
+        MenuItem => MenuItem,
         Slider => Slider,
         Tree => Tree,
         TreeItem => TreeItem,
@@ -698,6 +708,7 @@ mod tests {
             position: Some(3),
             size: Some(4),
             expanded: Some(false),
+            opens_menu: true,
             selected: Some(true),
             checked: Some(true),
             current: true,
@@ -728,6 +739,7 @@ mod tests {
         assert_eq!(theirs.column_index(), Some(1));
         assert_eq!(theirs.level(), Some(2));
         assert_eq!(theirs.is_expanded(), Some(false));
+        assert_eq!(theirs.has_popup(), Some(ak::HasPopup::Menu));
         assert_eq!(theirs.live(), Some(ak::Live::Assertive));
         assert!(theirs.is_disabled());
         assert_eq!(theirs.aria_current(), Some(ak::AriaCurrent::Page));

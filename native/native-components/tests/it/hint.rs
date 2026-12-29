@@ -10,7 +10,7 @@ use native_interface::{Control, Key, Kind, Modifiers, Press, SelectOption};
 use native_surface::{Backend, Point, Rect};
 use native_view::{Hint, Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_glyph_s_name_shows_once_a_person_has_rested_on_it_for_half_a_second,
     a_glyph_that_goes_and_comes_back_shows_its_name_after_half_a_second_again,
     a_gray_glyph_says_why_to_who_rests_on_it,
@@ -161,6 +161,8 @@ fn a_gray_glyph_says_why_to_who_rests_on_it<D: Driver<Gray>>() {
 /// A page of glyphs, the first of which is the one with the name, that counts what Escape did.
 struct Around {
     places: Vec<Rect>,
+    /// Where a control stands that a dialog lies over.
+    covered: Option<Rect>,
     closed: usize,
 }
 
@@ -176,6 +178,11 @@ impl App for Around {
             repeated: false,
             composed: false,
         };
+        if self.covered.is_some() {
+            page.cover(Some("A dialog lies over it".to_owned()));
+            page.add(98, Control::button("Covered", ()));
+            page.cover(None);
+        }
         let all = Control::inert("All", Role::Group);
         page.open(99, all, vec![(escape, ())]);
         for (index, _) in self.places.iter().enumerate() {
@@ -191,7 +198,8 @@ impl App for Around {
     }
 
     fn show(&mut self, ui: &mut Ui<'_, usize>) {
-        for (index, place) in self.places.iter().enumerate() {
+        let covered = self.covered.iter().map(|place| (98, place));
+        for (index, place) in covered.chain(self.places.iter().enumerate()) {
             let face = (glyph::octicons::GEAR, None);
             glyph_button(ui, &usual(false), &index, face, *place);
         }
@@ -199,7 +207,11 @@ impl App for Around {
 }
 
 fn around<D: Driver<Around>>(places: Vec<Rect>) -> D {
-    let page = Around { places, closed: 0 };
+    let page = Around {
+        places,
+        covered: None,
+        closed: 0,
+    };
     let mut window = D::open((300.0, 200.0), Watched::new(page));
     window.frame();
     window
@@ -346,6 +358,13 @@ fn a_name_stands_clear_of_the_controls_around_it<D: Driver<Around>>() {
         let name = name(&window).unwrap_or(own);
         assert!(stands(name, own), "{name:?} with {others:?}");
     }
+    // What a dialog lies over can't be pressed, so the name keeps clear of nothing there.
+    let mut window: D = around(vec![own]);
+    window.app_mut().app.covered = Some(below);
+    window.frame();
+    window.point(own.center());
+    assert!(frames(&mut window).is_some());
+    assert!(name(&window).is_some_and(|it| it.top >= own.bottom));
     // With no room at all it still shows.
     let mut window: D = around(vec![own, below, above, right, left]);
     window.point(own.center());

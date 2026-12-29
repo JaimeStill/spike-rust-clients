@@ -13,6 +13,7 @@ use crate::Feed;
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::occurrence::Occurrence;
+use mikoshi_domain::time::Timestamp;
 use mikoshi_state::always::Allows;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Command as Asked, Field, Refusal};
@@ -23,6 +24,7 @@ use mikoshi_state::focus::{
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::Covered;
+use mikoshi_state::state::State;
 use mikoshi_state::view::{ContextView, View};
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Kind, Modifiers, Press, Shortcut, Stop};
@@ -64,6 +66,8 @@ const SESSION_GONE: &str = "This session is gone.";
 const SESSION_REFUSED: &str = "This session can't be shown.";
 const OTHER_SESSIONS: &str = "The others of this context are under Chat.";
 const OTHER_CHATS: &str = "The other chats are under Chats.";
+/// What there is to know before a copy of a file is opened.
+const OPENS_COPY: &str = "It opens in another program. Changes there don't come back to Mikoshi.";
 /// What a tool is told the calls that wait for a person are.
 const DECISIONS: &str = "Decisions";
 /// What a tool is told the items are called, as the web client has it, and what is said while they are read, where there
@@ -88,6 +92,8 @@ const CONTENT: &str = "Content";
 pub(super) fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
     let offer = match kind {
         // Where a slider goes is a number, and why it can't go anywhere is the control's to say.
+        // Each action of a menu says so for itself.
+        Kind::Menu { .. } => return None,
         Kind::Inert | Kind::Field { .. } | Kind::Area { .. } | Kind::Lines | Kind::Slider(_) => {
             return None;
         }
@@ -149,6 +155,12 @@ fn counted(view: &ContextView) -> String {
 /// The system's own key for what a key of the page does.
 fn own_key(does: Bound) -> Option<Press> {
     does.binding()?.own
+}
+
+/// When a chat was last used, as its row in every list says it.
+pub(super) fn last_used(state: &State, at: Timestamp, now: Timestamp) -> String {
+    let local = |time: Timestamp| time.local(state.zone());
+    format!("active {}", local(at).shortly_in_words(local(now)))
 }
 
 impl<F: Feed> Screen<F> {
@@ -342,11 +354,11 @@ impl<F: Feed> Screen<F> {
         controls.split_at(first.unwrap_or(controls.len()))
     }
 
-    /// What a session's row says beside its link, drawn and told alike: when it was last used, and that it is saved.
-    pub(super) fn said_beside(&self, id: SessionId) -> Option<(String, Option<String>)> {
-        let (session, used) = self.feed.state().listed(id)?;
-        let kept = session.is_saved.then(|| "Saved".to_owned());
-        Some((format!("active {used}"), kept))
+    /// What a session's row says beside its link, drawn and told alike: when it was last used, in as few words
+    /// as say it today. Nothing else says that of a session.
+    pub(super) fn said_beside(&self, id: SessionId) -> Option<String> {
+        let state = self.feed.state();
+        Some(last_used(state, state.listed(id)?.active, self.now))
     }
 
     /// One of the state's controls as the toolkit has it.
@@ -411,12 +423,8 @@ impl<F: Feed> Screen<F> {
             Focus::Dialog(InDialog::Occurrence(cited)) => {
                 Some(format!("{}, {}", cited.handle, place_of(&cited.at)))
             }
-            Focus::View(InView::Session(id)) => {
-                let (used, kept) = self.said_beside(*id)?;
-                let said: Vec<_> = [Some(used), kept].into_iter().flatten().collect();
-                Some(said.join(", "))
-            }
-            Focus::View(InView::Keep) => Some(self.feed.state().becomes_of_session()),
+            Focus::View(InView::Session(id)) => Some(self.said_beside(*id)?),
+            Focus::View(InView::OpenCopy) => Some(OPENS_COPY.to_owned()),
             // The heading has the focus as a delete asks again, and what it asks is told with it.
             Focus::Dialog(InDialog::Top) => self.feed.state().removal().map(ToString::to_string),
             Focus::Dialog(InDialog::Filter(_) | InDialog::Name) => problem,
@@ -507,10 +515,6 @@ impl<F: Feed> Screen<F> {
             Region::Contexts => ("Context tree".to_owned(), Role::Tree),
             Region::View => (self.main_name().to_owned(), Role::Main),
             Region::Conversation => ("Conversation".to_owned(), Role::Log),
-            Region::Selected => {
-                let path = self.feed.state().path_said().unwrap_or_default();
-                (format!("Selected: {path}"), Role::Text)
-            }
             Region::Path => (
                 self.feed.state().path_said().unwrap_or_default(),
                 Role::Text,

@@ -9,7 +9,7 @@ use super::{AGAIN, Act, Control, InView, Offer, SESSION_AGAIN};
 use crate::agents::{self, AgentName};
 use crate::always::{Allows, Called};
 use crate::chat::{Chat, Standing};
-use crate::command::{Change, Choice, Command, Refusal, Task};
+use crate::command::{Choice, Command, Refusal, Task};
 use crate::drafts::{Unsent, UnsentId};
 use crate::kit::controls::{Kind, SelectOption, node_id};
 use crate::kit::list::Rest;
@@ -64,14 +64,21 @@ impl State {
         }
     }
 
-    /// A session that the list shows, and the date it was last used, in words.
-    pub fn listed(&self, id: SessionId) -> Option<(&Session, String)> {
+    /// A session that the list shows.
+    pub fn listed(&self, id: SessionId) -> Option<&Session> {
         let View::Sessions(view) = self.view() else {
             return None;
         };
         let mut entries = view.sessions().entries().iter().flatten();
-        let session = entries.find(|session| session.id == id)?;
-        Some((session, session.active.local(self.zone()).date_in_words()))
+        entries.find(|session| session.id == id)
+    }
+
+    /// What the session that shows is called, once it is read.
+    pub(super) fn session_called(&self) -> String {
+        let thread = self.shown_chat().and_then(|chat| chat.thread().shown());
+        thread.map_or("Chat session".to_owned(), |thread| {
+            thread.session().called(self.zone())
+        })
     }
 
     pub(super) fn sessions_controls(&self, view: &SessionsView) -> Vec<InView> {
@@ -157,16 +164,15 @@ impl State {
     }
 
     pub(super) fn session_controls(&self, view: &SessionView) -> Vec<InView> {
-        let mut controls = vec![InView::Reload, InView::Agent];
+        // Each answer is saved from the dialog of answers, which leads to what it was saved as, and each citation is a link in the
+        // text and in the dialog of citations.
+        let mut controls = vec![InView::Citations, InView::Answers, InView::Delete];
+        controls.extend([InView::Reload, InView::Agent]);
         let Some(chat) = self.shown_chat() else {
             return controls;
         };
         if shown(chat, view).is_some() {
-            // What a sub-agent saved is a link, which stands with the choice of agent, before the glyphs at the row's end.
             controls.push(InView::Analysis);
-            // Each answer is saved from the dialog of answers, which leads to what it was saved as, and each citation is a
-            // link in the text and in the dialog of citations.
-            controls.extend([InView::Citations, InView::Answers, InView::Keep]);
             let asks = chat.asks(view.agent).into_iter();
             let asks = asks.filter(|ask| chat.takes_choices(ask));
             for call in asks.filter_map(|ask| chat.number(ask)) {
@@ -199,7 +205,6 @@ impl State {
                 .composer_control(control)
                 .filter(|_| holds && is_theirs);
         };
-        let lane = thread.lane(view.agent);
         Some(match control {
             // Where the place names a sub-agent that isn't there, this is the way to the main one.
             InView::Agent
@@ -209,22 +214,11 @@ impl State {
             {
                 self.agents(chat, thread, view)
             }
-            InView::Keep => {
-                let is_saved = thread.session().is_saved;
-                let change = Change::SaveSession(chat.context(), chat.id(), !is_saved);
-                Control {
-                    label: "Save session".to_owned(),
-                    kind: Kind::Check {
-                        checked: is_saved,
-                        toggle: self.offer(Command::Change(change)),
-                    },
-                }
-            }
-            InView::Answers if view.agent.is_none() && !self.answers().is_empty() => {
-                self.button("Answers", Command::Begin(Task::Answers))
-            }
-            InView::Citations if lane.is_some_and(|it| !it.citations().is_empty()) => {
-                self.button("Citations", Command::Begin(Task::Citations))
+            InView::Answers => self.button("Answers", Command::Begin(Task::Answers)),
+            InView::Citations => self.button("Citations", Command::Begin(Task::Citations)),
+            InView::Delete => {
+                let delete = Task::DeleteChat(chat.context(), chat.id());
+                self.button("Delete", Command::Begin(delete))
             }
             InView::Analysis => {
                 let worker = thread.worker(view.agent?)?.subagent();

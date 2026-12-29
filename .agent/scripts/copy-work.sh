@@ -12,7 +12,7 @@
 # A file is copied when its content differs, and dated now. With the work's own dates (rsync -a), Cargo took the build
 # of a fault for a build of the file it was put back to, and ran the tests on the fault (issue 53).
 set -euo pipefail
-[ $# -eq 1 ] || { sed -n '/^# usage:/,/^#$/p' "$0" >&2; exit 2; }
+[[ $# -eq 1 && $1 != -* ]] || { sed -n '/^# usage:/,/^#$/p' "$0" >&2; exit 2; }
 dest=$(realpath -m "$1")
 files="$dest.files"
 if [ -n "$(ls -A "$dest" 2>/dev/null)" ] && [ ! -f "$files" ]; then

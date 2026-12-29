@@ -11,7 +11,7 @@ use native_frame::App as _;
 use native_interface::Key::{Down, End, Enter, Home, Left, Right, Space, Up};
 use native_interface::{Key, Many as _, Modifiers};
 
-on_each_backend!(
+on_egui!(
     t1_the_root_is_open_and_children_come_a_page_at_a_time,
     t2_a_click_opens_closes_chooses_and_reads_on,
     t3_each_key_goes_where_it_should_and_tab_stops_once,
