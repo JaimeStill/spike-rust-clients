@@ -9,6 +9,8 @@ use crate::glyph::octicons;
 use crate::layout::{Align, Part};
 use crate::select::{gone, popup_around};
 use crate::{Theme, glyph};
+use native_interface::aria::NodeId;
+use native_interface::{SelectOption, node_id};
 use native_surface::{Backend, Job, Laid, Point, Rect, Segment};
 use native_view::{Offer, Opened, Painter, Ui};
 use std::hash::Hash;
@@ -32,6 +34,22 @@ pub struct Action<I> {
     pub icon: &'static [Segment],
     /// Whether it destroys something. Such a one stands last, and by itself.
     pub destroys: bool,
+}
+
+impl<I: Hash> Action<I> {
+    /// It as an option of the menu, which `sends` this.
+    pub fn option<C>(&self, sends: C) -> SelectOption<C> {
+        SelectOption {
+            id: Some(self.option_id()),
+            ..SelectOption::new(self.name.clone(), sends)
+        }
+    }
+
+    /// What tells it from the others in the menu. One that does another thing by now, and says so, is another there: a press on
+    /// a word does what that word said.
+    fn option_id(&self) -> NodeId {
+        node_id(&(&self.id, &self.name))
+    }
 }
 
 /// The actions on one thing as they show in a room.
@@ -73,6 +91,11 @@ fn forms(count: usize, always: usize) -> impl Iterator<Item = Form> {
         .chain([of(least, 0)])
 }
 
+/// How much of a bar this wide its actions have beside the name of what they are on.
+pub fn beside_name(theme: &Theme, width: f32) -> f32 {
+    width - theme.em(NAME) - gaps(theme).0
+}
+
 /// How far what stands in a bar is from the next, and how much farther what destroys is from the rest.
 fn gaps(theme: &Theme) -> (f32, f32) {
     (theme.space.xs2, theme.space.s)
@@ -95,13 +118,14 @@ impl<I> Default for Actions<I> {
 }
 
 impl<I: Clone + PartialEq + Hash> Actions<I> {
-    /// These, in their order, beside the name of what they are on, in a bar this wide. So many of the first ones `always` show,
+    /// These, in their order, where they have so much `room` for themselves, as [`beside_name`] says it, or what else stands in
+    /// the bar leaves it. So many of the first ones `always` show,
     /// and the very first of those is the main one, which keeps its word the longest.
     pub fn fit(
         backend: &mut dyn Backend,
         theme: &Theme,
         (all, always): (Vec<Action<I>>, usize),
-        width: f32,
+        room: f32,
     ) -> Self {
         let plain = action_size(backend, theme, None);
         let worded = all.iter().map(|it| {
@@ -119,7 +143,6 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
             has_main: always > 0,
             all,
         };
-        let room = width - theme.em(NAME) - gaps(theme).0;
         for form in forms(own.all.len(), always) {
             own.form = form;
             if own.width(theme) <= room {
@@ -172,10 +195,12 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
     pub fn bar(&self, theme: &Theme, name: Option<Part<I>>, more: I) -> Part<I> {
         let (gap, apart) = gaps(theme);
         let mut bar = Part::row().gap(gap).align_items(Align::Start);
-        // An empty one takes the room too, so that the actions are at the right either way.
-        let name = name.unwrap_or_else(Part::row);
-        // It breaks onto lines in the room that is kept for it, and never pushes the actions out.
-        bar = bar.with([name.flex_share(1.0).min_width(0.0)]);
+        bar = match name {
+            // It breaks onto lines in the room that is kept for it, and never pushes the actions out.
+            Some(name) => bar.with([name.flex_share(1.0).min_width(0.0)]),
+            // Something else is beside the bar, and no gap is kept for a name.
+            None => bar.justify_end(),
+        };
         for action in self.shown() {
             // What destroys is by itself, a gap of the bar on either side of this.
             let apart = action
@@ -232,16 +257,21 @@ struct Rows {
     width: f32,
 }
 
+/// The icon of each offer, by the action that it is and not by its word, which two may have.
+fn icons<I: Hash>(offers: &[Offer], all: &[Action<I>]) -> Vec<Option<(&'static [Segment], bool)>> {
+    let of = |offer: &Offer| {
+        let own = all.iter().find(|it| it.option_id() == offer.option.id());
+        own.map(|it| (it.icon, it.destroys))
+    };
+    offers.iter().map(of).collect()
+}
+
 impl Rows {
-    fn new<I>(theme: &Theme, opened: &Opened<'_, I>, all: &[Action<I>]) -> Self {
-        let icon = |offer: &Offer| {
-            let own = all.iter().find(|it| it.name == offer.option.name);
-            own.map(|it| (it.icon, it.destroys))
-        };
+    fn new<I: Hash>(theme: &Theme, opened: &Opened<'_, I>, all: &[Action<I>]) -> Self {
         Self {
             theme: theme.clone(),
             offers: opened.offers.to_vec(),
-            icons: opened.offers.iter().map(icon).collect(),
+            icons: icons(opened.offers, all),
             active: opened.active,
             width: f32::INFINITY,
         }
@@ -331,6 +361,28 @@ impl<I> Painter<I> for Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two actions may have one word, and one may say another by the time that the menu is drawn: then it is another there.
+    #[test]
+    fn each_row_of_the_menu_has_the_icon_of_its_own_action() {
+        let of = |id: u8, icon, destroys| Action {
+            id,
+            name: "Remove".to_owned(),
+            others: Vec::new(),
+            icon,
+            destroys,
+        };
+        let mut all = [of(1, octicons::PENCIL, false), of(2, octicons::TRASH, true)];
+        let offers = all.each_ref().map(|it| Offer {
+            option: it.option(()),
+            is_gone: false,
+        });
+        let own = |icon, destroys| Some((icon, destroys));
+        let (first, second) = (own(octicons::PENCIL, false), own(octicons::TRASH, true));
+        assert_eq!(icons(&offers, &all), [first, second]);
+        all[0].name = "Stop".to_owned();
+        assert_eq!(icons(&offers, &all), [None, second]);
+    }
 
     /// Each form is narrower than the one before and shows no more, so that the first that fits is the best that does, and a
     /// menu never holds a single action, nor the main one.

@@ -8,12 +8,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::support::saving::{CONTENT, names, promise, saved, whole};
+use crate::support::uploading::{MIB, bytes};
 use crate::support::{Script, Service, folder, runtime};
 use native_core::error::Error;
 use native_core::request::Access;
 use native_fixture::server::{wait_for_close, write};
 use native_http::client::Options;
-use native_http::file::{Claim, Partial, read_whole, safe_name, write_whole};
+use native_http::file::{Claim, Partial, copy_whole, read_whole, safe_name, write_whole};
 
 /// The same content, read into memory, and how many bytes had come as it was told last.
 fn gathered(script: &'static [Script], options: Options) -> (Result<Vec<u8>, Error>, u64) {
@@ -198,6 +199,31 @@ fn a_partial_file_is_removed_unless_it_is_kept() {
     assert_eq!(read(3), Ok(Some(b"all".to_vec())));
     assert_eq!(read(2), Err(Error::TooLarge { limit: 2 }));
     assert_eq!(read_whole(&folder.join("none"), 2), Ok(None));
+    // What can't be opened may be there, so nobody may take it for none. No system has a file of this name.
+    let refused = read_whole(&folder.join("a\0"), 2);
+    assert!(matches!(refused, Err(Error::File(_))), "{refused:?}");
+    let nowhere = Partial::create(&folder.join("no").join("a"));
+    assert!(matches!(nowhere, Err(Error::File(_))), "{nowhere:?}");
+}
+
+#[test]
+fn a_file_is_copied_whole_or_what_was_there_stays() {
+    let folder = folder("copied");
+    let (from, to) = (folder.join("from"), folder.join("to"));
+    // More than is read at once.
+    let bytes = bytes(9 * MIB + 5);
+    fs::write(&from, &bytes).unwrap();
+    fs::write(&to, "older").unwrap();
+    runtime().block_on(async {
+        for unreadable in [folder.join("none"), folder.clone()] {
+            let copied = copy_whole(&unreadable, &to).await;
+            assert!(matches!(copied, Err(Error::File(_))), "{copied:?}");
+            assert_eq!(fs::read(&to).unwrap(), b"older");
+        }
+        copy_whole(&from, &to).await.unwrap();
+    });
+    assert!(fs::read(&to).unwrap() == bytes);
+    assert_eq!(names(&folder), ["from", "to"]);
 }
 
 #[test]
@@ -273,6 +299,9 @@ fn a_name_from_elsewhere_never_says_where_a_file_goes() {
     }
     let cut = safe_name(&format!("{long}.flac"), "fallback");
     assert!(cut.len() <= 200 && cut.ends_with("x.flac"));
+    // What follows its last point is too long to be an ending.
+    let cut = safe_name(&format!("a.{long}"), "fallback");
+    assert!(cut.len() == 200 && cut.starts_with("a.x"));
     let cut = safe_name(&"神".repeat(300), "fallback");
     assert!(cut.len() <= 200 && cut.len() > 190);
 }
@@ -292,6 +321,10 @@ fn a_name_is_claimed_beside_what_is_there_and_let_go_unless_it_is_kept() {
         assert_eq!(second.keep(), folder.join("a tape (2).txt"));
         assert!(!folder.join("a tape (1).txt").exists());
         assert!(folder.join("a tape (2).txt").exists());
+        // Another name helps only where the first is taken.
+        let error = Claim::of(folder.join("a\0")).await.unwrap_err();
+        let error = error.in_log().to_string();
+        assert!(error.contains("can't make"), "{error}");
         // A folder that is missing is made, and none around it.
         let made = Claim::of(folder.join("no").join("a.txt")).await.unwrap();
         assert!(made.keep().exists());

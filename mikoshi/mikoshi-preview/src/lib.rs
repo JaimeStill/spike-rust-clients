@@ -33,22 +33,15 @@
 //! `changes` around each change of width, text size, and scheme while an answer streams, `tree`, `dialog`, and, in a
 //! narrow window, `drawer`, and `items`, a page of a hundred of them that opens. `connect` measures an accessibility tool that comes while the app runs.
 
-/// Makes a test on each backend of a function that takes one.
+/// Makes a test on egui, which is what ships, of a function that takes a backend.
 #[cfg(test)]
-macro_rules! on_each_backend {
+macro_rules! on_egui {
     ($($(#[$meta:meta])* $test:ident),* $(,)?) => {
         mod on_egui {
             $(#[test]
             $(#[$meta])*
             fn $test() {
                 super::$test::<native_egui::testing::Contract<_>>();
-            })*
-        }
-        mod on_headless {
-            $(#[test]
-            $(#[$meta])*
-            fn $test() {
-                super::$test::<native_headless::Window<_>>();
             })*
         }
     };

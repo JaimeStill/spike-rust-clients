@@ -11,7 +11,7 @@ use native_surface::{Backend, Level, Picture, Point, Rect, Wheel};
 use native_view::{Around, Focused, Page, Ui};
 use std::cell::RefCell;
 
-on_each_backend!(
+on_egui!(
     by_the_keyboard_alone_each_end_of_ten_thousand_is_there_and_few_are_asked_for,
     another_width_leaves_a_person_as_far_down_the_same_leaf,
     what_grows_over_them_moves_none_that_is_read,

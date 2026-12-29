@@ -173,7 +173,7 @@ mod stress {
     use native_view::Budget;
     use std::time::{Duration, Instant};
 
-    on_each_backend!(
+    on_egui!(
         #[ignore = "a measure, in release"]
         the_longest_text_opens_before_a_person_notices,
         #[ignore = "a measure, in release"]

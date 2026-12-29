@@ -3,17 +3,13 @@
 
 use crate::{Theme, ring};
 use native_interface::{Control, Kind};
-use native_surface::{Point, Rect};
+use native_surface::{Backend, Job, Point, Rect};
 use native_view::Ui;
 use std::hash::Hash;
 
 /// How wide and high a tab of this name is, its underline included.
-pub fn tab_size<I: Clone + PartialEq + Hash>(
-    ui: &mut Ui<'_, I>,
-    theme: &Theme,
-    name: &str,
-) -> (f32, f32) {
-    let words = ui.words(name, theme.reading(theme.ink));
+pub fn tab_size(backend: &mut dyn Backend, theme: &Theme, name: &str) -> (f32, f32) {
+    let words = backend.lay(Job::new(name, theme.reading(theme.ink)));
     let under = 2.0 * theme.space.xs3 + theme.width.thick;
     (words.width.ceil(), (words.height + under).ceil())
 }
@@ -50,7 +46,7 @@ fn places<I: Clone + PartialEq + Hash, C>(
     };
     let mut left = corner.x;
     let places = options.iter().map(|(name, _)| {
-        let (wide, high) = tab_size(ui, theme, name);
+        let (wide, high) = tab_size(ui.backend, theme, name);
         let place = Rect::sized(Point::new(left, corner.y), wide, high);
         left = place.right + theme.space.xs;
         place

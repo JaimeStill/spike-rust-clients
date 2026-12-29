@@ -14,7 +14,7 @@ use native_interface::{Key, Modifiers};
 use native_markdown::Speaker;
 use native_surface::{Point, Rect, Wheel};
 
-on_each_backend!(
+on_egui!(
     every_block_of_two_hundred_answers_is_in_the_tree,
     what_arrives_while_much_has_moved_is_told_too,
     tab_reaches_every_link_and_back,

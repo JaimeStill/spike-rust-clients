@@ -5,7 +5,7 @@
 use crate::reading::{arrive, usual};
 use native_components::glyph::octicons;
 use native_components::layout::{Measure, Part, Room};
-use native_components::{Action, Actions, Contents, Theme};
+use native_components::{Action, Actions, Contents, Theme, beside_name};
 use native_contract::{Driver, Mark, Watched};
 use native_frame::App;
 use native_interface::aria::{Action as Asks, Role};
@@ -15,7 +15,7 @@ use native_view::Pressing;
 use native_view::{Page, Ui};
 use std::rc::Rc;
 
-on_each_backend!(
+on_egui!(
     at_every_width_what_shows_keeps_the_rules,
     how_long_the_name_is_changes_no_action,
     an_action_that_says_another_thing_moves_nothing,
@@ -128,7 +128,8 @@ impl App for Bar {
             destroys: at == DELETE,
         });
         let all = (all.collect(), self.always);
-        self.actions = Some(Actions::fit(backend, &self.theme, all, input.size.0));
+        let room = beside_name(&self.theme, input.size.0);
+        self.actions = Some(Actions::fit(backend, &self.theme, all, room));
     }
 
     fn page(&self) -> Page<'_, Id, Act> {
@@ -148,7 +149,7 @@ impl App for Bar {
         }
         let options = self.actions().in_menu().iter().map(|it| SelectOption {
             refused: why(at_of(it)),
-            ..SelectOption::new(it.name.as_str(), Act::Do(at_of(it)))
+            ..it.option(Act::Do(at_of(it)))
         });
         let options: Vec<_> = options.collect();
         if !options.is_empty() {

@@ -61,6 +61,7 @@ pub use events::Act;
 pub use names::rows;
 pub use pdf::Leaf;
 
+use self::areas::Rooms;
 use self::events::EventLog;
 use self::faults::Faults;
 use self::focus::Filling;
@@ -803,16 +804,11 @@ impl<F: Feed> native_frame::App for Screen<F> {
             top: header,
             ..window
         };
-        let mut view = self.areas(ui, view);
-        let left = view.left;
-        let wide = self.docked(window.width());
-        if wide > 0.0 {
-            view.left += wide;
-            let pane = Rect {
-                left,
-                right: view.left,
-                ..view
-            };
+        let Rooms { areas, pane, view } = self.rooms(ui.backend, view);
+        if let Some(areas) = areas {
+            self.areas(ui, areas);
+        }
+        if let Some(pane) = pane {
             self.pane(ui, pane);
             let line = Rect::new(pane.right - 1.0, pane.top, pane.right, pane.bottom);
             ui.backend.fill(line, 0.0, theme.rule);

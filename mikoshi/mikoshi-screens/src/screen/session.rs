@@ -24,7 +24,7 @@ use mikoshi_state::view::View;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
     Contents, InPlayer, Over, RowLaid, Scrolled, Sheet, StepMark, Theme, area_height, busy,
-    field_height, hint_all, link, mark_button, ring, said, step, tab,
+    field_height, hint_all, link, mark_button, ring, said, step, tab, tab_size,
 };
 use native_interface::{Control, Kind as Does};
 use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
@@ -110,7 +110,7 @@ impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
             Id::Player(_) => (width, screen.bar_height(ui, width)),
             _ if is_by_tabs(id) => {
                 let name = ui.control(id).map_or("", |it| it.name.as_str());
-                native_components::tab_size(ui, theme, name)
+                tab_size(ui.backend, theme, name)
             }
             _ if is_below(id) => {
                 // As wide as either name, so that the field stays as wide when Stop takes Send's place.
@@ -710,7 +710,8 @@ impl<F: Feed> Screen<F> {
         let state = self.feed.state();
         let is_named = self.has_own_name();
         let is_of_context = matches!(state.view(), View::Context(_) | View::Sessions(_));
-        // As high with the actions beside the tabs as without, so that the tabs are where they were as a person goes on.
+        // As high with the actions beside the tabs as without, so that the tabs are where they were as a person goes on. Where the
+        // actions have a line of their own beneath, the tabs keep their place, and what is under both comes lower.
         let (clear, high) = (theme.space.xs3, self.actions.high());
         // Until the path is read, the heading's own words stand there, or none where they say nothing of the context.
         let is_blank =
@@ -752,9 +753,17 @@ impl<F: Feed> Screen<F> {
         // The areas and the tree lead to what the tabs do, where there are those, and then no room is kept for tabs.
         let has_row = tabs.len() > 0 || is_of_context || self.next_call().is_some();
         let row = row.min_height(high + clear);
+        let has_both = is_of_context && tabs.len() > 0;
+        // In the narrowest view with the largest text the actions may go to a line of their own beneath the tabs.
+        let row = if has_both { row.wrap() } else { row };
         let tabs = row.gap(theme.space.xs).with(tabs);
         let actions = is_of_context.then(|| {
-            let bar = self.lay_actions(theme, name, None).flex_share(1.0);
+            let bar = self.lay_actions(theme, name, None);
+            let bar = if has_both {
+                bar.grow(1.0)
+            } else {
+                bar.flex_share(1.0)
+            };
             // Clear of the line beneath the tabs.
             bar.margin_bottom(clear)
         });

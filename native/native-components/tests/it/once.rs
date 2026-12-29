@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-on_each_backend!(
+on_egui!(
     an_open_list_lays_each_option_out_once,
     a_list_that_is_closed_and_opened_in_one_frame_is_another,
 );

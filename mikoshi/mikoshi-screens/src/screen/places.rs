@@ -86,6 +86,8 @@ pub(super) struct Place {
     /// The control of the view that has the focus, or had it as the place was left; none while the focus is elsewhere,
     /// where Back leaves it.
     pub(super) focus: Option<Id>,
+    /// The action that the focus left for the menu, as it went in there. It comes back to that once it shows again.
+    pub(super) left_for_menu: Option<Id>,
 }
 
 impl Place {
@@ -126,6 +128,7 @@ impl Place {
             began: None,
             shows: None,
             focus: None,
+            left_for_menu: None,
         }
     }
 }

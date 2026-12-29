@@ -1180,7 +1180,9 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
     let long = pending(&numbered(31), "c1", "extract", &given);
     for large in [TextSize::Regular, TextSize::Largest] {
         with(&[long.clone(), lasting(32, "c2", 2)]);
-        // High enough that the view's top doesn't pass what is read as the name over it breaks onto more lines.
+        // At 844 the largest text fails, and the regular one doesn't: what is read stays where it is in the window, while the name
+        // over it breaks onto more lines and the view's top comes down past that. At 390 wide the view is 589 high then, and 16 of the
+        // call show in place of 48 (issue 375). Here it is 705 high, and 184 of the call show.
         let mut window = opened((390.0, 960.0, large));
         go_to_verdict(&mut window, 31);
         window.rest();

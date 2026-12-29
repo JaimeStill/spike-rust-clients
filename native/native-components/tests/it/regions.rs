@@ -12,7 +12,7 @@ use native_interface::{Control, node_id};
 use native_surface::{Backend, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     regions_told_one_after_another_are_beside_each_other,
     what_an_edge_cuts_is_not_told_as_whole,
     tab_passes_what_there_is_no_room_for,

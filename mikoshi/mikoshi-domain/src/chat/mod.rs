@@ -234,7 +234,7 @@ impl NewMessage {
     /// `text` as a message to the main agent, which waits for the answer under way, if there is one.
     pub fn new(text: impl Into<String>) -> Result<Self, Error> {
         let text = text.into();
-        if text.trim().is_empty() {
+        if Self::is_blank(&text) {
             return Err(Error::Invalid("a message needs some text".to_owned()));
         }
         Ok(Self {
@@ -242,6 +242,11 @@ impl NewMessage {
             interrupt: false,
             to: None,
         })
+    }
+
+    /// Whether `text` holds nothing that could be a message.
+    pub fn is_blank(text: &str) -> bool {
+        text.trim().is_empty()
     }
 
     /// The same message, to `agent`, or to the main agent.

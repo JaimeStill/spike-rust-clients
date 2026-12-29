@@ -66,7 +66,7 @@ impl State {
     ) -> Result<(), Refusal> {
         let known = self.known_session(context, session);
         let known = known.ok_or(Refusal::NotThere)?;
-        let removal = Removal::of_chat(known, self.marks_of(known));
+        let removal = Removal::of_chat(known, self.marks_of(known, true));
         self.ask_removal(removal);
         Ok(())
     }
@@ -153,7 +153,7 @@ impl State {
 
     /// Has the dialog that is open say the chat as it is now, and says whether that is news.
     pub(super) fn dialog_sees_chat(&mut self, now: &Session, waits: Option<bool>) -> bool {
-        let marks = self.marks_of(now);
+        let marks = self.marks_of(now, false);
         let removal = self.removal_mut();
         removal.is_some_and(|removal| removal.see_chat(now, marks, waits))
     }

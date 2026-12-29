@@ -1,4 +1,4 @@
-//! What two fingers do, and the keys that make things larger, on each backend.
+//! What two fingers do, and the keys that make things larger.
 
 use native_contract::{Driver, Touch, Watched, go_to};
 use native_frame::App;
@@ -7,7 +7,7 @@ use native_interface::{Control, Key, Modifiers, Press};
 use native_surface::{Backend, Drag, Point, Rect};
 use native_view::{Page, Ui};
 
-on_each_backend!(
+on_egui!(
     a_second_finger_ends_the_press_of_the_first_and_neither_clicks,
     a_finger_that_is_left_of_two_presses_nothing_and_the_next_one_does,
     one_that_drags_a_handle_lets_go_of_it_as_another_comes,

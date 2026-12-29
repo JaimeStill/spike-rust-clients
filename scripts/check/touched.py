@@ -8,18 +8,20 @@ added. Each path is one of these, and one that is none of them plans everything:
 
 - a file in a crate's folder: that crate, and every crate that depends on it, in any workspace;
 - a workspace's own manifest or lock file: every crate of it, and those that depend on them;
-- a phone or sample workflow: what it builds;
+- a phone or sample workflow: what it builds. A sample is built before a merge only for that and for a change in its own folder:
+  what it stands on is checked by itself, and the night builds the samples on it. So until the night nothing compiles the
+  platform's code for Android, checks the phone samples with cargo deny, or builds the Android sample on a changed bakeoff/egui;
 - a script, a task, or a workspace's deny.toml, and of scripts/check/ the steps that CI's policy job alone runs, with
   the scripts' own tests: the policy steps alone (POLICY);
 - a record or a document that no Rust source includes: nothing (NOTHING).
 
 The crates and their path dependencies, normal, build and dev, are from `cargo metadata --no-deps`, which reads the
 manifests alone. The lines printed are:
-  all                          check everything; every build is named beside it
+  all                          check everything. With --all every build is named beside it
   crate WORKSPACE PACKAGE      a crate that changed
   dependent WORKSPACE PACKAGE  a crate that depends on one that did
   policy                       the policy steps have something to check: anything but documents changed
-  build WORKFLOW               the workflow's sample changed, or depends on what did
+  build WORKFLOW               the workflow or its sample changed
 """
 
 import json
@@ -33,7 +35,7 @@ WORKSPACES = ("native", "mikoshi", "bakeoff/egui")
 BUILDS = {"bakeoff/egui": "bakeoff", "bakeoff/egui-android": "android", "bakeoff/egui-ios": "ios"}
 POLICY = re.compile(
     r"(\.agent/(scripts|mise-tasks)|scripts/hooks|mise-tasks/crate)/.+|scripts/[^/]+\.sh|\w+/deny\.toml"
-    r"|scripts/check/((test_\w+|\w+_names|ignored)\.py|(deps|format|keys|private|scripts|targets)\.sh)"
+    r"|scripts/check/((test_\w+|\w+_names|ignored)\.py|(deps|format|keys|names|private|scripts|targets)\.sh)"
 )
 NOTHING = re.compile(r"(docs|context|templates|\.claude)/.+|(bakeoff/)?[^/]+\.md|LICENSE|\.gitignore")
 
@@ -70,12 +72,12 @@ def included():
 
 
 def plan(base):
-    """The plan's lines for the work against `base`, or None for everything."""
+    """The plan's lines for the work against `base`."""
     top = os.getcwd()
     crates = {workspace: packages(workspace, top) for workspace in WORKSPACES}
     depends = {folder: deps for found in crates.values() for folder, (_, deps) in found.items()}
     includes = included()
-    changed, builds, policy = set(), set(), False
+    changed, builds, policy, unknown = set(), set(), False, False
     paths = listed("diff", "--no-renames", "--name-only", base) | listed("ls-files", "--others", "--exclude-standard")
     for path in paths:
         folder, name = os.path.split(path)
@@ -83,6 +85,7 @@ def plan(base):
         workflow = re.fullmatch(r"\.github/workflows/(\w+)\.yml", path)
         if owner:
             changed.add(owner)
+            builds |= {BUILDS[owner]} if owner in BUILDS else set()
         elif folder in crates and name in ("Cargo.toml", "Cargo.lock"):
             changed.update(crates[folder])
         elif workflow and workflow[1] in BUILDS.values():
@@ -91,14 +94,16 @@ def plan(base):
             continue
         elif not POLICY.fullmatch(path):
             print("touched: everything, for", ascii(path), file=sys.stderr)
-            return None
+            unknown = True
         policy = True
+
+    if unknown:
+        return ["all", *(f"build {workflow}" for workflow in sorted(builds))]
 
     reached, before = set(changed), None
     while reached != before:
         before = set(reached)
         reached |= {folder for folder, deps in depends.items() if deps & before}
-    builds |= {workflow for folder, workflow in BUILDS.items() if folder in reached}
     return [
         *(f"build {workflow}" for workflow in sorted(builds)),
         *(["policy"] if policy else []),
@@ -114,9 +119,8 @@ def plan(base):
 def main():
     (base,) = sys.argv[1:]
     os.chdir(os.fsdecode(run("git", "rev-parse", "--show-toplevel")).rstrip("\n"))
-    lines = None if base == "--all" else plan(base)
-    if lines is None:
-        lines = ["all", *(f"build {workflow}" for workflow in sorted(BUILDS.values()))]
+    everything = ["all", *(f"build {workflow}" for workflow in sorted(BUILDS.values()))]
+    lines = everything if base == "--all" else plan(base)
     for line in lines:
         print(line)
 
