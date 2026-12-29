@@ -9,6 +9,7 @@ use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use http_body_util::BodyExt;
 use hyper::Method;
@@ -71,6 +72,10 @@ pub(crate) const TRUST_IS_READ_ONCE: bool = cfg!(all(
     not(target_os = "android")
 ));
 
+/// How long a connection that nothing uses is kept. The library's own is 90 s, by when a proxy at its usual 60 or 75 s may
+/// have closed it, just as the next request goes into it: that one is lost, and nobody can say whether it arrived.
+const KEPT_FOR: Duration = Duration::from_secs(50);
+
 #[derive(Debug)]
 pub(crate) struct Transport {
     client: Client<HttpsConnector<HttpConnector>, Content>,
@@ -79,6 +84,11 @@ pub(crate) struct Transport {
 impl Transport {
     /// Reads the operating system's trust store, and connects to nothing yet.
     pub(crate) fn new() -> Result<Self, Error> {
+        // As the builder would make it, which leaves the scheme to be checked by what is around it.
+        let mut plain = HttpConnector::new();
+        plain.enforce_http(false);
+        // Else the end of a long body can wait some 40 ms for what went before it to be acknowledged.
+        plain.set_nodelay(true);
         let connector = HttpsConnectorBuilder::new()
             .with_provider_and_platform_verifier(Arc::new(
                 rustls::crypto::aws_lc_rs::default_provider(),
@@ -86,9 +96,10 @@ impl Transport {
             .map_err(|error| Error::Setup(error.to_string()))?
             .https_or_http()
             .enable_http1()
-            .build();
+            .wrap_connector(plain);
         let client = Client::builder(TokioExecutor::new())
             .pool_timer(TokioTimer::new())
+            .pool_idle_timeout(KEPT_FOR)
             .build(connector);
         Ok(Self { client })
     }
