@@ -1,0 +1,78 @@
+//! The strip of a viewer's own controls, which stands beneath the content of every kind of file that has any.
+
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+use crate::support::{self, rest};
+use crate::{film, pdf, sound};
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::focus::InView;
+use mikoshi_state::settings::TextSize;
+use native_contract::Driver;
+use native_surface::{Point, Wheel};
+
+const LISTED: Id = Id::Region(Region::Listed);
+
+/// In a low window it has the head scroll away, where the content has nothing more to show.
+#[test]
+fn the_wheel_over_the_strip_turns_what_is_over_it() {
+    let mut window = sound::unasked((390.0, 360.0), TextSize::default());
+    let play = support::whole(&window, &Id::View(InView::Play));
+    let before = support::extent(&window, &LISTED).top;
+    window.point(play.center().moved(100.0, 0.0));
+    window.wheel(Wheel {
+        points: -20.0,
+        ..Wheel::default()
+    });
+    rest(&mut window);
+    assert_eq!(support::extent(&window, &LISTED).top, before - 20.0);
+    assert_eq!(support::whole(&window, &Id::View(InView::Play)), play);
+}
+
+/// For each kind of file its own controls stand at the content's lower edge, cover none of it, stay in view in a low window, and
+/// have none of the file's own actions among them.
+#[test]
+fn a_viewers_controls_stand_on_one_strip_beneath_the_content() {
+    let largest = *TextSize::ALL.last().unwrap();
+    let sizes = [
+        (1280.0, 720.0),
+        (390.0, 844.0),
+        (1280.0, 420.0),
+        (390.0, 420.0),
+    ];
+    for size in sizes {
+        for text in [TextSize::default(), largest] {
+            let play = Id::View(InView::Play);
+            let kinds = [
+                ("a PDF", pdf::nine(size, text), Id::PageNumber),
+                ("a sound", sound::unasked(size, text), play.clone()),
+                ("a video", film::unasked(size, text), play),
+            ];
+            for (what, mut window, control) in kinds {
+                let case = format!("{what} at {size:?}, {text:?}");
+                let view = support::extent(&window, &Id::Region(Region::View));
+                // In a low window the head is over what there is room for, and is scrolled away.
+                window.point(Point::new(view.center().x, view.top + 30.0));
+                window.wheel(Wheel {
+                    points: -5000.0,
+                    ..Wheel::default()
+                });
+                rest(&mut window);
+                let own = support::whole(&window, &control);
+                let content = support::extent(&window, &LISTED);
+                assert!(content.bottom <= own.top, "{case}: {content:?}, {own:?}");
+                assert!(
+                    own.top - content.bottom < 60.0,
+                    "{case}: {content:?}, {own:?}"
+                );
+                assert!(own.bottom <= view.bottom, "{case}: {own:?} in {view:?}");
+                assert!(content.height() >= 20.0, "{case}: {content:?}");
+                for action in [InView::Save, InView::OpenCopy, InView::Delete] {
+                    let at = window.app().extent(&Id::View(action.clone()));
+                    let is_on = at.is_some_and(|it| it.bottom > content.bottom);
+                    assert!(!is_on, "{case}: {action:?} is among them");
+                }
+                support::apart(&window, &case);
+            }
+        }
+    }
+}

@@ -626,8 +626,12 @@ impl<F: Feed> Screen<F> {
                 ..inside
             });
         }
-        // The wheel over the strip turns the content, and then what that is in.
-        if let Some(place) = beneath {
+        // The wheel over the strip, and over what little lies between it and the content, turns the content, and then what that is in.
+        if let Some(strip) = beneath {
+            let place = Rect {
+                top: (strip.top - theme.focus_reach).max(shown.top),
+                ..strip
+            };
             let here = &self.here;
             if self.pdf().is_some() {
                 here.leaves.turn_over(ui, place);

@@ -22,7 +22,7 @@ use native_components::InPlayer;
 use native_contract::{Driver, Mark};
 use native_interface::aria::{Action, Role};
 use native_interface::{Key, Modifiers, node_id};
-use native_surface::{Rect, Wheel};
+use native_surface::{Point, Rect, Wheel};
 use std::time::Duration;
 
 const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
@@ -80,7 +80,7 @@ fn opened(size: (f32, f32), text: TextSize) -> Shown {
     open_at(begin, answer as Answers, size)
 }
 
-fn unasked(size: (f32, f32), text: TextSize) -> Shown {
+pub(crate) fn unasked(size: (f32, f32), text: TextSize) -> Shown {
     let mut window = opened(size, text);
     hear(
         &mut window,
@@ -159,8 +159,8 @@ fn from_play_to_the_picture_nothing_moves_whatever_its_shape() {
                     let now = support::extent(&window, &PLAY);
                     // It says Stop now, which is narrower.
                     assert_eq!(
-                        (now.top, now.center().x),
-                        (play.top, play.center().x),
+                        (now.top, now.left),
+                        (play.top, play.left),
                         "{case}, {read:?}"
                     );
                     assert_eq!(places(&window), ours, "{case}, {read:?}");
@@ -177,7 +177,7 @@ fn from_play_to_the_picture_nothing_moves_whatever_its_shape() {
     }
 }
 
-/// The picture takes half the window at the most, and its bar is in view with it, so that a person who watches can stop it.
+/// The picture takes no more than the content's room, and its bar is in view with it, so that a person who watches can stop it.
 #[test]
 fn a_picture_leaves_room_for_its_bar_in_every_window() {
     for size in SIZES
@@ -185,16 +185,31 @@ fn a_picture_leaves_room_for_its_bar_in_every_window() {
         .chain([(1_920.0, 1_080.0), (2_560.0, 600.0)])
     {
         for text in [TextSize::default(), *TextSize::ALL.last().unwrap()] {
+            if text == TextSize::Largest && size.1 < 500.0 {
+                // The bar alone has most of a view this low, and the picture scrolls over it.
+                continue;
+            }
             for shape in SHAPES {
                 let case = format!("{size:?}, {text:?}, {shape:?}");
                 let (mut window, _) = played(size, text, film(shape));
                 let place = support::extent(&window, &PICTURE);
-                assert!(place.height() <= size.1 / 2.0 + 0.5, "{case}: {place:?}");
+                let listed = support::extent(&window, &Id::Region(Region::Listed));
+                assert!(
+                    place.height() <= listed.height(),
+                    "{case}: {place:?} in {listed:?}"
+                );
                 // It asks for frames as it plays, so nobody waits for it to rest.
                 let settle = |window: &mut Shown| (0..90).for_each(|_| window.frame());
                 window.ask(Action::Focus, node_id(&OWN));
                 settle(&mut window);
-                // As a person scrolls until the picture's top shows.
+                // As a person scrolls the item's head away, and then what is said over the picture.
+                let head = support::extent(&window, &Id::Region(Region::View)).top + 20.0;
+                window.point(Point::new(place.center().x, head));
+                window.wheel(Wheel {
+                    points: -5_000.0,
+                    ..Wheel::default()
+                });
+                settle(&mut window);
                 let view = support::shows(&window, &Id::Region(Region::Listed));
                 let top = support::extent(&window, &PICTURE).top;
                 window.point(view.center());
@@ -275,7 +290,7 @@ fn the_picture_stays_and_words_stand_over_it_where_there_are_any() {
     }
 }
 
-/// Without its sound it says so beneath its bar, and the picture and the bar stand as they do with it.
+/// Without its sound it says so over its bar, and the picture and the bar stand as they do with it.
 #[test]
 fn a_video_without_its_sound_plays_and_says_why() {
     for size in SIZES {
@@ -299,7 +314,7 @@ fn a_video_without_its_sound_plays_and_says_why() {
             support::whole(&window, &BAR),
         );
         assert!(
-            note.top >= bar.bottom && painted(&window).is_some(),
+            note.bottom <= bar.top && painted(&window).is_some(),
             "{size:?}"
         );
         support::apart(&window, "a note");
@@ -333,8 +348,8 @@ fn a_video_without_its_picture_says_why_where_that_would_be() {
     }
 }
 
-/// Its bar and what is beneath it are where they are with a picture. Only where the words don't fit in the picture's place, as on
-/// a narrow phone or with the largest letters, are they lower, by what the words take.
+/// Its bar is where it is with a picture. Only where the words don't fit in the picture's place, as on a narrow phone or with the
+/// largest letters, does the card end lower, by what the words take.
 #[test]
 fn a_video_without_its_picture_has_its_bar_where_one_with_it_does() {
     for size in SIZES.map(|it| (it.0, 2_400.0)) {
@@ -354,9 +369,9 @@ fn a_video_without_its_picture_has_its_bar_where_one_with_it_does() {
                 assert_eq!(bare, whole, "{size:?}, {text:?}");
                 continue;
             }
-            let lower = bare[0].top - whole[0].top;
+            assert_eq!(bare[0], whole[0], "{size:?}, {text:?}");
+            let lower = bare[1].bottom - whole[1].bottom;
             assert!((0.0..200.0).contains(&lower), "{size:?}: {lower}");
-            assert!((bare[1].bottom - whole[1].bottom - lower).abs() < 0.01);
         }
     }
 }

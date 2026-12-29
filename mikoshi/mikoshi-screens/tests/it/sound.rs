@@ -66,7 +66,7 @@ fn hear(window: &mut Shown, heard: Heard) {
 }
 
 /// Nobody asked to play it yet.
-fn unasked(size: (f32, f32), text: TextSize) -> Shown {
+pub(crate) fn unasked(size: (f32, f32), text: TextSize) -> Shown {
     opened(size, text, Preview::Playable(Kind::Audio, None))
 }
 
@@ -159,14 +159,11 @@ fn from_play_to_the_bar_the_card_stands_still_and_holds_it_all() {
             assert!(support::is_gone(&window, &PLAY), "{case}");
             let bar = support::whole(&window, &BAR);
             let [card, _] = places(&window);
-            let is_in = bar.left >= card.left && bar.right <= card.right;
+            assert!(bar.top >= card.bottom, "{case}: {bar:?} under {card:?}");
+            let middle = play.center().y;
             assert!(
-                is_in && bar.bottom < card.bottom,
-                "{case}: {bar:?} in {card:?}"
-            );
-            assert!(
-                bar.top >= play.top - play.height(),
-                "{case}: in Play's place"
+                bar.left <= play.left && bar.top < middle && middle < bar.bottom,
+                "{case}: in Play's place: {bar:?}, {play:?}"
             );
             support::apart(&window, &case);
         }
