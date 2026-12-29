@@ -323,6 +323,8 @@ fn a_press_beside_the_drawer_closes_it_and_does_nothing_else() {
         let (mut window, _) = reading(size);
         tab_to(&mut window, &BUTTON);
         press(&mut window, Key::Enter);
+        // One as quick as the second of a double click would be for nothing.
+        support::let_click_pass(&mut window);
         let own = support::extent(&window, &DETAILS);
         // On the panel's ground, and on a button of the item's that it dims.
         let beside = Point::new(own.left / 2.0, own.center().y);
