@@ -223,12 +223,14 @@ impl Placed {
     }
 
     /// Has the picture of a video no higher than this, over its bar. What is said in its place may be higher than that, in a low
-    /// window or in large letters.
+    /// window or in large letters, and then the picture is as high as that is, so that no word stands out of it.
     pub(super) fn keep_film(&mut self, most: f32) {
-        let own = Id::Region(Region::Picture);
+        let (own, head) = (Id::Region(Region::Picture), Id::Region(Region::CardHead));
+        let said = self.regions.iter().find(|it| it.0 == head);
+        let said = said.map_or(f32::INFINITY, |it| it.1.top);
         let mut regions = self.regions.iter_mut();
         self.film = regions.find(|it| it.0 == own).map(|(_, place)| {
-            place.top = place.top.max(place.bottom - most);
+            place.top = place.top.max((place.bottom - most).min(said));
             *place
         });
     }
