@@ -834,7 +834,7 @@ impl<F: Feed> Screen<F> {
         let mut placed = Placed::of(&places);
         placed.rule = places.height();
         placed.bottom = placed.rule;
-        place_path(ui, &places, &mut placed);
+        place_path(ui, &mut placed);
         (placed, rest)
     }
 
@@ -956,7 +956,7 @@ impl<F: Feed> Screen<F> {
         let mut placed = Placed::of(&places);
         placed.outlines = self.outlines(&places).collect();
         placed.rule = placed.tabs.last().map_or(0.0, |(_, tab)| tab.bottom);
-        place_path(ui, &places, &mut placed);
+        place_path(ui, &mut placed);
         let status = Id::Region(self.standing_region());
         (placed.talk, placed.standing) = (places.get(&TALK), places.get(&status));
         placed.beside = beside.and_then(|it| Some((places.get(&BESIDE)?, Rc::new(it))));
@@ -1505,11 +1505,11 @@ fn path_of(ui: &Ui<'_, Id>) -> Option<String> {
 }
 
 /// The path is said where the heading has its place, but where the layout has a place for each.
-fn place_path(ui: &Ui<'_, Id>, places: &Places<Id>, placed: &mut Placed) {
-    if places.get(&Id::Region(Region::Path)).is_some() {
+pub(super) fn place_path(ui: &Ui<'_, Id>, placed: &mut Placed) {
+    if placed.place(&Id::Region(Region::Path)).is_some() {
         return;
     }
-    if let Some(place) = places.get(&Id::View(InView::Top)) {
+    if let Some(place) = placed.place(&TOP) {
         placed.stands(ui, Region::Path, place);
     }
 }

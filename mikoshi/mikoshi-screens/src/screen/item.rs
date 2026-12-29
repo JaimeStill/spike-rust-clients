@@ -4,7 +4,7 @@
 
 use super::actions::is_action;
 use super::page::Leave;
-use super::session::{Piece, Placed, fit};
+use super::session::{Piece, Placed, fit, place_path};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::content::json::Unlaid;
@@ -470,7 +470,11 @@ impl<F: Feed> Screen<F> {
             .gap(theme.space.xs3)
             .with([self.lay_head(theme)])
             .with(self.lay_unwhole(theme));
-        self.settled(ui, &page, head.with(told), width)
+        let mut head = self.settled(ui, &page, head.with(told), width);
+        if self.has_path_under() {
+            place_path(ui, &mut head);
+        }
+        head
     }
 
     /// Finds the place of everything, from the top left of `inside` down.

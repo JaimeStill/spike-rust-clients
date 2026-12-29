@@ -498,9 +498,10 @@ fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them()
         // Near the top of the pane, so that what they are in is scrolled before them.
         let main = support::extent(&window, &Id::Region(Region::View));
         window.point(Point::new(0.6 * size.0, main.top + 30.0));
-        // To the end of the pane at once, and then through the pages.
+        // Past the head at once, and then through the pages.
+        let head = support::extent(&window, &SAVE).bottom - main.top;
         let turns = std::iter::repeat_n(-60.0, turns);
-        for points in std::iter::once(-5000.0).chain(turns) {
+        for points in std::iter::once(-head).chain(turns) {
             window.frame();
             window.wheel(Wheel {
                 points,
@@ -654,8 +655,6 @@ fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
                     assert_eq!(shows, Ok(()), "{case}");
                     continue;
                 }
-                let save = shows_whole(&window, &SAVE).map(|_| ());
-                assert_eq!(save, Ok(()), "{case}");
                 // What of the content lies lower comes into view as the head is scrolled away.
                 let top = support::extent(&window, &line).top;
                 let content = Id::Region(Region::Listed);
@@ -663,6 +662,10 @@ fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
                 let shown = shown.map(|it| it.1).filter(|it| it.height() >= 1.0);
                 let ends = shown.map(|it| it.bottom).fold(0.0, f32::max);
                 assert!(ends <= top, "{case}: {ends} over {top}");
+                // Where the head is higher than what the strip leaves, a person goes to the rest of it.
+                go_to(&mut window, &SAVE);
+                let save = shows_whole(&window, &SAVE).map(|_| ());
+                assert_eq!(save, Ok(()), "{case}");
             }
             // Only the largest letters have it scroll here.
             let is_right = match text {
