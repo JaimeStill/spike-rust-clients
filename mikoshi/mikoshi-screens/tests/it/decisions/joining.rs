@@ -1865,18 +1865,21 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                 // What it leads to follows what came into view by the last step, and a press before that shows is for nothing.
                 watch.frame(&mut window, false);
                 let next = Id::Region(Region::NextCall);
-                if !is_there(&window, &next) || support::is_away(&window, &next) {
+                if !is_there(&window, &next) {
+                    continue;
+                }
+                if window.used().covers(&next) {
+                    // The press would be on the dialog or the drawer that a key opened over the page, which may show nothing of it.
+                    count.in_drawer += 1;
+                    continue;
+                }
+                if support::is_away(&window, &next) {
                     continue;
                 }
                 let on = support::shows(&window, &next).center();
                 let lies_over = |(id, shown, _): (&Id, Rect, _)| {
                     matches!(id, Id::Notice(_) | Id::Region(Region::Notices)) && shown.contains(on)
                 };
-                if window.used().covers(&next) {
-                    // The press would be on the dialog or the drawer that a key opened over the page.
-                    count.in_drawer += 1;
-                    continue;
-                }
                 let menu = support::heard(&window, &Id::HeaderMenu);
                 if menu.is_some_and(|it| it.expanded == Some(true)) {
                     // A key opened the header's menu, which lies over that way: the press is for the row that is there, and decides

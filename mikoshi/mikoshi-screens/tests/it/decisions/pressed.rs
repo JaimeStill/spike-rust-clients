@@ -3,8 +3,9 @@
 
 use super::whole::{MESSAGE, SMALL, opened, places, with};
 use super::*;
-use mikoshi_state::focus::Act;
+use mikoshi_state::focus::{Act, InPane};
 use mikoshi_state::settings::Layout;
+use native_interface::aria::Node;
 
 /// Both small ones, and a window that has room for all.
 fn sizes() -> [(f32, f32, TextSize); 3] {
@@ -305,4 +306,97 @@ fn a_press_under_which_the_layout_changes_is_for_nothing_that_came_there() {
         }
     }
     assert!(tried > 0, "nothing came to lie where another control was");
+}
+
+/// On a phone the contexts lie over all of the window, and the call under them is painted in no frame. As they close it stands
+/// where it did, and it is new to who sees it: its half second begins then, for a click and for a key, one that was held over
+/// the closing among them.
+#[test]
+fn a_call_that_comes_back_from_under_the_contexts_takes_no_press_at_once() {
+    let close = Id::Pane(InPane::Close);
+    for size in [SMALL[0], SMALL[1], (390.0, 844.0, TextSize::Regular)] {
+        for (closes, held) in [(Key::Escape, false), (Key::Enter, true), (Key::Space, true)] {
+            let case = format!("{size:?}, {closes:?}");
+            with(&[short(31, "c1"), short(32, "c2")]);
+            let mut window = opened(size);
+            go_to_approve(&mut window, 31);
+            window.rest();
+            let button = approve(&window, 31);
+            let at = on_approve(&window, 31);
+            let (stands, page) = (places(&window), told(&window, &button));
+            assert!(page.is_some(), "{case}");
+            press(&mut window, Key::Char('c'));
+            window.rest();
+            assert!(window.app().app.state().has_drawer(), "{case}");
+            assert!(sees(&window, "Contexts") || sees(&window, "root"), "{case}");
+            assert_eq!(told(&window, &button), None, "{case}: nor can a tool");
+            assert!(!sees(&window, "Approve"), "{case}: nobody sees it");
+            if held {
+                support::go_to(&mut window, &close);
+            }
+            window.key(closes, Modifiers::NONE, true);
+            window.frame();
+            assert!(!window.app().app.state().shows_contexts(), "{case}");
+            assert_eq!(window.app().focus(), Some(&button), "{case}");
+            for _ in 0..3 {
+                window.key(closes, Modifiers::NONE, true);
+                window.frame();
+            }
+            assert_eq!(places(&window), stands, "{case}: it is where it was");
+            window.key(closes, Modifiers::NONE, false);
+            window.click(at);
+            assert_eq!(chosen(&window, 31), None, "{case}: a click");
+            press(&mut window, Key::Enter);
+            assert_eq!(chosen(&window, 31), None, "{case}: a key");
+            window.rest();
+            assert_eq!(
+                told(&window, &button),
+                page,
+                "{case}: a tool hears what it did"
+            );
+            press(&mut window, Key::Enter);
+            assert_eq!(chosen(&window, 31), Some(true), "{case}: then it does");
+            assert_eq!(posts(&window), [], "{case}");
+        }
+    }
+}
+
+/// An answer goes on under the contexts, and is there as they close: only what is painted waits.
+#[test]
+fn an_answer_that_streams_under_the_contexts_is_there_as_they_close() {
+    with(&[short(31, "c1")]);
+    let mut window = opened((390.0, 844.0, TextSize::Regular));
+    go_to_approve(&mut window, 31);
+    window.rest();
+    window.click(on_approve(&window, 31));
+    let [(post, _)] = &posts(&window)[..] else {
+        panic!("it sends");
+    };
+    press(&mut window, Key::Char('c'));
+    window.frame();
+    assert!(window.app().app.state().has_drawer());
+    let ended = Heard::Update(Update::Ended(Ending::Done));
+    with(&[]);
+    hears(&mut window, post, [Heard::Started, ended]);
+    window.rest();
+    assert!(!sees(&window, "And?"), "nobody sees the chat meanwhile");
+    press(&mut window, Key::Escape);
+    window.rest();
+    assert_eq!(shown(&window), 0, "the call is gone with its answer");
+    assert_eq!(posts(&window), []);
+}
+
+/// Whether anything shows of a text that has these words in it.
+fn sees(window: &Shown, words: &str) -> bool {
+    let mut texts = support::texts(window).filter(|it| it.text.contains(words));
+    texts.any(|it| {
+        let shown = it.rect.cut(&it.clip);
+        shown.width() > 0.0 && shown.height() > 0.0
+    })
+}
+
+/// What a tool hears of the button, where it can reach it.
+fn told(window: &Shown, id: &Id) -> Option<Node> {
+    let view = support::heard(window, &Id::Region(Region::View)).unwrap();
+    support::heard(window, id).filter(|_| !view.hidden)
 }

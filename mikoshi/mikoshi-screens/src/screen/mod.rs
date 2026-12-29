@@ -473,6 +473,9 @@ pub enum Command {
     Focused(Id, Option<Id>),
 }
 
+/// How far out of every window something is that nobody sees.
+const AWAY: f32 = 10_000.0;
+
 /// The whole client screen: the header, the contexts, a conversation, the message to send, and what opens over
 /// them, over a [`Feed`] of the state.
 pub struct Screen<F> {
@@ -844,7 +847,13 @@ impl<F: Feed> native_frame::App for Screen<F> {
             let line = Rect::new(pane.right - 1.0, pane.top, pane.right, pane.bottom);
             ui.backend.fill(line, 0.0, theme.rule);
         }
-        self.view(ui, view);
+        if self.is_covered(window) {
+            // It keeps its places for when it comes back, and nothing of it shows: so what moves in it asks for no frame either.
+            let nowhere = Rect::sized(Point::new(-AWAY, -AWAY), 0.0, 0.0);
+            ui.within(nowhere, |ui| self.view(ui, view));
+        } else {
+            self.view(ui, view);
+        }
         if self.feed.state().shows_notices() {
             self.notices(ui, window, header);
         }
