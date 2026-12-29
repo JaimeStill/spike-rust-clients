@@ -449,6 +449,8 @@ fn a_new_chat_goes_on_where_it_was_begun() {
     assert_eq!(send, say(Address::New(context(TOUR)), "begin"));
     run(&mut state, [send, write("and more")]);
     let post = posts(&state).remove(0);
+    // They look at the item meanwhile, and are there still once the session is made.
+    world.run(&mut state, open(PLAIN));
     state.take();
     let made = fixture::session(&numbered(900)).replace(SHARE_ID, &context(TOUR).to_string());
     let made = parse::<Session>(&made);
@@ -461,6 +463,7 @@ fn a_new_chat_goes_on_where_it_was_begun() {
     assert_eq!(places(&state), (of_item(PLAIN), Some(there)));
     assert_eq!(state.draft(), "and more");
     assert_eq!(state.take().focus, None);
+    assert_eq!(state.area(), Some(Area::Files));
 }
 
 /// Who opens a chat goes to it, wherever they were, and who turns to another of its agents stays at the choice of these.

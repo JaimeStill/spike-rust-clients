@@ -346,7 +346,7 @@ impl State {
     /// Shows `location` anew, in the place of what shows, as when that is gone.
     pub(super) fn show(&mut self, location: Location) {
         if let Some(talk) = Talk::read(&location).filter(|_| self.beside.is_some()) {
-            return self.go_beside(talk);
+            return self.turn_beside(talk);
         }
         let context = location.context();
         let view = match (location, &mut self.view) {

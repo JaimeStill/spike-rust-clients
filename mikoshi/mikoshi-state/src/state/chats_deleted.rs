@@ -7,7 +7,6 @@ use mikoshi_domain::id::{ContextId, SessionId};
 
 use super::State;
 use super::fresh::Topic;
-use crate::area::Talk;
 use crate::chat::Chat;
 use crate::command::{NoticeKey, Refusal};
 use crate::doubt::{Aim, Keep};
@@ -164,9 +163,7 @@ impl State {
         for key in &keys {
             self.notices.clear(key);
         }
-        if self.beside.is_some() && self.shows(session) {
-            self.turn_beside(Talk::All);
-        } else if self.shows(session) {
+        if self.shows(session) {
             self.show(if self.has_areas {
                 Location::Chats
             } else {

@@ -117,17 +117,8 @@ impl State {
         }
     }
 
-    /// Goes to the chats beside the view, or to another of them, and leaves the view as it is.
-    pub(super) fn go_beside(&mut self, talk: Talk) {
-        self.turn_beside(talk);
-        if let Some(beside) = &mut self.beside {
-            beside.is_last = true;
-        }
-        self.uncover();
-    }
-
-    /// Has these chats show beside the view, read again where they showed already. It says nothing of where the person is,
-    /// and closes nothing.
+    /// Has these chats show beside the view, read again where they showed already, and leaves the view as it is. An answer does
+    /// that too, so it says nothing of where the person is, and closes nothing.
     pub(super) fn turn_beside(&mut self, talk: Talk) {
         let Some(beside) = self.beside else {
             return;
@@ -159,6 +150,10 @@ impl State {
         let sides = before.and_then(session).zip(session(talk));
         let is_side = sides.is_some_and(|(one, other)| one.0 == other.0 && one.1 != other.1);
         self.lead(talk.location());
+        if let Some(beside) = &mut self.beside {
+            beside.is_last = true;
+        }
+        self.uncover();
         if !is_side {
             self.request_focus(Focus::Chat(InView::Top));
         }
