@@ -417,7 +417,7 @@ fn an_ingest_that_is_over_is_told_as_it_stands_and_why_once_that_is_known() {
         ),
         (
             IngestState::Cancelled,
-            "",
+            "a person asked for it",
             "Reading this file was cancelled, so a search may miss what is in it.",
             None,
         ),
