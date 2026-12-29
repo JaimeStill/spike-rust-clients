@@ -15,9 +15,9 @@ use std::time::Duration;
 use crate::support::live::{Cleanup, RECORD, client, create_record};
 use crate::support::tree::{keeps_its_rules, lists_keep_their_rules};
 use crate::support::{condition, name, runtime, search};
-use mikoshi_domain::chat::{Lasts, SessionName, Sessions};
+use mikoshi_domain::chat::{Lasts, SessionName, Sessions, Sought};
 use mikoshi_domain::contexts::{Contents, Contexts, FILTER_FIELDS, Move, NewContext};
-use mikoshi_domain::error::Error;
+use mikoshi_domain::error::{Error, Lack};
 use mikoshi_domain::filter::{FieldKind, Filter};
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::{IngestState, Item, ItemType, Items};
@@ -338,6 +338,21 @@ fn a_session_that_went_with_its_context_is_gone() {
 
 #[test]
 #[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
+fn chats_are_found_by_a_word_or_the_service_is_known_to_be_older() {
+    let sessions = Sessions::new(client(Access::ReadOnly));
+    let sought = Sought::new("a", None).unwrap();
+    let first = PageRequest::default();
+    let read = sessions.all(&sought, &first);
+    // An older one is known by the shape of its refusal alone, by which all chats show and a person is told why.
+    match runtime().block_on(read) {
+        Ok(found) => println!("it finds: {:?} chats", found.total),
+        Err(Error::Lacks(Lack::FindConversations)) => println!("it is older, and finds none"),
+        Err(other) => panic!("{other:?}"),
+    }
+}
+
+#[test]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn a_session_is_listed_among_all_renamed_and_deleted() {
     let client = client(Access::ReadWrite);
     let mut cleanup = Cleanup::new(client.clone());
@@ -358,7 +373,10 @@ fn a_session_is_listed_among_all_renamed_and_deleted() {
         let renamed = sessions.rename(context, made.id, &title, &once()).await;
         assert_eq!(renamed.unwrap().name.as_deref(), Some("Of ghosts"));
         // It is the latest, but for what others do here meanwhile.
-        let all = sessions.all(&sized(At::First, 100)).await.unwrap();
+        let all = sessions
+            .all(&Sought::default(), &sized(At::First, 100))
+            .await
+            .unwrap();
         let mut all = all.items.into_iter().map(Result::unwrap);
         let found = all.find(|it| it.session.id == made.id).unwrap();
         assert_eq!(found.session.name.as_deref(), Some("Of ghosts"));

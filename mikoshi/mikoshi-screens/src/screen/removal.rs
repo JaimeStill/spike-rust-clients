@@ -23,6 +23,7 @@ impl<F: Feed> Screen<F> {
             Dialog::RenameContext { context, .. } => {
                 vec![plain("Rename "), (context.to_string(), true)]
             }
+            Dialog::RenameChat { called, .. } => vec![plain("Rename "), (called.clone(), true)],
             Dialog::MoveContext { context, .. } => vec![
                 plain("Move "),
                 (context.to_string(), true),
@@ -33,6 +34,11 @@ impl<F: Feed> Screen<F> {
                 (context.to_string(), true),
                 plain(", which hold in the contexts below it too."),
             ],
+            Dialog::LookWithin { .. } => {
+                vec![plain(
+                    "You'll see the chats in it and in every context inside it.",
+                )]
+            }
             Dialog::Upload { .. } => vec![plain(INTO), (self.chosen_in_tree()?, true)],
             Dialog::Delete(removal) => {
                 vec![plain("Delete "), (removal.name(), true), plain("?")]

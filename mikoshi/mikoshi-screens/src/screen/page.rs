@@ -271,6 +271,8 @@ impl<F: Feed> Screen<F> {
             Part::Pane => Region::Pane,
             Part::View => Region::View,
             Part::Details => Region::Details,
+            // No layout says yet that it shows both areas.
+            Part::Chat => return,
             Part::Dialog => Region::Dialog,
         };
         page.open(Id::Region(region), self.region(region), Vec::new());
@@ -280,6 +282,7 @@ impl<F: Feed> Screen<F> {
             Part::Pane => self.declare_pane(page, &controls, leave),
             Part::View => self.declare_view(page, &controls, leave),
             Part::Details => self.declare_details(page, &controls, leave),
+            Part::Chat => {}
             Part::Dialog => self.declare_dialog(page, &controls, leave),
         }
         page.close();
@@ -507,7 +510,16 @@ impl<F: Feed> Screen<F> {
             }
             Region::Areas => ("Files and chats".to_owned(), Role::Navigation),
             Region::Chats => ("Chats".to_owned(), Role::Group),
-            Region::NoChats => (self.chats_said().to_owned(), Role::Status),
+            Region::NoChats => {
+                // What was found is told by itself, and this would say it again.
+                let is_told = self.feed.state().finds_no_chat();
+                let role = if is_told { Role::Text } else { Role::Status };
+                (self.chats_said().into_owned(), role)
+            }
+            Region::Unsought => {
+                let why = self.feed.state().chats_trouble();
+                (why.unwrap_or_default(), Role::Text)
+            }
             Region::ChooseChat => (self.chats_ask().to_owned(), Role::Text),
             Region::Contexts => ("Context tree".to_owned(), Role::Tree),
             Region::Details => {

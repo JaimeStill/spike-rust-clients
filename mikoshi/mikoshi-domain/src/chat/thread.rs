@@ -664,11 +664,6 @@ impl Thread {
         }
     }
 
-    /// Says whether the session is kept, after that was changed.
-    pub fn set_saved(&mut self, is_saved: bool) {
-        self.session.is_saved = is_saved;
-    }
-
     /// Takes the next update of the answer under way. An update about a sub-agent this doesn't know changes
     /// nothing, and shows once the session is read again.
     pub fn take(&mut self, update: Update) {

@@ -1,4 +1,4 @@
-//! The sessions of the contexts, as Mikoshi's `domain/chat` at `0f778cb` lists, reads, makes, names and deletes them, or as
+//! The sessions of the contexts, as Mikoshi's `domain/chat` at `48492f0` lists, finds, reads, makes, names and deletes them, or as
 //! an [older one](Sessions::is_older) does. What an agent says in one is a stream, which each test scripts.
 
 use serde_json::{Value, json};
@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::answers::problem;
 use crate::chat::{Held, TIME, conversation, numbered, session, transcript};
 use crate::contexts::{Context, Contexts, Refusal};
-use crate::pages::{List, Part};
+use crate::pages::{List, Part, param, params};
 use crate::server::Received;
 
 /// A session that [`Sessions`] holds.
@@ -92,6 +92,8 @@ pub struct Sessions {
     /// Whether the service is older than `0f778cb`: it names no session, says nothing of how long it keeps one, and can't list
     /// those of every context, rename one or delete one.
     pub is_older: bool,
+    /// Whether the service is one that lists the sessions of every context and finds none among them, as at `0f778cb`.
+    pub finds_none: bool,
 }
 
 /// As a service answers that has no such route, or none by this method.
@@ -163,11 +165,39 @@ impl Sessions {
         Ok(())
     }
 
-    /// One page of those of every context that is there, the latest active first.
+    /// One page of those of every context that is there, the latest active first, or of those that `query` finds: in a context
+    /// and beneath it, by words of their names and of their contexts'.
     fn every(&self, contexts: &Contexts, query: &str, usual: usize) -> Result<String, Refusal> {
         let part = Part::of(query, usual)?;
+        let known = |name: &str| match name {
+            "page" | "size" | "cursor" => true,
+            "q" | "context" => !self.finds_none,
+            _ => false,
+        };
+        if let Some((name, _)) = params(query).find(|it| !known(&it.0)) {
+            return Err(problem(400, &format!("sessions take no {name}"), ""));
+        }
+        let within = param(query, "context");
+        if let Some(within) = &within {
+            contexts.check(within)?;
+        }
+        let words = param(query, "q").unwrap_or_default().to_lowercase();
+        if words.chars().count() > 200 {
+            return Err(problem(400, "q is longer than 200 characters", ""));
+        }
+        let is_sought = |kept: &Kept, path: &[Context]| {
+            // Every path begins with the root, so its name isn't among them.
+            let names = path.iter().skip(1).map(|it| it.name.as_str());
+            let names: Vec<_> = kept.name.as_deref().into_iter().chain(names).collect();
+            let names = names.join(" ").to_lowercase();
+            let is_within = within
+                .as_ref()
+                .is_none_or(|within| path.iter().any(|it| it.id == *within));
+            is_within && words.split_whitespace().all(|it| names.contains(it))
+        };
         let there = self.all.iter();
         let there = there.filter_map(|it| Some((it, contexts.path(&it.context).ok()?)));
+        let there = there.filter(|(kept, path)| is_sought(kept, path));
         let sessions = List {
             base: "every-session",
             all: there.collect(),

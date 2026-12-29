@@ -41,7 +41,8 @@ fn region(part: Part) -> Region {
         Part::Notices => Region::Notices,
         Part::Areas => Region::Areas,
         Part::Pane => Region::Pane,
-        Part::View => Region::View,
+        // No layout says yet that it shows both areas, so that part is never there.
+        Part::View | Part::Chat => Region::View,
         Part::Details => Region::Details,
         Part::Dialog => Region::Dialog,
     }
@@ -50,7 +51,7 @@ fn region(part: Part) -> Region {
 /// What the screen calls a control of the state's.
 fn named(at: &Focus) -> Option<Id> {
     Some(match at {
-        Focus::Elsewhere => return None,
+        Focus::Chat(_) | Focus::Elsewhere => return None,
         Focus::Header(at) => Id::Header(*at),
         Focus::Area(at) => Id::Area(*at),
         Focus::Pane(at) => Id::Pane(*at),
@@ -102,7 +103,7 @@ type Kind = (Part, &'static str);
 fn kind(state: &State, part: Part) -> Kind {
     let name = match part {
         Part::Pane if state.pane_has_chats() => "the chats",
-        Part::Header | Part::Notices | Part::Areas | Part::Pane | Part::Details => "",
+        Part::Header | Part::Notices | Part::Areas | Part::Pane | Part::Details | Part::Chat => "",
         Part::View => match state.view() {
             View::Context(_) => "a context's items",
             View::Item(_) => "an item",
@@ -122,8 +123,9 @@ fn kind(state: &State, part: Part) -> Kind {
             Some(Dialog::Events) => "the events",
             Some(Dialog::Answers { .. }) => "the answers",
             Some(Dialog::CreateContext { .. }) => "a new context",
-            Some(Dialog::RenameContext { .. }) => "renaming",
+            Some(Dialog::RenameContext { .. } | Dialog::RenameChat { .. }) => "renaming",
             Some(Dialog::MoveContext { .. }) => "moving",
+            Some(Dialog::LookWithin { .. }) => "a context for the chats",
             Some(Dialog::Delete(_)) => "deleting",
             Some(Dialog::Rules { .. }) => "tool rules",
             Some(Dialog::FilterSearch { .. }) => "a search's filters",
@@ -150,6 +152,7 @@ fn overlays() -> Vec<Asked> {
         Task::DeleteContext,
         Task::DeleteItem,
         Task::FilterSearch,
+        Task::LookWithin,
         Task::Upload,
         Task::EditRules,
         Task::Citations,
@@ -186,6 +189,8 @@ fn hold_all(options: &[Options]) {
     }
     let missing = Part::ALL
         .iter()
+        // No layout has it yet. The first that does takes this away.
+        .filter(|part| **part != Part::Chat)
         .find(|part| !found.iter().any(|(it, _)| it == *part));
     assert_eq!(missing, None, "no state has it");
     let cases = cases();
@@ -684,6 +689,8 @@ fn cases() -> Vec<Case> {
 
     let own = numbered(1).parse::<SessionId>();
     let own = own.unwrap_or_else(|error| panic!("{error}"));
+    let mut within_which = placed(Open::AllChats, true);
+    within_which.ask(Asked::Begin(Task::LookWithin));
 
     vec![
         (
@@ -702,7 +709,9 @@ fn cases() -> Vec<Case> {
             Part::Pane,
             vec![
                 said(Said::Pane),
+                pane(InPane::FindChat),
                 pane(InPane::NewChat),
+                pane(InPane::ChatsWithin),
                 said(Said::Chats),
                 pane(InPane::Chat(own)),
             ],
@@ -720,9 +729,23 @@ fn cases() -> Vec<Case> {
             vec![
                 said(Said::View),
                 view(Top),
+                view(InView::FindChat),
                 view(InView::NewChat),
+                view(InView::ChatsWithin),
                 said(Said::Chats),
                 view(InView::Session(own)),
+            ],
+        ),
+        (
+            "a context to choose, whose chats show then",
+            within_which,
+            Part::Dialog,
+            vec![
+                said(Said::Dialog),
+                dialog(InDialog::Close),
+                said(Said::Body),
+                said(Said::Subject),
+                said(Said::Targets),
             ],
         ),
         (

@@ -233,8 +233,8 @@ impl Service {
                 let sessions = self.read(|| self.sessions.page(context, &page)).await;
                 Answer::Sessions(sessions)
             }
-            Request::Conversations(page) => {
-                Answer::Conversations(self.read(|| self.sessions.all(&page)).await)
+            Request::Conversations(sought, page) => {
+                Answer::Conversations(self.read(|| self.sessions.all(&sought, &page)).await)
             }
             Request::Session(context, session) => {
                 let read = self.read(|| self.sessions.find(context, session)).await;
@@ -611,11 +611,10 @@ impl Service {
                 let retried = self.items.retry(*item, &write).await?;
                 Ok(Outcome::Retried(retried.state))
             }
-            Change::SaveSession(context, session, is_saved) => {
-                self.sessions
-                    .set_saved(*context, *session, *is_saved, &write)
-                    .await?;
-                Ok(Outcome::SessionSaved(*is_saved))
+            Change::RenameSession(context, session, name) => {
+                let sessions = &self.sessions;
+                let renamed = sessions.rename(*context, *session, name, &write).await?;
+                Ok(Outcome::SessionRenamed(Box::new(renamed)))
             }
             Change::SaveAnswer {
                 context,

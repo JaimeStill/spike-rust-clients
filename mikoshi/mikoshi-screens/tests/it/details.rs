@@ -56,11 +56,14 @@ fn they_open_where_there_is_room_and_what_was_read_stays() {
     for (size, fit) in WINDOWS {
         for by in [CLOSE, BUTTON, DETAILS] {
             let case = format!("{size:?}, by {by:?}");
-            let (mut window, line) = reading(size);
+            let (mut window, _) = reading(size);
             assert!(!state(&window).shows_details(), "{case}: nobody asked");
             assert_eq!(state(&window).details_fit(), fit, "{case}");
             assert!(support::is_gone(&window, &DETAILS), "{case}");
             tab_to(&mut window, &BUTTON);
+            // In a low window the bar scrolls with what is read, and coming to it has turned that.
+            let shown = support::shows(&window, &LISTED);
+            let line = line_at(&window, shown.bottom - 30.0).unwrap();
             press(&mut window, Key::Enter);
             assert!(state(&window).shows_details(), "{case}");
             let whole = Rect::sized(Point::ZERO, size.0, size.1);
@@ -106,6 +109,26 @@ fn they_open_where_there_is_room_and_what_was_read_stays() {
             assert_eq!(window.app().focus(), Some(&BUTTON), "{case}");
             stays(&window, &line, &case);
         }
+    }
+}
+
+/// Whoever opens them by their key goes on reading at the same line, with the keyboard where it was, in every window.
+#[test]
+fn their_key_leaves_a_reader_where_they_were() {
+    for (size, _) in WINDOWS {
+        let (mut window, line) = reading(size);
+        let case = format!("{size:?}");
+        let before = window.app().focus().cloned();
+        press(&mut window, Key::Char('i'));
+        assert!(state(&window).shows_details(), "{case}");
+        let ends = match state(&window).details_fit() {
+            Fit::Beside => Key::Char('i'),
+            _ => Key::Escape,
+        };
+        press(&mut window, ends);
+        assert!(!state(&window).shows_details(), "{case}");
+        stays(&window, &line, &case);
+        assert_eq!(window.app().focus().cloned(), before, "{case}");
     }
 }
 

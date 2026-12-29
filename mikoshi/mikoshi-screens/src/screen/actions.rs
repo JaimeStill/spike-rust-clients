@@ -16,11 +16,11 @@ use mikoshi_state::state::Opens;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::layout::Part;
-use native_components::{Action, Actions, Theme, beside_name, tab_size};
+use native_components::{Action, Actions, Theme, tab_size};
 use native_frame::Effect;
 use native_interface::{Control, Kind, SelectOption};
 use native_surface::{Backend, Job, Point, Rect, Segment};
-use native_view::Page;
+use native_view::{Page, width_inside};
 
 /// What the button of the menu is called.
 const MORE: &str = "More actions";
@@ -30,7 +30,7 @@ type Face = (&'static [Segment], Option<&'static str>);
 
 /// Every control that is an action on what shows, and there is no other list of them. Each has a face for each thing that its
 /// button does by turns ([`Screen::face`]).
-static ALL: [(InView, &[Face]); 11] = [
+static ALL: [(InView, &[Face]); 12] = [
     (
         InView::Begin(Task::RenameContext),
         &[(octicons::PENCIL, None)],
@@ -48,6 +48,7 @@ static ALL: [(InView, &[Face]); 11] = [
     (InView::Details, &[(octicons::INFO, Some(DETAILS))]),
     (InView::Citations, &[(octicons::QUOTE, None)]),
     (InView::Answers, &[(octicons::NOTE, None)]),
+    (InView::Rename, &[(octicons::PENCIL, None)]),
     (
         InView::Begin(Task::DeleteContext),
         &[(octicons::TRASH, None)],
@@ -113,6 +114,14 @@ impl<F: Feed> Screen<F> {
         let window = Rect::sized(Point::ZERO, self.wide, self.high);
         let room = self.inside_view(self.rooms(backend, window).view).width();
         self.fit_details(room);
+        let head = &mut self.here.head;
+        head.scrolls = head.is_to_scroll;
+        // It stands beside the content's scroll bar then.
+        let room = if head.scrolls {
+            width_inside(room)
+        } else {
+            room
+        };
         let own = self.feed.state().order_in(Of::View);
         let all: Vec<_> = own.iter().filter_map(|at| self.action(at)).collect();
         let is_kept = |it: &&Action<Id>| matches!(&it.id, Id::View(at) if is_kept(at));
@@ -127,11 +136,11 @@ impl<F: Feed> Screen<F> {
             .filter(|at| is_of_context && name(at).is_some_and(|it| is_tab(&it)));
         let tabs = tabs.filter_map(|at| self.control(at));
         let wide = tabs.map(|it| tab_size(backend, &self.theme, &it.name).0 + self.theme.space.xs);
-        let room = match wide.reduce(|one, other| one + other) {
-            Some(tabs) => room - tabs,
-            None => beside_name(&self.theme, room),
+        let all = (all, always);
+        self.actions = match wide.reduce(|one, other| one + other) {
+            Some(tabs) => Actions::fit(backend, &self.theme, all, room - tabs),
+            None => Actions::with_name(backend, &self.theme, all, room),
         };
-        self.actions = Actions::fit(backend, &self.theme, (all, always), room);
     }
 
     /// Takes in that the focus is on this control now, and what it fell from.
@@ -242,7 +251,14 @@ impl<F: Feed> Screen<F> {
     ) -> Piece {
         let name = name.map(|job| {
             let line = job.styles.first().map_or(0.0, |(_, style)| style.line);
-            let down = ((self.actions.high() - line) / 2.0).max(0.0).round();
+            // Level with them, where they stand beside it.
+            let beside = (self.actions.high() - line) / 2.0;
+            let is_beneath = self.actions.is_beneath();
+            let down = if is_beneath {
+                0.0
+            } else {
+                beside.max(0.0).round()
+            };
             let name = Part::words(job).key(Id::View(InView::Top));
             Part::column().with([name.margin_top(down)]).with(under)
         });

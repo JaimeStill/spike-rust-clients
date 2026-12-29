@@ -147,8 +147,11 @@ impl State {
     }
 
     pub(super) fn write_name(&mut self, text: String) {
-        if let Some(Dialog::CreateContext { name, .. } | Dialog::RenameContext { name, .. }) =
-            self.dialog_mut()
+        if let Some(
+            Dialog::CreateContext { name, .. }
+            | Dialog::RenameContext { name, .. }
+            | Dialog::RenameChat { name, .. },
+        ) = self.dialog_mut()
         {
             *name = text;
         }

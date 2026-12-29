@@ -15,6 +15,7 @@ use std::rc::Rc;
 const PARENT: (&str, &str) = ("New parent", "New parent: ");
 const TARGET: (&str, &str) = ("Target context", INTO);
 /// Which context the rule is about, that a sub-agent works over. The rule itself says it by the button.
+const WITHIN: (&str, &str) = ("Contexts", "");
 const ABOUT: (&str, &str) = ("Target context", "");
 /// What stands before the context that files go into, over the tree and beside the button.
 pub(super) const INTO: &str = "Into ";
@@ -66,8 +67,14 @@ impl<F: Feed> Screen<F> {
         match self.feed.state().dialog() {
             Some(Dialog::Upload { .. }) => TARGET,
             Some(Dialog::Rules { .. }) => ABOUT,
+            Some(Dialog::LookWithin { .. }) => WITHIN,
             _ => PARENT,
         }
+    }
+
+    /// Whether the open dialog is one in which a choice in the tree is all there is to do, and closes it.
+    pub(super) fn is_done_by_choice(&self) -> bool {
+        matches!(self.feed.state().dialog(), Some(Dialog::LookWithin { .. }))
     }
 
     /// Which context is chosen, by the way down to it.

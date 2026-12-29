@@ -24,7 +24,7 @@ use native_view::{Page, Ui};
 /// How wide the search is at the least where it stands among the others, in em.
 const SEARCH: f32 = 10.0;
 /// What the button of the menu is called, and the one that ends the search.
-const MORE: &str = "More";
+const MORE: &str = "More of the app";
 const END: &str = "Close the search";
 
 const FIELD: Id = Id::Header(InHeader::Search);
@@ -249,7 +249,11 @@ impl<F: Feed> Screen<F> {
         }
         let options = self.menu_of(hidden, controls);
         if !options.is_empty() {
-            page.add(Id::HeaderMenu, Control::new(MORE, Does::Menu { options }));
+            // What is counted over it is said with what it counts.
+            let counted = hidden.iter().filter(|it| self.counted(&it.id) > 0);
+            let names = std::iter::once(MORE).chain(counted.map(|it| it.name.as_str()));
+            let name = names.collect::<Vec<_>>().join(": ");
+            page.add(Id::HeaderMenu, Control::new(name, Does::Menu { options }));
         }
     }
 

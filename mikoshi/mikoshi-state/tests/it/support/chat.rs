@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::turn::Part;
-use mikoshi_domain::chat::{NewMessage, Pending, Queued, Session, SubagentTranscript};
+use mikoshi_domain::chat::{NewMessage, Pending, Queued, Session, SessionName, SubagentTranscript};
 use mikoshi_domain::entry::{Entry, Unreadable};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::{self, Event, Happening};
@@ -17,7 +17,7 @@ use mikoshi_fixture::chat::{
     child_transcript, launched, numbered, pending, queued, reported, returned, turn,
 };
 use mikoshi_fixture::sessions::{Kept, Sessions};
-use mikoshi_state::command::{Address, Command, Field, Refusal};
+use mikoshi_state::command::{Address, Change, Command, Field, Refusal};
 use mikoshi_state::drafts::UnsentId;
 use mikoshi_state::focus::{Act, Focus, InView};
 use mikoshi_state::numbers::CallNumber;
@@ -44,6 +44,20 @@ pub fn waiting() -> SessionId {
 }
 
 /// A session with one answer and nothing else.
+/// The change that gives a session this name.
+pub fn renames(session: SessionId, name: &str) -> Change {
+    let name = SessionName::new(name).unwrap();
+    Change::RenameSession(context(PSYOPS), session, name)
+}
+
+/// Gives a session this name, as another client does.
+pub fn call(world: &World, session: SessionId, name: &str) {
+    let mut sessions = world.store.sessions.lock().unwrap();
+    let id = session.to_string();
+    let mut all = sessions.all.iter_mut();
+    all.find(|it| it.id == id).unwrap().name = Some(name.to_owned());
+}
+
 pub fn plain() -> SessionId {
     numbered(3).parse().unwrap()
 }
@@ -177,7 +191,7 @@ impl Chats {
                 kept(self::plain(), plain),
             ],
             made: 100,
-            is_older: false,
+            ..Sessions::default()
         };
         Self {
             sessions,
@@ -252,15 +266,6 @@ impl Chats {
     pub fn make(&mut self) -> Session {
         let mut sessions = self.sessions.lock().unwrap();
         parse(&sessions.create(&context(PSYOPS).to_string()).row())
-    }
-
-    pub fn save(&mut self, id: SessionId, is_saved: bool) {
-        let id = id.to_string();
-        for session in &mut self.sessions.lock().unwrap().all {
-            if session.id == id {
-                session.is_saved = is_saved;
-            }
-        }
     }
 
     pub fn ruled(&self, id: ContextId) -> (RuleSet, Vec<Entry<Tool, String>>, Vec<ContextId>) {

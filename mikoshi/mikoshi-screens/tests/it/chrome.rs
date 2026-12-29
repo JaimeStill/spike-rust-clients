@@ -5,8 +5,8 @@ use crate::support::{self, Answers, Shown, focus_on, open, open_at, press, rest,
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::SHARE;
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::command::Command;
-use mikoshi_state::focus::{BINDINGS, InDialog, InHeader};
+use mikoshi_state::command::{Command, Task};
+use mikoshi_state::focus::{BINDINGS, InDialog, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Command as Settle, Setting, TextSize};
 use mikoshi_state::state::Start;
@@ -14,7 +14,7 @@ use native_contract::{Driver, Mark};
 use native_frame::App as _;
 use native_interface::aria::Role;
 use native_interface::{Key, Kind, Modifiers};
-use native_surface::Wheel;
+use native_surface::{Point, Wheel};
 
 /// What a person finds after using a control: where they are, what is open, and what has the keyboard.
 #[derive(Debug, Clone, PartialEq)]
@@ -563,6 +563,80 @@ fn where_the_search_is_a_button_its_field_takes_the_row_and_gives_it_back() {
             }
         }
     }
+}
+
+/// A press on another control ends the search, and does what that is for. One on nothing leaves the focus in the field, as
+/// everywhere, and so the field stays: whether it has the row is never known apart from where the keyboard is.
+#[test]
+fn a_press_elsewhere_ends_the_search_where_it_moves_the_focus() {
+    let field = Id::Header(InHeader::Search);
+    for on_nothing in [false, true] {
+        let mut window = open(Start::in_zone(Zone::UTC), silent, 390.0);
+        support::press_in_header(&mut window, InHeader::Search);
+        assert_eq!(window.app().focus(), Some(&field));
+        let new = support::whole(&window, &Id::View(InView::Begin(Task::CreateContext)));
+        let view = support::extent(&window, &Id::Region(Region::View));
+        let at = if on_nothing {
+            Point::new(view.left + 2.0, view.bottom - 2.0)
+        } else {
+            new.center()
+        };
+        let on = window.app().places().filter(|it| it.1.contains(at));
+        let on = on.filter(|it| !matches!(it.0, Id::Region(_))).count();
+        assert_eq!(on == 0, on_nothing, "what is pressed");
+        window.click(at);
+        rest(&mut window);
+        let is_in_it = window.app().focus() == Some(&field);
+        assert_eq!(is_in_it, on_nothing);
+        let has_row = window.app().page().find(&Id::EndSearch).is_some();
+        assert_eq!(has_row, is_in_it, "on nothing: {on_nothing}");
+    }
+}
+
+/// As the window gets narrower the keys beside the glyphs go first, then the search is a button, and then what matters least goes
+/// into the menu, one after another.
+#[test]
+fn what_matters_least_in_the_header_goes_first() {
+    let order = [
+        InHeader::Signals,
+        InHeader::Help,
+        InHeader::Settings,
+        InHeader::Forward,
+        InHeader::Upload,
+        InHeader::Back,
+    ];
+    let (keys, folded) = ("the keys are gone", "the search is a button");
+    let mut went = Vec::new();
+    let mut window = open_at(
+        support::start(Location::HOME, TextSize::Largest),
+        silent as Answers,
+        (1500.0, 800.0),
+    );
+    for width in (300_u16..=1500).rev().step_by(4).map(f32::from) {
+        window.resize((width, 800.0));
+        rest(&mut window);
+        let header = support::extent(&window, &Id::Region(Region::Header));
+        let has_key =
+            |it: &native_contract::Painted| it.text == "U" && header.contains(it.rect.center());
+        if !support::texts(&window).any(has_key) && !went.contains(&keys) {
+            went.push(keys);
+        }
+        let page = window.app().page();
+        if page.find(&Id::ShowSearch).is_some() && !went.contains(&folded) {
+            went.push(folded);
+        }
+        let Some(Kind::Menu { options }) = page.find(&Id::HeaderMenu).map(|it| it.kind) else {
+            continue;
+        };
+        for control in order {
+            let is_in = options.iter().any(|it| it.name == control.name());
+            if is_in && !went.contains(&control.name()) {
+                went.push(control.name());
+            }
+        }
+    }
+    let all = [keys, folded].into_iter().chain(order.map(InHeader::name));
+    assert_eq!(went, all.collect::<Vec<_>>());
 }
 
 /// Whoever is on a button as the window gets narrow is on the menu that has it, and on it again as the window gets wide.

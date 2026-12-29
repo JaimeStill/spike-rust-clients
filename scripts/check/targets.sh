@@ -6,13 +6,23 @@
 #
 # Clippy runs for macOS and Windows as well, since what only one system compiles leaves something unused on another. In CI
 # each lints itself.
+#
+# usage: scripts/check/targets.sh [CRATE...]   Crates of one workspace: only that lint, and on them alone.
 set -euo pipefail
 # shellcheck source=scripts/check/workspaces.sh
 source "$(dirname "$0")/workspaces.sh"
-(cd native && cargo check -p native-tokens -p native-core -p native-picture -p native-interface --target wasm32-unknown-unknown --locked)
-cargo check --manifest-path bakeoff/egui-ios/Cargo.toml --target aarch64-apple-ios-sim --locked
-[ -z "${CI:-}" ] || { echo "targets: CI skips the lint for macOS and Windows here, since their own jobs lint"; exit 0; }
+if [ $# -eq 0 ]; then
+  (cd native && cargo check -p native-tokens -p native-core -p native-picture -p native-interface --target wasm32-unknown-unknown --locked)
+  cargo check --manifest-path bakeoff/egui-ios/Cargo.toml --target aarch64-apple-ios-sim --locked
+  [ -z "${CI:-}" ] || { echo "targets: CI skips the lint for macOS and Windows here, since their own jobs lint"; exit 0; }
+fi
+[ $# -eq 0 ] || compgen -G "./*/$1" >/dev/null || { echo "targets: no workspace has a crate $1" >&2; exit 2; }
 for target in aarch64-apple-darwin x86_64-pc-windows-msvc; do
   for tool in CC CXX AR; do export "${tool}_${target//-/_}=$PWD/scripts/check/no_c.sh"; done
-  each_workspace cargo clippy --workspace --all-targets --locked --target "$target" -- -D warnings
+  lint=(cargo clippy --all-targets --locked --target "$target")
+  if [ $# -eq 0 ]; then
+    each_workspace "${lint[@]}" --workspace -- -D warnings
+  else
+    (cd "$(dirname ./*/"$1")" && "${lint[@]}" "${@/#/-p}" -- -D warnings)
+  fi
 done

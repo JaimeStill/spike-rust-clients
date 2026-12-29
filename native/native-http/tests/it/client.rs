@@ -3,6 +3,8 @@
 use crate::support;
 
 use std::io::Write;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::support::{
@@ -343,12 +345,16 @@ fn a_write_into_a_connection_that_is_being_closed_is_told_as_broken_and_not_sent
     let runtime = runtime();
     // A write can miss the kept connection here too.
     eventually(|| {
+        let has_met = Arc::new(AtomicBool::new(false));
+        let meets = Arc::clone(&has_met);
         let service = Service::tearing(
             |_| None,
-            |_, stream| {
+            move |_, stream| {
                 respond_and_stay(stream, 200, "1");
                 // It closes once the next request is at the door, unread.
-                _ = stream.peek(&mut [0]);
+                if stream.peek(&mut [0]).is_ok_and(|it| it > 0) {
+                    meets.store(true, Ordering::SeqCst);
+                }
                 Connection::Closes
             },
         );
@@ -363,6 +369,8 @@ fn a_write_into_a_connection_that_is_being_closed_is_told_as_broken_and_not_sent
                 true
             }
             missed => {
+                let has_met = has_met.load(Ordering::SeqCst);
+                assert!(!has_met, "it was sent again, by another connection");
                 assert_eq!(
                     (missed, &arrived[..]),
                     (Ok(1), &["POST /api/x".to_owned()][..])

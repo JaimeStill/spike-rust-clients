@@ -11,12 +11,12 @@ use mikoshi_domain::id::{ContextId, SessionId, SubagentId};
 
 use super::State;
 use super::fresh::Topic;
+use crate::area::Talk;
 use crate::chat::{Chat, LOOKS, Standing};
 use crate::command::{Address, NoticeKey, Refusal};
 use crate::kit::load::Load;
 use crate::location::Location;
 use crate::request::{Heard, Listen, Source, Trouble};
-use crate::view::View;
 
 /// Something sent whose answer isn't over.
 #[derive(Debug, Clone, PartialEq)]
@@ -226,7 +226,7 @@ impl State {
         if let Some(message) = self.posts[index].message().cloned() {
             self.posts[index].known = self.note_sent(id, &message);
         }
-        let is_there = matches!(self.view, View::Sessions(_)) && self.selected == context;
+        let is_there = self.talk() == Some(Talk::New(context));
         if !is_there || self.has_modal() || self.shows_notices() {
             return self.touch(&[Topic::View]);
         }

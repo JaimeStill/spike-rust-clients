@@ -2,10 +2,11 @@
 
 use std::fmt;
 
+use mikoshi_domain::chat::SessionName;
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::Filter;
-use mikoshi_domain::id::{ContextId, ItemId, RuleId, SubagentId};
+use mikoshi_domain::id::{ContextId, ItemId, RuleId, SessionId, SubagentId};
 use mikoshi_domain::rules::Tool;
 use mikoshi_domain::search::{Conditions, Query};
 use mikoshi_domain::time::Zone;
@@ -69,6 +70,19 @@ pub enum Dialog {
         /// Its new name.
         name: String,
     },
+    /// Giving a chat another name.
+    RenameChat {
+        /// The chat's context.
+        context: ContextId,
+        /// The chat.
+        session: SessionId,
+        /// What it is called wherever it shows.
+        called: String,
+        /// The name that the person was given to change.
+        offered: String,
+        /// Its new name.
+        name: String,
+    },
     /// Moving a context.
     MoveContext {
         /// The context.
@@ -97,6 +111,12 @@ pub enum Dialog {
         query: Option<Query>,
         /// The conditions.
         filter: FilterDraft,
+    },
+    /// Choosing the context whose chats, and those of all beneath it, the list of every context's is to be of. A choice holds
+    /// at once, and closes it.
+    LookWithin {
+        /// The context, as it was chosen before.
+        to: Picker,
     },
 }
 
@@ -139,6 +159,7 @@ impl Dialog {
             Self::Events => "Events",
             Self::CreateContext { .. } => "New context",
             Self::RenameContext { .. } => "Rename context",
+            Self::RenameChat { .. } => "Rename chat",
             Self::MoveContext { .. } => "Move context",
             Self::Delete(removal) => match removal.target() {
                 Target::Context(_) => "Delete context",
@@ -147,6 +168,7 @@ impl Dialog {
             },
             Self::Rules { .. } => "Tool rules",
             Self::FilterSearch { .. } => "Filters",
+            Self::LookWithin { .. } => "Choose a context",
         }
     }
 
@@ -157,7 +179,8 @@ impl Dialog {
             | Self::Settings
             | Self::Citations { .. }
             | Self::Answers { .. }
-            | Self::Events => return None,
+            | Self::Events
+            | Self::LookWithin { .. } => return None,
             Self::Upload { adding, .. } => match adding.listed().files().len() {
                 0 if !adding.listed().has_been_used() => return None,
                 // It stays where it is: a press that comes late would else land on what takes its place.
@@ -166,7 +189,7 @@ impl Dialog {
                 count => format!("Upload {count} files"),
             },
             Self::CreateContext { .. } => "Create".to_owned(),
-            Self::RenameContext { .. } => "Rename".to_owned(),
+            Self::RenameContext { .. } | Self::RenameChat { .. } => "Rename".to_owned(),
             Self::MoveContext { .. } => "Move".to_owned(),
             Self::Delete(removal) => removal.action(),
             Self::Rules { .. } => "Add rule".to_owned(),
@@ -175,14 +198,16 @@ impl Dialog {
     }
 
     /// The command that goes ahead with what is filled in, or what is missing. It is the same command a person
-    /// could have given with no dialog.
+    /// could have given with no dialog. A chat's name that is still as it was offered is none that they gave: that closes the
+    /// dialog and sends nothing.
     pub fn command(&self, zone: &Zone) -> Result<Command, Refusal> {
         Ok(match self {
             Self::Help
             | Self::Settings
             | Self::Citations { .. }
             | Self::Answers { .. }
-            | Self::Events => return Err(Refusal::NotThere),
+            | Self::Events
+            | Self::LookWithin { .. } => return Err(Refusal::NotThere),
             Self::Upload { adding, .. } if adding.listed().files().is_empty() => {
                 return Err(Refusal::Unfinished("No file is listed.".to_owned()));
             }
@@ -210,6 +235,21 @@ impl Dialog {
             Self::RenameContext { context, name } => {
                 let name = Name::new(name.as_str()).map_err(unfinished)?;
                 Command::Change(Change::RenameContext(context.id, name))
+            }
+            Self::RenameChat {
+                context,
+                session,
+                offered,
+                name,
+                ..
+            } => {
+                let name = SessionName::new(name).map_err(unfinished)?;
+                // Nobody gave it this one: a chat without a name is offered what it is called by, which is a time in this
+                // person's zone. Kept, it would be the chat's name for everyone, and no chat can go without one again.
+                if SessionName::new(offered).is_ok_and(|it| it == name) {
+                    return Ok(Command::Close);
+                }
+                Command::Change(Change::RenameSession(*context, *session, name))
             }
             Self::MoveContext { context, to } => {
                 let missing =
@@ -277,9 +317,12 @@ impl Dialog {
     /// The text in one of its fields, if it has that field.
     pub fn text(&self, field: Field) -> Option<&str> {
         match (self, field) {
-            (Self::CreateContext { name, .. } | Self::RenameContext { name, .. }, Field::Name) => {
-                Some(name)
-            }
+            (
+                Self::CreateContext { name, .. }
+                | Self::RenameContext { name, .. }
+                | Self::RenameChat { name, .. },
+                Field::Name,
+            ) => Some(name),
             (_, Field::Condition(index)) => Some(self.filter()?.drafts().get(index)?.text()),
             _ => None,
         }
@@ -293,6 +336,7 @@ impl Dialog {
                 !name.is_empty() || self.filter().is_some_and(is_filtered)
             }
             Self::RenameContext { context, name } => context.names.last() != Some(name),
+            Self::RenameChat { offered, name, .. } => name != offered,
             _ => false,
         }
     }
@@ -384,6 +428,12 @@ impl Dialog {
             (Self::Delete(removal), Target::Context(id)) if removal.goes_with(id) => true,
             (Self::Delete(removal), what) => removal.target() == what,
             (_, Target::Context(id)) => self.subject().is_some_and(|it| it.id == id),
+            (
+                Self::RenameChat {
+                    context, session, ..
+                },
+                Target::Chat(of, id),
+            ) => (*context, *session) == (of, id),
             (_, Target::Item(_) | Target::Chat(..)) => false,
         }
     }
@@ -435,7 +485,9 @@ impl Dialog {
     pub(crate) fn picker(&self) -> Option<&Picker> {
         match self {
             Self::Rules { draft, .. } if self.tool()?.key.is_some() => Some(draft.target()),
-            Self::MoveContext { to, .. } | Self::Upload { to, .. } => Some(to),
+            Self::MoveContext { to, .. } | Self::Upload { to, .. } | Self::LookWithin { to } => {
+                Some(to)
+            }
             _ => None,
         }
     }
@@ -444,7 +496,9 @@ impl Dialog {
     pub(crate) fn picker_mut(&mut self) -> Option<&mut Picker> {
         match self {
             Self::Rules { draft, .. } => Some(draft.target_mut()),
-            Self::MoveContext { to, .. } | Self::Upload { to, .. } => Some(to),
+            Self::MoveContext { to, .. } | Self::Upload { to, .. } | Self::LookWithin { to } => {
+                Some(to)
+            }
             _ => None,
         }
     }

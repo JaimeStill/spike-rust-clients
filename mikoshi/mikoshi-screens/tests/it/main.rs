@@ -9,6 +9,7 @@ mod copying;
 mod decisions;
 mod details;
 mod film;
+mod finding;
 mod focus;
 mod item;
 mod items;

@@ -80,7 +80,7 @@ pub fn all(folder: &Path, port: u16, starter: u32) {
     say("its work, read its input", io::stdin().read_exact(&mut [0]));
 }
 
-fn say(what: &str, came: io::Result<()>) {
+pub fn say(what: &str, came: io::Result<()>) {
     match came {
         Ok(()) => println!("{what}: went through"),
         Err(why) => println!("{what}: refused by {:?}", why.raw_os_error()),
@@ -109,12 +109,25 @@ fn forks() -> io::Result<()> {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::{by, say};
+    use std::io;
 
     pub fn all(starter: u32) {
         // SAFETY: each is given numbers alone, or nowhere to write to, so nothing of this program's changes.
         let call = |number, a: libc::c_long, b: libc::c_long, c: libc::c_long, d: libc::c_long| unsafe {
             by(libc::syscall(number, a, b, c, d, -1, 0))
         };
+        // The start of a program without what comes before it in a library. None has no name, so this one goes on.
+        let started = call(libc::SYS_execve, c"".as_ptr() as i64, 0, 0, 0);
+        let is_asked = |why: &io::Error| why.raw_os_error() == Some(libc::ENOENT);
+        say(
+            "become another program",
+            started.or_else(|why| if is_asked(&why) { Ok(()) } else { Err(why) }),
+        );
+        let its = starter.into();
+        say(
+            "signal a thread of its starter",
+            call(libc::SYS_tgkill, its, its, 0, 0),
+        );
         let page = 4_096;
         let runs = i64::from(libc::PROT_READ | libc::PROT_EXEC);
         let own = i64::from(libc::MAP_PRIVATE | libc::MAP_ANONYMOUS);

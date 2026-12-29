@@ -5,7 +5,9 @@
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
-use native_pdf::{Ask, Drawn, Error, HELD, KEPT, NEAR, Pages, Room, SETTLED, Size, TRIES};
+use native_pdf::{
+    Ask, Drawn, Error, HEAVIEST, HELD, KEPT, NEAR, Pages, Room, SETTLED, Size, TRIES,
+};
 
 use crate::support::{Kept, head, pdf, program};
 
@@ -175,10 +177,10 @@ fn a_failure_at_a_width_that_is_not_wanted_any_more_marks_nothing() {
     let wide = pages.wanted().unwrap();
     let now = Instant::now();
     pages.show(0..1, room(10), now);
-    pages.take(wide, Err(Error::TooHeavy));
+    pages.take(wide, Err(Error::TooHeavy(HEAVIEST)));
     assert_eq!(pages.failed(0), None, "as another width comes");
     pages.show(0..1, room(10), now + SETTLED);
-    pages.take(wide, Err(Error::TooHeavy));
+    pages.take(wide, Err(Error::TooHeavy(HEAVIEST)));
     assert_eq!(pages.failed(0), None, "once it is there");
     assert_eq!(pages.wanted(), Some(ask(&pages, 0, 10)));
 }
@@ -187,7 +189,7 @@ fn a_failure_at_a_width_that_is_not_wanted_any_more_marks_nothing() {
 #[test]
 fn another_width_forgets_what_failed_by_the_one_before() {
     let of_the_width = [
-        Error::TooHeavy,
+        Error::TooHeavy(HEAVIEST),
         Error::TooSlow,
         Error::Failed("no".to_owned()),
     ];

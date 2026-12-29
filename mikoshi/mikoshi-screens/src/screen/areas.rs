@@ -5,9 +5,9 @@
 use super::{Id, PANE, Region, Screen};
 use crate::Feed;
 use crate::arrangement::Arrangement;
-use mikoshi_state::area::Area;
+use mikoshi_state::area::{Area, Areas};
 use mikoshi_state::command::Command as Asked;
-use mikoshi_state::focus::Part;
+use mikoshi_state::focus::{Focus, Part};
 use native_components::glyph::{glyph, octicons};
 use native_components::layout::Breadth;
 use native_components::{Theme, ring};
@@ -50,7 +50,16 @@ impl<F: Feed> Screen<F> {
     pub(super) fn tell_of_areas(&mut self) {
         let has_areas = self.arrangement().has(Part::Areas);
         if self.feed.state().has_areas() != has_areas {
-            let _ = self.feed.run(Asked::SetAreas(has_areas));
+            let areas = if has_areas {
+                Areas::OneAtATime
+            } else {
+                Areas::Tabs
+            };
+            let focus = match &self.here.focus {
+                Some(Id::View(control)) => Focus::View(control.clone()),
+                _ => Focus::Elsewhere,
+            };
+            let _ = self.feed.run(Asked::SetAreas(areas, focus));
         }
     }
 
@@ -71,31 +80,19 @@ impl<F: Feed> Screen<F> {
     /// alone decides it: what shows stands there, and what has to fit into the view is given its width before a frame.
     pub(super) fn rooms(&self, backend: &mut dyn Backend, room: Rect) -> Rooms {
         let state = self.feed.state();
-        let mut view = room;
-        let mut areas = None;
-        if state.has_areas() {
-            let beside = self.beside_areas(backend);
-            let is_beside = beside > 0.0;
-            areas = Some(if is_beside {
-                view.left += beside;
-                let right = view.left;
-                (Rect { right, ..room }, is_beside)
-            } else {
-                view.bottom -= self.way_high() + self.theme.width.thin;
-                let top = view.bottom;
-                (Rect { top, ..room }, is_beside)
-            });
-        }
+        let beside = self.beside_areas(backend);
         let is_docked = state.shows_contexts() && !state.has_drawer();
-        let pane = is_docked.then(|| {
-            let wide = self.theme.em(PANE).min(room.width() * 0.45).round();
-            let pane = Rect {
-                right: view.left + wide,
-                ..view
-            };
-            view.left = pane.right;
-            pane
-        });
+        let own = |part| match part {
+            Part::Areas if beside > 0.0 => Some(beside),
+            Part::Areas => Some(self.way_high() + self.theme.width.thin),
+            Part::Pane if is_docked => Some(self.theme.em(PANE).min(room.width() * 0.45).round()),
+            _ => None,
+        };
+        let places = self.arrangement().divide(room, own);
+        let place = |part| places.iter().find(|it| it.0 == part).map(|it| it.1);
+        let areas = place(Part::Areas).map(|it| (it, beside > 0.0));
+        let pane = place(Part::Pane);
+        let view = place(Part::View).unwrap_or(room);
         Rooms { areas, pane, view }
     }
 

@@ -13,11 +13,13 @@ use mikoshi_state::focus::{Focus, InPane, InView};
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
-use native_components::{Asks, Entries, Row, Theme, Tone};
+use native_components::glyph::octicons;
+use native_components::{Asks, Entries, Row, Theme, Tone, glyph_button_size, mark_button};
 use native_interface::aria::Role;
 use native_interface::{Control, Many};
 use native_surface::{Job, Point, Rect};
 use native_view::{Page, Ui};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -30,6 +32,8 @@ const NONE: &str = "No chats yet.";
 /// What is said beside the list while none of it is open, and beside one with nothing in it.
 const CHOOSE: &str = "Choose a chat from the list, or start a new one.";
 const BEGIN: &str = "Start a new chat to ask about what a context holds.";
+/// How wide the field that finds a chat is at least, in em, for words to stand beside it: what it finds one by fits then.
+const FIELD: f32 = 20.0;
 /// What sets one apart that waits for a decision, and how a tool is told it.
 const WAITS: &str = "waiting for you";
 
@@ -229,19 +233,33 @@ impl<F: Feed> Screen<F> {
         Some(places)
     }
 
-    /// What stands where there is no row of them.
-    pub(super) fn chats_said(&self) -> &'static str {
-        let list = self.feed.state().conversations();
-        match list.map(|it| (it.entries().is_empty(), it.rest())) {
+    /// What stands where there is no row of them. Where nothing was found it says for what, and in which context, for that is
+    /// easily forgotten.
+    pub(super) fn chats_said(&self) -> Cow<'static, str> {
+        let state = self.feed.state();
+        if state.finds_no_chat() {
+            let words = state.chats_typed().trim();
+            return Cow::Owned(match state.chats_within() {
+                Some(context) if words.is_empty() => {
+                    format!("There are no chats in {context}, nor beneath it.")
+                }
+                Some(context) => {
+                    format!("No chats found for \u{201c}{words}\u{201d} in {context}.")
+                }
+                None => format!("No chats found for \u{201c}{words}\u{201d}."),
+            });
+        }
+        let list = state.conversations();
+        Cow::Borrowed(match list.map(|it| (it.entries().is_empty(), it.rest())) {
             None | Some((true, Rest::Reading(_))) => READING,
             Some((true, Rest::End)) => NONE,
             _ => "",
-        }
+        })
     }
 
     /// What to do is said beside the list, while none of it is open.
     pub(super) fn chats_ask(&self) -> &'static str {
-        if self.chats_said() == NONE {
+        if self.chats_said() == NONE || self.feed.state().finds_no_chat() {
             BEGIN
         } else {
             CHOOSE
@@ -255,22 +273,37 @@ impl<F: Feed> Screen<F> {
         controls: &[Focus],
         (is_beside, leave): (bool, Leave<'_>),
     ) {
-        let is_new = |id: &Id| matches!(id, Id::Pane(InPane::NewChat) | Id::View(InView::NewChat));
-        let (over, rest) = self.before(controls, is_new);
-        self.declare_controls(page, over, leave);
         // The rows declare themselves, those too that can't be read, which are no controls of the state's.
-        self.declare_controls(page, &rest[..rest.len().min(1)], leave);
+        let is_row = |id: &Id| {
+            matches!(
+                id,
+                Id::Pane(InPane::Chat(_) | InPane::MoreChats | InPane::LookInAll)
+                    | Id::View(InView::Session(_) | InView::Older | InView::LookInAll)
+            )
+        };
+        let (over, rest) = self.before(controls, is_row);
+        self.declare_controls(page, over, leave);
         let has_list = is_beside || !self.feed.state().lists_chats_beside();
         self.declare_said(
             page,
             [
                 (Region::ChooseChat, !has_list),
+                (
+                    Region::Unsought,
+                    has_list && self.feed.state().chats_trouble().is_some(),
+                ),
                 (Region::NoChats, has_list && !self.chats_said().is_empty()),
             ],
         );
         if !has_list {
             return;
         }
+        let is_instead = |id: &Id| {
+            let instead = [Id::Pane(InPane::LookInAll), Id::View(InView::LookInAll)];
+            instead.contains(id)
+        };
+        let (_, instead) = self.before(rest, is_instead);
+        self.declare_controls(page, instead, leave);
         let places = self.chat_places();
         let rows = places.and_then(|it| Rows::new((self.feed.state(), self.now), it, is_beside));
         if let Some(rows) = rows {
@@ -296,22 +329,32 @@ impl<F: Feed> Screen<F> {
         ui.place(&Id::Region(Region::Pane), pane);
         ui.backend.fill(pane, 0.0, theme.bg.raised);
         let inside = pane.inset(space.xs2, space.xs2);
-        let new = Id::Pane(InPane::NewChat);
-        let (_, high) = self.size(ui, &new, inside.width());
-        let place = Rect::sized(inside.corner(), inside.width(), high);
-        self.put(ui, &new, place);
+        let mut over = Placed::default();
+        let bottom = self.arrange_finding(ui, &theme, (0.0, inside.width()), &mut over);
         let rows = Rect {
-            top: place.bottom + space.xs2,
+            top: inside.top + bottom + space.xs2,
             // The line between the pane and the view is the pane's own last pixel.
             right: pane.right - theme.width.thin,
             ..pane
         };
-        let said = self.quietly(ui, &theme, Region::NoChats, inside.width());
-        if let Some(words) = said {
-            let at = Point::new(inside.left, rows.top + space.xs2);
-            let own = Rect::sized(at, inside.width(), words.height);
-            ui.place(&Id::Region(Region::NoChats), own);
-            ui.backend.text(at, &words, None);
+        self.arrange_none(
+            ui,
+            &theme,
+            (bottom + 2.0 * space.xs2, inside.width()),
+            &mut over,
+        );
+        let (left, top) = (inside.left, inside.top);
+        for (id, place) in &over.regions {
+            ui.place(id, place.moved(left, top));
+        }
+        for (at, words) in &over.said {
+            ui.backend.text(at.moved(left, top), words, None);
+        }
+        for (id, mark, place) in &over.marks {
+            mark_button(ui, &theme, id, (mark, place.moved(left, top)));
+        }
+        for (id, place) in &over.controls {
+            self.put(ui, id, place.moved(left, top));
         }
         let places = self.chat_places();
         if let Some(own) = places.and_then(|it| Rows::new((self.feed.state(), self.now), it, true))
@@ -343,41 +386,23 @@ impl<F: Feed> Screen<F> {
         let (width, space) = (inside.width(), theme.space);
         let mut placed = Placed::default();
         let heading = Id::View(InView::Top);
-        let new = Id::View(InView::NewChat);
         let name = ui.control(&heading).map_or("", |it| it.name.as_str());
         let mut job = Job::new(name, theme.title(theme.size.l));
-        // Beside the list it stands over that.
-        let is_here = ui.control(&new).is_some();
-        let (wide, high) = if is_here {
-            self.size(ui, &new, width)
-        } else {
-            (0.0, 0.0)
-        };
-        job.width = (width - wide - space.xs).max(1.0);
+        job.width = width;
         let words = ui.backend.lay(job);
-        let row = high.max(words.height);
-        let down = |own: f32| ((row - own) / 2.0).round();
-        let at = Point::new(0.0, down(words.height));
-        placed
-            .controls
-            .push((heading, Rect::sized(at, words.width.ceil(), words.height)));
-        placed.said.push((at, words));
-        let at = Point::new((width - wide).max(0.0), down(high));
-        if is_here {
-            placed.controls.push((new, Rect::sized(at, wide, high)));
-        }
-        let mut top = row + space.xs;
+        let mut top = words.height + space.xs;
+        let place = Rect::sized(Point::default(), words.width.ceil(), words.height);
+        placed.controls.push((heading, place));
+        placed.said.push((Point::default(), words));
         // One place alone says that there is none.
         let has_list = !self.feed.state().lists_chats_beside();
-        let region = if has_list {
-            Region::NoChats
-        } else {
-            Region::ChooseChat
-        };
-        if let Some(words) = self.quietly(ui, theme, region, width) {
+        if has_list {
+            top = self.arrange_finding(ui, theme, (top, width), &mut placed) + space.xs;
+            top = self.arrange_none(ui, theme, (top, width), &mut placed);
+        } else if let Some(words) = self.quietly(ui, theme, Region::ChooseChat, width) {
             let at = Point::new(0.0, top);
             top += words.height + space.xs;
-            placed.says(ui, region, at, words);
+            placed.says(ui, Region::ChooseChat, at, words);
         }
         if has_list {
             let free = inside.height() - top;
@@ -395,6 +420,109 @@ impl<F: Feed> Screen<F> {
         }
         placed.bottom = top;
         placed
+    }
+
+    /// Finds the place of what stands over the list: the field that narrows it, with what empties that and where a new chat
+    /// begins, under it the context that is looked in, and why what a person looks for isn't what shows. Returns its bottom.
+    fn arrange_finding(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        (top, width): (f32, f32),
+        placed: &mut Placed,
+    ) -> f32 {
+        let gap = theme.space.xs2;
+        // As narrow as a mark can be, for the room is the field's.
+        let mark = glyph_button_size(ui, theme, None);
+        let one = |ui: &Ui<'_, Id>, pane, view| {
+            let own = [Id::Pane(pane), Id::View(view)];
+            own.into_iter().find(|id| ui.control(id).is_some())
+        };
+        let clear = one(ui, InPane::ClearChats, InView::ClearChats);
+        let new = one(ui, InPane::NewChat, InView::NewChat);
+        let in_all = one(ui, InPane::ChatsOfAll, InView::ChatsOfAll);
+        let rows = [
+            (one(ui, InPane::FindChat, InView::FindChat), clear, new),
+            (
+                one(ui, InPane::ChatsWithin, InView::ChatsWithin),
+                in_all,
+                None,
+            ),
+        ];
+        let mut bottom = top;
+        for (first, removes, new) in rows {
+            let mut place = |id: Id, sign, (left, down): (f32, f32), (wide, high)| {
+                let place = Rect::sized(Point::new(left, down), wide, high);
+                match sign {
+                    Some(sign) => placed.marks.push((id, sign, place)),
+                    None => placed.controls.push((id, place)),
+                }
+                place.right + gap
+            };
+            let removes = removes.map(|id| (id, Some(octicons::X), mark));
+            // Its words stand where the field keeps its room beside them, and else a mark alone.
+            let new = new.map(|id| {
+                let taken = removes.as_ref().map_or(0.0, |_| mark.0 + gap);
+                let words = self.size(ui, &id, width);
+                let has_room = first.is_none() || width - taken - words.0 - gap >= theme.em(FIELD);
+                if has_room {
+                    (id, None, words)
+                } else {
+                    (id, Some(octicons::PLUS), mark)
+                }
+            });
+            let beside: Vec<_> = removes.into_iter().chain(new).collect();
+            let taken: f32 = beside.iter().map(|(.., size)| size.0 + gap).sum();
+            let first = first.map(|id| {
+                let size = self.size(ui, &id, (width - taken).max(1.0));
+                (id, None, size)
+            });
+            let all: Vec<_> = first.into_iter().chain(beside).collect();
+            let row = all.iter().map(|(.., size)| size.1).fold(0.0, f32::max);
+            if all.is_empty() {
+                continue;
+            }
+            let top = if bottom > top { bottom + gap } else { top };
+            let mut left = 0.0;
+            for (id, sign, size) in all {
+                let down = top + ((row - size.1) / 2.0).round();
+                left = place(id, sign, (left, down), size);
+            }
+            bottom = top + row;
+        }
+        if let Some(why) = ui.control(&Id::Region(Region::Unsought)) {
+            let mut job = Job::new(&*why.name, theme.small(theme.danger.ink));
+            job.width = width;
+            let words = ui.backend.lay(job);
+            let at = Point::new(0.0, bottom + gap);
+            bottom = at.y + words.height;
+            placed.says(ui, Region::Unsought, at, words);
+        }
+        bottom
+    }
+
+    /// Finds the place of what is said where there is no row, with what to do then, and returns where the rows begin.
+    fn arrange_none(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        (mut top, width): (f32, f32),
+        placed: &mut Placed,
+    ) -> f32 {
+        if let Some(words) = self.quietly(ui, theme, Region::NoChats, width) {
+            let at = Point::new(0.0, top);
+            top += words.height + theme.space.xs;
+            placed.says(ui, Region::NoChats, at, words);
+        }
+        for id in [Id::Pane(InPane::LookInAll), Id::View(InView::LookInAll)] {
+            if ui.control(&id).is_some() {
+                let (wide, high) = self.size(ui, &id, width);
+                let place = Rect::sized(Point::new(0.0, top), wide, high);
+                top = place.bottom + theme.space.xs;
+                placed.controls.push((id, place));
+            }
+        }
+        top
     }
 
     /// Lays out what a region says in quiet words, where the page has it.

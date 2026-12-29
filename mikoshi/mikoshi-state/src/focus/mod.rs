@@ -35,8 +35,8 @@ use crate::view::{Lead, View};
 
 pub(crate) use chat::cited;
 pub use chat::{ADD_NOTE, APPROVE, DENY, KEPT, NOTE, SENDS_ALL};
-pub use chats::Listed;
-use chats::OfChats;
+pub use chats::{FIND_CHAT, Listed};
+use chats::{Named, OfChats};
 pub use files::{STOP_READING, show_all};
 
 /// What the button says that reads again what couldn't be read, where why stands beside it.
@@ -54,7 +54,7 @@ const HOME_NAME: &str = "Mikoshi, home";
 pub const DETAILS: &str = "Details";
 
 /// Whether all of those that failed are tried again, or `None` where none failed.
-fn all_try(each: [Option<bool>; 2]) -> Option<bool> {
+pub(crate) fn all_try(each: [Option<bool>; 2]) -> Option<bool> {
     each.into_iter().flatten().reduce(|one, two| one && two)
 }
 
@@ -76,6 +76,8 @@ pub enum Focus {
     View(InView),
     /// In the details of an item.
     Details(InDetails),
+    /// In the chats beside the main pane, where the layout has both. They are those that they have as the main pane.
+    Chat(InView),
     /// In the list of notices.
     Notices(InNotices),
     /// In the open dialog.
@@ -97,6 +99,8 @@ pub enum Part {
     View,
     /// The details of the item that shows, while they are open.
     Details,
+    /// The chats beside it, where the layout has both.
+    Chat,
     /// The open dialog.
     Dialog,
 }
@@ -104,13 +108,14 @@ pub enum Part {
 impl Part {
     /// Every part, in reading order: the one list that says which parts there are and which comes first. What
     /// declares the page and what Tab follows both go through it.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Header,
         Self::Notices,
         Self::Areas,
         Self::Pane,
         Self::View,
         Self::Details,
+        Self::Chat,
         Self::Dialog,
     ];
 }
@@ -357,12 +362,22 @@ impl InHeader {
 /// A control of the side pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InPane {
-    /// The link to where a new chat begins, over the list of the chats.
+    /// The field over the list of the chats, by which a person finds one.
+    FindChat,
+    /// Empties it.
+    ClearChats,
+    /// The link to where a new chat begins, beside it.
     NewChat,
+    /// The button that says in which context the chats are, and has another chosen.
+    ChatsWithin,
+    /// The button that shows those of all contexts again.
+    ChatsOfAll,
     /// One of these.
     Chat(SessionId),
     /// The button that reads more of them, or tries that again.
     MoreChats,
+    /// The same button as [`ChatsOfAll`](Self::ChatsOfAll), where nothing was found in the context that was chosen.
+    LookInAll,
     /// A row of the tree.
     Row(RowKey),
     /// The button that closes the drawer.
@@ -385,8 +400,18 @@ pub enum InView {
     Top,
     /// The button that takes the last rename or move back, in the line that says what that was.
     Undo,
+    /// The field over the list of every chat, by which a person finds one.
+    FindChat,
+    /// Empties it.
+    ClearChats,
     /// The link to where a new chat begins, in the list of every chat.
     NewChat,
+    /// The button that says in which context the chats are, and has another chosen.
+    ChatsWithin,
+    /// The button that shows those of all contexts again.
+    ChatsOfAll,
+    /// The same, where nothing was found in the context that was chosen.
+    LookInAll,
     /// The link from the chats of one context to those of every one, where the layout has no other way there.
     Chats,
     /// The button that starts a task on the context that shows.
@@ -407,6 +432,8 @@ pub enum InView {
     PageSize,
     /// The button that retries the item's ingest.
     Retry,
+    /// The button that starts giving the chat another name.
+    Rename,
     /// The button that starts deleting the item, or the chat.
     Delete,
     /// A link of an analysis's origin.
@@ -640,14 +667,15 @@ impl State {
             // they haven't read them.
             // Which calls wait, which of the person's choices were lost or asked again, and whether it sends them all, also where it
             // came to that by their own choice on another: a press that was on its way meant what it said before.
-            Focus::View(InView::Approve(call) | InView::Deny(call)) => {
+            Focus::View(InView::Approve(call) | InView::Deny(call))
+            | Focus::Chat(InView::Approve(call) | InView::Deny(call)) => {
                 let chat = self.shown_chat()?;
                 let waiting = chat.waiting_calls().into_iter();
                 let waiting: Vec<_> = waiting.map(|ask| chat.number(ask)).collect();
                 let sends = chat.numbered(*call).is_some_and(|ask| chat.sends_all(ask));
                 Some(format!("{waiting:?} {} {sends}", chat.choices.turned()))
             }
-            Focus::View(InView::Always(call)) => {
+            Focus::View(InView::Always(call)) | Focus::Chat(InView::Always(call)) => {
                 let ask = self.shown_chat()?.numbered(*call)?;
                 Some(format!(
                     "{} {}",
@@ -674,6 +702,7 @@ impl State {
             Focus::View(control) => self.view_control(control),
             Focus::Details(control) if self.shows_details() => Some(self.details_control(*control)),
             Focus::Details(_) => None,
+            Focus::Chat(control) => self.beside_control(control),
             Focus::Notices(control) if self.shows_notices() => self.notice_control(control),
             Focus::Notices(_) => None,
             Focus::Dialog(control) => self.dialog_control(self.dialog()?, control.clone()),
@@ -699,7 +728,7 @@ impl State {
     pub fn is_heading(&self, focus: &Focus) -> bool {
         matches!(
             focus,
-            Focus::View(InView::Top) | Focus::Dialog(InDialog::Top)
+            Focus::View(InView::Top) | Focus::Chat(InView::Top) | Focus::Dialog(InDialog::Top)
         )
     }
 
@@ -737,7 +766,16 @@ impl State {
             }
             Part::Areas => Area::ALL.map(Focus::Area).into(),
             Part::Pane if self.pane_has_chats() => {
-                let chats = self.chats_controls(InPane::NewChat, InPane::Chat, InPane::MoreChats);
+                let chats = self.chats_controls(Named {
+                    find: InPane::FindChat,
+                    clear: InPane::ClearChats,
+                    new: InPane::NewChat,
+                    within: InPane::ChatsWithin,
+                    in_all: InPane::ChatsOfAll,
+                    one: InPane::Chat,
+                    more: InPane::MoreChats,
+                    instead: InPane::LookInAll,
+                });
                 chats.into_iter().map(Focus::Pane).collect()
             }
             Part::Pane => {
@@ -748,6 +786,10 @@ impl State {
             Part::Details => [InDetails::Tabs, InDetails::Close]
                 .map(Focus::Details)
                 .into(),
+            Part::Chat => {
+                let controls = self.beside_controls().into_iter();
+                controls.map(Focus::Chat).collect()
+            }
             Part::Dialog => self.dialog_controls(rows(TreeId::Target)),
         };
         controls.retain(|focus| self.has(focus));
@@ -785,6 +827,17 @@ impl State {
             Some(Ok(Command::Close))
         } else if *focus == Focus::Header(InHeader::Search) {
             Some(Ok(Command::LeaveSearch))
+        } else if matches!(
+            focus,
+            Focus::Pane(InPane::FindChat)
+                | Focus::View(InView::FindChat)
+                | Focus::Chat(InView::FindChat)
+        ) && !self.chats_typed().is_empty()
+        {
+            Some(Ok(Command::Write(Field::Chats, String::new())))
+        } else if self.beside().is_some() && !matches!(focus, Focus::Chat(_)) {
+            // What a person leaves there isn't the chat, whose answer goes on beside it.
+            None
         } else {
             self.stop_offer().filter(Result::is_ok)
         }
@@ -863,15 +916,23 @@ impl State {
             View::Item(view) => view.detail().tries_again(),
             View::Search(view) => view.asked().and_then(|asked| asked.found.tries_again()),
             View::Signals(view) => (*view.live() == Live::Ended).then_some(false),
-            View::Session(_) => {
-                let chat = self.shown_chat();
-                let side = chat.and_then(Chat::side).and_then(Load::tries_again);
-                let thread = chat.and_then(|it| it.thread().tries_again());
-                return all_try([thread, side]);
-            }
+            View::Session(_) => return self.chat_tries_again(),
             View::Chats | View::Sessions(_) | View::Unknown(_) => return None,
         };
         all_try([self.path().tries_again(), own])
+    }
+
+    /// The same of the session that shows, wherever it stands.
+    pub(super) fn chat_tries_again(&self) -> Option<bool> {
+        let chat = self.shown_chat();
+        let side = chat.and_then(Chat::side).and_then(Load::tries_again);
+        let thread = chat.and_then(|it| it.thread().tries_again());
+        all_try([thread, side])
+    }
+
+    /// The same of one that stands beside the view.
+    pub(crate) fn chat_beside_tries_again(&self) -> Option<bool> {
+        self.beside().and_then(|_| self.chat_tries_again())
     }
 
     /// The button that reads again what couldn't be read, or `None` where nothing `tries`. While that is under way it says so
@@ -937,6 +998,11 @@ impl State {
 
     fn pane_control(&self, control: InPane) -> Option<Control> {
         let of_chats = match control {
+            InPane::FindChat => Some(OfChats::Find),
+            InPane::ClearChats => Some(OfChats::Clear),
+            InPane::ChatsWithin => Some(OfChats::Within),
+            InPane::ChatsOfAll => Some(OfChats::InAll),
+            InPane::LookInAll => Some(OfChats::Instead),
             InPane::NewChat => Some(OfChats::New),
             InPane::Chat(id) => Some(OfChats::One(id)),
             InPane::MoreChats => Some(OfChats::More),
@@ -949,7 +1015,14 @@ impl State {
             return self.chats_control(of_chats);
         }
         Some(match control {
-            InPane::NewChat | InPane::Chat(_) | InPane::MoreChats => return None,
+            InPane::FindChat
+            | InPane::ClearChats
+            | InPane::NewChat
+            | InPane::ChatsWithin
+            | InPane::ChatsOfAll
+            | InPane::Chat(_)
+            | InPane::MoreChats
+            | InPane::LookInAll => return None,
             InPane::Close if self.has_drawer() => self.button("Close", Command::Close),
             InPane::Close => return None,
             InPane::Row(key) => self.keyed_row(TreeId::Side, key)?,
@@ -1024,8 +1097,10 @@ fn context_label(task: Task) -> Option<&'static str> {
         Task::MoveContext => "Move",
         Task::DeleteContext => "Delete",
         Task::DeleteItem
+        | Task::RenameChat(..)
         | Task::DeleteChat(..)
         | Task::FilterSearch
+        | Task::LookWithin
         | Task::Upload
         | Task::Citations
         | Task::Answers

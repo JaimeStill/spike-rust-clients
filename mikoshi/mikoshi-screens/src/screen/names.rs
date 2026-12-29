@@ -17,7 +17,8 @@ pub(super) fn name(focus: &Focus) -> Option<Id> {
         Focus::Details(control) => Id::Details(*control),
         Focus::Dialog(control) => Id::Dialog(control.clone()),
         Focus::Notices(control) => Id::Notice(control.clone()),
-        Focus::Elsewhere => return None,
+        // No layout says yet that it shows both areas.
+        Focus::Chat(_) | Focus::Elsewhere => return None,
     })
 }
 
@@ -25,6 +26,7 @@ pub(super) fn name(focus: &Focus) -> Option<Id> {
 pub(super) fn field_of(id: &Id) -> Option<Field> {
     Some(match id {
         Id::Header(InHeader::Search) => Field::Search,
+        Id::Pane(InPane::FindChat) | Id::View(InView::FindChat) => Field::Chats,
         Id::View(InView::PageNumber) => Field::Page,
         Id::View(InView::Message) => Field::Message,
         Id::View(InView::Note(call)) => Field::Note(*call),

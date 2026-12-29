@@ -4,7 +4,7 @@
 
 use super::actions::is_action;
 use super::page::Leave;
-use super::session::{Piece, Placed, fit};
+use super::session::{Piece, Placed, fit, place_path};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::content::json::Unlaid;
@@ -23,6 +23,15 @@ use std::rc::Rc;
 
 /// How many lines of the content show at the least over a strip that stays in view.
 const SEEN: f32 = 4.0;
+
+/// Whether an item's name and what can be done with it scroll with its content, for want of room for both. The page says so before
+/// anything is laid out, so what a frame finds holds from the next on.
+#[derive(Default)]
+pub(super) struct Heading {
+    pub(super) scrolls: bool,
+    /// What the last frame found.
+    pub(super) is_to_scroll: bool,
+}
 /// Over why, where what was read shows on.
 const UNREAD_AGAIN: &str = "Couldn't load this artifact again.";
 
@@ -118,7 +127,6 @@ impl<F: Feed> Screen<F> {
                 )
             )
         };
-        let has_pages = self.pdf().is_some();
         let is_strip = |id: &Id| matches!(id, Id::View(InView::Play | InView::TryPage));
         let (controls, strip) = self.before(controls, is_strip);
         let (tabs, own) = self.before(controls, |id| !is_tab(id));
@@ -134,6 +142,10 @@ impl<F: Feed> Screen<F> {
         let (after, _) = self.before(rest, |id| {
             matches!(id, Id::View(InView::Origin(_) | InView::Prompt))
         });
+        if self.here.head.scrolls {
+            self.open_listed(page);
+            self.declare_said(page, [(Region::Path, self.has_path_over())]);
+        }
         self.declare_controls(page, tabs, leave);
         self.declare_controls(page, name, leave);
         self.declare_path_under(page);
@@ -143,14 +155,8 @@ impl<F: Feed> Screen<F> {
         let is_told = self.copying_said(Far::Exact).is_some();
         let is_saved = self.saving_said().is_some();
         self.declare_said(page, [(Region::Saved, is_saved), (Region::Copied, is_told)]);
-        let listed = Region::Listed;
-        page.open(Id::Region(listed), self.region(listed), Vec::new());
-        if self.has_text() {
-            self.here.transcript.declare_around(page);
-        } else if has_pages {
-            self.here.leaves.declare_around(page);
-        } else {
-            self.here.listed.declare(page);
+        if !self.here.head.scrolls {
+            self.open_listed(page);
         }
         if has_card {
             self.declare_file(page);
@@ -171,6 +177,19 @@ impl<F: Feed> Screen<F> {
         } else {
             self.declare_page_read(page);
             self.declare_controls(page, strip, leave);
+        }
+    }
+
+    /// Opens what scrolls.
+    fn open_listed(&self, page: &mut Page<'_, Id, Command>) {
+        let listed = Region::Listed;
+        page.open(Id::Region(listed), self.region(listed), Vec::new());
+        if self.has_text() {
+            self.here.transcript.declare_around(page);
+        } else if self.pdf().is_some() {
+            self.here.leaves.declare_around(page);
+        } else {
+            self.here.listed.declare(page);
         }
     }
 
@@ -437,8 +456,11 @@ impl<F: Feed> Screen<F> {
         // A tool alone is told that all of it is read.
         let is_quiet = self.unwhole().is_none();
         let is_there = |id: &Id| is_told(id) && !(is_quiet && *id == Id::Region(Region::Unwhole));
+        let says_path = self.has_path_under() && !self.is_path_beside();
         let page = Contents::of(ui, &Id::Region(Region::View)).only(|id| {
-            is_there(id) || matches!(id, Id::View(InView::Top | InView::Retry)) || is_action(id)
+            let is_own = matches!(id, Id::View(InView::Top | InView::Retry));
+            let is_path = says_path && *id == Id::Region(Region::Path);
+            is_there(id) || is_own || is_path || is_action(id)
         });
         let told = [self.lay_saving(theme), self.lay_copying(theme)];
         let told = told
@@ -449,7 +471,11 @@ impl<F: Feed> Screen<F> {
             .gap(theme.space.xs3)
             .with([self.lay_head(theme)])
             .with(self.lay_unwhole(theme));
-        self.settled(ui, &page, head.with(told), width)
+        let mut head = self.settled(ui, &page, head.with(told), width);
+        if self.has_path_under() {
+            place_path(ui, &mut head);
+        }
+        head
     }
 
     /// Finds the place of everything, from the top left of `inside` down.
@@ -461,13 +487,15 @@ impl<F: Feed> Screen<F> {
         tools: Vec<Id>,
     ) -> Placed {
         let width = inside.width();
-        let (mut placed, tools) = self.masthead(ui, width, tools);
-        let head = self.arrange_head(ui, theme, width);
+        // Where it scrolls with the content it stands beside the content's scroll bar.
+        let is_one = self.here.head.scrolls;
+        let beside = if is_one { width_inside(width) } else { width };
+        let (mut placed, tools) = self.masthead(ui, beside, tools);
+        let head = self.arrange_head(ui, theme, beside);
         let mast = placed.under_mast(theme);
         let top = mast + head.bottom + theme.space.xs2;
         let told = head.regions.iter().find(|it| is_told(&it.0));
         let told = told.map_or(0.0, |it| head.bottom - it.1.top + theme.space.xs3);
-        placed.append(head, mast);
         // How its reading stands and how a download went comes and goes over what a person reads, which stays where it is meanwhile.
         let here = &mut self.here;
         let began = here.began.replace((width, top));
@@ -497,23 +525,49 @@ impl<F: Feed> Screen<F> {
         let few = SEEN * line;
         // Nor may what it can come to say leave next to none of it, so that is known from the start.
         let left = inside.height() - (high - said);
-        let stays = left >= few && left - said.max(self.may_say(ui, theme, width)) >= few / 2.0;
+        let may_say = self.may_say(ui, theme, width);
+        let least_left = left - said.max(may_say);
+        let stays = left >= few && least_left >= few / 2.0;
         let beneath = if stays { high } else { 0.0 };
         let over = Rect {
             bottom: inside.bottom - beneath,
             ..inside
         };
-        // Where the item's head would leave the content too little, it gets all that the strip leaves of the view, and shows whole
-        // once a person has scrolled the head away.
-        let is_low = strip.is_some() && over.height() + said - top < least;
-        let room = if strip.is_some() && !stays {
-            fit(theme.focus_reach, inside, 0.0, few)
+        // Where the item's head would leave the content too little, all of it scrolls as one: the content has all that the strip leaves of
+        // the view, and the head goes away over it. So there is one scroll bar, and not one of the page beside one of the content.
+        // What is said on the strip now has no part in it, or the content would jump as that comes.
+        let is_low = over.height() + said - may_say - top < least;
+        self.here.head.is_to_scroll = is_low && stays && details.is_none();
+        if self.here.head.is_to_scroll != is_one {
+            ui.backend.wake();
+        }
+        let reach = theme.focus_reach;
+        // It begins at the view's own edge then, over which the ring around the first of the tabs has room as before.
+        let (top, from) = if is_one {
+            (-reach, top + reach)
         } else {
-            let least = if is_low { over.height() } else { least };
-            fit(theme.focus_reach, over, over.height() - top, least)
+            (top, 0.0)
+        };
+        let room = if strip.is_some() && !stays && !is_one {
+            fit(reach, inside, 0.0, few)
+        } else {
+            // What is said on the strip for a while takes its room from the content, or the view would scroll beside that.
+            let least = match strip {
+                _ if is_one => 0.0,
+                Some(_) if is_low => over.height(),
+                Some(_) => 0.0,
+                None => least,
+            };
+            fit(reach, over, over.height() - top, least)
         };
         let place = Rect::new(0.0, top, across, top + room);
-        let (own, under) = self.arrange_own(ui, theme, (across, room), &tools);
+        let (mut own, under) = self.arrange_own(ui, theme, (from, across, room), &tools);
+        if is_one {
+            own.append(std::mem::take(&mut placed), reach);
+            own.append(head, reach + mast);
+        } else {
+            placed.append(head, mast);
+        }
         if self.has_text() || self.pdf().is_some() {
             placed.around = Some((place, Rc::new([own, under])));
         } else {
@@ -548,7 +602,7 @@ impl<F: Feed> Screen<F> {
         if self.pdf().is_some() {
             return strip.tops();
         }
-        let always = self.bar_height(ui, width) + theme.space.xs2;
+        let always = self.bar_height(ui, width) + 2.0 * theme.space.xs2;
         (strip.bottom - always).max(0.0)
     }
 
@@ -572,12 +626,12 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Finds the place of what scrolls, all of the item's own, but for a text or the pages of a PDF, which stand between the two parts it
-    /// returns then: the second is empty otherwise. So much of it shows at once.
+    /// returns then: the second is empty otherwise. It begins `from` so far down, and so much of it shows at once.
     fn arrange_own(
         &self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
-        (width, high): (f32, f32),
+        (from, width, high): (f32, f32, f32),
         tools: &[Id],
     ) -> (Placed, Placed) {
         let (space, reach) = (theme.space, theme.focus_reach);
@@ -586,7 +640,7 @@ impl<F: Feed> Screen<F> {
         let across = right - left;
         let room = high;
         let mut own = Placed::default();
-        let mut top = reach;
+        let mut top = from + reach;
         let put = |own: &mut Placed, ui: &mut Ui<'_, Id>, id: Id, top: f32| {
             let (wide, high) = self.size(ui, &id, across);
             let place = Rect::sized(Point::new(left, top), wide, high);

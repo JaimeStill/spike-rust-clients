@@ -235,6 +235,12 @@ impl Placed {
         });
     }
 
+    /// Where an item's content is, which scrolls.
+    fn content(&self) -> Option<Rect> {
+        let around = self.around.as_ref().map(|it| it.0);
+        around.or(self.listed.as_ref().map(|it| it.0))
+    }
+
     /// Takes in where a region's words stand, among what is said, where the page has that region now.
     pub(super) fn stands(&mut self, ui: &Ui<'_, Id>, region: Region, place: Rect) {
         let id = Id::Region(region);
@@ -348,10 +354,9 @@ impl Placed {
         region(Region::Sending, self.sending.as_ref().or(status));
         region(Region::Picture, self.picture.as_ref().map(|it| &it.0));
         region(Region::Beside, self.beside.as_ref().map(|it| &it.0));
-        let listed = self.listed.as_ref().map(|it| &it.0);
-        let listed = listed.or(self.around.as_ref().map(|it| &it.0));
-        region(Region::Listed, listed.or(self.items.as_ref()));
-        if let Some(place) = listed {
+        let listed = self.content();
+        region(Region::Listed, listed.or(self.items).as_ref());
+        if let Some(place) = &listed {
             say(&Id::View(InView::Top), place);
         }
         if let Some(place) = &self.player {
@@ -367,6 +372,10 @@ impl Placed {
         let moved = |(id, place): (Id, Rect)| (id, place.moved(0.0, down));
         self.controls.extend(other.controls.into_iter().map(moved));
         self.actions.extend(other.actions.into_iter().map(moved));
+        self.tabs.extend(other.tabs.into_iter().map(moved));
+        if other.rule > 0.0 {
+            self.rule = other.rule + down;
+        }
         self.outlines
             .extend(other.outlines.into_iter().map(|it| Outline {
                 rect: it.rect.moved(0.0, down),
@@ -444,9 +453,7 @@ impl Placed {
             return self.beside.as_ref().map(|it| it.0);
         }
         if *id == Id::Region(Region::Listed) {
-            let listed = self.listed.as_ref().map(|it| it.0);
-            let around = self.around.as_ref().map(|it| it.0);
-            return listed.or(around).or(self.items);
+            return self.content().or(self.items);
         }
         let within = |(place, listed): &(Rect, Rc<Self>)| listed.place(id).map(|_| *place);
         self.place(id)
@@ -638,11 +645,11 @@ impl<F: Feed> Screen<F> {
             });
         }
         // The wheel over the strip, and over what little lies between it and the content, turns the content, and then what that is in.
-        if let Some(strip) = beneath {
-            let place = Rect {
-                top: (strip.top - theme.focus_reach).max(shown.top),
-                ..strip
-            };
+        let beneath = beneath.map(|strip| Rect {
+            top: (strip.top - theme.focus_reach).max(shown.top),
+            ..strip
+        });
+        if let Some(place) = beneath {
             let here = &self.here;
             if self.pdf().is_some() {
                 here.leaves.turn_over(ui, place);
@@ -710,6 +717,11 @@ impl<F: Feed> Screen<F> {
         self.has_own_name() && self.feed.state().has_areas()
     }
 
+    /// Whether it is over the tabs, once it is read.
+    pub(super) fn has_path_over(&self) -> bool {
+        !self.has_path_under() && self.feed.state().path_said().is_some()
+    }
+
     /// Declares the context after the name that it is under.
     pub(super) fn declare_path_under(&self, page: &mut Page<'_, Id, Command>) {
         let holds = self.has_path_under() && self.feed.state().path_said().is_some();
@@ -718,7 +730,7 @@ impl<F: Feed> Screen<F> {
 
     /// Whether the docked tree says which context it is: it has that marked and named, so it isn't said again. A tree that was put
     /// away says nothing.
-    fn is_path_beside(&self) -> bool {
+    pub(super) fn is_path_beside(&self) -> bool {
         let state = self.feed.state();
         state.is_wide() && state.shows_contexts() && !state.pane_has_chats()
     }
@@ -834,7 +846,7 @@ impl<F: Feed> Screen<F> {
         let mut placed = Placed::of(&places);
         placed.rule = places.height();
         placed.bottom = placed.rule;
-        place_path(ui, &places, &mut placed);
+        place_path(ui, &mut placed);
         (placed, rest)
     }
 
@@ -956,7 +968,7 @@ impl<F: Feed> Screen<F> {
         let mut placed = Placed::of(&places);
         placed.outlines = self.outlines(&places).collect();
         placed.rule = placed.tabs.last().map_or(0.0, |(_, tab)| tab.bottom);
-        place_path(ui, &places, &mut placed);
+        place_path(ui, &mut placed);
         let status = Id::Region(self.standing_region());
         (placed.talk, placed.standing) = (places.get(&TALK), places.get(&status));
         placed.beside = beside.and_then(|it| Some((places.get(&BESIDE)?, Rc::new(it))));
@@ -1289,8 +1301,9 @@ impl<F: Feed> Screen<F> {
         if has_come {
             transcript.bring_part();
         }
-        if transcript.shows_waiting() {
-            // What stands over the view takes another row or one less as the calls change, which moves none in view.
+        if transcript.shows_waiting() && !self.here.cards.is_laid_anew() {
+            // What stands over the view takes another row or one less as the calls change, which moves none in view. In another
+            // width of the window, or another size of text, it goes with the view, whose top may be further down.
             transcript.outstay();
         }
         let sheet = Sheet {
@@ -1505,11 +1518,11 @@ fn path_of(ui: &Ui<'_, Id>) -> Option<String> {
 }
 
 /// The path is said where the heading has its place, but where the layout has a place for each.
-fn place_path(ui: &Ui<'_, Id>, places: &Places<Id>, placed: &mut Placed) {
-    if places.get(&Id::Region(Region::Path)).is_some() {
+pub(super) fn place_path(ui: &Ui<'_, Id>, placed: &mut Placed) {
+    if placed.place(&Id::Region(Region::Path)).is_some() {
         return;
     }
-    if let Some(place) = places.get(&Id::View(InView::Top)) {
+    if let Some(place) = placed.place(&TOP) {
         placed.stands(ui, Region::Path, place);
     }
 }

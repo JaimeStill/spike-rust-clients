@@ -5,7 +5,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use mikoshi_domain::chat::{Decided, NewMessage, Pending};
+use mikoshi_domain::chat::{Decided, NewMessage, Pending, SessionName};
 use mikoshi_domain::content::pdf::Sight;
 use mikoshi_domain::contexts::{Context, Move, Name, NewContext};
 use mikoshi_domain::digest::Sha256;
@@ -15,9 +15,10 @@ use mikoshi_domain::items::Item;
 use mikoshi_domain::rules::{Effect, NewRule};
 use mikoshi_domain::signals::JobId;
 
+use crate::area::Areas;
 use crate::details::{Fit, Tab};
 use crate::drafts::UnsentId;
-use crate::focus::InDialog;
+use crate::focus::{Focus, InDialog};
 use crate::handed::{Handed, ListedId};
 use crate::kit::controls::node_id;
 use crate::location::Location;
@@ -59,9 +60,9 @@ pub enum Command {
     Settings(settings::Command),
     /// The window has room for the side pane beside the view, or hasn't. The UI tells it when that changes.
     SetWide(bool),
-    /// The layout has a way to each [area](crate::area::Area) that always stands there, and lists the chats beside a chat, or it
-    /// hasn't. The UI tells it when that changes.
-    SetAreas(bool),
+    /// The layout shows the [areas](crate::area::Area) so. The UI tells it when that changes, as the window has room for both or no
+    /// more, and what has the focus then: where there is room for one, the one that a person is in stays.
+    SetAreas(Areas, Focus),
     /// Go to the search field.
     EditSearch,
     /// Leave the search field, keeping its text.
@@ -102,6 +103,8 @@ pub enum Command {
     ReadOlder,
     /// Show more of them.
     ReadMoreConversations,
+    /// Have the list of every context's chats be of those of this context and of all beneath it, or of all again.
+    LookWithin(Option<ContextId>),
     /// Send a message, and listen to its answer. It isn't a [`Change`], since an answer can take minutes, and
     /// changes wait for each other.
     Say(Address, NewMessage),
@@ -229,6 +232,7 @@ impl Command {
                 | Task::MoveContext
                 | Task::DeleteContext
                 | Task::DeleteItem
+                | Task::RenameChat(..)
                 | Task::DeleteChat(..)
                 | Task::Answers,
             ) => true,
@@ -245,7 +249,7 @@ impl Command {
             | Self::GoToSetting(_)
             | Self::Settings(_)
             | Self::SetWide(_)
-            | Self::SetAreas(_)
+            | Self::SetAreas(..)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -257,6 +261,7 @@ impl Command {
             | Self::ShowPageSize(_)
             | Self::Begin(
                 Task::FilterSearch
+                | Task::LookWithin
                 | Task::EditRules
                 | Task::Upload
                 | Task::Citations
@@ -268,10 +273,11 @@ impl Command {
             | Self::PutBack(_)
             | Self::CopyUnsent(_)
             | Self::Leave(_)
-            | Self::Write(Field::Search | Field::Page | Field::Condition(_), _)
+            | Self::Write(Field::Search | Field::Chats | Field::Page | Field::Condition(_), _)
             | Self::EditFilter(_)
             | Self::ReadOlder
             | Self::ReadMoreConversations
+            | Self::LookWithin(_)
             | Self::Pick(Pick::Place(_))
             | Self::LeaveOut(_)
             | Self::LeaveAllOut
@@ -365,9 +371,11 @@ impl Command {
             // Another page may be the one that is read by then.
             Self::TryPage(page) => node_id(&(kind, page)),
             Self::Recording(playing) => node_id(&(kind, std::mem::discriminant(playing))),
-            Self::SetWide(way) | Self::SetAreas(way) => node_id(&(kind, way)),
+            Self::SetWide(way) => node_id(&(kind, way)),
             Self::ShowTab(tab) => node_id(&(kind, tab)),
             Self::FitDetails(fit) => node_id(&(kind, fit)),
+            // The window tells it too, and what has the focus says nothing more of what it does.
+            Self::SetAreas(areas, _) => node_id(&(kind, areas)),
             Self::Expand(tree, context)
             | Self::Collapse(tree, context)
             | Self::ReadMore(tree, context) => node_id(&(kind, tree, context)),
@@ -379,6 +387,7 @@ impl Command {
             Self::ChooseKind(chosen) => node_id(&(kind, chosen)),
             Self::ChooseParent(context) | Self::ChooseTarget(context) => node_id(&(kind, context)),
             Self::EditFilter(edit) => node_id(&(kind, edit)),
+            Self::LookWithin(context) => node_id(&(kind, context)),
             Self::EditRule(edit) => node_id(&(kind, edit)),
             Self::SendAgain(id)
             | Self::EditUnsent(id)
@@ -455,7 +464,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
-            | Self::SetAreas(_)
+            | Self::SetAreas(..)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -468,6 +477,7 @@ impl Command {
             | Self::Close
             | Self::Leave(_)
             | Self::EditFilter(_)
+            | Self::LookWithin(_)
             | Self::ReadOlder
             | Self::ReadMoreConversations
             | Self::Clear(_)
@@ -507,8 +517,8 @@ impl Command {
             | Self::Recording(Playing::Play)
             | Self::Save(..)
             | Self::OpenCopy(_)
+            | Self::Change(_)
             | Self::Undo => true,
-            Self::Change(change) => change.starts(),
             Self::Stop(_)
             | Self::Pause(_)
             | Self::StopFetching
@@ -547,7 +557,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
-            | Self::SetAreas(_)
+            | Self::SetAreas(..)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -560,6 +570,7 @@ impl Command {
             | Self::Close
             | Self::Leave(_)
             | Self::EditFilter(_)
+            | Self::LookWithin(_)
             | Self::Clear(_)
             | Self::SeePages(..)
             | Self::ToggleDetails
@@ -624,7 +635,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
-            | Self::SetAreas(_)
+            | Self::SetAreas(..)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -638,6 +649,7 @@ impl Command {
             | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
+            | Self::LookWithin(_)
             | Self::ReadMoreConversations
             | Self::Cancel(_)
             | Self::Clear(_)
@@ -733,10 +745,14 @@ pub enum Task {
     DeleteContext,
     /// Deleting the item that shows.
     DeleteItem,
+    /// Giving a session of a context another name.
+    RenameChat(ContextId, SessionId),
     /// Deleting a session of a context, wherever a person sees it.
     DeleteChat(ContextId, SessionId),
     /// Narrowing the search that shows.
     FilterSearch,
+    /// Choosing the context whose chats, and those of all beneath it, the list of every context's is to be of.
+    LookWithin,
     /// Seeing, adding, and removing the tool rules of the selected context.
     EditRules,
     /// Uploading files, and seeing how they stand.
@@ -770,9 +786,8 @@ pub enum Change {
     DeleteItem(ItemId),
     /// Ingest an item's content again.
     RetryIngest(ItemId),
-    /// Mark a session of a context as saved, or take the mark away. What that means for how long it is kept is the service's to
-    /// [say](mikoshi_domain::chat::Lasts).
-    SaveSession(ContextId, SessionId, bool),
+    /// Give a session of a context another name.
+    RenameSession(ContextId, SessionId, SessionName),
     /// Delete a session of a context, with everything in it.
     DeleteSession(ContextId, SessionId),
     /// Save what the main agent said in one turn as an analysis.
@@ -805,24 +820,6 @@ impl Change {
         }
     }
 
-    /// Its part of [`Command::starts`].
-    fn starts(&self) -> bool {
-        match self {
-            Self::CreateContext(_)
-            | Self::RenameContext(..)
-            | Self::MoveContext(..)
-            | Self::DeleteContext { .. }
-            | Self::DeleteItem(_)
-            | Self::DeleteSession(..)
-            | Self::RetryIngest(_)
-            | Self::SaveAnswer { .. }
-            | Self::AddRule(..)
-            | Self::RemoveRule(..) => true,
-            // It is a check box, which the second of two quick clicks turns back.
-            Self::SaveSession(..) => false,
-        }
-    }
-
     /// Its part of [`Command::is_final`].
     fn is_final(&self) -> bool {
         match self {
@@ -834,9 +831,10 @@ impl Change {
             | Self::MoveContext(..)
             | Self::SaveAnswer { .. }
             | Self::AddRule(..)
+            | Self::RenameSession(..)
             | Self::RemoveRule(..) => false,
-            // It is undone by the same button, or does the same again.
-            Self::SaveSession(..) | Self::RetryIngest(_) => false,
+            // It does the same again.
+            Self::RetryIngest(_) => false,
         }
     }
 
@@ -849,10 +847,10 @@ impl Change {
             Self::RenameContext(context, _)
             | Self::MoveContext(context, _)
             | Self::AddRule(context, _) => node_id(&(kind, context)),
+            Self::RenameSession(context, session, _) => node_id(&(kind, context, session)),
             Self::SaveAnswer { session, seq, .. } => node_id(&(kind, session, seq)),
-            // How many contexts go with it, and which way a session is turned, can change by another client.
+            // How many contexts go with it can change by another client.
             Self::DeleteContext { .. }
-            | Self::SaveSession(..)
             | Self::DeleteItem(_)
             | Self::DeleteSession(..)
             | Self::RetryIngest(_)
@@ -867,6 +865,8 @@ impl Change {
 pub enum Field {
     /// What to search for.
     Search,
+    /// What to find among the chats of every context.
+    Chats,
     /// The name of the context being made or renamed.
     Name,
     /// The name to save the answer of a turn under. With none, the service gives it one.
