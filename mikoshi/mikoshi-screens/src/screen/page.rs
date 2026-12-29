@@ -480,10 +480,18 @@ impl<F: Feed> Screen<F> {
             starts,
             is_stop,
             is_final,
-            is_pressed: self.is_chosen(at),
+            is_pressed: self.is_pressed(at),
             meaning,
             ..Control::new(label, own.kind.map(offered))
         })
+    }
+
+    /// Whether it stays pressed, of a button that does so.
+    fn is_pressed(&self, at: &Focus) -> Option<bool> {
+        match at {
+            Focus::View(InView::Details) => Some(self.feed.state().shows_details()),
+            _ => self.is_chosen(at),
+        }
     }
 
     /// Whether it leads to what shows.

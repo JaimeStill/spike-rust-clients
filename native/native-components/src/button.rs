@@ -13,7 +13,7 @@ use std::rc::Rc;
 pub enum Kind {
     /// The one to press.
     Primary,
-    /// Any other.
+    /// Any other. One that [stays pressed](Control::is_pressed) has the look of what is chosen, as a row has.
     Plain,
     /// One that goes somewhere, as a link in a text does.
     Link,
@@ -141,6 +141,9 @@ fn show<I: Clone + PartialEq + Hash>(
                 theme.warning.tint
             };
             (fill, theme.warning.stroke, theme.ink)
+        }
+        Kind::Plain if is_usable && ui.control(id).and_then(|it| it.is_pressed) == Some(true) => {
+            (theme.accent.tint, theme.accent.stroke, theme.ink)
         }
         _ => plain(theme, is_usable, ui.pointer_on(id).is_some()),
     };
