@@ -937,8 +937,9 @@ impl Life {
             "{:?} shows",
             self.shown()
         );
-        // The first time can find that they have changed, and so can the service once.
-        for _ in 0..3 {
+        // The first time can find that they have changed. The service can refuse them once beside that.
+        let (mut tries, mut was_refused) = (0, false);
+        while tries < 2 {
             if self.shown().is_empty() {
                 return;
             }
@@ -950,6 +951,7 @@ impl Life {
             }
             self.decides();
             if self.on_its_way().is_none() {
+                tries += 1;
                 continue;
             }
             let is_unheard = !self.hears() && self.changed > self.read;
@@ -958,7 +960,12 @@ impl Life {
                 return;
             }
             // They changed after the read that these went by, which a client that hears nothing learns by that alone.
-            hold!(self, is_unheard && self.run.is_none(), "it was refused");
+            hold!(
+                self,
+                is_unheard && self.run.is_none() && !was_refused,
+                "it was refused"
+            );
+            was_refused = true;
             LATE.set(LATE.get() + 1);
             hold!(
                 self,
