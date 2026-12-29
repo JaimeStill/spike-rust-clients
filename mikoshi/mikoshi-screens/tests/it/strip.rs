@@ -37,7 +37,7 @@ fn the_head_scrolls_with_the_content_or_stays() {
     let largest = *TextSize::ALL.last().unwrap();
     for (high, text, scrolls) in [
         (720.0, largest, true),
-        (420.0, TextSize::default(), true),
+        (360.0, TextSize::default(), true),
         (844.0, TextSize::default(), false),
     ] {
         for (kind, mut window) in [

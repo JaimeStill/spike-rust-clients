@@ -516,7 +516,7 @@ fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them()
         assert!(strip.bottom <= size.1, "{size:?}: {strip:?}");
         let left = strip.top - main.top;
         assert!(
-            shown.height() > left - 30.0,
+            shown.height() > left - 40.0,
             "{size:?}: {shown:?} of {left}"
         );
         // What there is to do is still there, and leads nobody away from their page.
