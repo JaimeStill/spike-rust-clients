@@ -2555,9 +2555,13 @@ fn a_press_as_the_other_call_has_just_gone_sends_nothing() {
                         window.stand();
                     }
                     presses(&mut window, at, by, &calls[..1], wait);
-                    // What says that nothing was sent makes the view lower, which may leave the pointer beside the button.
-                    let shown = support::shows(&window, &approve(&window, 31));
-                    let is_on = matches!(by, By::Key(_)) || shown.contains(at);
+                    // What says that nothing was sent makes the view lower, which may leave the pointer beside the button, or the
+                    // button out of view.
+                    let own = approve(&window, 31);
+                    let mut shown = window.app().places().filter(|it| *it.0 == own);
+                    let is_under = shown.any(|it| it.1.contains(at));
+                    drop(shown);
+                    let is_on = matches!(by, By::Key(_)) || is_under;
                     let is_seen = wait > STOOD && by != By::Held && is_on;
                     let sent = posts(&window);
                     assert_eq!(sent.len(), usize::from(is_seen), "{case}");
