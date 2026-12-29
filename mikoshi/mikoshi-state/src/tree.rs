@@ -2,7 +2,7 @@
 //!
 //! The side pane shows one, and a dialog that asks for a context has one of its own.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use mikoshi_domain::contexts::{Contents, Context, Path};
 use mikoshi_domain::entry::{Entry, Unreadable};
@@ -42,7 +42,8 @@ pub enum RowKey {
 /// A tree's contexts and which of them are open.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tree {
-    branches: HashMap<ContextId, Branch>,
+    /// In one order each time, since they are read in it.
+    branches: BTreeMap<ContextId, Branch>,
     current: RowKey,
     /// The context that the tree keeps, once it has it: what is above it is read again also where that is closed.
     kept: Option<ContextId>,
@@ -175,7 +176,7 @@ impl Tree {
     pub fn new() -> Self {
         let root = Branch::new(None, "root".to_owned(), Contents::Explicit);
         let mut tree = Self {
-            branches: HashMap::from([(ContextId::ROOT, root)]),
+            branches: BTreeMap::from([(ContextId::ROOT, root)]),
             current: RowKey::Context(ContextId::ROOT),
             kept: None,
             goal: Vec::new(),
