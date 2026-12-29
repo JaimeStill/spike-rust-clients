@@ -266,7 +266,6 @@ impl Row {
             dot,
             icon,
             has_line: false,
-            ends: end,
             own: Rect::new(0.0, 0.0, width, height),
             more: if self.more.is_empty() { height } else { quiet },
             buttons: Vec::new(),
@@ -333,8 +332,6 @@ pub struct RowLaid {
     icon: Option<Icon>,
     /// Whether the line that ends it is its own.
     has_line: bool,
-    /// Where its words end.
-    ends: f32,
     /// Its own place, beside its buttons: what a person points at, and the keyboard goes to.
     pub own: Rect,
     /// Where its quiet line begins, from the top of that place, or where that place ends.
@@ -344,7 +341,7 @@ pub struct RowLaid {
     /// How high it is, with its buttons.
     pub height: f32,
     /// Whether a person can do something with it.
-    pub does: bool,
+    does: bool,
 }
 
 /// How wide a row's own place is in one this wide, with buttons of these sizes at its end.
@@ -354,14 +351,6 @@ pub fn width_beside(theme: &Theme, width: f32, buttons: &[(f32, f32)]) -> f32 {
 }
 
 impl RowLaid {
-    /// Makes room for this much more beneath its words, and says how far under its top that begins. Whoever shows the row draws it,
-    /// over what lies behind all of the row.
-    pub fn hold(&mut self, high: f32) -> f32 {
-        self.height = (self.height + high).ceil();
-        self.own.bottom = self.height;
-        self.ends
-    }
-
     /// How far under the top of its own place the line of its name begins.
     pub fn name_top(&self) -> f32 {
         self.words.first().map_or(0.0, |(at, _)| at.y)

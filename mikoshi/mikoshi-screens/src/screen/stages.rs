@@ -18,10 +18,12 @@ use native_components::{Contents, StepMark, Theme, said, step_size};
 use native_interface::Text;
 use native_view::{Page, Ui};
 
-/// What is said over the stages where some of what happened in them is gone, and of each of those.
+/// What is said of an ingest that is over and of which no event came.
+const UNKEPT: &str =
+    "Nothing is known of its stages: the service keeps what happened for a week only.";
+/// What is said over the stages where that is so of some.
 const PART_UNKEPT: &str =
     "Some details are no longer kept: the service keeps what happened for a week only.";
-const NO_TIME: &str = "Its time is no longer kept";
 /// What a tool is told once all of it is read.
 const READ: &str = "Mikoshi has read all of this file.";
 const READING: &str = "Reading the stages\u{2026}";
@@ -106,53 +108,22 @@ impl<F: Feed> Screen<F> {
         })
     }
 
-    /// When the file was read, and in how long since it was queued for that.
-    pub(super) fn took(&self) -> Option<String> {
-        let (steps, state) = (self.steps()?, self.feed.state());
-        let ended = steps.last()?;
-        let ended = ended
-            .ended
-            .filter(|_| ended.standing == Standing::Complete)?;
-        // It may have been read again long after it was uploaded.
-        let began = steps[1].ended?;
-        let took = (began <= ended).then(|| ended.since(began))?;
-        let day = ended.local(state.zone()).date_in_words();
-        Some(format!("Processed in {} on {day}", duration_text(took)))
-    }
-
-    /// When it was uploaded: by the event of that, or else as the item says, which is kept for as long as that.
-    fn uploaded(&self, stage: &Stage) -> Option<Timestamp> {
-        let made = || self.detail().map(|it| it.item.created);
-        stage.ended.or_else(made)
-    }
-
-    /// When the file was uploaded, since when a stage goes on, or how long one took, or when it ended where that isn't known. The
-    /// state has no clock, so how long one has gone on isn't said.
-    fn when(&self, at: usize, stage: &Stage) -> Option<String> {
+    /// When a stage began that goes on, or when it ended and how long it took. The state has no clock, so how long one has
+    /// gone on isn't said.
+    fn when(&self, stage: &Stage) -> Option<String> {
         let zone = self.feed.state().zone();
-        let said = |time: Timestamp| time.local(zone).in_words_to_the_second();
-        if at == 0 {
-            let is_there = stage.standing == Standing::Complete;
-            return self.uploaded(stage).filter(|_| is_there).map(said);
-        }
-        if stage.is_unkept {
-            return Some(NO_TIME.to_owned());
-        }
+        let at = |time: Timestamp| time.local(zone).in_words_to_the_second();
         if stage.standing == Standing::Active {
-            return stage.began.map(|began| format!("since {}", said(began)));
+            return stage.began.map(|began| format!("since {}", at(began)));
         }
         let ended = stage.ended?;
         let began = stage.began.filter(|began| *began <= ended);
-        let took = began.map(|began| format!("took {}", duration_text(ended.since(began))));
-        Some(match took {
-            Some(took) if stage.standing == Standing::Complete => took,
-            Some(took) => format!("{}, {took}", said(ended)),
-            None => said(ended),
-        })
+        let took = began.map(|began| format!(", took {}", duration_text(ended.since(began))));
+        Some(at(ended) + &took.unwrap_or_default())
     }
 
     /// What is said of a stage, in order.
-    fn parts_of(&self, at: usize, stage: &Stage) -> Vec<(StagePart, String)> {
+    fn parts_of(&self, stage: &Stage) -> Vec<(StagePart, String)> {
         // One that goes on failed before.
         let reason = stage.reason.as_ref().map(|why| match stage.standing {
             Standing::Active => format!("The attempt before failed: {why}"),
@@ -161,7 +132,7 @@ impl<F: Feed> Screen<F> {
         let parts = [
             (StagePart::Name, Some(stage.name.to_owned())),
             (StagePart::Standing, Some(standing(stage).to_owned())),
-            (StagePart::When, self.when(at, stage)),
+            (StagePart::When, self.when(stage)),
             (
                 StagePart::Attempt,
                 again(stage).map(|attempt| format!("Attempt {attempt}")),
@@ -183,10 +154,9 @@ impl<F: Feed> Screen<F> {
             Live::Reconnecting => Some(REAWAITED.to_owned()),
             Live::Ended => Some(UNHEARD.to_owned()),
             Live::Connected if stages.knows_history() => match steps {
-                None => None,
+                None => Some(UNKEPT.to_owned()),
                 Some(each) => {
-                    // When it was uploaded the item says too.
-                    let lacks_some = each.iter().skip(1).any(|it| it.is_unkept);
+                    let lacks_some = each.iter().any(|it| it.is_unkept);
                     lacks_some.then(|| PART_UNKEPT.to_owned())
                 }
             },
@@ -214,13 +184,9 @@ impl<F: Feed> Screen<F> {
 
     /// Declares them, beneath what is said of all of them.
     pub(super) fn declare_stages(&self, page: &mut Page<'_, Id, Command>) {
-        let said = [
-            (Region::Took, self.took().is_some()),
-            (Region::Unheard, self.stages_said().is_some()),
-        ];
-        self.declare_said(page, said);
+        self.declare_said(page, [(Region::Unheard, self.stages_said().is_some())]);
         for (at, stage) in self.steps().iter().flatten().enumerate() {
-            let parts = self.parts_of(at, stage).into_iter().map(|(part, said)| {
+            let parts = self.parts_of(stage).into_iter().map(|(part, said)| {
                 let id = Id::Region(Region::StagePart(at, part));
                 (id, Text::from(said))
             });
@@ -235,9 +201,6 @@ impl<F: Feed> Screen<F> {
         let mut parts = Part::column().gap(theme.space.xs);
         for id in page.ids() {
             match id {
-                Id::Region(Region::Took) => {
-                    parts = parts.with([said(ui, id, theme.small(theme.ink))]);
-                }
                 Id::Region(Region::Unheard) => {
                     parts = parts.with([said(ui, id, theme.small(theme.muted))]);
                 }

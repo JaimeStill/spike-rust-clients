@@ -456,11 +456,12 @@ impl ItemView {
         self.stages.as_ref()
     }
 
-    /// The stages themselves. `None` for an ingest that is over and of which no event told yet, while more may come.
+    /// The stages themselves. `None` for an ingest that is over and of which no event tells, since the service
+    /// keeps its events for a week only, and five stages that wait would be a lie.
     pub fn steps(&self) -> Option<[Stage; 5]> {
-        let view = self.stages.as_ref()?;
-        let (told, ingest) = (&view.stages, self.ingest()?);
-        let is_untold = *told == Stages::default() && ingest.is_ended() && !view.knows_history();
+        let told = &self.stages.as_ref()?.stages;
+        let ingest = self.ingest()?;
+        let is_untold = *told == Stages::default() && ingest.is_ended();
         (!is_untold).then(|| told.each(&ingest))
     }
 
