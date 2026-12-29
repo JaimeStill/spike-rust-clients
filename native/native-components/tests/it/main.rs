@@ -53,4 +53,5 @@ mod under;
 mod unplaced;
 mod waiting;
 mod waterfall;
+mod wave;
 mod whole;

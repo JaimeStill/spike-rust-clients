@@ -5,7 +5,7 @@ use crate::client::Client;
 use crate::item::Held;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::kind::Kind;
-use mikoshi_domain::content::made::{Loud, Made};
+use mikoshi_domain::content::made::{Made, envelope};
 use mikoshi_domain::content::recording::video::{Missing, Trouble as Unwatched};
 use mikoshi_domain::content::recording::{LONGEST, Recording, Trouble};
 use mikoshi_domain::error::Error;
@@ -70,6 +70,8 @@ pub(crate) enum Tape {
     TooLarge,
     /// It plays, and is a person who speaks far from the microphone.
     Spoken,
+    /// It plays, and is the same with a click in it, as of a switch.
+    Clicked,
     /// It plays, and has a loud part, a quiet one and silence beside each other.
     Uneven,
     /// It is paused, and its file is read half.
@@ -116,6 +118,7 @@ impl Reel {
             "not-here" => Tape::NotHere,
             "too-large" => Tape::TooLarge,
             "spoken" => Tape::Spoken,
+            "clicked" => Tape::Clicked,
             "uneven" => Tape::Uneven,
             "half-read" => Tape::HalfRead,
             "unread" => Tape::Unread,
@@ -198,8 +201,9 @@ impl Reel {
     }
 
     fn recording(self) -> Option<Recording> {
-        let of = match self.tape {
+        let loud = match self.tape {
             Tape::Spoken => spoken,
+            Tape::Clicked => clicked,
             Tape::Uneven => uneven,
             _ => music,
         };
@@ -207,11 +211,8 @@ impl Reel {
             Tape::HalfRead => AT + Duration::from_secs(2),
             _ => LONG,
         };
-        let drawn = (self.picture.is_none() && self.tape != Tape::Unread).then_some(Loud {
-            of,
-            length: LONG,
-            until,
-        });
+        let has_envelope = self.picture.is_none() && self.tape != Tape::Unread;
+        let envelope = has_envelope.then(|| envelope(loud, LONG, until));
         let made = Made::sound(LONG);
         let made = match self.picture {
             Some(size) if self.tape != Tape::Unseen => made.watched(size),
@@ -221,6 +222,7 @@ impl Reel {
             Tape::Playing
             | Tape::Paused
             | Tape::Spoken
+            | Tape::Clicked
             | Tape::Uneven
             | Tape::HalfRead
             | Tape::Unread => made,
@@ -243,8 +245,8 @@ impl Reel {
             | Tape::NotHere
             | Tape::TooLarge => return None,
         });
-        Some(match drawn {
-            Some(drawn) => recording.drawn_by(drawn),
+        Some(match envelope {
+            Some(envelope) => recording.with_envelope(envelope),
             None => recording,
         })
     }
@@ -314,6 +316,15 @@ fn spoken(at: u32) -> f32 {
     }
     let rise = (std::f32::consts::PI * (at % 22) as f32 / 22.0).sin();
     0.05 * (0.4 + 0.6 * chance(said)) * rise * (0.8 + 0.2 * chance(at))
+}
+
+/// The same with the loudest that there is for three hundredths, two seconds after where it stands.
+fn clicked(at: u32) -> f32 {
+    if (7_400..7_403).contains(&at) {
+        1.0
+    } else {
+        spoken(at)
+    }
 }
 
 /// Loud music, quiet speech and silence, two seconds of each by turns.

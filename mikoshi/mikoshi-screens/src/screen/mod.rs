@@ -476,7 +476,7 @@ pub struct Screen<F> {
     /// The system's scheme, which the setting `System` follows.
     system: Scheme,
     /// Whether nothing is to move that needn't, for a person who wants less motion.
-    is_still: bool,
+    wants_less_motion: bool,
     tree: Tree<Id>,
     /// The tree to choose a context from, in a dialog that has one.
     choosing: Option<Choosing>,
@@ -574,7 +574,7 @@ impl<F: Feed> Screen<F> {
             theme,
             themes,
             system,
-            is_still: false,
+            wants_less_motion: false,
             tree: Tree::new("contexts"),
             choosing: None,
             selected_in_tree: None,
@@ -666,8 +666,8 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Notes whether a person wants less motion, which the next frame shows.
-    pub fn keep_still(&mut self, is_still: bool) {
-        self.is_still = is_still;
+    pub fn less_motion(&mut self, is_wanted: bool) {
+        self.wants_less_motion = is_wanted;
     }
 
     /// Runs `command` as a control asks for it, with what the client does around it.

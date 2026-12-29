@@ -4,7 +4,9 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading::usual;
-use native_components::{InPlayer, Kind, Player, PlayerAct, PlayerBar, Theme, button, look, ring};
+use native_components::{
+    InPlayer, Kind, Loudness, Player, PlayerAct, PlayerBar, Theme, button, look, ring,
+};
 use native_contract::{Driver, Look, Mark, PAST, WITHIN, Watched, keep, keep_low};
 use native_frame::App;
 use native_interface::aria::{Action, Role};
@@ -54,6 +56,8 @@ struct Hall {
     bar: PlayerBar,
     /// Whether the bar is there, or what it takes the place of.
     is_open: bool,
+    /// Whether its place has the shape of a sound.
+    is_shaped: bool,
     /// Whether the page says that the two take turns.
     takes_turns: bool,
     did: Vec<Do>,
@@ -84,6 +88,7 @@ impl Hall {
             player,
             bar: PlayerBar::default(),
             is_open: true,
+            is_shaped: false,
             takes_turns: true,
             did: Vec::new(),
         }
@@ -131,6 +136,7 @@ impl App for Hall {
         ui.place(&Id::Page, window);
         let look = look(&theme, window.width());
         let (bar, player, is_open) = (&mut self.bar, &self.player, self.is_open);
+        let is_shaped = self.is_shaped;
         let width = window.width() - 48.0;
         let is_in = matches!(ui.focus(), Some(Id::In(_)));
         let high = bar.height(ui, &theme, player, width);
@@ -141,7 +147,13 @@ impl App for Hall {
         ui.within(window, |ui| {
             if is_open {
                 let rect = Rect::sized(Point::new(24.0, top), width, high);
-                bar.show(ui, &theme, player, Id::In, (rect, None));
+                // All of it is known but its end.
+                let shape = |_: f64, _: f64, count: usize| {
+                    let known = |it: usize| (it * 10 < count * 9).then_some(0.4);
+                    (0..count).map(known).collect()
+                };
+                let shape: Option<Loudness<'_>> = is_shaped.then_some(&shape);
+                bar.show(ui, &theme, player, Id::In, (rect, shape));
             } else {
                 button(ui, &theme, Kind::Plain, &Id::Start, |_, _| {
                     Point::new(200.0, top)
@@ -176,11 +188,13 @@ fn rect<D: Driver<Hall>>(window: &D, id: Id) -> Rect {
     places.find(|it| *it.0 == id).unwrap().1
 }
 
-/// Where the middle of a slider's thumb is drawn: the last circle in its place.
+/// Where the middle of a slider's thumb is drawn: the last circle in its place, or on the shape of a sound the last upright that
+/// is as high as the slider.
 fn thumb<D: Driver<Hall>>(window: &D, id: Id) -> Point {
     let place = rect(window, id);
     let mut circles = window.app().marks().iter().filter_map(|mark| match mark {
         Mark::Fill(it, _) if (it.width() - it.height()).abs() < 0.01 => Some(it.center()),
+        Mark::Fill(it, _) if it.width() < 9.0 && it.height() == place.height() => Some(it.center()),
         _ => None,
     });
     circles.rfind(|at| place.contains(*at)).unwrap()
@@ -221,11 +235,13 @@ fn near(one: Point, other: Point) -> bool {
 }
 
 fn a_place_is_dragged_past_its_ends_and_sought_once_as_it_is_let_go<D: Driver<Hall>>() {
-    for is_finger in [false, true] {
+    for (is_finger, is_shaped) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut window: D = opened(Player {
             plays: true,
             ..ready()
         });
+        window.app_mut().app.is_shaped = is_shaped;
+        window.frame();
         let low = at(&window, PLACE, 0.25);
         hold(&mut window, low, is_finger, true);
         window.frame();
@@ -850,9 +866,14 @@ fn a_bar_keeps_the_contract_in_each_of_its_states<D: Driver<Hall>>() {
         // A program may tell files apart by a hash, which is any number.
         let which = u64::MAX;
         let player = Player { which, ..player };
-        let hall = |look: Look| Hall::new(worn(look), player.clone());
-        keep::<D, Hall>(hall);
-        keep_low::<D, Hall>(hall, &[]);
+        for is_shaped in [false, true] {
+            let hall = |look: Look| Hall {
+                is_shaped,
+                ..Hall::new(worn(look), player.clone())
+            };
+            keep::<D, Hall>(hall);
+            keep_low::<D, Hall>(hall, &[]);
+        }
     }
 }
 

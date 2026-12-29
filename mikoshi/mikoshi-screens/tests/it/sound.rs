@@ -8,7 +8,10 @@ use crate::support::{
 };
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::kind::Kind;
-use mikoshi_domain::content::recording::{Event, LONGEST, Recording, State as Stands, Trouble};
+use mikoshi_domain::content::made::envelope;
+use mikoshi_domain::content::recording::{
+    Envelope, Event, LONGEST, Progress, Recording, State as Stands, Trouble,
+};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::ItemDetail;
 use mikoshi_fixture::answers::{SHARE, item};
@@ -85,8 +88,15 @@ fn give(window: &mut Shown, sound: &Recording) {
     hear(window, Heard::Preview(Preview::Recording(sound.clone())));
 }
 
+/// One whose shape is known, as a file's is within moments.
 fn tone(speaker: Quiet) -> Recording {
-    Recording::of_sound(Tone::new(LONG, Then::Ends), speaker).unwrap()
+    let sound = Recording::of_sound(Tone::new(LONG, Then::Ends), speaker).unwrap();
+    sound.with_envelope(envelope(waving, LONG, LONG))
+}
+
+/// How loud it is in each hundredth of a second.
+fn waving(at: u32) -> f32 {
+    0.2 + 0.1 * (at / 50 % 8) as f32
 }
 
 fn largest() -> TextSize {
@@ -295,6 +305,69 @@ fn what_doesn_t_play_asks_for_no_frames() {
         rest(&mut window);
         assert!(window.is_resting(), "{:?}", sound.now());
     }
+}
+
+/// The wave stands where the words stood, in the card, and is no more to a tool than those were: that hears the bar.
+#[test]
+fn a_sound_that_plays_shows_its_wave_in_the_card() {
+    for size in SIZES {
+        let case = format!("{size:?}");
+        let mut window = unasked((size.0, 2_400.0), TextSize::default());
+        window.click(support::whole(&window, &PLAY).center());
+        let sound = tone(Quiet::still());
+        give(&mut window, &sound);
+        let place = support::whole(&window, &CARD);
+        let bars = |window: &Shown| -> Vec<Rect> {
+            let marks = window.app().marks().iter().filter_map(|it| match it {
+                native_contract::Mark::Fill(at, _) => Some(*at),
+                _ => None,
+            });
+            let is_bar = |it: &Rect| {
+                it.width() < 5.0 && place.contains(it.corner()) && it.height() < place.height()
+            };
+            marks.filter(is_bar).collect()
+        };
+        let first = bars(&window);
+        // At the beginning there is a wave on one side of the line alone.
+        assert!(first.len() > 15, "{case}: {}", first.len());
+        assert!(!says(&window, "Recording"), "{case}");
+        let own = support::heard(&window, &CARD).unwrap();
+        assert_eq!(own.label.as_deref(), Some("Recording"), "{case}");
+        sound.seek(LONG / 2);
+        window.frame();
+        assert_ne!(bars(&window), first, "{case}: it follows what is heard");
+    }
+}
+
+/// While a paused sound is read its shape fills in, ten times a second at the most. Then there is nothing more to draw.
+#[test]
+fn a_paused_sound_asks_for_frames_until_it_is_read() {
+    let mut window = unasked(SIZES[0], TextSize::default());
+    window.click(support::whole(&window, &PLAY).center());
+    let (lets_go, goes_on) = std::sync::mpsc::channel::<()>();
+    let sound = Recording::of_sound(Tone::new(LONG, Then::Ends), Quiet::still()).unwrap();
+    let file = Tone::new(LONG, Then::Ends);
+    let sound = sound.with_envelope(Envelope::read(move || {
+        let _ = goes_on.recv_timeout(SOON);
+        Ok(file)
+    }));
+    give(&mut window, &sound);
+    support::let_click_pass(&mut window);
+    window.click(support::whole(&window, &OWN).center());
+    assert_eq!(sound.now().state, Stands::Paused);
+    for _ in 0..60 {
+        window.frame();
+    }
+    let least = Duration::from_millis(90);
+    let wakes = window.wakes().unwrap();
+    assert!((least..=SOON).contains(&wakes), "{wakes:?}");
+    drop(lets_go);
+    let envelope = sound.envelope().unwrap();
+    until("it is read", || {
+        envelope.known().progress == Progress::Whole
+    });
+    rest(&mut window);
+    assert_eq!(window.wakes(), None);
 }
 
 /// What a tool hears, and what a person sees: how much is here, in quarters; that it plays by its button and its place; where

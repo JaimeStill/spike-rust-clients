@@ -447,13 +447,13 @@ impl<F: Feed> Screen<F> {
 
     /// Shows the bar.
     pub(super) fn show_bar(&mut self, ui: &mut Ui<'_, Id>, theme: &Theme, place: Rect) {
+        self.await_shape(ui, place);
         if let Some(player) = self.player() {
             let shape = shape(self.feed.state())
                 .map(|it| move |from, each, count| loudest(it, from, each, count));
             let shape = shape.as_ref().map(|it| it as Loudness<'_>);
             let bar = &mut self.here.bar;
             bar.show(ui, theme, &player, Id::Player, (place, shape));
-            self.await_shape(ui, place);
         }
     }
 }
