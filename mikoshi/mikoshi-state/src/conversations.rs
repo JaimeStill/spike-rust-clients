@@ -125,6 +125,7 @@ impl Conversations {
             _ => return false,
         };
         self.sought = sought;
+        self.said.leave();
         if let Some(list) = self.changed() {
             list.replace();
         }
@@ -208,7 +209,7 @@ impl Conversations {
     pub(crate) fn is_unread(&self) -> bool {
         let is_unread =
             |list: &List| matches!(list.rest(), Rest::Failed(_, error) if error.is_transient());
-        self.shown().is_some_and(is_unread) || self.is_shown && self.said.is_unread(&self.sought)
+        self.shown().is_some_and(is_unread) || self.is_shown && self.said.is_unread()
     }
 
     /// What was read before shows at once, and is read again.
@@ -289,12 +290,12 @@ impl Conversations {
 
     /// Whether what was said was looked for by what the list is of.
     pub(crate) fn follows_said(&self) -> bool {
-        self.is_shown && self.said().is_some_and(|it| *it.by() == self.sought)
+        self.is_shown && self.said.current().is_some()
     }
 
     /// The page that is awaited of what was said, and by what. While the chats are read by something new, none is.
     pub(crate) fn awaited_said(&self) -> Option<(&Sought, &PageRequest)> {
-        let page = self.said.awaited(&self.sought);
+        let page = self.said.current().and_then(Growing::awaited);
         Some((&self.sought, page.filter(|_| self.is_shown)?))
     }
 
@@ -317,18 +318,18 @@ impl Conversations {
     }
 
     pub(crate) fn has_more_said(&self) -> bool {
-        self.is_shown && self.said.has_more(&self.sought)
+        self.is_shown && self.said.current().is_some_and(Growing::has_more)
     }
 
     pub(crate) fn read_on_said(&mut self) {
         self.edition += 1;
-        self.said.read_on(&self.sought);
+        self.said.read_on();
     }
 
     pub(crate) fn read_said_again(&mut self) {
         if self.is_shown {
             self.edition += 1;
-            self.said.read_again(&self.sought);
+            self.said.read_again();
         }
     }
 
@@ -342,7 +343,7 @@ impl Conversations {
             return false;
         }
         self.edition += 1;
-        self.said.settle(&self.sought, page, answer)
+        self.said.settle(page, answer)
     }
 
     /// Looks through all of them, since the context that was chosen is gone. It says whether one was.
@@ -358,6 +359,7 @@ impl Conversations {
     /// Reads all of them, while what a person looks for stays as they wrote it.
     fn look_through_all(&mut self) {
         self.sought = Sought::default();
+        self.said.leave();
         if let Some(list) = self.changed() {
             list.replace();
         }

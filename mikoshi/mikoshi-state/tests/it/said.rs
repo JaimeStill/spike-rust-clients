@@ -445,3 +445,20 @@ fn what_was_said_is_read_again_as_far_as_it_was_and_stays_meanwhile() {
     );
     assert_eq!(Error::Lacks(Lack::FindSaid).to_string(), LACKS);
 }
+
+/// Nothing says that it is still so, and the names of the words between may show meanwhile.
+#[test]
+fn words_that_are_typed_again_are_looked_for_again_after_their_names() {
+    let world = told();
+    let mut state = shown(&world);
+    world.run(&mut state, write("haunts"));
+    run(&mut state, [write("haunt"), write("haunts")]);
+    assert_eq!(asks(&state), [], "the names come first");
+    assert_eq!(ids(&state), [turn_of(plain(), 1)], "it stays meanwhile");
+    state.told();
+    names_answer(&world, &mut state, None);
+    assert_eq!(state.told(), [""; 0], "it may have been said");
+    let wait = ask(&state);
+    world.give(&mut state, &wait);
+    assert_eq!(state.told(), ["It was said in one place."]);
+}

@@ -48,6 +48,8 @@ pub struct TurnSought {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Sayings {
     found: Option<Found>,
+    /// Whether a person looks for something else since. Nothing more is read of it then, also where they come back to its words.
+    is_left: bool,
     /// Why the service can't find any.
     lack: Option<Error>,
 }
@@ -61,28 +63,30 @@ impl Sayings {
         self.lack.as_ref()
     }
 
-    /// What is read by `sought`. What was found by something else waits for nothing.
-    fn of(&self, sought: &Sought) -> Option<&List> {
-        let found = self.found.as_ref().filter(|it| it.by == *sought);
+    /// What is read by what a person looks for now.
+    pub(crate) fn current(&self) -> Option<&List> {
+        let found = self.found.as_ref().filter(|_| !self.is_left);
         found.map(|it| &it.list)
     }
 
-    fn of_mut(&mut self, sought: &Sought) -> Option<&mut List> {
-        let found = self.found.as_mut().filter(|it| it.by == *sought);
+    fn current_mut(&mut self) -> Option<&mut List> {
+        let found = self.found.as_mut().filter(|_| !self.is_left);
         found.map(|it| &mut it.list)
     }
 
-    /// The page that is awaited of what `sought` finds.
-    pub(crate) fn awaited(&self, sought: &Sought) -> Option<&PageRequest> {
-        self.of(sought)?.awaited()
+    /// Reads nothing more by what it was asked by, since a person looks for something else. What was found stays until that is
+    /// [sought](Self::seek).
+    pub(crate) fn leave(&mut self) {
+        self.is_left = true;
     }
 
-    /// Looks by `sought` from now on, where it doesn't yet. What was found by anything else goes.
+    /// Looks by `sought` from now on, where it doesn't yet. What was found before it was [left](Self::leave) goes.
     pub(crate) fn seek(&mut self, sought: &Sought) {
-        if self.of(sought).is_some() {
+        if self.current().is_some() {
             return;
         }
         let is_sent = self.lack.is_none() && sought.finds_said();
+        self.is_left = false;
         self.found = is_sent.then(|| {
             let mut list = Growing::reading();
             list.replace();
@@ -97,37 +101,32 @@ impl Sayings {
     }
 
     /// Reads it again from the start, as far as it was read.
-    pub(crate) fn read_again(&mut self, sought: &Sought) {
-        if let Some(list) = self.of_mut(sought) {
+    pub(crate) fn read_again(&mut self) {
+        if let Some(list) = self.current_mut() {
             let (usual, most) = PAGE_SIZES;
             list.restart(again(list.entries().len(), usual, most));
         }
     }
 
-    pub(crate) fn has_more(&self, sought: &Sought) -> bool {
-        self.of(sought).is_some_and(Growing::has_more)
-    }
-
-    pub(crate) fn read_on(&mut self, sought: &Sought) {
-        if let Some(list) = self.of_mut(sought) {
+    pub(crate) fn read_on(&mut self) {
+        if let Some(list) = self.current_mut() {
             list.read_on();
         }
     }
 
     /// Whether it failed for what can pass by itself. A search that took too long does so again.
-    pub(crate) fn is_unread(&self, sought: &Sought) -> bool {
-        let rest = self.of(sought).map(Growing::rest);
+    pub(crate) fn is_unread(&self) -> bool {
+        let rest = self.current().map(Growing::rest);
         matches!(rest, Some(Rest::Failed(_, error)) if error.is_transient() && !error.took_too_long())
     }
 
-    /// Takes a page. It says whether that is the first answer of what `sought` finds.
+    /// Takes a page. It says whether that is the first answer to what a person looks for.
     pub(crate) fn settle(
         &mut self,
-        sought: &Sought,
         page: &PageRequest,
         answer: Result<Page<Entry<Said, SaidId>>, Error>,
     ) -> bool {
-        let Some(list) = self.of_mut(sought) else {
+        let Some(list) = self.current_mut() else {
             return false;
         };
         let is_first = list.is_replaced();

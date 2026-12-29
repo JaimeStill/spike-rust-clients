@@ -22,6 +22,8 @@ finds, and the stand-in for the service. The state's part goes in together with 
 
 - **What was said is asked once the names have answered, also where they failed.** It is kept beside them with the words it was asked by.
   An answer to other words is dropped, and what the words before found stays until the names of the new ones show, marked by its own words.
+  Words that are typed, changed and typed again are looked for again: else their old answer had stood beside names that were still read,
+  and "No chat was found." was told though something was. Reading the whole change showed it, and no test had.
 - **What can't be looked for is told once and is no error:** a service without the route (not asked again until another may have come), a
   search that took too long (a person may try again; the client doesn't by itself), and a word of one character.
 - **A chat that is deleted or renamed while an answer is on its way** has that answer read once more. A turn that is added has nothing read
@@ -34,5 +36,5 @@ finds, and the stand-in for the service. The state's part goes in together with 
   `the_stand_in_finds_what_was_said_the_latest_first_and_cuts_it`. A redirected message was right already, as a service shows one, and has
   a test. 1,000 letters of stars, quotes, brackets and other marks take 0.3 ms at most to clean, by 48 passages run once.
 
-Evidence: the 12 tests of `said` in `mikoshi-state`, by ten builds with planted faults. One of them hung where the limit on what is kept was
+Evidence: the 13 tests of `said` in `mikoshi-state`, by eleven builds with planted faults. One of them hung where the limit on what is kept was
 gone; it ends now.
