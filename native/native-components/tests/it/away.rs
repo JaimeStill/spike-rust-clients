@@ -12,6 +12,9 @@ use native_view::{List, Page, Ui};
 
 on_egui!(
     a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presses_it,
+    a_key_on_what_can_t_be_taken_back_brings_the_whole_of_it_first,
+    a_click_on_what_shows_of_a_control_counts_though_the_rest_is_cut,
+    a_key_presses_what_can_t_be_taken_back_in_a_view_of_any_height,
     a_key_held_on_what_was_scrolled_away_does_nothing_until_that_is_drawn,
     a_press_that_comes_with_the_tab_before_it_acts,
     what_tab_goes_to_shows_though_the_wheel_turns_in_that_frame,
@@ -48,6 +51,8 @@ struct Sheet {
     high: f32,
     /// How high what has grown over them all is.
     over: f32,
+    /// Whether what Send does can't be taken back.
+    is_final: bool,
 }
 
 impl Sheet {
@@ -60,6 +65,7 @@ impl Sheet {
             came: None,
             high: ROOM,
             over: 0.0,
+            is_final: false,
         }
     }
 
@@ -94,7 +100,11 @@ impl App for Sheet {
             keys: Vec::new(),
         };
         page.add(CHOICE, Control::new("Which", which));
-        page.add(BUTTON, Control::button("Send", BUTTON));
+        let send = Control {
+            is_final: self.is_final,
+            ..Control::button("Send", BUTTON)
+        };
+        page.add(BUTTON, send);
         page.add(LAST, Control::button("Last", LAST));
         page.close();
         page
@@ -155,7 +165,12 @@ fn on<D: Driver<Sheet>>(id: u8) -> D {
 }
 
 fn scroll<D: Driver<Sheet>>(window: &mut D, points: f32) {
-    window.point(Point::new(290.0, 150.0));
+    scroll_at(window, 150.0, points);
+}
+
+/// With the pointer this far down, which is to be in the view.
+fn scroll_at<D: Driver<Sheet>>(window: &mut D, y: f32, points: f32) {
+    window.point(Point::new(290.0, y));
     window.frame();
     window.wheel(Wheel { points, lines: 0.0 });
     window.frame();
@@ -210,6 +225,93 @@ fn a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presse
         window.rest();
         assert_eq!(window.app().app.ran, [id], "{key:?} on {id}");
     }
+}
+
+/// With the keyboard on Send, which can't be taken back, in a window this high.
+fn on_final<D: Driver<Sheet>>(high: f32) -> D {
+    let mut window = on::<D>(BUTTON);
+    window.app_mut().app.is_final = true;
+    window.resize((WIDTH, high));
+    window.stand();
+    window
+}
+
+/// Where Send is, and what of it shows.
+fn send<D: Driver<Sheet>>(window: &D) -> (Rect, Rect) {
+    let app = window.app();
+    let shows = app.places().find(|it| *it.0 == BUTTON).map(|it| it.1);
+    let Some(own) = app.extent(&BUTTON).zip(shows) else {
+        panic!("Send isn't drawn");
+    };
+    own
+}
+
+/// How much of its height is cut as the view stands, and how high all of it is.
+fn cut<D: Driver<Sheet>>(window: &D) -> (f32, f32) {
+    let (all, shows) = send(window);
+    (all.height() - shows.height().max(0.0), all.height())
+}
+
+/// A person sees all of what they approve by a key, but for the point that a view at half of one cuts by rounding. What can be
+/// taken back is pressed as soon as any of it shows, and so is either by the pointer, where that is on what shows.
+fn a_key_on_what_can_t_be_taken_back_brings_the_whole_of_it_first<D: Driver<Sheet>>() {
+    for (by, is_pressed) in [(0.5, true), (0.9, true), (1.5, false), (20.0, false)] {
+        for is_final in [true, false] {
+            let case = format!("{by}, {is_final}");
+            let mut window = on_final::<D>(HEIGHT);
+            window.app_mut().app.is_final = is_final;
+            let down = window.app().app.list.top(0) + ROOM * f32::from(BUTTON);
+            scroll(&mut window, -(down + by));
+            window.stand();
+            let (is_cut, high) = cut(&window);
+            assert!((is_cut - by).abs() < 0.6, "{case}: {is_cut} of {high}");
+            window.press(Key::Enter, Modifiers::NONE);
+            window.stand();
+            let at_once = usize::from(is_pressed || !is_final);
+            assert_eq!(window.app().app.ran.len(), at_once, "{case}");
+            assert!(
+                cut(&window).0 < 1.1 || at_once == 1,
+                "{case}: it isn't back"
+            );
+            window.press(Key::Enter, Modifiers::NONE);
+            window.stand();
+            assert_eq!(window.app().app.ran.len(), at_once + 1, "{case}");
+        }
+    }
+}
+
+fn a_click_on_what_shows_of_a_control_counts_though_the_rest_is_cut<D: Driver<Sheet>>() {
+    let mut window = on_final::<D>(HEIGHT);
+    let down = window.app().app.list.top(0) + ROOM * f32::from(BUTTON);
+    scroll(&mut window, -(down + 20.0));
+    window.stand();
+    let shows = send(&window).1;
+    window.click(shows.center());
+    window.frame();
+    assert_eq!(window.app().app.ran, [BUTTON]);
+}
+
+/// Also in one that has no room for all of it: what brings it back shows as much of it as the next key asks for.
+fn a_key_presses_what_can_t_be_taken_back_in_a_view_of_any_height<D: Driver<Sheet>>() {
+    let mut lower = 0;
+    for high in (1..=60).chain([100, 300]) {
+        let mut window = on_final::<D>(high as f32);
+        scroll_at(&mut window, high as f32 / 2.0, -900.0);
+        window.stand();
+        let (is_cut, all) = cut(&window);
+        assert!(
+            is_cut >= all,
+            "{high}: {is_cut} of {all}, it isn't out of view"
+        );
+        window.press(Key::Enter, Modifiers::NONE);
+        window.stand();
+        assert_eq!(window.app().app.ran, [0; 0], "{high}: unseen");
+        lower += usize::from(cut(&window).0 > 1.0);
+        window.press(Key::Enter, Modifiers::NONE);
+        window.stand();
+        assert_eq!(window.app().app.ran, [BUTTON], "{high}: {:?}", cut(&window));
+    }
+    assert!(lower > 10, "{lower} of them had no room for it");
 }
 
 /// What a program makes just as high as the view comes a hair higher out of its own sums. One that is truly higher has room for the

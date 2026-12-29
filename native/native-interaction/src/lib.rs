@@ -27,12 +27,25 @@
 //! What stands under a press may be another by the time that it counts. Each place answers one question of that:
 //!
 //! - **Does it do something else?** Its [meaning](native_interface::Control::meaning), which the program says.
-//! - **Is it another by the same name,** as after a navigation? The [generation](Page::generation) of a region around it.
-//! - **Has a frame shown it there?** To the pointer, what was shown last; to a key, `Focus`. Before that no key scrolls either.
-//! - **Has it stood there for long enough?** `Standing`, of what [can't be taken back](native_interface::Control::is_final).
+//! - **Is it another by the same name,** as after a navigation? The [generation](Page::generation) of a region around it. Both are asked
+//!   by `is_as_shown`, for the pointer, a key and a tool alike, however the focus came there. It says that nothing changed since it
+//!   was shown, so it is true of a control that the last page lacked too. The next two hold a press on that one.
+//! - **Has a frame shown it there?** To the pointer, what was shown last; to a key, `Focus`, for which a
+//!   person knows where they took it themselves, by a Tab before the same frame. Before that no key scrolls either.
+//! - **Has it stood there for long enough?** `Standing`, of what [can't be taken back](native_interface::Control::is_final). It asks
+//!   none of the others again. What a person scrolled to by the wheel, a finger or the bar has stood there, since they watched it
+//!   come. What a key brought into view hasn't: Tab, a page's key and an arrow jump, so its time begins then.
+//!
+//! A key also asks whether the control shows: any of it, or all of what can't be taken back. Else the key brings it into view.
 //!
 //! [`Which`](native_interface::Which) keeps the first two. Two limits stand, as an event has no time of its own: a click made while a
 //! question was still being drawn is for the question, and so is the second press of a double click, unless that can't be taken back.
+//! And the list of a select that is open stays so where its select comes to mean something else, which none does today.
+//!
+//! # Before a change here is pushed
+//!
+//! Run the tests of `mikoshi-preview` too, which `check:fast -- --own` leaves out: they hold every screen to the contract, and find
+//! what no crate beneath them shows.
 
 mod again;
 mod alternates;
@@ -59,7 +72,7 @@ mod typed;
 
 pub use focus::{Effect, Landing};
 pub use lent::{InField, Lent, Opened, Over};
-pub use places::{Drawn, Part};
+pub use places::{Drawn, Part, RING};
 pub use pressing::Pressing;
 pub use rooms::Room;
 pub use scene::Scene;

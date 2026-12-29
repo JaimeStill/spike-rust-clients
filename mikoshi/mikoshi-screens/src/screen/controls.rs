@@ -11,7 +11,8 @@ use crate::Feed;
 use mikoshi_domain::chat::Session;
 use mikoshi_state::command::Field;
 use mikoshi_state::focus::{
-    AGAIN, Bound, FIND_CHAT, Focus, InDialog, InHeader, InView, SESSION_AGAIN, TRYING,
+    AGAIN, Bound, FIND_CHAT, Focus, InDetails, InDialog, InHeader, InView, SESSION_AGAIN,
+    STOP_READING, TRYING, show_all,
 };
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::state::State;
@@ -19,13 +20,14 @@ use mikoshi_state::view::Playback;
 use native_components::glyph::octicons;
 use native_components::{
     Content, Kind, Label, Prompt, Theme, button_filling, button_saying, button_within, check,
-    check_size, choice, choice_height, field, field_height, glyph_button, label_size_within,
-    named_height, select, select_height, select_size, select_width, slider, stepper,
-    stepper_height, stepper_inline,
+    check_size, choice, choice_height, field, field_height, glyph_button, glyph_button_size,
+    label_size_within, named_height, select, select_height, select_size, select_width, slider,
+    stepper, stepper_height, stepper_inline, tabs, tabs_size,
 };
 use native_interface::Kind as Does;
 use native_surface::{Job, Point, Rect, Segment, Style};
 use native_view::Ui;
+use std::borrow::Cow;
 
 /// Shows how many there are of what a button is about over its corner, as the web client does, where there are any.
 pub(super) fn count(ui: &mut Ui<'_, Id>, theme: &Theme, count: usize, button: Rect) {
@@ -80,6 +82,15 @@ fn label_at(ui: &mut Ui<'_, Id>, theme: &Theme, id: &Id, width: f32) -> Label {
     }
 }
 
+/// Whether a choice is the tabs of an item's details, and whether a button closes those.
+fn is_tabs(id: &Id) -> bool {
+    *id == Id::Details(InDetails::Tabs)
+}
+
+fn closes_details(id: &Id) -> bool {
+    *id == Id::Details(InDetails::Close)
+}
+
 /// What was written so far to go with a denial.
 fn note(state: &State, call: CallNumber) -> String {
     let chat = state.shown_chat();
@@ -109,11 +120,13 @@ impl<F: Feed> Screen<F> {
         };
         if let Some(names) = self.names_of_again(id) {
             // As large as whatever it may say, so that nothing moves as it tries.
-            let [one, two] = names.map(|it| label_size_within(ui, theme, it, width));
+            let [one, two] = names.map(|it| label_size_within(ui, theme, &*it, width));
             return (one.0.max(two.0), one.1.max(two.1));
         }
         match control.kind {
             Does::Check { .. } => check_size(ui, theme, label_of(id, &control.name), width),
+            Does::Choice { .. } if is_tabs(id) => tabs_size(ui, theme, id),
+            Does::Button(()) if closes_details(id) => glyph_button_size(ui, theme, None),
             Does::Choice { .. } if is_row(id) => (width, stepper_height(ui, theme, id, width)),
             Does::Choice { .. } => (width, choice_height(ui, theme, id, width)),
             Does::Select { .. } => {
@@ -201,13 +214,20 @@ impl<F: Feed> Screen<F> {
         self.theme.heading(self.theme.size.l, self.theme.ink)
     }
 
-    /// All that the button may say that reads again what couldn't be read, where `id` is that button.
-    fn names_of_again(&self, id: &Id) -> Option<[&'static str; 2]> {
+    /// All that the button may say that reads again what couldn't be read, or the rest of a text, where `id` is that button.
+    fn names_of_again(&self, id: &Id) -> Option<[Cow<'static, str>; 2]> {
         match id {
             Id::View(InView::Reload) if self.feed.state().shown_chat().is_some() => {
-                Some([SESSION_AGAIN, TRYING])
+                Some([SESSION_AGAIN, TRYING].map(Cow::from))
             }
-            Id::View(InView::Reload) | Id::Dialog(InDialog::Reload) => Some([AGAIN, TRYING]),
+            Id::View(InView::Reload) | Id::Dialog(InDialog::Reload) => {
+                Some([AGAIN, TRYING].map(Cow::from))
+            }
+            Id::View(InView::Fetch | InView::FetchBelow) => {
+                self.item()?.content()?.rest()?;
+                let all = show_all(self.detail()?.item.size);
+                Some([all.into(), STOP_READING.into()])
+            }
             _ => None,
         }
     }
@@ -235,7 +255,7 @@ impl<F: Feed> Screen<F> {
                 let content = (id, control.name.as_str());
                 button_filling(ui, &theme, Kind::Plain, content, rect);
             }
-            Does::Button(()) if removes(id) => {
+            Does::Button(()) if removes(id) || closes_details(id) => {
                 glyph_button(ui, &theme, id, (octicons::X, None), rect);
             }
             Does::Button(()) => {
@@ -260,6 +280,7 @@ impl<F: Feed> Screen<F> {
                 check(ui, &theme, id, (rect, label_of(id, &control.name)));
             }
             Does::Slider(_) => slider(ui, &theme, id, (rect, false)),
+            Does::Choice { .. } if is_tabs(id) => tabs(ui, &theme, id, rect),
             Does::Choice { .. } if is_row(id) => stepper(ui, &theme, id, rect),
             Does::Choice { .. } if *id == Id::View(InView::PageSize) => {
                 stepper_inline(ui, &theme, id, rect);

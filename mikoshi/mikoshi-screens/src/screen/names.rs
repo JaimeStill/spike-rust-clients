@@ -14,6 +14,7 @@ pub(super) fn name(focus: &Focus) -> Option<Id> {
         Focus::Area(area) => Id::Area(*area),
         Focus::Pane(control) => Id::Pane(*control),
         Focus::View(control) => Id::View(control.clone()),
+        Focus::Details(control) => Id::Details(*control),
         Focus::Dialog(control) => Id::Dialog(control.clone()),
         Focus::Notices(control) => Id::Notice(control.clone()),
         // No layout says yet that it shows both areas.

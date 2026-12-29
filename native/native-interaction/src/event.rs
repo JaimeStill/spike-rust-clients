@@ -153,13 +153,15 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     }
 
     /// Whether a press would do something to a control that the person can't have meant, since they couldn't see that it has the
-    /// focus. It holds until a frame has drawn the control, for a key held down as well. There are two cases:
+    /// focus. It holds until a frame has drawn the control, for a key held down as well. There are three cases:
     ///
     /// - The focus fell there, or the program sent it there, and no frame has shown that yet: the press was for the control
     ///   before. Not where a person took it there in this very frame, as by the Tab before the press, which they meant to go
     ///   together.
-    /// - Nothing of the control shows where it scrolls. A browser does it all the same. Not where a person has just gone there
-    ///   either; not in a field, which what is typed brings; and not for a control that has no room to show at all.
+    /// - The control isn't [the one that was shown](Self::is_as_shown), however the focus came there.
+    /// - Nothing of the control shows where it scrolls. A browser does it all the same. Of one that [can't be taken
+    ///   back](Control::is_final) less than all shows, or than [there is room for](Layers::shows_whole). Of the rest, not where a
+    ///   person has just gone there; not in a field, which what is typed brings; and not for a control that has no room to show at all.
     ///
     /// What only moves the focus on is let through, and so is what is typed in a field: neither presses anything.
     fn is_unseen<C: Clone>(&self, page: &Used<'_, I, C>, id: &I, press: &Press) -> bool {
@@ -175,12 +177,17 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
         let is_opened = control.kind.opened_by(&first) && !self.select.is_open(&self.focus);
         let does =
             !is_moving && control.refused.is_none() && (is_opened || control.kind.acts_on(press));
+        let lists = page.reach(id).1;
+        let shows = || match control.is_final {
+            true => self.drawn().shows_whole(id, self.last.rooms.lowest(&lists)),
+            false => self.drawn().shows(id),
+        };
         let is_away = !control.kind.takes_text()
-            && !self.focus.has_just_come()
-            && !page.reach(id).1.is_empty()
+            && (control.is_final || !self.focus.has_just_come())
+            && !lists.is_empty()
             && self.has_room(page, id)
-            && !self.drawn().shows(id);
-        does && (!self.focus.is_known() || is_away)
+            && !shows();
+        does && (!self.focus.is_known() || !self.is_as_shown(page, id) || is_away)
     }
 
     /// Where Tab goes from a control: to the next for which there is room.
@@ -442,7 +449,8 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     }
 
     /// Whether a control is the one that stood there as the page was last shown and told, and not another of its name, in a
-    /// region that is of a new generation since, or with another meaning. Nobody has seen or heard of that one yet.
+    /// region that is of a new generation since, or with another meaning. Nobody has seen or heard of that one yet. It holds of a
+    /// control that the last page lacked as well: nothing of that has changed.
     fn is_as_shown<C: Clone>(&self, page: &Used<'_, I, C>, id: &I) -> bool {
         let shown = self.controls.iter().find(|it| it.id == *id);
         let meaning = shown.and_then(|it| it.control.meaning);

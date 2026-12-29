@@ -19,7 +19,7 @@ use crate::{Page, Ui};
 use coming::{Coming, What};
 use end::Tended;
 use held::Held;
-use native_interaction::{Room, Stroke, Turn};
+use native_interaction::{RING, Room, Stroke, Turn};
 use native_interface::aria::NodeId;
 use native_interface::{Many, node_id};
 use native_surface::{Backend, Color, Point, Rect, Wheel};
@@ -37,10 +37,8 @@ pub(crate) const STEP: f64 = 60.0;
 /// What one of a wheel's lines scrolls by, and how much of the way is left after a time, in seconds.
 pub(crate) const LINE: f64 = 40.0;
 pub(crate) const GLIDE: (f64, f64) = (0.1, 0.1);
-/// Around what is brought into view, and over what is higher than the view: the ring of what has the focus reaches so far at
-/// the most.
+/// Around what is brought into view. Over what is higher than the view it is the [`RING`].
 const SPACE: f32 = 24.0;
-const EDGE: f32 = 5.0;
 
 /// What rows depend on, besides themselves.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -195,8 +193,11 @@ pub struct List<K, T> {
     glide: f64,
     /// By how much the person scrolled it in this frame, while they do.
     scrolled: Option<f64>,
-    /// By how much it moved in this frame to show what they went to.
-    brought: f64,
+    /// By how much it moved in this frame to show what they went to, as by Tab. All that is in it stood still in the page meanwhile,
+    /// though it is elsewhere in the window.
+    moved_for_focus: f64,
+    /// Whether a key turned it in this frame.
+    is_turned: bool,
     /// Where the person went down on it last, since they scrolled it.
     pressed: Option<Point>,
     /// Whether they are still down on it there.
@@ -247,7 +248,8 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             finger: None,
             glide: 0.0,
             scrolled: None,
-            brought: 0.0,
+            moved_for_focus: 0.0,
+            is_turned: false,
             pressed: None,
             is_down: false,
             was_at_start: false,
@@ -1111,12 +1113,12 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     }
 
     /// The same around a part this high, but no more than leaves the whole part in view. Of one with no room for all of it the
-    /// start shows, with a [ring](EDGE) over it.
+    /// start shows, with a [ring](RING) over it.
     fn space_around(&self, high: f32) -> f32 {
         let room = (self.view.height() - high) / 2.0;
         // What whoever shows the list made just as high as the view is that, whatever its places were rounded to.
         self.space()
-            .min(if room < -0.05 { EDGE } else { room.max(0.0) })
+            .min(if room < -0.05 { RING } else { room.max(0.0) })
     }
 
     /// Brings a part of a row into view, from its own top, with some space around it. `None` is all of it, or
@@ -1157,6 +1159,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         strokes: Option<Vec<Stroke>>,
     ) -> bool {
         let (view, track) = divide(rect);
+        self.is_turned = false;
         if view.height() < 1.0 || view.width() < 1.0 {
             ui.cramp(self.name);
         }
@@ -1169,6 +1172,7 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                 Stroke::Wheel(wheel) => self.turn(ui, wheel),
                 Stroke::Turn(turn) => {
                     self.glide = 0.0;
+                    self.is_turned = true;
                     match turn {
                         Turn::Lines(count) => self.scroll_lines(count),
                         Turn::Pages(count) => self.scroll_pages(count),
@@ -1238,7 +1242,8 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             rect,
             above: offset,
             below: self.length() - offset,
-            by_hand: self.scrolled.unwrap_or_default() + self.brought,
+            by_hand: self.scrolled.unwrap_or_default() + self.moved_for_focus,
+            jumped: self.is_turned || self.moved_for_focus != 0.0,
         });
     }
 

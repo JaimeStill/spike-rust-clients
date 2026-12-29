@@ -30,11 +30,12 @@ mod slider;
 mod step;
 mod stepper;
 mod table;
+mod tabs;
 mod transcript;
 mod tree;
 mod waterfall;
 
-pub use actions::{Action, Actions, beside_name};
+pub use actions::{Action, Actions};
 pub use body::{Body, Layout, Scrolled, SizeOf};
 pub use busy::busy;
 pub use button::{
@@ -71,6 +72,7 @@ pub use slider::{slider, slider_height};
 pub use step::{StepMark, step, step_size};
 pub use stepper::{stepper, stepper_height, stepper_inline, stepper_inline_size};
 pub use table::{Cap, Cell, Table, TableLaid};
+pub use tabs::{tab, tab_size, tabs, tabs_size};
 pub use transcript::{
     Command, Destination, Inside, Lead, LinkKey, Names, Over, Scroll, Sheet, Transcript,
 };

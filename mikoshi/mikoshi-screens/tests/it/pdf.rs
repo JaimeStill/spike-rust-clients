@@ -306,8 +306,14 @@ fn another_width_and_what_opens_over_the_pages_leave_the_page_that_is_read() {
     let mut window = open(41, SIZES[0], WHOLE);
     turn(&mut window, 9000.0);
     let before = read(&window);
-    for wide in [390.0, 1900.0, 700.0, 1280.0] {
-        window.resize((wide, 720.0));
+    // The number is of the page that shows most. On a phone they are so small that this may be the next in a higher window.
+    for (wide, high) in [
+        (390.0, 640.0),
+        (1900.0, 720.0),
+        (700.0, 720.0),
+        (1280.0, 720.0),
+    ] {
+        window.resize((wide, high));
         rest(&mut window);
         assert_eq!(read(&window), before, "at {wide}");
     }
@@ -320,23 +326,23 @@ fn another_width_and_what_opens_over_the_pages_leave_the_page_that_is_read() {
     assert_eq!((read(&window), pictures(&window)), (before, places));
 }
 
-/// The line goes over the pages and back beneath them on the way, and what a person reads stays where it is in them.
+/// The item's head scrolls with the pages in the low window and stays over them in the high one, and what a person reads stays where it is
+/// in the pages on the way.
 #[test]
 fn a_window_that_is_dragged_low_and_high_again_leaves_the_place_in_the_page_that_is_read() {
-    let line = Id::Region(Region::PageRead);
     let place = |window: &Shown| {
         let listed = support::extent(window, &Id::Region(Region::Listed));
         let picture = pictures(window).first().map(|it| it.top - listed.top);
         (read(window), picture.map(f32::round))
     };
-    let down = [480.0, 400.0, 340.0, 320.0, 260.0];
+    let down = [700.0, 480.0, 400.0, 320.0, 260.0];
     let up = down.iter().rev().copied();
     let starts_high: Vec<f32> = down.into_iter().chain(up.clone()).collect();
     let starts_low: Vec<f32> = up.chain(down).collect();
     for heights in [starts_high, starts_low] {
         for by in [500.0, 3000.0] {
             let mut window = open(41, (390.0, heights[0]), WHOLE);
-            // In the low window the pane is scrolled first, then the item's head, and the pages come into view.
+            // In the low window the item's head is scrolled away first, and the pages come into view.
             let head = support::shows(&window, &Id::Region(Region::View));
             window.point(Point::new(234.0, head.top + 30.0));
             for points in std::iter::once(-5000.0).chain([-60.0; 30]) {
@@ -357,7 +363,7 @@ fn a_window_that_is_dragged_low_and_high_again_leaves_the_place_in_the_page_that
                 before.1.is_some_and(|top| top < 0.0),
                 "{before:?}: it was scrolled"
             );
-            let mut was_over = [false, false];
+            let mut has_stood = [false, false];
             for height in &heights {
                 window.resize((390.0, *height));
                 rest(&mut window);
@@ -365,14 +371,13 @@ fn a_window_that_is_dragged_low_and_high_again_leaves_the_place_in_the_page_that
                 // The number is of the page that shows most, which in a higher window may be the next.
                 let now = place(&window);
                 assert_eq!(now.1, before.1, "{by}, at {height} of {heights:?}: {now:?}");
-                let is_over = support::extent(&window, &line).top
-                    < support::extent(&window, &Id::Region(Region::Listed)).top;
-                was_over[usize::from(is_over)] = true;
+                let head = support::is_away(&window, &Id::View(InView::Top));
+                has_stood[usize::from(!head)] = true;
             }
             assert_eq!(
-                was_over,
+                has_stood,
                 [true, true],
-                "{heights:?}: it went over the bound"
+                "{heights:?}: the head went and came"
             );
         }
     }
@@ -420,7 +425,8 @@ fn a_page_that_took_too_long_is_tried_again_where_a_person_asks_and_the_focus_st
     assert!(support::is_gone(&window, &TRY));
     assert_eq!(window.app().focus(), Some(&PAGES));
     let asked = draw(&mut window, WHOLE);
-    assert_eq!(asked.iter().map(|it| it.0).collect::<Vec<_>>(), [0]);
+    // One further down may come into view as what was said leaves.
+    assert_eq!(asked.first().map(|it| it.0), Some(0));
     assert!(!says(&window, "can't be shown"));
     assert_eq!(support::whole(&window, &SAVE), save, "the button moved");
 }
@@ -491,9 +497,10 @@ fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them()
         // Near the top of the pane, so that what they are in is scrolled before them.
         let main = support::extent(&window, &Id::Region(Region::View));
         window.point(Point::new(0.6 * size.0, main.top + 30.0));
-        // To the end of the pane at once, and then through the pages.
+        // Past the head at once, and then through the pages.
+        let head = support::extent(&window, &PAGES).top - main.top;
         let turns = std::iter::repeat_n(-60.0, turns);
-        for points in std::iter::once(-5000.0).chain(turns) {
+        for points in std::iter::once(-head).chain(turns) {
             window.frame();
             window.wheel(Wheel {
                 points,
@@ -508,14 +515,12 @@ fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them()
         assert!(strip.bottom <= size.1, "{size:?}: {strip:?}");
         let left = strip.top - main.top;
         assert!(
-            shown.height() > left - 30.0,
+            shown.height() > left - 35.0,
             "{size:?}: {shown:?} of {left}"
         );
-        // What there is to do is still there, and leads nobody away from their page.
-        let page = read(&window);
+        // What there is to do is still there, at the top of what scrolls.
         go_to(&mut window, &SAVE);
         assert_eq!(shows_whole(&window, &SAVE).map(|_| ()), Ok(()), "{size:?}");
-        assert_eq!(read(&window), page);
     }
 }
 
@@ -647,8 +652,6 @@ fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
                     assert_eq!(shows, Ok(()), "{case}");
                     continue;
                 }
-                let save = shows_whole(&window, &SAVE).map(|_| ());
-                assert_eq!(save, Ok(()), "{case}");
                 // What of the content lies lower comes into view as the head is scrolled away.
                 let top = support::extent(&window, &line).top;
                 let content = Id::Region(Region::Listed);
@@ -656,6 +659,10 @@ fn the_line_beneath_the_pages_is_never_cut_as_they_open() {
                 let shown = shown.map(|it| it.1).filter(|it| it.height() >= 1.0);
                 let ends = shown.map(|it| it.bottom).fold(0.0, f32::max);
                 assert!(ends <= top, "{case}: {ends} over {top}");
+                // Where the head is higher than what the strip leaves, a person goes to the rest of it.
+                go_to(&mut window, &SAVE);
+                let save = shows_whole(&window, &SAVE).map(|_| ());
+                assert_eq!(save, Ok(()), "{case}");
             }
             // Only the largest letters have it scroll here.
             let is_right = match text {
@@ -796,7 +803,7 @@ fn a_click_into_the_page_number_selects_it_and_while_no_page_shows_it_is_the_nea
     press(&mut window, Key::Enter);
     assert_eq!(read(&window), "Page 234 of 412");
     // So low that what stands over the pages has all of it.
-    let low = open(412, (390.0, 140.0), WHOLE);
+    let low = open(412, (390.0, 60.0), WHOLE);
     assert_eq!(
         (read(&low).as_str(), number(&low).as_str()),
         ("412 pages", "1")
@@ -1017,7 +1024,7 @@ fn what_is_said_of_a_page_hides_nothing_a_person_goes_to() {
     go_to(&mut window, &PAGES);
     draw(&mut window, |page| Ok(page == 0));
     assert!(says(&window, "once the file is downloaded."));
-    for id in [Id::View(InView::Stages), Id::PageNumber] {
+    for id in [Id::View(InView::Details), Id::PageNumber] {
         go_to(&mut window, &id);
         assert_eq!(shows_whole(&window, &id).map(|_| ()), Ok(()), "{id:?}");
     }

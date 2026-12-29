@@ -155,6 +155,7 @@ impl State {
 
     pub(super) fn check_back(&self) -> Result<(), Refusal> {
         let has_back = self.history.has_back(|step| self.shows_else(step));
+        let has_back = has_back || self.has_details_over();
         has_back.then_some(()).ok_or(Refusal::NowhereToGo)
     }
 
@@ -163,7 +164,13 @@ impl State {
         has_forward.then_some(()).ok_or(Refusal::NowhereToGo)
     }
 
+    /// Goes back to the place before, or from the details that lie over an item to that, as from a page of their own: at a phone's
+    /// width they look like one.
     pub(super) fn go_back(&mut self) {
+        if self.has_details_over() {
+            self.details.close_over();
+            return;
+        }
         let mut history = std::mem::take(&mut self.history);
         let to = history.back(self.leave(), |step| self.shows_else(step));
         self.history = history;
@@ -399,7 +406,8 @@ impl State {
         }
     }
 
-    /// Has this be the view, in a context where it is in one. What else follows from that, whoever turns to it says.
+    /// Has this be the view, in a context where it is in one. What lay over the one before goes with it. What else follows, whoever turns
+    /// to it says.
     pub(super) fn turn_to(&mut self, context: Option<ContextId>, view: View) {
         let is_chat = Talk::read(&view.location(context.unwrap_or(self.selected))).is_some();
         debug_assert!(
@@ -412,6 +420,10 @@ impl State {
             self.selected = context;
             self.path = Load::Reading(None);
             self.tree.go_to(RowKey::Context(context));
+        }
+        if self.has_details_over() {
+            self.details.close_over();
+            self.request_focus(Focus::View(InView::Top));
         }
         self.view = view;
         self.begin_signals();
@@ -457,13 +469,9 @@ impl State {
     /// [holds a person's words](Self::holds_words) stays with them instead, and says that they can't be sent from there.
     pub(super) fn find_nowhere(&mut self, is_context: bool) {
         self.undo = None;
-        self.view = View::Unknown(self.view_place().lost());
-        if is_context {
-            // What acts on the selected context has one that is there.
-            self.selected = ContextId::ROOT;
-            self.path = Load::Reading(None);
-            self.tree.go_to(RowKey::Context(ContextId::ROOT));
-        }
+        // What acts on the selected context has one that is there.
+        let context = is_context.then_some(ContextId::ROOT);
+        self.turn_to(context, View::Unknown(self.view_place().lost()));
         self.visits += 1;
     }
 

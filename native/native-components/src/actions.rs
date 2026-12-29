@@ -16,9 +16,11 @@ use native_view::{Offer, Opened, Painter, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
 
-/// The room that the name of the thing keeps beside its actions, in em. How long the name is changes nothing: it breaks onto
-/// lines there.
-const NAME: f32 = 10.0;
+/// The room that the name of the thing keeps beside actions with words, in em: a file's of some 48 letters takes no more than three
+/// lines there. How long the name at hand is changes nothing, or the actions would move from one file to the next.
+const NAME: f32 = 13.5;
+/// The same beside icons alone. Where the fewest of them leave it less, they have a line of their own beneath it.
+const LEAST: f32 = 11.0;
 
 /// One thing a person can do.
 #[derive(Clone, Debug, PartialEq)]
@@ -56,7 +58,7 @@ impl<I: Hash> Action<I> {
 ///
 /// What gives way, in this order: the words of all but the main one, which is the first; the last actions, which go into a menu
 /// of two at least; and the word of the main one. The first few never go into the menu, as many as whoever lists them says. So
-/// more room never shows fewer of them.
+/// more room never shows fewer of them, but where they come from a line of their own beneath the name to stand beside it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Actions<I> {
     all: Vec<Action<I>>,
@@ -66,6 +68,8 @@ pub struct Actions<I> {
     form: Form,
     /// Whether the first is what most people come for, and looks so.
     has_main: bool,
+    /// Whether they stand on a line of their own beneath the name.
+    is_beneath: bool,
 }
 
 /// Which of the actions show, the first ones, and which of those have their words, the first of them again.
@@ -96,11 +100,6 @@ fn forms(count: usize, always: usize, has_words: bool) -> impl Iterator<Item = F
         .chain([of(least, 0)])
 }
 
-/// How much of a bar this wide its actions have beside the name of what they are on.
-pub fn beside_name(theme: &Theme, width: f32) -> f32 {
-    width - theme.em(NAME) - gaps(theme).0
-}
-
 /// How far what stands in a bar is from the next, and how much farther what destroys is from the rest.
 fn gaps(theme: &Theme) -> (f32, f32) {
     (theme.space.xs2, theme.space.s)
@@ -118,21 +117,43 @@ impl<I> Default for Actions<I> {
                 worded: 0,
             },
             has_main: false,
+            is_beneath: false,
         }
     }
 }
 
 impl<I: Clone + PartialEq + Hash> Actions<I> {
-    /// These, in their order, where they have so much `room` for themselves, as [`beside_name`] says it, or what else stands in
-    /// the bar leaves it. So many of the first ones `always` show,
-    /// and the very first of those is the main one, which keeps its word the longest.
+    /// These, in their order, in a bar this wide with the name of what they are on. So many of the first ones `always` show, and
+    /// the very first of those is the main one, which keeps its word the longest.
+    pub fn with_name(
+        backend: &mut dyn Backend,
+        theme: &Theme,
+        (all, always): (Vec<Action<I>>, usize),
+        width: f32,
+    ) -> Self {
+        let left = width - gaps(theme).0;
+        let room = |form: Form| {
+            let name = if form.worded > 0 { NAME } else { LEAST };
+            left - theme.em(name)
+        };
+        let own = Self::fitting(backend, theme, (all, always, true), room);
+        if left - own.width(theme) >= theme.em(LEAST) {
+            return own;
+        }
+        Self {
+            is_beneath: true,
+            ..Self::fit(backend, theme, (own.all, always), width)
+        }
+    }
+
+    /// The same where they have so much `room` for themselves, as what else stands in the bar leaves it.
     pub fn fit(
         backend: &mut dyn Backend,
         theme: &Theme,
         (all, always): (Vec<Action<I>>, usize),
         room: f32,
     ) -> Self {
-        Self::fitting(backend, theme, (all, always, true), room)
+        Self::fitting(backend, theme, (all, always, true), |_| room)
     }
 
     /// The same where none has its word beside it, however much room there is, and none is the main one: a header's, which are
@@ -143,14 +164,14 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
         (all, always): (Vec<Action<I>>, usize),
         room: f32,
     ) -> Self {
-        Self::fitting(backend, theme, (all, always, false), room)
+        Self::fitting(backend, theme, (all, always, false), |_| room)
     }
 
     fn fitting(
         backend: &mut dyn Backend,
         theme: &Theme,
         (all, always, has_words): (Vec<Action<I>>, usize, bool),
-        room: f32,
+        room: impl Fn(Form) -> f32,
     ) -> Self {
         let plain = action_size(backend, theme, None);
         let worded = all.iter().map(|it| {
@@ -166,11 +187,12 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
                 worded: 0,
             },
             has_main: has_words && always > 0,
+            is_beneath: false,
             all,
         };
         for form in forms(own.all.len(), always, has_words) {
             own.form = form;
-            if own.width(theme) <= room {
+            if own.width(theme) <= room(form) {
                 break;
             }
         }
@@ -180,6 +202,11 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
     /// How high each is.
     pub fn high(&self) -> f32 {
         self.plain.1
+    }
+
+    /// Whether they stand on a line of their own beneath the name, which has the whole width then.
+    pub fn is_beneath(&self) -> bool {
+        self.is_beneath
     }
 
     /// How wide all that shows is.
@@ -215,11 +242,16 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
         Some((if has_word { self.worded[at] } else { wide }, high))
     }
 
-    /// The bar that they stand in, the `name` of what they are on at its left, and `more` for the button of their menu. Each has
+    /// The bar that they stand in, the `name` of what they are on at its left, or over them where [that is so](Self::is_beneath), and `more` for the button of their menu. Each has
     /// the same corner and the same order at every width.
     pub fn bar(&self, theme: &Theme, name: Option<Part<I>>, more: I) -> Part<I> {
         let (gap, apart) = gaps(theme);
         let mut bar = Part::row().gap(gap).align_items(Align::Start);
+        let (over, name) = if self.is_beneath {
+            (name, None)
+        } else {
+            (None, name)
+        };
         bar = match name {
             // It breaks onto lines in the room that is kept for it, and never pushes the actions out.
             Some(name) => bar.with([name.flex_share(1.0).min_width(0.0)]),
@@ -235,7 +267,11 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
             bar = bar.with(apart).with([own.shrink(0.0)]);
         }
         let has_menu = !self.in_menu().is_empty();
-        bar.with(has_menu.then(|| Part::sized(more, self.plain).shrink(0.0)))
+        let bar = bar.with(has_menu.then(|| Part::sized(more, self.plain).shrink(0.0)));
+        match over {
+            Some(name) => Part::column().gap(gap).with([name, bar]),
+            None => bar,
+        }
     }
 
     /// Shows one of those that show, in a place of its [size](Self::size).
