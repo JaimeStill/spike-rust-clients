@@ -478,8 +478,8 @@ impl State {
         let kept: Vec<Request> = kept.filter(|it| !chats.contains(it)).collect();
         let chats = chats.into_iter().chain(kept).chain(self.cited_read());
         let names = self.names_of_contents();
-        let all = self.conversations.awaited().cloned();
-        let all = all.map(Request::Conversations);
+        let all = self.conversations.awaited();
+        let all = all.map(|(sought, page)| Request::Conversations(sought.clone(), page.clone()));
         reads.chain(chats).chain(names).chain(all).collect()
     }
 
@@ -550,6 +550,8 @@ impl State {
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
+            Command::Write(Field::Chats, _) => self.check_find_chats(),
+            Command::LookWithin(context) => self.check_look_within(*context),
             Command::GoToSetting(control) => self.check_setting(control.clone()),
             Command::GoToMissing => self.missing().map(|_| ()).ok_or(Refusal::NotThere),
             Command::Settings(command) => self.settings.check(command),
@@ -578,6 +580,7 @@ impl State {
                 self.check_begin_delete_chat(*context, *session)
             }
             Command::Begin(Task::FilterSearch) => self.check_begin_filters(),
+            Command::Begin(Task::LookWithin) => self.check_find_chats(),
             Command::Begin(Task::Upload) => Ok(()),
             Command::Begin(Task::Citations) => self.check_begin_citations(),
             Command::Begin(Task::Answers) => self.check_begin_answers(),
@@ -694,11 +697,14 @@ impl State {
                 self.begin_delete_chat(context, session)?;
             }
             Command::Begin(Task::FilterSearch) => self.begin_filters()?,
+            Command::Begin(Task::LookWithin) => self.begin_look_within(),
             Command::Begin(Task::Upload) => self.begin_upload(),
             Command::Begin(Task::Citations) => self.begin_citations(),
             Command::Begin(Task::Answers) => self.ask(Dialog::Answers { tried: None }),
             Command::Begin(Task::Events) => self.ask(Dialog::Events),
             Command::Write(Field::Search, text) => self.write_query(text),
+            Command::Write(Field::Chats, text) => self.find_chats(text),
+            Command::LookWithin(context) => self.look_within(context),
             Command::Write(Field::Page, text) => self.write_page(text),
             Command::Write(Field::Name, text) => self.write_name(text),
             Command::Write(Field::AnswerName(seq), text) => self.write_answer_name(seq, text),
@@ -867,8 +873,8 @@ impl State {
             (Request::Sessions(_, page), Answer::Sessions(sessions)) => {
                 self.take_sessions(page, sessions);
             }
-            (Request::Conversations(page), Answer::Conversations(read)) => {
-                self.conversations.settle(page, read);
+            (Request::Conversations(_, page), Answer::Conversations(read)) => {
+                self.take_conversations(page, read);
             }
             (Request::Session(context, session), Answer::Session(read)) => {
                 // It may have been read for a change in doubt alone, while an answer streams into it.

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use mikoshi_domain::chat::answer::Update;
 use mikoshi_domain::chat::{
-    Conversation, Decided, NewMessage, Queued, Session, SubagentTranscript, Transcript,
+    Conversation, Decided, NewMessage, Queued, Session, Sought, SubagentTranscript, Transcript,
 };
 use mikoshi_domain::content::copy::{Handed, Step};
 use mikoshi_domain::content::pdf::{Came, Page as Sheet};
@@ -192,8 +192,8 @@ pub enum Request {
     Search(Search),
     /// A page of a context's chat sessions.
     Sessions(ContextId, PageRequest),
-    /// A page of every context's chats.
-    Conversations(PageRequest),
+    /// A page of every context's chats, or of those that are looked for.
+    Conversations(Sought, PageRequest),
     /// A chat session with everything in it.
     Session(ContextId, SessionId),
     /// What a sub-agent of a session did.
@@ -299,7 +299,7 @@ impl Request {
             Self::ContentName(_) => Answer::ContentName(Err(error)),
             Self::Search(_) => Answer::Search(Err(error)),
             Self::Sessions(..) => Answer::Sessions(Err(error)),
-            Self::Conversations(_) => Answer::Conversations(Err(error)),
+            Self::Conversations(..) => Answer::Conversations(Err(error)),
             Self::Session(..) => Answer::Session(Box::new(Err(error))),
             Self::Subagent(..) => Answer::Subagent(Box::new(Err(error))),
             Self::SavedAs(..) => Answer::SavedAs(Err(error)),

@@ -233,8 +233,8 @@ impl Service {
                 let sessions = self.read(|| self.sessions.page(context, &page)).await;
                 Answer::Sessions(sessions)
             }
-            Request::Conversations(page) => {
-                Answer::Conversations(self.read(|| self.sessions.all(&page)).await)
+            Request::Conversations(sought, page) => {
+                Answer::Conversations(self.read(|| self.sessions.all(&sought, &page)).await)
             }
             Request::Session(context, session) => {
                 let read = self.read(|| self.sessions.find(context, session)).await;

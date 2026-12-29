@@ -5,7 +5,7 @@ use crate::keeping::Keeping;
 use crate::rules::{Kept, Ruling};
 use crate::search::Went;
 use crate::session::{self, Talk};
-use mikoshi_domain::chat::{Conversation, Session};
+use mikoshi_domain::chat::{Conversation, Session, Sought};
 use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, NewContext, Path};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
@@ -352,8 +352,8 @@ impl Service {
             Request::Pause(_) => Some(Answer::Paused),
             Request::Note(..) => Some(Answer::Note(Ok(()))),
             Request::Covered(..) => Some(Answer::Covered(Ok(items(self.talk)?))),
-            Request::Conversations(page) if page.at == At::First => {
-                Some(Answer::Conversations(Ok(self.conversations()?)))
+            Request::Conversations(sought, page) if page.at == At::First => {
+                Some(Answer::Conversations(Ok(self.conversations(sought)?)))
             }
             Request::Sessions(_, page) if self.has_chats.get() && page.at == At::First => {
                 Some(Answer::Sessions(Ok(chats()?)))
@@ -396,7 +396,7 @@ impl Service {
         }
     }
 
-    fn conversations(&self) -> Option<Page<Entry<Conversation, SessionId>>> {
+    fn conversations(&self, sought: &Sought) -> Option<Page<Entry<Conversation, SessionId>>> {
         let has_any = self.stock != Stock::Empty;
         // The first is the one that shows, which may be gone.
         let gone = usize::from(self.no_session.get().is_some());
@@ -420,8 +420,22 @@ impl Service {
                 Some(Ok(serde_json::from_str(&own).ok()?))
             },
         );
+        let mut items: Vec<Entry<Conversation, SessionId>> = talks.collect::<Option<_>>()?;
+        // As the service finds them: each of the words in the name, or in one of a context on the way to it.
+        items.retain(|it| {
+            let Ok(it) = it else { return false };
+            let own = it.session.name.as_deref();
+            let own = own
+                .into_iter()
+                .chain(it.path.iter().skip(1).map(|it| it.name.as_str()));
+            let own = own.collect::<Vec<_>>().join("\n").to_lowercase();
+            let is_within = |id| it.path.iter().any(|it| it.id == id);
+            let words = sought.words().to_lowercase();
+            sought.context().is_none_or(is_within) && words.split(' ').all(|it| own.contains(it))
+        });
+        let has_any = has_any && sought.is_all();
         Some(Page {
-            items: talks.collect::<Option<_>>()?,
+            items,
             size: 20,
             more: has_any,
             next: has_any.then(|| "after".to_owned()),

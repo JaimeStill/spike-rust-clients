@@ -177,6 +177,8 @@ pub enum Region {
     Chats,
     /// That there are none, or that they are being read.
     NoChats,
+    /// Why the chats that show aren't those that a person looks for.
+    Unsought,
     /// What to do while they are listed beside the view and none is open.
     ChooseChat,
     /// The main view.

@@ -80,6 +80,9 @@ impl State {
                 TreeId::Target if matches!(self.dialog(), Some(Dialog::Upload { .. })) => {
                     Command::ChooseTarget(context)
                 }
+                TreeId::Target if matches!(self.dialog(), Some(Dialog::LookWithin { .. })) => {
+                    Command::LookWithin(Some(context))
+                }
                 TreeId::Target => Command::ChooseParent(context),
             })),
             RowKey::More(context, _) => Some(self.offer(Command::ReadMore(id, context))),

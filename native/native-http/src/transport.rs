@@ -84,7 +84,8 @@ pub(crate) struct Transport {
 impl Transport {
     /// Reads the operating system's trust store, and connects to nothing yet.
     pub(crate) fn new() -> Result<Self, Error> {
-        // As the builder would make it, which leaves the scheme to be checked by what is around it.
+        // By hand, for the builder can't turn the delay off. It is what `build()` of hyper-rustls 0.27 makes, which leaves the
+        // scheme to be checked by what is around it: whoever raises that version looks at `build()` again.
         let mut plain = HttpConnector::new();
         plain.enforce_http(false);
         // Else the end of a long body can wait some 40 ms for what went before it to be acknowledged.

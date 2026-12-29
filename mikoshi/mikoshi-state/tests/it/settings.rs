@@ -102,6 +102,18 @@ fn a_write_that_fails_is_told_and_goes_with_the_next_choice() {
     assert_eq!(state.settings_trouble(), None);
 }
 
+/// What it does is seen by choosing it. A set of tokens has the name that its file has, which may be a person's own.
+#[test]
+fn each_option_is_one_word_in_small_letters() {
+    let schemes = Scheme::ALL.iter().map(|it| it.label());
+    let sizes = TextSize::ALL.iter().map(|it| it.label());
+    let lines = CodeLines::ALL.iter().map(|it| it.label());
+    let layouts = Layout::ALL.iter().map(|it| it.label());
+    for label in schemes.chain(sizes).chain(lines).chain(layouts) {
+        assert!(label.chars().all(|it| it.is_ascii_lowercase()), "{label}");
+    }
+}
+
 #[test]
 fn every_choice_is_kept_for_the_next_client() {
     let place = Place::new("chosen", Store::new(4, |it| it));
@@ -156,10 +168,11 @@ fn settings_that_are_damaged_or_newer_cost_only_what_cannot_be_read() {
     let place = Place::new("odd-settings", Store::new(4, |it| it));
     let file = place.folders().settings.join("settings.json");
     fs::create_dir_all(place.folders().settings).unwrap();
-    let odd = r#"{"palette":"neon","scheme":"dark","text_size":"huge","newer":[1]}"#;
+    let odd = r#"{"palette":"neon","scheme":"dark","text_size":"huge","layout":"one","newer":[1]}"#;
     fs::write(&file, odd).unwrap();
     let (_, left) = Disk::open(&place.folders(), place.service.client());
-    // A palette is any name, kept whether or not its set is there; a text size isn't.
+    // A palette is any name, kept whether or not its set is there; a text size isn't, nor a layout. The first build with two
+    // of those kept the usual one by this word.
     let neon = Setting::Palette(name("neon"));
     assert_eq!(left.settings, Settings::default().with(DARK).with(neon));
     assert_eq!(left.news, [""; 0]);

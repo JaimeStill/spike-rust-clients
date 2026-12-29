@@ -8,6 +8,7 @@ mod chrome;
 mod copying;
 mod decisions;
 mod film;
+mod finding;
 mod focus;
 mod item;
 mod items;

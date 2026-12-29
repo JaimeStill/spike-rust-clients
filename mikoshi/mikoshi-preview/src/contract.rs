@@ -5,7 +5,7 @@
 //! tests. What is drawn and told is kept of each. That a backend hands on what a person does is also kept by
 //! `native-components`' program with every kind of control, on each backend.
 
-use crate::client::{self, Client, Open, Shown, Since};
+use crate::client::{self, Client, Finding, Open, Shown, Since};
 use crate::contexts::Stock;
 use crate::copying::{Copied, Copy, Of};
 use crate::item::{Held, Shows};
@@ -53,7 +53,7 @@ const fn tree(stock: Stock) -> State {
         talk: Talk::Some,
         is_home: true,
         width: WIDTH,
-        layout: Layout::One,
+        layout: Layout::Standard,
         finals: 0,
     }
 }
@@ -66,7 +66,7 @@ const fn screen(width: f32, open: Open) -> State {
         talk: Talk::Some,
         is_home: false,
         width,
-        layout: Layout::One,
+        layout: Layout::Standard,
         finals: 0,
     }
 }
@@ -341,6 +341,8 @@ each_state! {
     the_chats_beside_nothing: placed(WIDE, Open::AllChats), |it| it.alike > 10, |it| it.controls > 20;
     no_chats: placed(WIDE, Open::AllChats).with(Stock::Empty), |it| it.alike > 5, |it| it.controls > 5;
     no_chats_on_a_phone: placed(PHONE, Open::AllChats).with(Stock::Empty), |it| it.alike > 3, |it| it.controls > 5;
+    chats_that_were_found: placed(WIDE, Open::SomeChats(Finding::Some)), |it| it.alike > 5, |it| it.controls > 5;
+    no_chat_that_was_found: placed(PHONE, Open::SomeChats(Finding::Nothing)), |it| it.alike > 3, |it| it.controls > 5;
     the_chats_in_a_place_on_a_phone: placed(PHONE, Open::AllChats), |it| it.alike > 5, |it| it.controls > 5;
     a_chat_in_a_place_on_a_phone: placed(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     a_new_chat_beside_the_others: placed(WIDE, Open::Chats), |it| it.alike > 10, |it| it.controls > 20;

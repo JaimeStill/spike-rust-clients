@@ -245,7 +245,7 @@ impl State {
             });
         }
         if is_same && location == Location::Chats {
-            self.conversations.read_again();
+            self.conversations.ask_anew();
         }
         self.lead(location);
         if !is_same {
@@ -385,7 +385,7 @@ impl State {
         if let View::Session(view) = self.view {
             self.read_chat_again(view.session);
         }
-        self.conversations.read_again();
+        self.conversations.ask_anew();
         if let Some(Dialog::Rules { read, .. }) = self.dialog_mut() {
             read.again();
         }

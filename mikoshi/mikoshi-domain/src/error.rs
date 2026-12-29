@@ -54,6 +54,8 @@ pub enum Error {
 pub enum Lack {
     /// [`Sessions::all`](crate::chat::Sessions::all).
     Conversations,
+    /// The same of some of them, by a [`Sought`](crate::chat::Sought).
+    FindConversations,
     /// [`Sessions::rename`](crate::chat::Sessions::rename).
     RenameSession,
     /// [`Sessions::delete`](crate::chat::Sessions::delete).
@@ -66,6 +68,7 @@ impl fmt::Display for Lack {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let what = match self {
             Self::Conversations => "list the chats of all contexts",
+            Self::FindConversations => "find a chat by its name or its context",
             Self::RenameSession => "rename a chat",
             Self::DeleteSession => "delete a chat",
             Self::Story => "tell what happened to an item",
@@ -123,6 +126,14 @@ impl Error {
             if problem.member::<String>("instance").is_some()
                 && (problem.status == 405 || problem.status == 404 && problem.detail.is_none()));
         if has_none { Self::Lacks(what) } else { self }
+    }
+
+    /// This, or that the service lacks `what`, where it refuses a request that is as it should be: one that doesn't know a part
+    /// of it.
+    pub(crate) fn or_unknown(self, what: Lack) -> Self {
+        let is_refused = matches!(&self, Self::Service(ServiceError::Refused(problem))
+            if problem.member::<String>("instance").is_some() && problem.status == 400);
+        if is_refused { Self::Lacks(what) } else { self }
     }
 
     /// This, or that conditions were refused, where the detail of a refusal has any `named_in` it.
