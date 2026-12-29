@@ -61,7 +61,7 @@ five and the one of the shortcuts show what was settled. The others still show w
 | How a list looks, in four styles | [2vHC9q3fc6oeje1mSaNFaN](https://claude.ai/artifact/2vHC9q3fc6oeje1mSaNFaN) | D4, D16 to D18 |
 | Three layouts | [JtqK466AdTEJiKQ1y5eFgH](https://claude.ai/artifact/JtqK466AdTEJiKQ1y5eFgH) | D15; the choice is after use |
 | Actions at every width | [BYogWYB37M435wdkxgCywW](https://claude.ai/artifact/BYogWYB37M435wdkxgCywW) | D29 |
-| Moving by keyboard | [9pWjZpxxMrMXYik21KqrRe](https://claude.ai/artifact/9pWjZpxxMrMXYik21KqrRe) | To be written with the keys |
+| Moving by keyboard | [9pWjZpxxMrMXYik21KqrRe](https://claude.ai/artifact/9pWjZpxxMrMXYik21KqrRe) | "By direction is definitely the right approach" (Jaime, 2026-12-28); to be written with the keys |
 | Every keyboard shortcut | [Bef16BFFQGrqqfU6cwC7cD](https://claude.ai/artifact/Bef16BFFQGrqqfU6cwC7cD) | To be written with the keys |
 | A file and its controls | [H3Mjm5r9ZYLcDWsVtw2CPH](https://claude.ai/artifact/H3Mjm5r9ZYLcDWsVtw2CPH) | D19, D20 |
 | A chat, turn by turn | [5dSZeWkzjzqa1W45qrKt3S](https://claude.ai/artifact/5dSZeWkzjzqa1W45qrKt3S) | D21 to D23 |
