@@ -1420,8 +1420,11 @@ fn path_of(ui: &Ui<'_, Id>) -> Option<String> {
     path.map(|it| it.name.to_string())
 }
 
-/// The path is said where the heading has its place.
+/// The path is said where the heading has its place, but where the layout has a place for each.
 fn place_path(ui: &Ui<'_, Id>, places: &Places<Id>, placed: &mut Placed) {
+    if places.get(&Id::Region(Region::Path)).is_some() {
+        return;
+    }
     if let Some(place) = places.get(&Id::View(InView::Top)) {
         placed.stands(ui, Region::Path, place);
     }

@@ -84,14 +84,15 @@ fn under<D: Driver<Client>>(window: &D, at: Point) -> Option<Id> {
     is_for_something.then(|| id.clone())
 }
 
-/// What a person can press, by points close enough together that no control is between them, nor cut by the far edges.
+/// What a person can press, by points close enough together that no control is between them, nor cut by the edges: it may reach in by
+/// a tenth of a point.
 fn pressed<D: Driver<Client>>(window: &D, within: Rect) -> Vec<(Id, Point)> {
     let steps = |from: f32, to: f32| {
         let steps = std::iter::successors(Some(from), |at| Some(at + 6.0));
         steps.take_while(move |at| *at < to).chain([to - 0.5])
     };
-    let points = steps(within.top + 1.0, within.bottom)
-        .flat_map(|y| steps(within.left + 1.0, within.right).map(move |x| Point::new(x, y)));
+    let points = steps(within.top + 0.01, within.bottom)
+        .flat_map(|y| steps(within.left + 0.01, within.right).map(move |x| Point::new(x, y)));
     points
         .filter_map(|at| Some((under(window, at)?, at)))
         .collect()
