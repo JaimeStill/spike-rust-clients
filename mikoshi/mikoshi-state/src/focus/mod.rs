@@ -50,7 +50,7 @@ pub const BEING_READ: &str = "It is being read again.";
 const HOME_NAME: &str = "Mikoshi, home";
 
 /// Whether all of those that failed are tried again, or `None` where none failed.
-fn all_try(each: [Option<bool>; 2]) -> Option<bool> {
+pub(crate) fn all_try(each: [Option<bool>; 2]) -> Option<bool> {
     each.into_iter().flatten().reduce(|one, two| one && two)
 }
 
@@ -70,6 +70,8 @@ pub enum Focus {
     Pane(InPane),
     /// In the main pane.
     View(InView),
+    /// In the chats beside the main pane, where the layout has both. They are those that they have as the main pane.
+    Chat(InView),
     /// In the list of notices.
     Notices(InNotices),
     /// In the open dialog.
@@ -89,6 +91,8 @@ pub enum Part {
     Pane,
     /// The main pane.
     View,
+    /// The chats beside it, where the layout has both.
+    Chat,
     /// The open dialog.
     Dialog,
 }
@@ -96,12 +100,13 @@ pub enum Part {
 impl Part {
     /// Every part, in reading order: the one list that says which parts there are and which comes first. What
     /// declares the page and what Tab follows both go through it.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Header,
         Self::Notices,
         Self::Areas,
         Self::Pane,
         Self::View,
+        Self::Chat,
         Self::Dialog,
     ];
 }
@@ -635,14 +640,15 @@ impl State {
             // they haven't read them.
             // Which calls wait, which of the person's choices were lost or asked again, and whether it sends them all, also where it
             // came to that by their own choice on another: a press that was on its way meant what it said before.
-            Focus::View(InView::Approve(call) | InView::Deny(call)) => {
+            Focus::View(InView::Approve(call) | InView::Deny(call))
+            | Focus::Chat(InView::Approve(call) | InView::Deny(call)) => {
                 let chat = self.shown_chat()?;
                 let waiting = chat.waiting_calls().into_iter();
                 let waiting: Vec<_> = waiting.map(|ask| chat.number(ask)).collect();
                 let sends = chat.numbered(*call).is_some_and(|ask| chat.sends_all(ask));
                 Some(format!("{waiting:?} {} {sends}", chat.choices.turned()))
             }
-            Focus::View(InView::Always(call)) => {
+            Focus::View(InView::Always(call)) | Focus::Chat(InView::Always(call)) => {
                 let ask = self.shown_chat()?.numbered(*call)?;
                 Some(format!(
                     "{} {}",
@@ -667,6 +673,7 @@ impl State {
             Focus::Pane(control) if self.shows_contexts() => self.pane_control(*control),
             Focus::Pane(_) => None,
             Focus::View(control) => self.view_control(control),
+            Focus::Chat(control) => self.beside_control(control),
             Focus::Notices(control) if self.shows_notices() => self.notice_control(control),
             Focus::Notices(_) => None,
             Focus::Dialog(control) => self.dialog_control(self.dialog()?, control.clone()),
@@ -692,7 +699,7 @@ impl State {
     pub fn is_heading(&self, focus: &Focus) -> bool {
         matches!(
             focus,
-            Focus::View(InView::Top) | Focus::Dialog(InDialog::Top)
+            Focus::View(InView::Top) | Focus::Chat(InView::Top) | Focus::Dialog(InDialog::Top)
         )
     }
 
@@ -747,6 +754,10 @@ impl State {
                 pane.chain(rows(TreeId::Side)).collect()
             }
             Part::View => self.view_controls().into_iter().map(Focus::View).collect(),
+            Part::Chat => {
+                let controls = self.beside_controls().into_iter();
+                controls.map(Focus::Chat).collect()
+            }
             Part::Dialog => self.dialog_controls(rows(TreeId::Target)),
         };
         controls.retain(|focus| self.has(focus));
@@ -786,10 +797,15 @@ impl State {
             Some(Ok(Command::LeaveSearch))
         } else if matches!(
             focus,
-            Focus::Pane(InPane::FindChat) | Focus::View(InView::FindChat)
+            Focus::Pane(InPane::FindChat)
+                | Focus::View(InView::FindChat)
+                | Focus::Chat(InView::FindChat)
         ) && !self.chats_typed().is_empty()
         {
             Some(Ok(Command::Write(Field::Chats, String::new())))
+        } else if self.beside().is_some() && !matches!(focus, Focus::Chat(_)) {
+            // What a person leaves there isn't the chat, whose answer goes on beside it.
+            None
         } else {
             self.stop_offer().filter(Result::is_ok)
         }
@@ -865,15 +881,23 @@ impl State {
             View::Item(view) => view.detail().tries_again(),
             View::Search(view) => view.asked().and_then(|asked| asked.found.tries_again()),
             View::Signals(view) => (*view.live() == Live::Ended).then_some(false),
-            View::Session(_) => {
-                let chat = self.shown_chat();
-                let side = chat.and_then(Chat::side).and_then(Load::tries_again);
-                let thread = chat.and_then(|it| it.thread().tries_again());
-                return all_try([thread, side]);
-            }
+            View::Session(_) => return self.chat_tries_again(),
             View::Chats | View::Sessions(_) | View::Unknown(_) => return None,
         };
         all_try([self.path().tries_again(), own])
+    }
+
+    /// The same of the session that shows, wherever it stands.
+    pub(super) fn chat_tries_again(&self) -> Option<bool> {
+        let chat = self.shown_chat();
+        let side = chat.and_then(Chat::side).and_then(Load::tries_again);
+        let thread = chat.and_then(|it| it.thread().tries_again());
+        all_try([thread, side])
+    }
+
+    /// The same of one that stands beside the view.
+    pub(crate) fn chat_beside_tries_again(&self) -> Option<bool> {
+        self.beside().and_then(|_| self.chat_tries_again())
     }
 
     /// The button that reads again what couldn't be read, or `None` where nothing `tries`. While that is under way it says so

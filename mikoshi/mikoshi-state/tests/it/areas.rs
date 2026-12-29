@@ -4,7 +4,7 @@ use crate::support::chat::{chat_path, quiet, run_all, waiting};
 use crate::support::states::at;
 use crate::support::{PSYOPS, SHARE, TOUR, World, context, gone};
 use mikoshi_domain::id::SessionId;
-use mikoshi_state::area::Area;
+use mikoshi_state::area::{Area, Areas};
 use mikoshi_state::command::{Command, Task};
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InPane, InView, Part};
 use mikoshi_state::kit::controls::Kind;
@@ -17,7 +17,10 @@ use mikoshi_state::state::State;
 /// The client in a layout with areas, at `path`.
 fn placed(world: &World, path: &str) -> State {
     let mut state = world.open(path);
-    world.run(&mut state, Command::SetAreas(true));
+    world.run(
+        &mut state,
+        Command::SetAreas(Areas::OneAtATime, Focus::Elsewhere),
+    );
     state
 }
 
@@ -126,7 +129,10 @@ fn the_chats_stand_in_the_side_pane_or_in_the_view_and_nowhere_twice() {
     run_all(
         &world,
         &mut state,
-        [Command::SetWide(true), Command::SetAreas(false)],
+        [
+            Command::SetWide(true),
+            Command::SetAreas(Areas::Tabs, Focus::Elsewhere),
+        ],
     );
     assert_eq!(
         one(&state),
@@ -173,7 +179,10 @@ fn the_ways_between_the_areas_take_the_place_of_the_tabs() {
         let mut state = world.open(&path);
         assert_eq!(tabs(&state), [true, true], "{path}");
         assert_eq!(state.order_in(Part::Areas), [], "{path}");
-        world.run(&mut state, Command::SetAreas(true));
+        world.run(
+            &mut state,
+            Command::SetAreas(Areas::OneAtATime, Focus::Elsewhere),
+        );
         assert_eq!(tabs(&state), [false, false], "{path}");
         assert_eq!(state.order_in(Part::Areas), ways, "{path}");
     }
@@ -187,7 +196,10 @@ fn the_chats_of_every_context_are_reached_in_every_layout() {
     let all = Focus::View(InView::Chats);
     let mut state = world.open(&format!("{}/chat", at(SHARE)));
     let mut in_areas = state.clone();
-    world.run(&mut in_areas, Command::SetAreas(true));
+    world.run(
+        &mut in_areas,
+        Command::SetAreas(Areas::OneAtATime, Focus::Elsewhere),
+    );
     assert!(!in_areas.order_in(Part::View).contains(&all));
     click(&world, &mut state, all);
     assert_eq!(state.location(), Location::Chats);
@@ -196,19 +208,19 @@ fn the_chats_of_every_context_are_reached_in_every_layout() {
         let own = keys.find(|it| it.character == 't').unwrap();
         own.command.unwrap()
     };
-    for has_areas in [false, true] {
+    for areas in [Areas::Tabs, Areas::OneAtATime] {
         let mut state = world.open(&at(TOUR));
-        world.run(&mut state, Command::SetAreas(has_areas));
+        world.run(&mut state, Command::SetAreas(areas, Focus::Elsewhere));
         world.run(&mut state, Command::Open(chat(quiet())));
         world.run(&mut state, Command::Open(Location::HOME));
         let leads = key(&state);
         // With areas it does what the way there does, which leads back.
-        let to = if has_areas {
+        let to = if areas == Areas::OneAtATime {
             state.way_to(Area::Chats)
         } else {
             Location::Chats
         };
-        assert_eq!(leads, Command::Open(to), "{has_areas}");
+        assert_eq!(leads, Command::Open(to), "{areas:?}");
     }
 }
 
@@ -222,7 +234,9 @@ fn the_chats_are_read_while_they_show_and_only_then() {
     assert!(reads_chats(&state), "they stand beside it");
     state.run(Command::Open(Location::HOME)).unwrap();
     assert!(!reads_chats(&state));
-    state.run(Command::SetAreas(false)).unwrap();
+    state
+        .run(Command::SetAreas(Areas::Tabs, Focus::Elsewhere))
+        .unwrap();
     state.run(Command::Open(chat(quiet()))).unwrap();
     assert!(!reads_chats(&state));
     state.run(Command::Open(Location::Chats)).unwrap();
