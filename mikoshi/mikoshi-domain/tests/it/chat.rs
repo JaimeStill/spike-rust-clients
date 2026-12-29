@@ -12,8 +12,8 @@ use mikoshi_domain::chat::answer::{AnswerStream, Ending, Reason, Update};
 use mikoshi_domain::chat::thread::{Thread, Told};
 use mikoshi_domain::chat::turn::{Author, Part};
 use mikoshi_domain::chat::{
-    Decided, Decision, Lasts, NewMessage, NoRule, Pending, Reply, Session, SessionName, Sessions,
-    Sought,
+    Decided, Decision, Lasts, NewMessage, NoRule, Pending, Reply, Said, Session, SessionName,
+    Sessions, Sought,
 };
 use mikoshi_domain::error::{Error, Lack};
 use mikoshi_domain::hidden::marked;
@@ -27,6 +27,8 @@ use mikoshi_fixture::chat::{
     session, started, took, transcript, turn,
 };
 use mikoshi_fixture::server::{SOON, end, event, open_events, respond, send};
+use mikoshi_fixture::sessions::Kept;
+use mikoshi_fixture::store::Store;
 use native_core::error::Error as ServiceError;
 use native_core::page::{At, PageRequest};
 use native_core::request::Access;
@@ -808,6 +810,229 @@ fn sessions_are_looked_for_by_words_and_a_context() {
     let line = format!("GET /api/sessions?context={SHARE}&q=Old%20100%25%20%26");
     assert_eq!(service.line(), line);
     assert_eq!(service.line(), "GET /api/sessions");
+}
+
+/// A turn as the service finds it, by its passage as it wrote that.
+fn found(passage: &str) -> String {
+    let passage = serde_json::Value::from(passage).to_string();
+    format!(
+        r#"{{"said_at":"{TIME}","session_id":"{SESSION}","seq":3,"context_id":"{SHARE}","name":null,"path":[{{"id":"{ROOT}","name":"root"}},{{"id":"{SHARE}","name":"share"}}],"role":"assistant","passage":{passage}}}"#
+    )
+}
+
+#[test]
+fn what_was_said_is_looked_for_by_words_and_a_context() {
+    let whole = found("the **pier**");
+    let damaged = whole.replace(r#""seq":3,"#, "");
+    let newer = whole
+        .replace("assistant", "narrator")
+        .replace(r#""name":null,"#, "");
+    let body = page(&[whole, damaged, newer]);
+    let more = body.replace(r#""more":false"#, r#""more":true,"next":"n""#);
+    let service = Service::answering([
+        (200, more),
+        (200, page(&[])),
+        problem(404, "", ""),
+        problem(404, "the context does not exist", ""),
+        problem(504, "the search took too long and was ended", ""),
+        problem(400, "query: cursor is malformed", ""),
+    ]);
+    let sessions = Sessions::new(service.client());
+    let first = PageRequest::default();
+    let sought = Sought::new(" the  pier ", Some(share())).unwrap();
+    service.wait(async {
+        let read = sessions.said(&sought, &first).await.unwrap();
+        let [whole, damaged, newer] = &read.items[..] else {
+            panic!("{read:?}");
+        };
+        let whole = whole.as_ref().unwrap();
+        assert_eq!(
+            (whole.session, whole.context, whole.seq),
+            (id(), share(), 3)
+        );
+        assert_eq!((&whole.by, &whole.name), (&Author::Agent, &None));
+        assert_eq!(
+            (&*whole.passage, &*whole.path[1].name),
+            ("the pier", "share")
+        );
+        assert_eq!(damaged.as_ref().unwrap_err().id, Some(id()));
+        assert!(matches!(newer.as_ref().unwrap().by, Author::Unknown(_)));
+        let next = first.following(&read).unwrap().unwrap();
+        assert_eq!(sessions.said(&sought, &next).await.unwrap().items, []);
+
+        let lacks = Err(Error::Lacks(Lack::FindSaid));
+        assert_eq!(sessions.said(&sought, &first).await, lacks);
+        let gone = sessions.said(&sought, &first).await.unwrap_err();
+        let slow = sessions.said(&sought, &first).await.unwrap_err();
+        let refused = sessions.said(&sought, &next).await.unwrap_err();
+        let kinds = [&gone, &slow, &refused].map(|it| (it.is_gone(), it.took_too_long()));
+        assert_eq!(kinds, [(true, false), (false, true), (false, false)]);
+        // Nothing is sent for these, or the script would have no answer left.
+        for (words, context) in [("", Some(share())), ("a \u{795e} \u{e9}", None)] {
+            let short = Sought::new(words, context).unwrap();
+            let refused = sessions.said(&short, &first).await;
+            assert!(matches!(refused, Err(Error::Invalid(_))), "{refused:?}");
+        }
+    });
+    let line = format!("GET /api/sessions/said?context={SHARE}&q=the%20pier");
+    assert_eq!(service.line(), line);
+    assert_eq!(service.line(), format!("{line}&cursor=n"));
+}
+
+/// The words a person typed, and what the service cut out of a message around them.
+#[test]
+fn a_passage_reads_as_what_was_said_does() {
+    for (sent, shown) in [
+        (
+            "a plain question, 5 * 3 - 2?",
+            "a plain question, 5 * 3 - 2?",
+        ),
+        (
+            "For **seven** [years](https://a.b/c_d).",
+            "For seven years.",
+        ),
+        (
+            "The duty [h1] and the fee [ h2 , h13 ].",
+            "The duty and the fee.",
+        ),
+        (
+            "see [here] and [h1x], [hall]",
+            "see [here] and [h1x], [hall]",
+        ),
+        (
+            "## Dues ### Old ones ```rust let a = `b`; ``` end",
+            "Dues Old ones let a = b; end",
+        ),
+        (
+            "| Port | Fee | |---|:-:| | Kiel | 3 | --- after",
+            "Port Fee Kiel 3 after",
+        ),
+        ("`__init__` and __all__", "__init__ and all"),
+        // Halves, as a cut leaves them.
+        (
+            "\u{2026}bold** text and **more\u{2026}",
+            "\u{2026}bold text and more\u{2026}",
+        ),
+        (
+            "\u{2026}code` and `let a\u{2026}",
+            "\u{2026}code and let a\u{2026}",
+        ),
+        (
+            "\u{2026}h2, h3] text [h4, h\u{2026}",
+            "\u{2026}text\u{2026}",
+        ),
+        ("\u{2026}h2] text [h4,\u{2026}", "\u{2026}text\u{2026}"),
+        (
+            "\u{2026}years](https://a.b) at [the pier](https://a\u{2026}",
+            "\u{2026}years at the pier\u{2026}",
+        ),
+        (
+            "\u{2026}at [the pier\u{2026}",
+            "\u{2026}at the pier\u{2026}",
+        ),
+        (
+            "\u{2026}**whole** and `whole`\u{2026}",
+            "\u{2026}whole and whole\u{2026}",
+        ),
+        // A message that wasn't cut has no halves: these are a person's own.
+        ("open [ and ** and a`", "open [ and ** and a`"),
+        ("\u{2026}", "\u{2026}"),
+        ("", ""),
+    ] {
+        let said: Said = serde_json::from_str(&found(sent)).unwrap();
+        assert_eq!(said.passage, shown, "{sent}");
+    }
+}
+
+#[test]
+fn the_words_that_were_looked_for_are_marked_where_they_stand() {
+    let marked = |words: &str, text: &str| {
+        let mut shown = text.to_owned();
+        let sought = Sought::new(words, None).unwrap();
+        for place in sought.places_in(text).into_iter().rev() {
+            shown.insert(place.end, '>');
+            shown.insert(place.start, '<');
+        }
+        shown
+    };
+    for (words, shown) in [
+        ("pier NOON", "At <noon> by the <pier>, the <Pier>s."),
+        ("pier a", "a <pier>"),
+        ("harbor bor or", "the <harbor>, <or> so"),
+        ("har bor", "the <harbor>"),
+        (
+            "\u{5e7d}\u{970a}",
+            "\u{53e4}\u{3044}<\u{5e7d}\u{970a}>\u{5c4b}",
+        ),
+        ("", "nothing"),
+    ] {
+        let plain = shown.replace(['<', '>'], "");
+        assert_eq!(marked(words, &plain), shown, "{words}");
+    }
+}
+
+/// The stand-in finds what the service does, as far as the state's tests rest on it.
+#[test]
+fn the_stand_in_finds_what_was_said_as_the_service_does() {
+    let store = Store::new(2, |it| it);
+    let said = |seq, at: &str, items: &[String]| turn(seq, items).replace(TIME, at);
+    let held = |turns: Vec<String>| Held {
+        turns,
+        ..Held::default()
+    };
+    let first = held(vec![
+        said(
+            1,
+            "2026-12-19T10:00:00Z",
+            &[asked("Where is the Pier?"), returned("c1", "pier")],
+        ),
+        said(
+            2,
+            "2026-12-19T12:00:00Z",
+            &[answered("The pier\n is by the lake.")],
+        ),
+        said(3, "2026-12-19T13:00:00Z", &[returned("c1", "pier")]),
+    ]);
+    let second = held(vec![said(1, "2026-12-19T11:00:00Z", &[asked("a pier")])]);
+    {
+        let mut sessions = store.sessions.lock().unwrap();
+        sessions.all.push(Kept::new(SESSION, SHARE, first));
+        sessions.all.push(Kept::new(OTHER, TOUR, second));
+    }
+    let service = store.clone().serve(|_, _| false);
+    let sessions = Sessions::new(service.client());
+    let look = |words: &str, context: Option<ContextId>| {
+        let sought = Sought::new(words, context).unwrap();
+        service.wait(async {
+            let (mut found, mut page) = (Vec::new(), PageRequest::default());
+            loop {
+                let read = sessions.said(&sought, &page).await?;
+                assert_eq!(read.total, None);
+                let turns = read.items.iter().map(|it| it.as_ref().unwrap());
+                found.extend(turns.map(|it| (it.session.to_string(), it.seq, it.passage.clone())));
+                match page.following(&read).unwrap() {
+                    Some(next) => page = next,
+                    None => return Ok::<_, Error>(found),
+                }
+            }
+        })
+    };
+    let answer = (SESSION.to_owned(), 2, "The pier is by the lake.".to_owned());
+    let other = (OTHER.to_owned(), 1, "a pier".to_owned());
+    let question = (SESSION.to_owned(), 1, "Where is the Pier?".to_owned());
+    let all = vec![answer.clone(), other.clone(), question];
+    assert_eq!(look("PIER", None).unwrap(), all);
+    let tour = Some(TOUR.parse().unwrap());
+    assert_eq!(look("pier", tour).unwrap(), [other]);
+    assert_eq!(look("pier", Some(share())).unwrap(), all, "beneath it too");
+    assert_eq!(look("lake pier", None).unwrap(), [answer]);
+    let set = |change: fn(&mut mikoshi_fixture::sessions::Sessions)| {
+        change(&mut store.sessions.lock().unwrap());
+    };
+    set(|it| it.is_slow = true);
+    assert!(look("pier", None).unwrap_err().took_too_long());
+    set(|it| it.finds_no_words = true);
+    assert_eq!(look("pier", None), Err(Error::Lacks(Lack::FindSaid)));
 }
 
 #[test]

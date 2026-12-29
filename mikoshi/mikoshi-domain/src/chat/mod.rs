@@ -8,15 +8,19 @@ pub mod answer;
 mod conversation;
 mod given;
 mod kept;
+mod line;
+mod said;
 mod session;
 pub mod thread;
 pub mod turn;
 
 use std::sync::Arc;
 
+use native_core::error::Error as ServiceError;
 use native_core::page::{At, Page, PageRequest};
 use native_core::request::Write;
 use native_http::client::{Client, Reply as Answered};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::entry::{Entry, Listed, entries, rows};
@@ -31,6 +35,7 @@ use given::Given;
 use turn::{CallId, SubagentStatus, Turn};
 
 pub use conversation::{Conversation, Place, Sought};
+pub use said::Said;
 pub use session::{Lasts, Session, SessionName};
 
 /// A session with everything in it.
@@ -377,12 +382,7 @@ impl Sessions {
         sought: &Sought,
         page: &PageRequest,
     ) -> Result<Page<Entry<Conversation, SessionId>>, Error> {
-        let context = sought.context().map(|it| it.to_string());
-        let context = context.as_deref().map(|it| ("context", it));
-        let words = Some(sought.words()).filter(|it| !it.is_empty());
-        let words = words.map(|it| ("q", it));
-        let query: Vec<_> = context.into_iter().chain(words).collect();
-        let read = self.client.page(&["sessions"], &query, page).await;
+        let read = self.sought(&["sessions"], sought, page).await;
         // On a later page the cursor may be what is refused.
         let may_lack = !sought.is_all() && page.at == At::First;
         let read = read.map_err(|error| {
@@ -393,6 +393,42 @@ impl Sessions {
                 error
             }
         });
+        Ok(entries(read?))
+    }
+
+    /// Reads one page of what is sought at `path`.
+    async fn sought<T: DeserializeOwned>(
+        &self,
+        path: &[&str],
+        sought: &Sought,
+        page: &PageRequest,
+    ) -> Result<Page<T>, ServiceError> {
+        let context = sought.context().map(|it| it.to_string());
+        let context = context.as_deref().map(|it| ("context", it));
+        let words = Some(sought.words()).filter(|it| !it.is_empty());
+        let words = words.map(|it| ("q", it));
+        let query: Vec<_> = context.into_iter().chain(words).collect();
+        self.client.page(path, &query, page).await
+    }
+
+    /// Reads one page of the turns of every context's sessions in which the words that are sought were said, or of those of the
+    /// context that is sought and of all beneath it: the latest first, and a session once for each of its turns. How many there
+    /// are the service doesn't say. It searches what a person wrote and what the agent answered, and not what a tool or a
+    /// sub-agent gave.
+    ///
+    /// Words among which [none is long enough](Sought::finds_said) aren't sent. A service that can't search what was said says so
+    /// by [`Lack::FindSaid`], and one that can may [give up](Error::took_too_long).
+    pub async fn said(
+        &self,
+        sought: &Sought,
+        page: &PageRequest,
+    ) -> Result<Page<Entry<Said, SessionId>>, Error> {
+        if !sought.finds_said() {
+            let why = "what was said is looked for by a word of two characters or more";
+            return Err(Error::Invalid(why.to_owned()));
+        }
+        let read = self.sought(&["sessions", "said"], sought, page).await;
+        let read = read.map_err(|error| Error::from(error).or_lacks(Lack::FindSaid));
         Ok(entries(read?))
     }
 
