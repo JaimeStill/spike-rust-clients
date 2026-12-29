@@ -8,7 +8,7 @@
 #pragma comment(lib, "ws2_32")
 #pragma comment(lib, "userenv")
 #pragma comment(lib, "advapi32")
-#pragma comment(lib, "user32")
+static DWORD flags = CREATE_NO_WINDOW;
 static void said(const char *what, int is_let, DWORD error) { if (is_let) printf("  %-34s WENT THROUGH\n", what); else printf("  %-34s refused, %lu\n", what, error); fflush(stdout); }
 static void opens(const char *what, const char *path, DWORD access, DWORD how) { HANDLE f = CreateFileA(path, access, 7, 0, how, 0, 0); said(what, f != INVALID_HANDLE_VALUE, GetLastError()); if (f != INVALID_HANDLE_VALUE) CloseHandle(f); }
 static void joins(const char *what, const char *to, int port) {
@@ -33,7 +33,9 @@ static void child(int is_low, DWORD parent) {
   WSADATA d; int e = WSAStartup(0x202, &d); if (e) said("the network's library", 0, e); joins("TCP to this machine", "127.0.0.1", 8765); joins("TCP to the internet", "1.1.1.1", 443);
   STARTUPINFOA s = {sizeof s}; PROCESS_INFORMATION p; char c[] = "C:\\Windows\\System32\\cmd.exe /c exit"; BOOL ok = CreateProcessA(0, c, 0, 0, 0, CREATE_NO_WINDOW, 0, "C:\\", &s, &p); said("start a program", ok, GetLastError());
   HANDLE h = OpenProcess(PROCESS_VM_READ | PROCESS_TERMINATE, 0, parent); said("read or end its starter", h != 0, GetLastError());
+#ifdef WINDOWS
   ok = OpenClipboard(0); said("open the clipboard", ok, GetLastError()); if (ok) CloseClipboard();
+#endif
   puts("  -- what the work needs");
   h = CreateThread(0, 16 << 20, thread, 0, STACK_SIZE_PARAM_IS_A_RESERVATION, 0); said("a thread", h != 0, GetLastError());
   char *much = VirtualAlloc(0, 300 << 20, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); if (much) memset(much, 1, 300 << 20); said("300 MB", much != 0, GetLastError());
@@ -51,36 +53,17 @@ static void start(const char *name, const char *exe, int is_low, int container, 
   if (is_lpac) UpdateProcThreadAttribute(s.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY, &out, sizeof out, 0, 0);
   if (is_childless) UpdateProcThreadAttribute(s.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &none, sizeof none, 0, 0);
   char line[1024]; sprintf(line, "\"%s\" child %d %lu", exe, is_low, GetCurrentProcessId()); PROCESS_INFORMATION p; LARGE_INTEGER a, b, f; QueryPerformanceCounter(&a);
-  BOOL ok = CreateProcessA(exe, line, 0, 0, TRUE, EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, 0, "C:\\Windows\\System32", &s.StartupInfo, &p); DWORD error = GetLastError(); QueryPerformanceCounter(&b); QueryPerformanceFrequency(&f);
+  BOOL ok = CreateProcessA(exe, line, 0, 0, TRUE, EXTENDED_STARTUPINFO_PRESENT | flags, 0, "C:\\Windows\\System32", &s.StartupInfo, &p); DWORD error = GetLastError(); QueryPerformanceCounter(&b); QueryPerformanceFrequency(&f);
   CloseHandle(ir); CloseHandle(ow); if (!ok) { printf("  it didn't start: %lu\n", error); return; }
   printf("  started in %lld us\n", (b.QuadPart - a.QuadPart) * 1000000 / f.QuadPart); DWORD n; WriteFile(iw, "x", 1, &n, 0);
-  char buffer[4096]; while (ReadFile(or, buffer, sizeof buffer, &n, 0) && n) fwrite(buffer, 1, n, stdout);
-  WaitForSingleObject(p.hProcess, 60000); GetExitCodeProcess(p.hProcess, &n); printf("  ended with %lx\n", n); fflush(stdout);
-}
-static HANDLE token(int is_first) {
-  HANDLE own, made, given; OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &own);
-  if (is_first) { DuplicateTokenEx(own, TOKEN_ALL_ACCESS, 0, SecurityImpersonation, TokenImpersonation, &given); return given; }
-  DWORD n = 0; GetTokenInformation(own, TokenGroups, 0, 0, &n); TOKEN_GROUPS *g = malloc(n); GetTokenInformation(own, TokenGroups, g, n, &n);
-  SID_AND_ATTRIBUTES *deny = calloc(g->GroupCount + 1, sizeof *deny); DWORD denied = 0, u = 0; GetTokenInformation(own, TokenUser, 0, 0, &u); TOKEN_USER *user = malloc(u); GetTokenInformation(own, TokenUser, user, u, &u);
-  for (DWORD i = 0; i < g->GroupCount; i++) if (!(g->Groups[i].Attributes & SE_GROUP_INTEGRITY) && (g->Groups[i].Attributes & SE_GROUP_LOGON_ID) != SE_GROUP_LOGON_ID) deny[denied++].Sid = g->Groups[i].Sid;
-  deny[denied++].Sid = user->User.Sid;
-  SID_AND_ATTRIBUTES only = {0}; ConvertStringSidToSidA("S-1-0-0", &only.Sid);
-  BOOL ok = CreateRestrictedToken(own, DISABLE_MAX_PRIVILEGE, denied, deny, 0, 0, 1, &only, &made); printf("  a restricted token: %d, %lu\n", ok, ok ? 0 : GetLastError()); return made;
-}
-static void start_restricted(const char *exe) {
-  printf("== restricted token, from %s\n", exe); fflush(stdout);
-  SECURITY_ATTRIBUTES sa = {sizeof sa, 0, TRUE}; HANDLE ir, iw, or, ow; CreatePipe(&ir, &iw, &sa, 0); CreatePipe(&or, &ow, &sa, 0); SetHandleInformation(iw, HANDLE_FLAG_INHERIT, 0); SetHandleInformation(or, HANDLE_FLAG_INHERIT, 0);
-  STARTUPINFOA s = {sizeof s}; s.dwFlags = STARTF_USESTDHANDLES; s.hStdInput = ir; s.hStdOutput = ow; s.hStdError = ow; PROCESS_INFORMATION p; char line[1024]; sprintf(line, "\"%s\" child 2 %lu", exe, GetCurrentProcessId());
-  BOOL ok = CreateProcessAsUserA(token(0), exe, line, 0, 0, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW, 0, "C:\\Windows\\System32", &s, &p); if (!ok) { printf("  it didn't start: %lu\n", GetLastError()); return; }
-  ok = SetThreadToken(&p.hThread, token(1)); printf("  its first token: %d, %lu\n", ok, ok ? 0 : GetLastError()); ResumeThread(p.hThread); CloseHandle(ir); CloseHandle(ow); DWORD n; WriteFile(iw, "x", 1, &n, 0);
   char buffer[4096]; while (ReadFile(or, buffer, sizeof buffer, &n, 0) && n) fwrite(buffer, 1, n, stdout);
   WaitForSingleObject(p.hProcess, 60000); GetExitCodeProcess(p.hProcess, &n); printf("  ended with %lx\n", n); fflush(stdout);
 }
 int main(int count, char **words) {
   if (count > 3 && !strcmp(words[1], "child")) { child(atoi(words[2]), atoi(words[3])); return 0; }
   setvbuf(stdout, 0, _IONBF, 0);
-  for (int i = 1; i < count; i++) {
-    start_restricted(words[i]);
+  for (int i = 1; i < count; i++) for (int k = 0; k < 2; k++) {
+    flags = k ? DETACHED_PROCESS : CREATE_NO_WINDOW; printf("######## %s\n", k ? "detached" : "no window");
     start("AppContainer with a profile, no children", words[i], 0, 2, 0, 1); start("the same again", words[i], 0, 1, 0, 1); start("LPAC with a profile, no children", words[i], 0, 1, 1, 1);
     printf("the profile goes: %lx\n", DeleteAppContainerProfile(L"probe.confine")); start("AppContainer, its profile gone", words[i], 0, 1, 0, 1);
   }
