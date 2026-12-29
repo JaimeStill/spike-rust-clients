@@ -1502,6 +1502,8 @@ struct Count {
     back: usize,
     /// How often a key brought back a choice that has the focus.
     brought: usize,
+    /// How often Space was for a choice that went in that very frame.
+    late: usize,
 }
 
 /// A walk that is there for what it meets: its seed, that in words, and how often it met it.
@@ -1806,6 +1808,9 @@ fn walk(seed: u64, steps: usize, count: &mut Count) {
                     // Space scrolls the region that has the focus. And the first key that does something to a control that is
                     // scrolled away brings that back. A key that does nothing there, as Enter on a choice, brings nothing.
                     watch.frame(&mut window, scrolls || brings_back);
+                    let on_choice = focus.as_ref().filter(|it| is_verdict(it));
+                    let has_gone = on_choice.is_some_and(|it| !is_there(&window, it));
+                    count.late += usize::from(by == By::Key(Key::Space) && has_gone);
                     if brings_back {
                         // Or the frame would be excused for nothing.
                         let is_out = |id: &Id| {
@@ -1876,7 +1881,7 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
     // for a seed that does: `Count` of each of the first few hundred says which.
     let named: [Named; 6] = [
         (191, "Space is for a choice that has just gone", |it| {
-            it.chose
+            it.late
         }),
         (78, "the notices lie over the way to the next call", |it| {
             it.covered
