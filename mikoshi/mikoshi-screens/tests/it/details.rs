@@ -221,21 +221,37 @@ fn they_stay_as_a_person_left_them_while_the_window_is_resized() {
     assert!(is_open(&window, Fit::Beside));
 }
 
-/// Where the head scrolls away with the content they would have to scroll too, and there would be two bars again.
+/// Where the head scrolls away with the content they would have to scroll too, and there would be two bars again. So they lie over it
+/// there, however wide the window is, whether they were open beside it before or not.
 #[test]
 fn where_the_head_scrolls_they_lie_over_the_content_however_wide_it_is() {
-    let largest = *TextSize::ALL.last().unwrap();
-    for (high, fit) in [(530.0, Fit::Drawer), (900.0, Fit::Beside)] {
-        let mut window = crate::pdf::nine((1600.0, high), largest);
-        assert_eq!(state(&window).details_fit(), fit, "{high}");
+    let name = Id::View(InView::Top);
+    let mut counts = [0; 2];
+    for text in TextSize::ALL {
+        let mut window = crate::pdf::nine((2000.0, 900.0), *text);
         press(&mut window, Key::Char('i'));
-        assert!(state(&window).shows_details());
-        assert_eq!(
-            state(&window).details_fit(),
-            fit,
-            "{high}: nor by themselves"
-        );
+        for high in (400_u16..=900).rev().step_by(20) {
+            window.resize((2000.0, f32::from(high)));
+            rest(&mut window);
+            window.point(support::shows(&window, &LISTED).center());
+            let before = support::extent(&window, &name).top;
+            let turn = |window: &mut Shown, points: f32| {
+                window.wheel(Wheel {
+                    points,
+                    ..Wheel::default()
+                });
+                rest(window);
+            };
+            turn(&mut window, -20.0);
+            let scrolls = support::extent(&window, &name).top < before;
+            turn(&mut window, 20.0);
+            let is_beside = state(&window).details_fit() == Fit::Beside;
+            assert!(!(scrolls && is_beside), "{text:?} at {high}");
+            assert_eq!(state(&window).shows_details(), is_beside, "{high}");
+            counts[usize::from(is_beside)] += 1;
+        }
     }
+    assert!(counts.iter().all(|it| *it > 10), "{counts:?}");
 }
 
 /// Whoever opens them by their key goes on reading at the same line, with the keyboard where it was, in every window.
