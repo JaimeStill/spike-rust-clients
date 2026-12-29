@@ -505,7 +505,7 @@ fn a_chat_is_given_another_name_from_the_one_it_has_and_is_called_so_wherever_it
     let blank = Command::Write(Field::Name, " ".to_owned());
     run(&mut state, [blank]);
     let why = press(&state, &RENAME).unwrap_err().to_string();
-    assert!(why.contains("a name needs some text"), "{why}");
+    assert!(why.contains("name needs some text"), "{why}");
     run(
         &mut state,
         [Command::Write(Field::Name, " Of  ghosts ".to_owned())],

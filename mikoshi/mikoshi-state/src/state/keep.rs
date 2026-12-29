@@ -221,8 +221,9 @@ impl State {
     /// Tells that a change in doubt wasn't done, or that this can't be found out. Its notice says so by now, and its dialog
     /// where that is open.
     fn say_not_kept(&mut self, keep: Keep, trouble: Trouble) {
-        let told = match self.doubts.of(&Aim::Keep(keep)).and_then(Doubt::change) {
-            Some(change) => noticed(change, None, &trouble),
+        let doubt = self.doubts.of(&Aim::Keep(keep));
+        let told = match doubt.and_then(|it| Some((it.change()?, it.name()))) {
+            Some((change, name)) => noticed(change, name, &trouble),
             None => trouble.to_string(),
         };
         if let Keep::Answer(_, session, seq) = keep
