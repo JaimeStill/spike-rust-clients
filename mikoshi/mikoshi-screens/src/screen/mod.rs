@@ -56,6 +56,7 @@ mod uploads;
 mod view;
 mod whole;
 
+pub use decisions::SEEN;
 pub use events::Act;
 pub use names::rows;
 pub use pdf::Leaf;

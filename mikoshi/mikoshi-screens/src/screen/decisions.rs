@@ -67,7 +67,7 @@ const CHECKS: Duration = Duration::from_secs(1);
 /// How much of the view the first call takes at least as it comes: the words before it stay beside it.
 const COMES: f32 = 0.5;
 /// How much of a call has to show, in em, for a person to know that it is there.
-pub(super) const SEEN: f32 = 3.0;
+pub const SEEN: f32 = 3.0;
 
 /// What is said of a call's target: on one line with its name, so that who reads which one it is has this before them, and
 /// nothing moves as it is known.

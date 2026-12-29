@@ -4,6 +4,7 @@
 use super::whole::{opened, places, with};
 use super::*;
 use mikoshi_domain::id::SubagentId;
+use mikoshi_screens::screen::SEEN;
 use mikoshi_state::command::Choice;
 use native_components::tokens::Scheme;
 
@@ -2232,7 +2233,7 @@ fn words_that_were_cut_off_here_leave_no_call_to_move() {
             // Another person decides the first, and a turn comes with that. Then they decide the last.
             for left in [&calls[1..], &[]] {
                 // By less nobody knows of a call, as the screen has it.
-                let was = stand(&window, &cards, window.app().app.theme().em(3.0));
+                let was = stand(&window, &cards, window.app().app.theme().em(SEEN));
                 in_view += was.iter().flatten().count();
                 has(&turns, left);
                 let feed = window.app_mut().app.feed_mut();
@@ -2566,6 +2567,7 @@ fn a_press_as_the_person_has_just_chosen_on_the_other_call_sends_nothing() {
 /// button that it is now has been seen.
 #[test]
 fn a_press_as_the_other_call_has_just_gone_sends_nothing() {
+    let mut count = [0; ALL.len()];
     for size in sizes() {
         for is_last in [true, false] {
             for by in ALL {
@@ -2583,12 +2585,18 @@ fn a_press_as_the_other_call_has_just_gone_sends_nothing() {
                     let is_seen = wait > STOOD && by != By::Held && is_on;
                     let sent = posts(&window);
                     assert_eq!(sent.len(), usize::from(is_seen), "{case}");
+                    let own = ALL.iter().position(|it| *it == by).unwrap();
+                    count[own] += sent.len();
                     // By then it says that it sends this one alone.
                     let all: Vec<_> = sent.iter().flat_map(|it| &it.1).map(|it| it.ask).collect();
                     assert_eq!(all, vec![ask(31); usize::from(is_seen)], "{case}");
                 }
             }
         }
+    }
+    // Each way of pressing met a button that had stood there, and sent what that said: else all of the above would hold of nothing.
+    for (by, sent) in ALL.iter().zip(count) {
+        assert_eq!(sent > 0, *by != By::Held, "{by:?}: {sent} sent, {count:?}");
     }
 }
 
