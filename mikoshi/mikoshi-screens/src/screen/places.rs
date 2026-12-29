@@ -77,8 +77,8 @@ pub(super) struct Place {
     pub(super) last_beside: Option<Id>,
     /// The items of a context, or the matches of a search.
     pub(super) items: EntryList<Id>,
-    /// How wide an item's view was, and where what scrolls in it began beneath its name.
-    pub(super) began: Option<(f32, f32)>,
+    /// What its text was laid out by in the last frame, and where what scrolls began in the window.
+    laid: Option<(LaidBy, f32)>,
     /// What the items are: others start at their top.
     shows: Option<Shows>,
     /// The control of the view that has the focus, or had it as the place was left; none while the focus is elsewhere,
@@ -120,14 +120,25 @@ impl Place {
             beside: Body::new(BESIDE),
             last_beside: None,
             items: EntryList::new(ITEMS),
-            began: None,
+            laid: None,
             shows: None,
             focus: None,
         }
     }
 }
 
+/// What breaks the lines of a part of the window: how wide it is, how large text is, and the fonts there are.
+pub(super) type LaidBy = (f32, f32, u64);
+
 impl Place {
+    /// Whether what a person reads stays where it is in the window in this frame, where what scrolls begins at `top`: what stands over
+    /// it, as a name or what is told of a download, takes more or less room by itself. Where its lines break elsewhere, all that stands
+    /// over it does too, and what is read goes with it. It is asked once in a frame, by whatever shows there.
+    pub(super) fn stays(&mut self, by: LaidBy, top: f32) -> bool {
+        let was = self.laid.replace((by, top));
+        was.is_some_and(|it| it.0 == by && it.1 != top)
+    }
+
     /// Notes what the items are that show.
     pub(super) fn turn_to(&mut self, shows: Option<Shows>) {
         if self.shows != shows {

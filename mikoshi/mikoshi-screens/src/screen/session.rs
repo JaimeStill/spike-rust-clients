@@ -1262,6 +1262,8 @@ impl<F: Feed> Screen<F> {
     ) {
         let under = decisions.map_or(0.0, |it| it.bottom);
         let has_come = self.turn_to_calls(ui, theme, view);
+        let by = (view.width(), theme.em(1.0), ui.backend.fonts());
+        let stays = self.here.stays(by, view.top);
         self.here.cards.shows_end = false;
         let Some(decisions) = decisions else {
             self.here.transcript.show(ui, theme, view);
@@ -1283,9 +1285,8 @@ impl<F: Feed> Screen<F> {
         if has_come {
             transcript.bring_part();
         }
-        if transcript.shows_waiting() && !self.here.cards.is_laid_anew() {
-            // What stands over the view takes another row or one less as the calls change, which moves none in view. In another
-            // width of the window, or another size of text, it goes with the view, whose top may be further down.
+        if stays {
+            // What stands over the view takes another row or one less as the calls change, which moves none in view.
             transcript.outstay();
         }
         let sheet = Sheet {

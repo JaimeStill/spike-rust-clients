@@ -86,9 +86,6 @@ impl<F: Feed> Screen<F> {
         }
         let asks = self.wanted_asks();
         let is_whole = asks.is_any() && self.is_low();
-        if self.here.turned.is_whole != is_whole {
-            self.here.transcript.outstay();
-        }
         self.here.turned = Turned {
             sees: Sees::Session,
             is_whole,

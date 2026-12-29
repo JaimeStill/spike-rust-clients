@@ -781,7 +781,8 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     }
 
     /// Has what shows stay where it is in the window as it is shown next, where the view stands higher or lower then: as where
-    /// what stood over the view scrolls with the rows from then on. Else it goes with the view. The end is followed on.
+    /// what stood over the view scrolls with the rows from then on. Else it goes with the view, but for what [waits](Waiting) and shows
+    /// from its beginning: that stays as far as the view doesn't cover it. The end is followed on.
     pub fn outstay(&mut self) {
         self.outstays = true;
     }
@@ -828,6 +829,15 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                     *offset = (*offset + f64::from(by)).max(0.0);
                 }
                 Anchor::Part(_) | Anchor::Start | Anchor::End => {}
+            }
+        } else if let Anchor::Under { from, .. } = &mut self.anchor {
+            // What waits is answered where it stands, so it stays there where the view moves away from under it, and goes down only as
+            // far as the view would cover its beginning. What is read from its middle goes with the view.
+            let by = f64::from(divide(rect).0.top - self.view.top);
+            let end = *from + f64::from(self.view.height());
+            let begins = |it: &&Waiting| (*from..end).contains(&f64::from(it.place.0));
+            if let Some(first) = self.waits.iter().find(begins) {
+                *from = (*from + by).min(first.place.0.into());
             }
         }
         let strokes = self.hear_press(ui, rect, false);

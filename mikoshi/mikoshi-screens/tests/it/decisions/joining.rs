@@ -2761,30 +2761,54 @@ fn probe_407_session() {
             window.rest();
             let ask = Id::Region(Region::Ask(call(&window, 31)));
             window.point(view(&window).center());
-            window.wheel(native_surface::Wheel { points: 700.0, lines: 0.0 });
+            window.wheel(native_surface::Wheel {
+                points: 700.0,
+                lines: 0.0,
+            });
             window.frame();
             window.rest();
             let of = |window: &Shown| {
                 let approve = approve(window, 31);
                 let at = is_there(window, &approve).then(|| support::extent(window, &approve).top);
-                (view(window).top, view(window).width(), support::extent(window, &ask).top, at)
+                (
+                    view(window).top,
+                    view(window).width(),
+                    support::extent(window, &ask).top,
+                    at,
+                )
             };
             let line = |window: &Shown| {
                 let top = view(window).top;
                 let text = support::text_with(window, "word for word");
                 text.map(|it| {
-                    let at = it.lines.iter().position(|l| it.rect.top + l.bottom > top + 1.0);
+                    let at = it
+                        .lines
+                        .iter()
+                        .position(|l| it.rect.top + l.bottom > top + 1.0);
                     (it.rect.top, it.rect.height(), it.lines.len(), at)
                 })
             };
-            eprintln!("PROBE {large:?} {width} at rest: {:?} {:?} focus {:?}", of(&window), line(&window), window.app().focus());
+            eprintln!(
+                "PROBE {large:?} {width} at rest: {:?} {:?} focus {:?}",
+                of(&window),
+                line(&window),
+                window.app().focus()
+            );
             for times in 0..4 {
                 window.key(Key::Char('c'), Modifiers::NONE, true);
                 for frame in 0..5 {
                     window.frame();
-                    if frame == 0 { window.key(Key::Char('c'), Modifiers::NONE, false); }
+                    if frame == 0 {
+                        window.key(Key::Char('c'), Modifiers::NONE, false);
+                    }
                     if frame % 4 == 0 {
-                    eprintln!("PROBE   {times} {frame}: {:?} {:?} focus {:?}", of(&window), line(&window), window.app().focus()); }
+                        eprintln!(
+                            "PROBE   {times} {frame}: {:?} {:?} focus {:?}",
+                            of(&window),
+                            line(&window),
+                            window.app().focus()
+                        );
+                    }
                 }
                 rest(&mut window);
             }

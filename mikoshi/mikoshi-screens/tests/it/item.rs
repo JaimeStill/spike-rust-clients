@@ -1468,12 +1468,22 @@ fn probe_407_file() {
         let content = support::whole(&window, &Id::Region(Region::Conversation));
         window.point(content.center());
         window.frame();
-        window.wheel(Wheel { points: -2000.0, ..Wheel::default() });
+        window.wheel(Wheel {
+            points: -2000.0,
+            ..Wheel::default()
+        });
         rest(&mut window);
-        for letters in [TextSize::Largest, TextSize::Regular, TextSize::Largest, TextSize::Regular] {
+        for letters in [
+            TextSize::Largest,
+            TextSize::Regular,
+            TextSize::Largest,
+            TextSize::Regular,
+        ] {
             let of = |window: &Shown| {
                 let view = support::shows(window, &Id::Region(Region::Conversation));
-                let first = read(window).into_iter().find(|it| it.1.bottom > view.top + 1.0);
+                let first = read(window)
+                    .into_iter()
+                    .find(|it| it.1.bottom > view.top + 1.0);
                 (view.top, first.map(|it| (it.0, it.1.top - view.top)))
             };
             let before = of(&window);
@@ -1482,7 +1492,10 @@ fn probe_407_file() {
             window.frame();
             let one = of(&window);
             rest(&mut window);
-            eprintln!("PROBE file {size:?} to {letters:?}: {before:?} -> {one:?} -> {:?}", of(&window));
+            eprintln!(
+                "PROBE file {size:?} to {letters:?}: {before:?} -> {one:?} -> {:?}",
+                of(&window)
+            );
         }
     }
 }
