@@ -141,7 +141,7 @@ impl App for Hall {
         ui.within(window, |ui| {
             if is_open {
                 let rect = Rect::sized(Point::new(24.0, top), width, high);
-                bar.show(ui, &theme, player, Id::In, rect);
+                bar.show(ui, &theme, player, Id::In, (rect, None));
             } else {
                 button(ui, &theme, Kind::Plain, &Id::Start, |_, _| {
                     Point::new(200.0, top)

@@ -19,7 +19,7 @@ use std::task::{Poll, Waker};
 use std::time::Duration;
 
 use native_http::runtime::{Bench, pause};
-use native_sound::{Decoder, Fault, Output, Player, Shape, Speaker};
+use native_sound::{Decoder, Envelope, Fault, Output, Player, Shape, Speaker};
 use native_video::{Answer, Frame, Helper, Missing, Outlook, Picture, Video};
 
 use super::{Asked, Preview};
@@ -28,6 +28,8 @@ use crate::items::size_in_words;
 
 /// The largest file that is played, in bytes.
 pub use native_sound::LONGEST;
+/// What `native-sound` says of how far a sound's envelope is, for who names no other crate for it.
+pub use native_sound::{Known, Progress};
 /// What `native-video` says of videos, for who names no other crate for it.
 pub mod video {
     pub use native_video::{Colours, Frame, Helper, Matrix, Missing, Trouble, Turn};
@@ -304,6 +306,7 @@ impl Recordings {
     pub(super) async fn open(&self, path: PathBuf, is_video: bool) -> Result<Preview, Error> {
         let (speaker, helper) = (Own((self.speaker)()), self.helper.clone());
         let opened = self.bench.run(move |_| {
+            let own = path.clone();
             let sound = Decoder::at(&path);
             // A sound in AAC is a video without a picture.
             let is_watched = is_video || sound.as_ref().is_err_and(|it| it.is_aac());
@@ -316,7 +319,15 @@ impl Recordings {
                 },
                 (None, sound) => sound
                     .map_err(Trouble::from)
-                    .and_then(|it| Recording::of_sound(it, speaker)),
+                    .and_then(|it| Recording::of_sound(it, speaker))
+                    // It is read beside the sound, on a thread of its own, so this waits for none of it.
+                    .map(|it| {
+                        if is_video {
+                            it
+                        } else {
+                            it.drawn_by(Envelope::read(move || Decoder::at(&own)))
+                        }
+                    }),
             })
         });
         match opened.await? {
@@ -507,6 +518,26 @@ impl Plays for Video {
     }
 }
 
+/// What tells how loud a sound is all along, for whoever draws it: its envelope, or what a test stands in for that. Neither of
+/// these waits for anything.
+pub trait Drawn: Send + Sync {
+    /// How far it is known.
+    fn known(&self) -> Known;
+    /// The loudest of each of so many stretches side by side, each this long, the first from this place on: from 0 to 1, and
+    /// `None` where it isn't known.
+    fn loudest(&self, from: Duration, each: Duration, count: usize) -> Vec<Option<f32>>;
+}
+
+impl Drawn for Envelope {
+    fn known(&self) -> Known {
+        Self::known(self)
+    }
+
+    fn loudest(&self, from: Duration, each: Duration, count: usize) -> Vec<Option<f32>> {
+        Self::loudest(self, from, each, count)
+    }
+}
+
 /// A recording that is open. Each copy holds the same one, and it ends as the last of them goes.
 ///
 /// It is the one that knows whether it plays and where it is: each command returns at once, and [`now`](Self::now) shows it
@@ -515,6 +546,8 @@ impl Plays for Video {
 pub struct Recording {
     held: Arc<Mutex<Held>>,
     bell: Bell,
+    /// How loud it is all along, where something reads that. It ends with the last copy, as the sound does.
+    drawn: Option<Arc<dyn Drawn>>,
 }
 
 struct Held {
@@ -547,6 +580,7 @@ impl Recording {
         Ok(Self {
             held: Arc::new(Mutex::new(Held { plays, is_told })),
             bell,
+            drawn: None,
         })
     }
 
@@ -561,7 +595,20 @@ impl Recording {
         Self {
             held: Arc::new(Mutex::new(held)),
             bell,
+            drawn: None,
         }
+    }
+
+    /// It, whose loudness this tells.
+    #[must_use]
+    pub fn drawn_by(self, drawn: impl Drawn + 'static) -> Self {
+        let drawn: Option<Arc<dyn Drawn>> = Some(Arc::new(drawn));
+        Self { drawn, ..self }
+    }
+
+    /// What tells how loud it is all along. `None` for a video, and for a sound in AAC (issue 414).
+    pub fn drawn(&self) -> Option<&dyn Drawn> {
+        self.drawn.as_deref()
     }
 
     /// The sound in this source, heard by this speaker.

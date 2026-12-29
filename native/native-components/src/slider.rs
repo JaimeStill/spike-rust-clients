@@ -1,5 +1,6 @@
 //! A value between two ends as a track with a thumb on it, which a person drags, or moves by the keys of a slider.
 
+use crate::wave::{Loudness, bars};
 use crate::{Theme, glyph_button_size, ring};
 use native_interface::Kind;
 use native_surface::{Point, Rect};
@@ -10,6 +11,11 @@ use std::hash::Hash;
 const TRACK: f32 = 0.375;
 /// How high a slider is at the least, for a finger.
 const LEAST: f32 = 24.0;
+/// How far the bars are from each other on a track that has the shape of a sound, in em; how much of the slider's height the
+/// loudest takes; and how wide the thumb is there.
+const APART: f32 = 0.2;
+const HIGH: f32 = 0.9;
+const THUMB: f32 = 0.3;
 
 /// How high a slider is: as high as a glyph's button, which it stands beside.
 pub fn slider_height<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme) -> f32 {
@@ -23,6 +29,28 @@ pub fn slider<I: Clone + PartialEq + Hash>(
     theme: &Theme,
     id: &I,
     (rect, rests): (Rect, bool),
+) {
+    show(ui, theme, id, (rect, rests), None);
+}
+
+/// Shows one whose values are the seconds of a sound, from 0 on: its track is as high at each place as the sound is loud there.
+/// Its thumb is narrower, for that to be seen beside it, and as high as the slider.
+pub fn shaped_slider<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+    rect: Rect,
+    loudness: Loudness<'_>,
+) {
+    show(ui, theme, id, (rect, false), Some(loudness));
+}
+
+fn show<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+    (rect, rests): (Rect, bool),
+    loudness: Option<Loudness<'_>>,
 ) {
     let Some(control) = ui.control(id) else {
         return;
@@ -43,10 +71,47 @@ pub fn slider<I: Clone + PartialEq + Hash>(
         track.at(slider.share(held.unwrap_or(slider.now))),
         rect.center().y,
     );
+    let look = Look {
+        is_usable,
+        is_under,
+        is_held: held.is_some(),
+        rests,
+    };
+    match loudness {
+        Some(loudness) => {
+            let end = slider.ends.1;
+            let at = held.unwrap_or(slider.now);
+            let way = Rect::new(track.ends.0, rect.top, track.ends.1, rect.bottom);
+            shaped(ui, theme, look, (way, thumb.x), (end, at), loudness);
+        }
+        None => plain(ui, theme, look, (rect, thumb)),
+    }
+    if ui.is_marked(id) {
+        ring(ui, theme, rect);
+    }
+}
+
+/// How a slider stands.
+#[derive(Clone, Copy)]
+struct Look {
+    is_usable: bool,
+    is_under: bool,
+    is_held: bool,
+    rests: bool,
+}
+
+/// A track that is the same all along, with a disc on it.
+fn plain<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    look: Look,
+    (rect, thumb): (Rect, Point),
+) {
+    let half = theme.size.m / 2.0;
     let thick = theme.em(TRACK).round();
     let top = (thumb.y - thick / 2.0).round();
     let line = Rect::new(rect.left, top, rect.right, top + thick);
-    let (ground, edge) = match (is_usable, is_under) {
+    let (ground, edge) = match (look.is_usable, look.is_under) {
         (false, _) => (theme.bg.base, theme.outline),
         (true, true) => (theme.bg.hover, theme.primary.stroke),
         (true, false) => (theme.bg.control, theme.outline),
@@ -58,8 +123,8 @@ pub fn slider<I: Clone + PartialEq + Hash>(
         let corner = thumb.moved(-reach, -reach);
         Rect::sized(corner, 2.0 * reach, 2.0 * reach)
     };
-    if is_usable {
-        let full = if rests {
+    if look.is_usable {
+        let full = if look.rests {
             theme.muted
         } else {
             theme.primary.solid
@@ -69,7 +134,7 @@ pub fn slider<I: Clone + PartialEq + Hash>(
             ..line
         };
         ui.backend.fill(before, round, full);
-        if held.is_some() {
+        if look.is_held {
             let reach = half + theme.space.xs3;
             ui.backend.fill(disc(reach), reach, theme.primary.tint);
         }
@@ -78,7 +143,50 @@ pub fn slider<I: Clone + PartialEq + Hash>(
         ui.backend.fill(disc(half), half, ground);
         ui.backend.edge(disc(half), half, thin, edge);
     }
-    if ui.is_marked(id) {
-        ring(ui, theme, rect);
+}
+
+/// A track of a sound's bars, from side to side of `way`, with an upright thumb on it.
+fn shaped<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    look: Look,
+    (way, thumb): (Rect, f32),
+    (length, at): (f64, f64),
+    loudness: Loudness<'_>,
+) {
+    let coming = if look.is_under {
+        theme.muted
+    } else {
+        theme.outline
+    };
+    let place = way.inset(0.0, way.height() * (1.0 - HIGH) / 2.0);
+    // One that can't be used has nothing heard.
+    let at = if look.is_usable { at } else { 0.0 };
+    bars(
+        ui,
+        theme,
+        loudness,
+        (length, at),
+        (place, theme.em(APART)),
+        coming,
+    );
+    let half = theme.em(THUMB) / 2.0;
+    let upright = |more: f32| {
+        let (left, right) = (thumb - half - more, thumb + half + more);
+        Rect::new(left, way.top, right, way.bottom)
+    };
+    if look.is_held {
+        let reach = half + theme.space.xs2;
+        ui.backend
+            .fill(upright(theme.space.xs2), reach, theme.primary.tint);
     }
+    // It stands apart from the bars on both sides, so that where the sound is isn't told by a color alone.
+    let gap = theme.width.thick;
+    ui.backend.fill(upright(gap), 0.0, theme.bg.base);
+    let full = if look.is_usable {
+        theme.primary.solid
+    } else {
+        theme.outline
+    };
+    ui.backend.fill(upright(0.0), half, full);
 }

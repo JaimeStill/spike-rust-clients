@@ -226,8 +226,8 @@ impl<F: Feed> Screen<F> {
         page.open(CARD, self.region(Region::Card), Vec::new());
         let more = self.file_said(&Region::CardMore);
         let has_more = more.is_some_and(|it| !it.is_empty());
-        // A picture says for itself what it is.
-        let has_head = has_more || !self.is_watched();
+        // A picture says for itself what it is, and so does a wave.
+        let has_head = has_more || !(self.is_watched() || self.has_wave());
         let said = [
             (Region::Picture, self.is_watched()),
             (Region::CardHead, has_head),
@@ -297,6 +297,7 @@ impl<F: Feed> Screen<F> {
         // Over the picture of a video, whose place is as high as all that is said there.
         let most = self.most_watched(theme, room);
         let stage = most.map(|it| (inner * 9.0 / 16.0).min(it).round());
+        let stage = stage.or_else(|| self.wave_height(theme, room));
         let watched = has(Region::Picture).map(Part::open);
         let place = Part::column().height(stage.unwrap_or_default());
         let told = told.align_self(Align::Center);
@@ -340,10 +341,15 @@ impl<F: Feed> Screen<F> {
         if let Some(most) = most {
             placed.keep_film(most);
         }
+        // It is on no page: a tool hears where the sound is from the bar.
+        if self.has_wave() {
+            let card = places.get(&CARD);
+            placed.wave = card.map(|it| it.inset(space.s, space.s));
+        }
         if let Some(head) = places.get(&Id::Region(Region::CardHead)) {
             let left = (head.center().x - icon / 2.0).round();
             let at = Point::new(left, head.top - space.xs - icon);
-            if placed.film.is_some() {
+            if placed.film.is_some() || placed.wave.is_some() {
                 let more = places.get(&Id::Region(Region::CardMore)).unwrap_or(head);
                 // No wider than the picture's place, beside which is the card's own edge.
                 let own = places.get(&CARD).unwrap_or(head);

@@ -177,7 +177,7 @@ impl App for Players {
                 let named = named.moved(0.0, top);
                 ui.place(&Id::Title(index), named);
                 ui.backend.text(named.corner(), words, None);
-                bar.show(ui, &theme, player, name, place.moved(0.0, top));
+                bar.show(ui, &theme, player, name, (place.moved(0.0, top), None));
             }
         });
         if ui.is_marked(&Id::Page) {

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::recording::video::{Colours, Frame, Matrix, Turn};
-use super::recording::{Film, Helps, Now, Plays, State, Trouble};
+use super::recording::{Drawn, Film, Helps, Known, Now, Plays, Progress, State, Trouble};
 
 /// One of this kind, and where Play brings it.
 #[derive(Debug, Clone)]
@@ -141,6 +141,50 @@ impl Plays for Made {
             is_waiting: self.now.is_waiting && self.now.state == State::Playing,
             ..self.now.clone()
         }
+    }
+}
+
+/// How loud a made-up sound is, by the hundredth of a second, and how much of that is known.
+#[derive(Debug, Clone, Copy)]
+pub struct Loud {
+    /// From 0 to 1.
+    pub of: fn(u32) -> f32,
+    /// How long the sound is.
+    pub length: Duration,
+    /// Up to where it is known. More comes where that isn't its end.
+    pub until: Duration,
+}
+
+/// How long each hundredth is.
+const HUNDREDTH: Duration = Duration::from_millis(10);
+
+impl Drawn for Loud {
+    fn known(&self) -> Known {
+        let is_whole = self.until >= self.length;
+        Known {
+            until: self.until,
+            progress: if is_whole {
+                Progress::Whole
+            } else {
+                Progress::Reading
+            },
+        }
+    }
+
+    fn loudest(&self, from: Duration, each: Duration, count: usize) -> Vec<Option<f32>> {
+        let at = |time: Duration| time.as_nanos().div_ceil(HUNDREDTH.as_nanos()) as u32;
+        let stretch = |begin: Duration| {
+            let end = begin + each;
+            let is_known = end <= self.until || (begin < self.until && self.until >= self.length);
+            is_known.then(|| {
+                let first = at(begin);
+                let hundredths = first..at(end).max(first + 1);
+                hundredths.map(self.of).fold(0.0, f32::max)
+            })
+        };
+        (0..count as u32)
+            .map(|it| stretch(from + each * it))
+            .collect()
     }
 }
 

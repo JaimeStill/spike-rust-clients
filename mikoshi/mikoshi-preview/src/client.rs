@@ -179,6 +179,7 @@ impl Default for Options {
             is_wide: true,
             system: native_components::tokens::Scheme::default(),
             settings: Settings::default(),
+            is_still: false,
             shows_boxes: false,
             measure: None,
         }
@@ -198,6 +199,8 @@ pub(crate) struct Options {
     pub system: native_components::tokens::Scheme,
     /// What the person chose before.
     pub settings: Settings,
+    /// Whether the person wants less motion.
+    pub is_still: bool,
     /// Whether the boxes of the layouts show.
     pub shows_boxes: bool,
     pub measure: Option<Measure>,
@@ -364,7 +367,8 @@ impl Client {
         if options.open == Open::Chats {
             feed.service.list_chats();
         }
-        let screen = mikoshi_screens::Screen::new(feed, themes, options.system);
+        let mut screen = mikoshi_screens::Screen::new(feed, themes, options.system);
+        screen.keep_still(options.is_still);
         let mut client = Self {
             screen: match options.shows_boxes {
                 true => screen.with_boxes(),

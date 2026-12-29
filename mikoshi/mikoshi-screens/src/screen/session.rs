@@ -175,6 +175,8 @@ pub(super) struct Placed {
     pub picture: Option<(Rect, Picture)>,
     /// The place of the picture of an item's video.
     pub film: Option<Rect>,
+    /// Where the wave of a sound is.
+    pub wave: Option<Rect>,
     /// The bar of the recording in an item.
     pub player: Option<Rect>,
     /// The marks of steps, each by the step's place, and where the next begins.
@@ -403,6 +405,7 @@ impl Placed {
         let player = part.player.map(|it| it.moved(left, top));
         self.player = player.or(self.player);
         self.film = part.film.map(|it| it.moved(left, top)).or(self.film);
+        self.wave = part.wave.map(|it| it.moved(left, top)).or(self.wave);
         let steps = part.steps.iter();
         self.steps.extend(
             steps.map(|(place, mark, next)| {
@@ -1102,6 +1105,9 @@ impl<F: Feed> Screen<F> {
         }
         if let Some(place) = &placed.film {
             self.show_film(ui, at(place));
+        }
+        if let Some(place) = &placed.wave {
+            self.show_wave(ui, theme, at(place));
         }
         for (id, place) in &placed.regions {
             ui.place(id, at(place));

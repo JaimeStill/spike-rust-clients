@@ -5,7 +5,7 @@ use crate::client::Client;
 use crate::item::Held;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::content::kind::Kind;
-use mikoshi_domain::content::made::Made;
+use mikoshi_domain::content::made::{Loud, Made};
 use mikoshi_domain::content::recording::video::{Missing, Trouble as Unwatched};
 use mikoshi_domain::content::recording::{LONGEST, Recording, Trouble};
 use mikoshi_domain::error::Error;
@@ -68,6 +68,14 @@ pub(crate) enum Tape {
     NotHere,
     /// It is longer than is fetched to be played.
     TooLarge,
+    /// It plays, and is a person who speaks far from the microphone.
+    Spoken,
+    /// It plays, and has a loud part, a quiet one and silence beside each other.
+    Uneven,
+    /// It is paused, and its file is read half.
+    HalfRead,
+    /// It plays, and nothing reads how loud it is.
+    Unread,
 }
 
 /// The shape that most videos have, and two others.
@@ -107,6 +115,10 @@ impl Reel {
             "no-decoder" => Tape::NoDecoder,
             "not-here" => Tape::NotHere,
             "too-large" => Tape::TooLarge,
+            "spoken" => Tape::Spoken,
+            "uneven" => Tape::Uneven,
+            "half-read" => Tape::HalfRead,
+            "unread" => Tape::Unread,
             _ => return None,
         };
         Some(Self { tape, picture })
@@ -186,13 +198,32 @@ impl Reel {
     }
 
     fn recording(self) -> Option<Recording> {
+        let of = match self.tape {
+            Tape::Spoken => spoken,
+            Tape::Uneven => uneven,
+            _ => music,
+        };
+        let until = match self.tape {
+            Tape::HalfRead => AT + Duration::from_secs(2),
+            _ => LONG,
+        };
+        let drawn = (self.picture.is_none() && self.tape != Tape::Unread).then_some(Loud {
+            of,
+            length: LONG,
+            until,
+        });
         let made = Made::sound(LONG);
         let made = match self.picture {
             Some(size) if self.tape != Tape::Unseen => made.watched(size),
             _ => made,
         };
-        Some(Recording::made(match self.tape {
-            Tape::Playing | Tape::Paused => made,
+        let recording = Recording::made(match self.tape {
+            Tape::Playing
+            | Tape::Paused
+            | Tape::Spoken
+            | Tape::Uneven
+            | Tape::HalfRead
+            | Tape::Unread => made,
             Tape::Begun => made.unseen(),
             Tape::Waiting => made.waits(),
             Tape::Ended => made.ends(),
@@ -211,7 +242,11 @@ impl Reel {
             | Tape::NoDecoder
             | Tape::NotHere
             | Tape::TooLarge => return None,
-        }))
+        });
+        Some(match drawn {
+            Some(drawn) => recording.drawn_by(drawn),
+            None => recording,
+        })
     }
 
     /// Brings the client so far, as a person does.
@@ -247,9 +282,46 @@ impl Reel {
             client.ask(Asked::Recording(Playing::Seek(AT)));
         }
         // What says something of its own stands still, so that it can be read and drawn once.
-        if matches!(self.tape, Tape::Paused | Tape::Silent | Tape::Unseen) {
+        if matches!(
+            self.tape,
+            Tape::Paused | Tape::Silent | Tape::Unseen | Tape::HalfRead
+        ) {
             client.ask(Asked::Recording(Playing::Pause));
         }
+    }
+}
+
+/// A number from 0 to 1 that is always the same for this one.
+fn chance(of: u32) -> f32 {
+    let mixed = (of ^ (of >> 7)).wrapping_mul(2_654_435_761);
+    ((mixed ^ (mixed >> 15)) % 1_000) as f32 / 1_000.0
+}
+
+/// How loud music is at a hundredth of a second: a beat twice a second, over notes that swell and fade.
+fn music(at: u32) -> f32 {
+    let beat = (-((at % 50) as f32) / 12.0).exp() * [0.8, 0.45][(at / 50 % 2) as usize];
+    let note = 0.32 * (-((at % 25) as f32) / 40.0).exp() * (0.6 + 0.4 * chance(at / 25));
+    let part = [0.35, 0.75, 1.0, 0.6][(at / 1_600 % 4) as usize];
+    ((beat + note) * part * (0.85 + 0.15 * chance(at))).min(1.0)
+}
+
+/// How loud a person is who speaks, in words and pauses, at a twentieth of the loudest.
+fn spoken(at: u32) -> f32 {
+    let said = at / 22;
+    let is_pause = said % 13 > 10 || chance(said) < 0.12;
+    if is_pause {
+        return 0.0008 * chance(at);
+    }
+    let rise = (std::f32::consts::PI * (at % 22) as f32 / 22.0).sin();
+    0.05 * (0.4 + 0.6 * chance(said)) * rise * (0.8 + 0.2 * chance(at))
+}
+
+/// Loud music, quiet speech and silence, two seconds of each by turns.
+fn uneven(at: u32) -> f32 {
+    match at / 200 % 3 {
+        0 => music(at),
+        1 => spoken(at),
+        _ => 0.0,
     }
 }
 

@@ -54,6 +54,7 @@ mod stages;
 mod unsent;
 mod uploads;
 mod view;
+mod wave;
 mod whole;
 
 pub use decisions::SEEN;
@@ -474,6 +475,8 @@ pub struct Screen<F> {
     themes: Themes,
     /// The system's scheme, which the setting `System` follows.
     system: Scheme,
+    /// Whether nothing is to move that needn't, for a person who wants less motion.
+    is_still: bool,
     tree: Tree<Id>,
     /// The tree to choose a context from, in a dialog that has one.
     choosing: Option<Choosing>,
@@ -571,6 +574,7 @@ impl<F: Feed> Screen<F> {
             theme,
             themes,
             system,
+            is_still: false,
             tree: Tree::new("contexts"),
             choosing: None,
             selected_in_tree: None,
@@ -659,6 +663,11 @@ impl<F: Feed> Screen<F> {
     /// Notes the scheme the system prefers, which the next frame shows where a person chose the system's.
     pub fn prefer(&mut self, scheme: Scheme) {
         self.system = scheme;
+    }
+
+    /// Notes whether a person wants less motion, which the next frame shows.
+    pub fn keep_still(&mut self, is_still: bool) {
+        self.is_still = is_still;
     }
 
     /// Runs `command` as a control asks for it, with what the client does around it.

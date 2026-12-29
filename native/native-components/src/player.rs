@@ -11,7 +11,8 @@
 //!   place, [`Player::at`] stays the place that was asked for.
 
 use crate::glyph::octicons;
-use crate::{Theme, glyph_button, glyph_button_size, slider, slider_height};
+use crate::wave::Loudness;
+use crate::{Theme, glyph_button, glyph_button_size, shaped_slider, slider, slider_height};
 use native_interface::aria::Role;
 use native_interface::{Control, Kind, Slider, Tells};
 use native_surface::{Laid, Point, Rect};
@@ -27,7 +28,7 @@ const VOLUME: f32 = 6.0;
 /// How far an arrow goes, and Page Up and Page Down, in seconds; and the most of a short one that each goes, as a share.
 const STEPS: [(f64, f64); 2] = [(5.0, 0.1), (30.0, 0.25)];
 /// How often it shows the place anew at the most, in seconds.
-const FRAME: f64 = 1.0 / 30.0;
+pub(crate) const FRAME: f64 = 1.0 / 30.0;
 
 /// How something that plays stands.
 #[derive(Clone, Debug, PartialEq)]
@@ -225,15 +226,15 @@ impl PlayerBar {
         lay(ui, theme, player, width).size.1
     }
 
-    /// Shows it in a place of [`Self::height`], from side to side of it. While it plays and can be
-    /// seen, it asks for the frame that will show it further on, and for none otherwise.
+    /// Shows it in a place of [`Self::height`], from side to side of it, the place in it with the shape of the sound where that is
+    /// told. While it plays and can be seen, it asks for the frame that will show it further on, and for none otherwise.
     pub fn show<I: Clone + PartialEq + Hash>(
         &mut self,
         ui: &mut Ui<'_, I>,
         theme: &Theme,
         player: &Player,
         name: fn(InPlayer) -> I,
-        rect: Rect,
+        (rect, loudness): (Rect, Option<Loudness<'_>>),
     ) {
         let laid = lay(ui, theme, player, rect.width());
         let own = |it: Rect| it.moved(rect.left.round(), rect.top);
@@ -247,7 +248,10 @@ impl PlayerBar {
             octicons::PLAY
         };
         let place = own(laid.place);
-        slider(ui, theme, &name(InPlayer::Place), (place, false));
+        match loudness.filter(|_| player.length.is_some()) {
+            Some(it) => shaped_slider(ui, theme, &name(InPlayer::Place), place, it),
+            None => slider(ui, theme, &name(InPlayer::Place), (place, false)),
+        }
         let held = ui.slid(&name(InPlayer::Place));
         time(ui, theme, player, (held, own(laid.time)));
         ui.place(&name(InPlayer::Time), own(laid.time));

@@ -33,6 +33,7 @@ mod table;
 mod transcript;
 mod tree;
 mod waterfall;
+mod wave;
 
 pub use actions::{Action, Actions, beside_name};
 pub use body::{Body, Layout, Scrolled, SizeOf};
@@ -67,7 +68,7 @@ pub use progress::{progress, progress_height};
 pub use row::{Asks, Row, RowLaid, Tone, row_back, row_line, row_ring, width_beside};
 pub use said::said;
 pub use select::{Label, select, select_height, select_size, select_width};
-pub use slider::{slider, slider_height};
+pub use slider::{shaped_slider, slider, slider_height};
 pub use step::{StepMark, step, step_size};
 pub use stepper::{stepper, stepper_height, stepper_inline, stepper_inline_size};
 pub use table::{Cap, Cell, Table, TableLaid};
@@ -76,3 +77,4 @@ pub use transcript::{
 };
 pub use tree::{Rows, Tree};
 pub use waterfall::{Axis, Lane, Track, Waterfall};
+pub use wave::{Loudness, Wave, wave};

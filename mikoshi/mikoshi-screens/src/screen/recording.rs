@@ -9,6 +9,7 @@ use super::item::Far;
 use super::names::asked;
 use super::page::Leave;
 use super::session::Placed;
+use super::wave::{loudest, shape};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::content::kind::Kind;
@@ -21,7 +22,7 @@ use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::{ContentView, ItemView, Playback};
 use native_components::glyph::octicons;
 use native_components::layout::{Align, Part};
-use native_components::{Contents, InPlayer, Player, PlayerAct, Theme, said};
+use native_components::{Contents, InPlayer, Loudness, Player, PlayerAct, Theme, said};
 use native_interface::aria::Role;
 use native_interface::node_id;
 use native_surface::{Colors, Picture, Point, Rect, Turn};
@@ -128,6 +129,11 @@ fn fitted((wide, high): (u32, u32), place: Rect) -> Rect {
     Rect::sized(corner, wide, high)
 }
 
+/// How high what a card shows may be, so that all of the card is in view where so much shows at once.
+pub(super) fn in_card(theme: &Theme, room: f32) -> f32 {
+    (room - 2.0 * (theme.space.s + theme.focus_reach)).max(1.0)
+}
+
 /// Whether it plays a recording: the button, or the bar that takes its place.
 fn is_playing(id: &Id) -> bool {
     *id == PLAY || *id == BAR
@@ -174,7 +180,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Whether it is one to watch.
-    fn is_video(&self) -> bool {
+    pub(super) fn is_video(&self) -> bool {
         let detail = self.detail();
         detail.is_some_and(|it| Kind::of(&it.item.media_type) == Kind::Video)
     }
@@ -290,8 +296,7 @@ impl<F: Feed> Screen<F> {
     /// more than leaves all of the card in view. It is known before the first picture comes, and stays whatever that turns out to be.
     pub(super) fn most_watched(&self, theme: &Theme, room: f32) -> Option<f32> {
         let has = self.is_recording() && self.is_video();
-        let around = 2.0 * (theme.space.s + theme.focus_reach);
-        has.then(|| (room - around).min(self.high * STAGE).max(1.0))
+        has.then(|| in_card(theme, room).min(self.high * STAGE))
     }
 
     /// Shows the picture for this moment, and asks for the frame that shows the next.
@@ -344,7 +349,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// How long it is: as what decodes it knows, at its end where it ended, and until either is known as the service says.
-    fn length(&self, now: &Now) -> Option<Duration> {
+    pub(super) fn length(&self, now: &Now) -> Option<Duration> {
         let ended = (now.state == Stands::Ended).then_some(now.place);
         let told = || self.detail()?.item.duration;
         now.length.or(ended).or_else(told)
@@ -443,7 +448,12 @@ impl<F: Feed> Screen<F> {
     /// Shows the bar.
     pub(super) fn show_bar(&mut self, ui: &mut Ui<'_, Id>, theme: &Theme, place: Rect) {
         if let Some(player) = self.player() {
-            self.here.bar.show(ui, theme, &player, Id::Player, place);
+            let shape = shape(self.feed.state())
+                .map(|it| move |from, each, count| loudest(it, from, each, count));
+            let shape = shape.as_ref().map(|it| it as Loudness<'_>);
+            let bar = &mut self.here.bar;
+            bar.show(ui, theme, &player, Id::Player, (place, shape));
+            self.await_shape(ui, place);
         }
     }
 }
