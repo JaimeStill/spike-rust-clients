@@ -18,7 +18,7 @@ use crate::state::State;
 const MORE: &str = "More chats";
 const READING: &str = "More chats are being read.";
 /// What the field finds a chat by, which it says as long as nothing is typed in it. What was said in one it doesn't find yet.
-pub const FIND_CHAT: &str = "Find a chat by name or context";
+pub const FIND_CHAT: &str = "Find by name or context";
 const NOTHING_TYPED: &str = "Type a part of the name of a chat or of its context.";
 const IN_ALL: &str = "Show the chats of all contexts";
 

@@ -696,7 +696,9 @@ fn cases() -> Vec<Case> {
             Part::Pane,
             vec![
                 said(Said::Pane),
+                pane(InPane::FindChat),
                 pane(InPane::NewChat),
+                pane(InPane::ChatsWithin),
                 said(Said::Chats),
                 pane(InPane::Chat(own)),
             ],
@@ -714,7 +716,9 @@ fn cases() -> Vec<Case> {
             vec![
                 said(Said::View),
                 view(Top),
+                view(InView::FindChat),
                 view(InView::NewChat),
+                view(InView::ChatsWithin),
                 said(Said::Chats),
                 view(InView::Session(own)),
             ],

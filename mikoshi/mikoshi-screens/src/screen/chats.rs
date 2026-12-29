@@ -14,7 +14,7 @@ use mikoshi_state::kit::list::Rest;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
-use native_components::{Asks, Entries, Row, Theme, Tone, mark_button, mark_button_size};
+use native_components::{Asks, Entries, Row, Theme, Tone, glyph_button_size, mark_button};
 use native_interface::aria::Role;
 use native_interface::{Control, Many};
 use native_surface::{Job, Point, Rect};
@@ -435,7 +435,8 @@ impl<F: Feed> Screen<F> {
         placed: &mut Placed,
     ) -> f32 {
         let gap = theme.space.xs2;
-        let mark = mark_button_size(ui, theme);
+        // As narrow as a mark can be, for the room is the field's.
+        let mark = glyph_button_size(ui, theme, None);
         let one = |ui: &Ui<'_, Id>, pane, view| {
             let own = [Id::Pane(pane), Id::View(view)];
             own.into_iter().find(|id| ui.control(id).is_some())
