@@ -62,7 +62,7 @@ fn the_head_scrolls_with_the_content_or_stays() {
 /// As the wheel does, a finger that draws the content to its end draws the page from there on, without being lifted.
 #[test]
 fn a_finger_goes_on_from_the_end_of_the_content_to_the_page() {
-    let mut window = sound::unasked((390.0, 500.0), *TextSize::ALL.last().unwrap());
+    let mut window = sound::unasked((390.0, 420.0), *TextSize::ALL.last().unwrap());
     let turn = |window: &mut support::Shown, points: f32| {
         window.wheel(Wheel {
             points,

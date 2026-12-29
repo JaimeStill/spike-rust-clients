@@ -235,6 +235,12 @@ impl Placed {
         });
     }
 
+    /// Where an item's content is, which scrolls.
+    fn content(&self) -> Option<Rect> {
+        let around = self.around.as_ref().map(|it| it.0);
+        around.or(self.listed.as_ref().map(|it| it.0))
+    }
+
     /// Takes in where a region's words stand, among what is said, where the page has that region now.
     pub(super) fn stands(&mut self, ui: &Ui<'_, Id>, region: Region, place: Rect) {
         let id = Id::Region(region);
@@ -348,10 +354,9 @@ impl Placed {
         region(Region::Sending, self.sending.as_ref().or(status));
         region(Region::Picture, self.picture.as_ref().map(|it| &it.0));
         region(Region::Beside, self.beside.as_ref().map(|it| &it.0));
-        let listed = self.listed.as_ref().map(|it| &it.0);
-        let listed = listed.or(self.around.as_ref().map(|it| &it.0));
-        region(Region::Listed, listed.or(self.items.as_ref()));
-        if let Some(place) = listed {
+        let listed = self.content();
+        region(Region::Listed, listed.or(self.items).as_ref());
+        if let Some(place) = &listed {
             say(&Id::View(InView::Top), place);
         }
         if let Some(place) = &self.player {
@@ -444,9 +449,7 @@ impl Placed {
             return self.beside.as_ref().map(|it| it.0);
         }
         if *id == Id::Region(Region::Listed) {
-            let listed = self.listed.as_ref().map(|it| it.0);
-            let around = self.around.as_ref().map(|it| it.0);
-            return listed.or(around).or(self.items);
+            return self.content().or(self.items);
         }
         let within = |(place, listed): &(Rect, Rc<Self>)| listed.place(id).map(|_| *place);
         self.place(id)
@@ -638,11 +641,17 @@ impl<F: Feed> Screen<F> {
             });
         }
         // The wheel over the strip, and over what little lies between it and the content, turns the content, and then what that is in.
-        if let Some(strip) = beneath {
-            let place = Rect {
-                top: (strip.top - theme.focus_reach).max(shown.top),
-                ..strip
-            };
+        let beneath = beneath.map(|strip| Rect {
+            top: (strip.top - theme.focus_reach).max(shown.top),
+            ..strip
+        });
+        // So does it over the tabs, where all that is beneath them scrolls as one and the view itself has nothing to turn.
+        let tabs = placed.content().filter(|_| self.here.head.scrolls);
+        let tabs = tabs.map(|it| Rect {
+            bottom: shown.top + it.top,
+            ..shown
+        });
+        for place in beneath.into_iter().chain(tabs) {
             let here = &self.here;
             if self.pdf().is_some() {
                 here.leaves.turn_over(ui, place);

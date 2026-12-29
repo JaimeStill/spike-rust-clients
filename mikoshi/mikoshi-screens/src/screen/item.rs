@@ -522,7 +522,8 @@ impl<F: Feed> Screen<F> {
         let few = SEEN * line;
         // Nor may what it can come to say leave next to none of it, so that is known from the start.
         let left = inside.height() - (high - said);
-        let stays = left >= few && left - said.max(self.may_say(ui, theme, width)) >= few / 2.0;
+        let least_left = left - said.max(self.may_say(ui, theme, width));
+        let stays = left >= few && least_left >= few / 2.0;
         let beneath = if stays { high } else { 0.0 };
         let over = Rect {
             bottom: inside.bottom - beneath,
@@ -533,7 +534,7 @@ impl<F: Feed> Screen<F> {
         let is_low = over.height() + said - top < least;
         let is_one = self.here.head.scrolls;
         self.here.head.is_to_scroll =
-            is_low && stays && details.is_none() && over.height() + said - mast >= few;
+            is_low && stays && details.is_none() && least_left - mast >= few / 2.0;
         if self.here.head.is_to_scroll != is_one {
             ui.backend.wake();
         }
