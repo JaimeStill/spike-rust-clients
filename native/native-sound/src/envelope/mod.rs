@@ -118,6 +118,18 @@ impl Envelope {
         }
     }
 
+    /// What to multiply all of [`loudest`](Self::loudest) by, so that a quiet recording is seen as well as a loud one: its own
+    /// loud places come to 1 then, and one hundredth of a second in a hundred is louder still. It is from 1 to 8, and 1 until no
+    /// more of the sound comes, since only then its loudest is known.
+    pub fn scale(&self) -> f32 {
+        let slots = self.shared.slots();
+        if slots.progress == Progress::Reading {
+            1.0
+        } else {
+            slots.heights.scale()
+        }
+    }
+
     /// The loudest sample of each of so many stretches side by side, each this long, the first from this place on: from 0 to 1,
     /// to within 0.004. `None` for one that isn't known yet, or not all of it, and past the end. What is silent in the file is 0,
     /// and what 16 bits can tell from silence isn't.

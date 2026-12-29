@@ -181,6 +181,8 @@ pub struct Tone {
     frames: u64,
     until: Then,
     at: (u32, u64),
+    #[expect(dead_code, reason = "it is only held")]
+    held: Option<Arc<()>>,
 }
 
 /// What a [`Tone`] comes to.
@@ -208,7 +210,15 @@ impl Tone {
             frames: shape.frames(length),
             until,
             at: (0, 0),
+            held: None,
         }
+    }
+
+    /// It, which holds this for as long as it is open, so that a test can tell.
+    #[must_use]
+    pub fn holding(self, held: Arc<()>) -> Self {
+        let held = Some(held);
+        Self { held, ..self }
     }
 }
 

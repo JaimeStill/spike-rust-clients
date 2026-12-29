@@ -135,6 +135,59 @@ fn a_stretch_is_as_loud_as_the_loudest_hundredth_that_begins_in_it() {
     }
 }
 
+/// Each beside its own loud places, and no single loud one: a click in a quiet recording doesn't flatten the rest.
+#[test]
+fn a_quiet_sound_is_lifted_by_its_own_loud_places_and_silence_isn_t() {
+    let near = |scale: f32, own: f32| (scale / own - 1.0).abs() < 0.03;
+    for (case, quiet, silent, clicks, scale) in [
+        ("as loud as can be", 1.0, 0, 0, 1.0),
+        ("quiet", 0.25, 0, 0, 4.0),
+        ("quiet, with a click of 90 ms", 0.25, 0, 9, 4.0),
+        (
+            "quiet, with as much that is loud as isn't rare",
+            0.25,
+            0,
+            11,
+            1.0,
+        ),
+        (
+            "quiet for a tenth of it, and else silent",
+            0.25,
+            9_000,
+            9,
+            4.0,
+        ),
+        ("nothing but noise", 0.001, 0, 9, 8.0),
+        ("nothing at all", 0.0, 0, 0, 1.0),
+    ] {
+        let parts = [(silent, 0.0), (1_000 - clicks, quiet), (clicks, 1.0)];
+        let heights = parts
+            .iter()
+            .flat_map(|&(count, height)| vec![height; count * 10]);
+        let mut samples: Option<Vec<f32>> = Some(heights.collect());
+        let (lets_go, goes_on) = mpsc::channel::<()>();
+        let source = Told::new(move |number| match samples.take() {
+            Some(samples) => Ok(Read::Piece(Piece {
+                number,
+                at: 0,
+                samples,
+            })),
+            None if goes_on.try_recv() == Err(mpsc::TryRecvError::Empty) => Ok(Read::Later),
+            None => Ok(Read::End { number, at: None }),
+        });
+        let envelope = Envelope::read(move || Ok(source));
+        eventually("it is read", || envelope.known().until > Duration::ZERO);
+        assert!(near(envelope.scale(), 1.0), "{case}: more may come");
+        drop(lets_go);
+        over(&envelope);
+        assert!(
+            near(envelope.scale(), scale),
+            "{case}: {}",
+            envelope.scale()
+        );
+    }
+}
+
 #[test]
 fn what_shows_while_it_fills_in_stays_as_it_is() {
     let (give, given) = mpsc::channel::<Vec<f32>>();

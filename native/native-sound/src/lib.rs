@@ -23,7 +23,8 @@
 //! # Queries, commands, events, reactors
 //!
 //! - **Queries:** [`Decoder::at`] or [`Decoder::open`] read a file's head, off the thread that draws. [`Player::now`] is
-//!   asked for each frame that shows it. [`Envelope::known`] and [`Envelope::loudest`] may be, too.
+//!   asked for each frame that shows it. [`Envelope::known`], [`Envelope::loudest`] and [`Envelope::scale`] may
+//!   be, too.
 //! - **Commands:** [`Player::play`], [`Player::pause`], [`Player::seek`] and [`Player::volume`]. Each returns at once, and
 //!   [`Player::now`] shows it from then on.
 //!   [`Envelope::read`] begins one.
@@ -43,6 +44,23 @@
 //! # Lets through
 //!
 //! Nothing: no type of a decoder's or a sound server's is in its interface.
+//!
+//! # How a quiet recording is seen
+//!
+//! [`Envelope::scale`] is what a sound's heights are multiplied by to be drawn, so that a meeting recorded quietly shows where
+//! somebody speaks. Established players scale to the highest peak of the whole file: wavesurfer.js by its
+//! [`normalize`](https://github.com/katspaugh/wavesurfer.js), and the BBC's audiowaveform by its
+//! [`--amplitude-scale auto`](https://github.com/bbc/audiowaveform). Two things differ here, and are ours:
+//!
+//! - **The loudness is that which one hundredth of a second in a hundred exceeds,** and not the very highest. With the highest,
+//!   a single click undoes it for the whole recording. What is louder is cut off by who draws it.
+//! - **It is 8 at the most,** so that the noise of an empty room isn't shown as speech.
+//!
+//! That one in a hundred is of those that aren't silent, so that a recording of long pauses is scaled by what is between them.
+//! Silent is only what no sample of 16 bits but 0 is, under a 260,000th of the loudest there can be. A recording with a constant
+//! hum or a room's noise has no silent hundredth: then all of it counts, and what is louder than the hum for less than a
+//! hundredth of the recording, 36 seconds in an hour, is taken for a click. It is seen at its full height even so, but the hum
+//! is lifted with it, by no more than 8.
 //!
 //! # Limits
 //!

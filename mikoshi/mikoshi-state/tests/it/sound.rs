@@ -12,9 +12,7 @@ use crate::support::{FAILED, Frame, PLAIN, World, detail, silence};
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::made::Made;
 use mikoshi_domain::content::recording::video::Trouble as Unwatched;
-use mikoshi_domain::content::recording::{
-    Drawn, Event, Known, Progress, Recording, State as Stands,
-};
+use mikoshi_domain::content::recording::{Envelope, Event, Recording, State as Stands};
 use mikoshi_domain::content::{Asked, Preview};
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::server::SOON;
@@ -130,22 +128,6 @@ fn a_recording_is_fetched_once_a_person_presses_play_and_can_be_stopped_on_its_w
     assert_eq!(coming(&state), Some(0));
 }
 
-/// What tells how loud a sound is, of which nothing is known.
-struct Unread(#[expect(dead_code, reason = "a test counts who holds it")] Arc<()>);
-
-impl Drawn for Unread {
-    fn known(&self) -> Known {
-        Known {
-            until: Duration::ZERO,
-            progress: Progress::Reading,
-        }
-    }
-
-    fn loudest(&self, _: Duration, _: Duration, count: usize) -> Vec<Option<f32>> {
-        vec![None; count]
-    }
-}
-
 /// The one hold of a sound is the view's, so nothing plays on elsewhere, and there are never two: what listens to it, which
 /// goes on for a moment after, doesn't count.
 #[test]
@@ -153,12 +135,16 @@ fn a_sound_plays_as_it_comes_and_ends_as_a_person_leaves() {
     let world = World::new();
     let mut state = unasked(&world);
     let quiet = Quiet::default();
+    // What reads the file a second time holds this for as long as it does.
     let own = Arc::new(());
-    let sound = tone(quiet.clone()).drawn_by(Unread(Arc::clone(&own)));
+    let file = Tone::new(LONG, Then::Waits).holding(Arc::clone(&own));
+    let envelope = Envelope::read(move || Ok(file));
+    let sound = tone(quiet.clone()).with_envelope(envelope);
     play(&mut state, &sound);
     assert_eq!(label(&state), None, "the bar has its place");
     assert_eq!(sound.now().state, Stands::Playing);
     until(|| quiet.running() == 1);
+    assert_eq!(Arc::strong_count(&own), 2, "its file is read");
     run(&mut state, [Command::Recording(Playing::Pause)]);
     assert_eq!(sound.now().state, Stands::Paused);
     run(&mut state, [Command::Recording(Playing::Seek(LONG / 2))]);
@@ -174,11 +160,8 @@ fn a_sound_plays_as_it_comes_and_ends_as_a_person_leaves() {
         Command::Open(Location::read(&of_item(FAILED))),
     );
     until(|| quiet.running() == 0);
-    assert_eq!(
-        Arc::strong_count(&own),
-        1,
-        "nothing reads its file on, and there is one such reading at a time"
-    );
+    // Nothing reads its file on, so there is one such reading at a time.
+    until(|| Arc::strong_count(&own) == 1);
     drop(listen);
     assert!(state.recording().is_none() && told_by(&state).is_none());
     // Coming back it is to be played anew, and nothing is fetched for that before.

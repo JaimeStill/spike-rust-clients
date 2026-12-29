@@ -2,10 +2,12 @@
 //! is asked, and the place stands though it plays.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use std::{iter, thread};
 
 use super::recording::video::{Colours, Frame, Matrix, Turn};
-use super::recording::{Drawn, Film, Helps, Known, Now, Plays, Progress, State, Trouble};
+use super::recording::{Envelope, Film, Helps, Now, Plays, Progress, State, Trouble};
+use native_sound::{Fault, Piece, Read, Shape, Source};
 
 /// One of this kind, and where Play brings it.
 #[derive(Debug, Clone)]
@@ -144,48 +146,95 @@ impl Plays for Made {
     }
 }
 
-/// How loud a made-up sound is, by the hundredth of a second, and how much of that is known.
-#[derive(Debug, Clone, Copy)]
-pub struct Loud {
-    /// From 0 to 1.
-    pub of: fn(u32) -> f32,
-    /// How long the sound is.
-    pub length: Duration,
-    /// Up to where it is known. More comes where that isn't its end.
-    pub until: Duration,
+/// The envelope of a sound that is made up: how loud each hundredth of a second is, from 0 to 1, how long it is, and up to where
+/// it is read. It is read so far when this returns, and more is waited for for ever where that isn't its end.
+///
+/// # Panics
+///
+/// When that takes 20 seconds, which nothing here does.
+pub fn envelope(loud: fn(u32) -> f32, length: Duration, until: Duration) -> Envelope {
+    let envelope = Envelope::read(move || Ok(Loud::new(loud, length, until)));
+    let begun = Instant::now();
+    // One hundredth less, since the last may still rise.
+    let least = until.min(length).saturating_sub(HUNDREDTH);
+    while envelope.known().until < least
+        || (until >= length && envelope.known().progress == Progress::Reading)
+    {
+        assert!(begun.elapsed() < Duration::from_secs(20), "it isn't read");
+        thread::sleep(Duration::from_millis(1));
+    }
+    envelope
 }
 
-/// How long each hundredth is.
 const HUNDREDTH: Duration = Duration::from_millis(10);
+/// How many frames a second a made-up sound has, and how many of its hundredths are read at once.
+const RATE: u32 = 1_000;
+const PIECE: u32 = 1_000;
 
-impl Drawn for Loud {
-    fn known(&self) -> Known {
-        let is_whole = self.until >= self.length;
-        Known {
-            until: self.until,
-            progress: if is_whole {
-                Progress::Whole
-            } else {
-                Progress::Reading
-            },
+/// A sound that is made up, a hundredth of a second after the other.
+struct Loud {
+    of: fn(u32) -> f32,
+    length: Duration,
+    until: Duration,
+    /// Which hundredth is next.
+    at: u32,
+}
+
+impl Loud {
+    fn new(of: fn(u32) -> f32, length: Duration, until: Duration) -> Self {
+        Self {
+            of,
+            length,
+            until,
+            at: 0,
         }
     }
+}
 
-    fn loudest(&self, from: Duration, each: Duration, count: usize) -> Vec<Option<f32>> {
-        let at = |time: Duration| time.as_nanos().div_ceil(HUNDREDTH.as_nanos()) as u32;
-        let stretch = |begin: Duration| {
-            let end = begin + each;
-            let is_known = end <= self.until || (begin < self.until && self.until >= self.length);
-            is_known.then(|| {
-                let first = at(begin);
-                let hundredths = first..at(end).max(first + 1);
-                hundredths.map(self.of).fold(0.0, f32::max)
-            })
-        };
-        (0..count as u32)
-            .map(|it| stretch(from + each * it))
-            .collect()
+impl Source for Loud {
+    #[expect(
+        clippy::expect_used,
+        reason = "a constant, and only tests and the preview come here"
+    )]
+    fn shape(&self) -> Shape {
+        Shape::new(RATE, 1).expect("it is a shape that plays")
     }
+
+    fn length(&self) -> Option<Duration> {
+        Some(self.length)
+    }
+
+    fn seek(&mut self, _: u32, to: Duration) -> Result<(), Fault> {
+        self.at = hundredths(to);
+        Ok(())
+    }
+
+    fn read(&mut self) -> Result<Read, Fault> {
+        let last = hundredths(self.until.min(self.length));
+        if self.at >= last {
+            let is_whole = self.until >= self.length;
+            let end = Read::End {
+                number: 0,
+                at: None,
+            };
+            return Ok(if is_whole { end } else { Read::Later });
+        }
+        let frames = RATE / 100;
+        let first = self.at;
+        self.at = last.min(first + PIECE);
+        let heights = (first..self.at).map(self.of);
+        Ok(Read::Piece(Piece {
+            number: 0,
+            at: u64::from(first * frames),
+            samples: heights
+                .flat_map(|height| iter::repeat_n(height, frames as usize))
+                .collect(),
+        }))
+    }
+}
+
+fn hundredths(time: Duration) -> u32 {
+    u32::try_from(time.as_millis() / HUNDREDTH.as_millis()).unwrap_or(u32::MAX)
 }
 
 /// A harbor at night, whatever its size: a moon over dark water, and a crane.

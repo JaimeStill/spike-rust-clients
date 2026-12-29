@@ -12,6 +12,12 @@ const RATE: u64 = 100;
 const EACH: u128 = 1_000_000_000 / RATE as u128;
 /// How many of them one of the coarser ones holds, so that a long stretch is looked through in a 64th of the time.
 const GROUP: usize = 64;
+/// Of how many heights that aren't silent one is louder than the loudness that the sound is shown by: a click or a door may be
+/// far over all else, and lasts a few hundredths. One is silent whose byte is 0: its loudest is under a 260,000th of the
+/// loudest there can be, which no sample of 16 bits is but 0.
+const RARE: u64 = 100;
+/// By how much a quiet sound is lifted at the most, so that the noise of a silent recording doesn't look like speech.
+const LIFTED: f32 = 8.0;
 
 /// Works out how loud a sound is, a piece at a time.
 #[derive(Debug)]
@@ -58,6 +64,8 @@ impl Reader {
 pub(super) struct Heights {
     fine: Vec<u8>,
     coarse: Vec<u8>,
+    /// How many of the fine ones are of each height.
+    counts: [u32; 256],
 }
 
 impl Heights {
@@ -68,6 +76,7 @@ impl Heights {
         Self {
             fine: Vec::with_capacity(most),
             coarse: Vec::with_capacity(most.div_ceil(GROUP)),
+            counts: [0; 256],
         }
     }
 
@@ -79,6 +88,11 @@ impl Heights {
     /// Takes these in from this place on, which is no further than there are any: the louder counts where there is one.
     pub fn put(&mut self, from: usize, heights: &[u8]) {
         for (place, &height) in (from..).zip(heights) {
+            let before = self.fine.get(place).copied();
+            if let Some(before) = before {
+                self.counts[usize::from(before)] -= 1;
+            }
+            self.counts[usize::from(height.max(before.unwrap_or(0)))] += 1;
             for (known, place) in [(&mut self.fine, place), (&mut self.coarse, place / GROUP)] {
                 match known.get_mut(place) {
                     Some(known) => *known = height.max(*known),
@@ -116,6 +130,20 @@ impl Heights {
         }
         let height = f32::from(self.highest(from..to.min(firm))) / 255.0;
         Some(height * height)
+    }
+
+    /// What to multiply each by, so that the sound's own loud places are as high as there is room.
+    pub fn scale(&self) -> f32 {
+        let heard = self.counts[1..].iter().map(|&count| u64::from(count));
+        let mut louder = heard.sum::<u64>() / RARE;
+        let loud = (1..=255_u8).rev().find(|&height| {
+            let count = u64::from(self.counts[usize::from(height)]);
+            let is_it = count > louder;
+            louder = louder.saturating_sub(count);
+            is_it
+        });
+        let loud = f32::from(loud.unwrap_or(255)) / 255.0;
+        (loud * loud).recip().min(LIFTED)
     }
 
     fn highest(&self, places: Range<usize>) -> u8 {
