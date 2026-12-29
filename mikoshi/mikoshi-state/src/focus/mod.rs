@@ -850,7 +850,7 @@ impl State {
     }
 
     /// The page's shortcuts, with what each does. There are none while the person has them off. Under what lies over the page those
-    /// alone are there whose command [reaches](Self::reaches) that, so the key that opened it closes it too, and any other says nothing.
+    /// alone are there whose command reaches that, so the key that opened it closes it too, and any other says nothing.
     pub fn shortcuts(&self) -> Vec<Shortcut<Offer>> {
         if !self.settings().has_shortcuts {
             return Vec::new();
