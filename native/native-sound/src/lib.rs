@@ -69,9 +69,9 @@
 //! it takes of the processor stay until the program ends. A person is told after 20 seconds, and past
 //! [`MOST_STUCK`] such threads nothing more is begun: that is the third file, where each has an envelope too.
 //!
-//! **An envelope gives way to the ear.** On Linux its threads have the lowest priority there is, so that on one slow core too the
-//! sound has what it needs. On macOS and Windows they are as any other. An hour took 3 to 10 seconds of one core on the
-//! laptop that this was made on.
+//! **An envelope gives way to the ear.** On Linux its threads have the lowest priority there is, and everywhere they hand over
+//! only each 20 ms, so that on one slow core too the sound has what it needs. On macOS, Windows and Android they are as any
+//! other, where such a core has short gaps. An hour took 2 to 9 seconds of one core on the laptop that this was made on.
 //!
 //! **Those 20 seconds are looked at** ten times a second, and a look that comes late counts as a tenth of one: a computer that
 //! slept isn't a file that took long, on any system. A disk that gives nothing for 20 seconds is told as the same fault,

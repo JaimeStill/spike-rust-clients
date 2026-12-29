@@ -31,6 +31,14 @@ What a frame costs at 1280 wide: medians of 600 frames, in microseconds, without
 | Spectrogram, 360 by 64 made anew each frame | 31 | 0 |
 | Spectrogram, 23,040 boxes | 1,423 | 4,676 |
 
+**What was run.** Neither program is kept, since each was thrown away with the probe, so these numbers can't be taken again as they were; each part measures
+its own. The hour is a tone and pink noise that swell, made by
+`ffmpeg -f lavfi -i "sine=f=220:r=44100[a];anoisesrc=c=pink:a=0.3:r=44100[b];[a][b]amix,tremolo=f=0.3:d=0.8,aformat=channel_layouts=stereo" -t 3600 -c:a flac hour.flac`,
+and from that `-c:a libmp3lame -b:a 128k`, `-c:a libopus -b:a 96k`, `-c:a libvorbis` and a WAV. The first table is `bounded.sh --light
+target/release/examples/probe hour.mp3` for each file, once, with `b` after it for the tones: an example of `native-sound` that read a `Decoder` to its end.
+The memory is `VmHWM` in its `/proc/self/status`. The second is `cargo test --release --locked -p native-components --test looks`: a test that drew each look
+in egui's test window.
+
 So the wave needs no samples, the spectrogram has to be a picture, and the line is the dear one, since each path is drawn pixel by pixel on the
 processor. It comes last.
 
@@ -42,17 +50,46 @@ curve; a paused view is drawn anew ten times a second at the most while the file
 `Envelope` in `native-sound`: a second reading of the file, on threads of its own, asked for the loudest sample of stretches side by side.
 It goes by the `Feed` that the player's source has, so the limits on a file that hangs, lies or panics are the same ones.
 
-- **The time of an hour,** with it: MP3 3.1 s and Opus 9.4 s, the first 10 seconds after 9 and 39 ms, the process 5.2 MB at its most. This is less than the
+- **The time of an hour,** with it: MP3 2.3 s and Opus 8.4 s, the first 10 seconds after 7 and 34 ms, the process 6.4 MB at its most. This is less than the
   probe's time, which was run at another moment and by other code; what made the difference wasn't looked for. A frame's
-  question takes 1.6 µs for the wave and 7 µs for the track of an hour.
-- **It gives way to the ear.** On Linux its threads have the lowest priority. The stress test holds a player and an envelope to one core on which the
-  sound alone needs 60 of each 100 ms: no gap in 10 seconds, and 2.5 s of gaps with the priority left as it was. On macOS and
-  Windows its threads are as any other, since a lower priority takes a call that the standard library lacks.
+  question takes 1.6 to 1.8 µs for the wave and 5.8 µs for the track of an hour.
+- **It gives way to the ear,** by two things. On Linux its threads have the lowest priority; on macOS, Windows and Android they are as any
+  other (issue 420). And the file's thread works the heights out itself, and reads on for 20 ms before it hands over.
+- **The first form of the stress test couldn't see that the second is needed,** and its "no gap" was reported as more than it was. It holds a player and an
+  envelope to one core, on which the sound alone needs 60 of each 100 ms, and it gave the envelope pieces that cost 5 ms each. A file's cost far less: an hour of
+  MP3 is some 138,000 pieces in 2.3 s, 17 µs each. With pieces of 20 µs the same code had 4.4 s of gaps in 10 seconds, at the lowest priority: two threads
+  woke each other for each piece, thousands of times a second. That this was the cause was measured, and not why the system's scheduler lets it be. **The
+  test's pieces now cost some 50 µs, most of that in working them out, and have to stay cheap.**
+
+  | On one core for 10 seconds, the envelope's pieces | Gaps |
+  |---|---|
+  | 5 ms each, handed over one by one | 0 ms |
+  | 20 µs each, handed over one by one | 4,392 ms |
+  | 50 µs each, handed over one by one | 4,295 to 5,445 ms |
+  | 20 µs each, in turns of 20 ms | 0 ms |
+  | 50 µs each, in turns of 20 ms: the test as it is | 0 ms |
+  | The same at an ordinary priority, as on macOS, Windows and Android | 229 ms |
+
+  **With real files** there was no gap at all, at either priority: the hour of MP3 and that of Opus, each played from its beginning on one core while its envelope was
+  read whole, in 2.2 and 7.8 s. Decoding for the ear takes little of this laptop's core, so that says nothing of a machine so slow that it takes
+  most of it. Each was run once. `bounded.sh` gives all it runs a priority of 10, so the lowest, 19, stood against 10 here, and stands against 0 in the app.
+- **Who draws doesn't wait for a thread that seldom gets a turn.** The review of 416 found that the envelope's thread worked a whole piece out with the lock
+  held that every question takes, and that it can be put aside there. Now it works first, and holds the lock to put in 41 seconds' worth of
+  bytes at the most. All of their room, 4.4 MB, is set aside at the beginning and never moves, also for a file that doesn't tell its length; the system
+  gives the memory as it is written to. The stress test asks as a frame does every 5 ms: an answer took 11 to 42 µs at the most, and 57 ms with the work
+  back under the lock.
+- **An opening that hangs is counted,** and given up after 20 seconds, whoever gives it: `Envelope` opens by `feed::within`, as a decoder does.
 - **It ends after 12 hours of sound,** also where each piece says that it is the first. The sound plays all the same.
 - **A file that is stuck counts twice** where both read it, so two such files are the most, and not three, before "too many files are stuck".
 - **Nothing keeps it after a person leaves the item,** since nothing keeps the recording: `View::put_away` in `mikoshi-state` lets go of all content but a text. An hour's
   file is read anew on coming back. No cache was added.
 - Until B no screen asks for one.
+
+**What was run.** The stress test prints its numbers: `../.agent/scripts/bounded.sh --alone cargo nextest run --release --profile stress --no-capture --locked --config-file
+../.config/nextest.toml -p native-sound --test it -E 'test(envelope::stress)'` in `native/`. For the table's other lines its `source(…)` was given another cost and
+size, `TURN` was made 0, or `give_way` left the priority as it was. The hours were read by two tests beside it, by the same command, on the probe's
+two files. They aren't kept, since the files are 29 and 58 MB: one asks an `Envelope` each millisecond until it is whole, and the other is the stress test with a
+`Decoder` for both sources and a server at the file's own rate.
 
 Each new test was seen to fail by a fault planted in a copy: `envelope::*`, and `an_envelope_of_*` in `hostile.rs`. The first form of
 `a_stretch_is_as_loud_as_the_loudest_hundredth_that_begins_in_it` missed one: its loud heights were alike, so a lost one didn't show.
