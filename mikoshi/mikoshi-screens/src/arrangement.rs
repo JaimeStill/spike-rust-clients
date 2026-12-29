@@ -1,6 +1,6 @@
 //! Which part of the window stands where, in each layout that a person can choose: one table, and all there is of a layout. A
-//! new one is a new row here. The parts, their order for Tab and for a screen reader, and what is in them are the state's, and
-//! the same in every layout.
+//! new one is a new row here. The window is divided by it, and moving from part to part goes by it. The parts, their order for
+//! Tab and for a screen reader, how large each is, and what is in them are the same in every layout.
 
 use mikoshi_state::focus::Part;
 use mikoshi_state::settings::Layout;
@@ -82,46 +82,28 @@ impl Arrangement {
         }
     }
 
-    /// Divides `room`, which is beneath the header, by the rows. `own` says how wide a part is beside others, and how high in a row
-    /// of its own, or that it isn't there. The view has no size of its own and takes what the others leave.
+    /// Divides `room`, which is what the header leaves, among the parts that are there. `own` says how much a part takes, a width
+    /// beside the view and a height under it, or `None` of one that isn't there. The view takes what the others leave.
     pub fn divide(&self, room: Rect, own: impl Fn(Part) -> Option<f32>) -> Vec<(Part, Rect)> {
-        let has_view = |row: &&&[Part]| row.contains(&Part::View);
+        let (row, column) = self.at(Part::View).unwrap_or_default();
+        let sized = |part: &Part| own(*part).map(|size| (*part, size));
         let mut rest = room;
         let mut places = Vec::new();
-        let rows = || self.rows.iter().filter(|row| **row != [Part::Header]);
-        for row in rows().rev().take_while(|row| !has_view(row)) {
-            for part in *row {
-                if let Some(high) = own(*part) {
-                    let place = Rect {
-                        top: rest.bottom - high,
-                        ..rest
-                    };
-                    rest.bottom = place.top;
-                    places.push((*part, place));
-                }
-            }
+        for (part, high) in self.rows[row + 1..]
+            .iter()
+            .rev()
+            .copied()
+            .flatten()
+            .filter_map(sized)
+        {
+            let top = rest.bottom - high;
+            places.push((part, Rect { top, ..rest }));
+            rest.bottom = top;
         }
-        for row in rows().filter(has_view) {
-            for part in row.iter().take_while(|it| **it != Part::View) {
-                if let Some(wide) = own(*part) {
-                    let place = Rect {
-                        right: rest.left + wide,
-                        ..rest
-                    };
-                    rest.left = place.right;
-                    places.push((*part, place));
-                }
-            }
-            for part in row.iter().rev().take_while(|it| **it != Part::View) {
-                if let Some(wide) = own(*part) {
-                    let place = Rect {
-                        left: rest.right - wide,
-                        ..rest
-                    };
-                    rest.right = place.left;
-                    places.push((*part, place));
-                }
-            }
+        for (part, wide) in self.rows[row][..column].iter().filter_map(sized) {
+            let right = rest.left + wide;
+            places.push((part, Rect { right, ..rest }));
+            rest.left = right;
         }
         places.push((Part::View, rest));
         places
