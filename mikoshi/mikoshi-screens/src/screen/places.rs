@@ -77,12 +77,8 @@ pub(super) struct Place {
     pub(super) last_beside: Option<Id>,
     /// The items of a context, or the matches of a search.
     pub(super) items: EntryList<Id>,
-    /// How wide the view was in the last frame, and whether it is as wide in this one. In another width all is laid out anew: what a
-    /// person reads goes with what scrolls it then, and doesn't stay where it was in the window.
-    wide: Option<f32>,
-    pub(super) is_as_wide: bool,
-    /// Where what scrolls in an item's view began beneath its name.
-    pub(super) began: Option<f32>,
+    /// How wide an item's view was, and where what scrolls in it began beneath its name.
+    pub(super) began: Option<(f32, f32)>,
     /// What the items are: others start at their top.
     shows: Option<Shows>,
     /// The control of the view that has the focus, or had it as the place was left; none while the focus is elsewhere,
@@ -93,11 +89,6 @@ pub(super) struct Place {
 }
 
 impl Place {
-    /// Takes in how wide the view is in this frame, before any of it is shown.
-    pub(super) fn see_width(&mut self, wide: f32) {
-        self.is_as_wide = self.wide.replace(wide) == Some(wide);
-    }
-
     /// The place of a step that was just made: at its top, or at a conversation's end.
     /// The place of an item has the item's content where a session has its conversation, called `content`.
     pub(super) fn new(state: &State) -> Self {
@@ -131,8 +122,6 @@ impl Place {
             beside: Body::new(BESIDE),
             last_beside: None,
             items: EntryList::new(ITEMS),
-            wide: None,
-            is_as_wide: false,
             began: None,
             shows: None,
             focus: None,

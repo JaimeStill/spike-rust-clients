@@ -525,7 +525,6 @@ impl<F: Feed> Screen<F> {
         tools: Vec<Id>,
         (banners, over): (&[Banner], f32),
     ) {
-        self.here.see_width(inside.width());
         let theme = self.theme.clone();
         let reach = theme.focus_reach;
         let shown = Rect {
@@ -1214,8 +1213,9 @@ impl<F: Feed> Screen<F> {
         if has_come {
             transcript.bring_part();
         }
-        if self.here.is_as_wide && transcript.shows_waiting() {
-            // What stands over the view takes another row or one less as the calls change, which moves none in view.
+        if transcript.shows_waiting() && !self.here.cards.is_laid_anew() {
+            // What stands over the view takes another row or one less as the calls change, which moves none in view. In another
+            // width of the window, or another size of text, it goes with the view, whose top may be further down.
             transcript.outstay();
         }
         let sheet = Sheet {
