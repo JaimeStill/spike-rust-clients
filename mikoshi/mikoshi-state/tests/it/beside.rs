@@ -304,6 +304,21 @@ fn what_back_passed_is_there_again_once_it_shows_something_else() {
     assert_eq!(seen, [chat_path(quiet()), of_item(ANALYSIS)]);
 }
 
+/// Back isn't offered where all that is behind shows already, and is again as soon as it doesn't.
+#[test]
+fn back_is_offered_only_where_it_shows_something_else() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    let areas = |areas| Command::SetAreas(areas, Focus::View(InView::Top));
+    run(&mut state, [areas(Areas::OneAtATime), open(PLAIN)]);
+    assert_eq!(state.check(&Command::Back), Ok(()));
+    run(&mut state, [areas(Areas::Both)]);
+    assert_eq!(places(&state), (of_item(PLAIN), Some(chat(quiet()))));
+    assert_eq!(state.check(&Command::Back), Err(Refusal::NowhereToGo));
+    run(&mut state, [areas(Areas::OneAtATime)]);
+    assert_eq!(state.check(&Command::Back), Ok(()));
+}
+
 /// The room changes where a chat stands, and never which one is open or what is written in it.
 #[test]
 fn a_chat_keeps_its_words_and_its_choices_as_the_room_changes() {
