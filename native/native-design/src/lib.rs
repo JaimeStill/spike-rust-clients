@@ -1,5 +1,6 @@
 //! How a page looks: the theme, the glyphs, and where each part of a layout goes.
 //!
+//!
 //! # Purpose
 //!
 //! The second of the interface's pillars, in layer 5 (`docs/layers.md`). What a page is, and in what order, others say;

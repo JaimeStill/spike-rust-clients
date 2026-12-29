@@ -1,5 +1,6 @@
 //! What every component promises, whatever the backend: the rules, written once, for tests to run.
 //!
+//!
 //! Each opens a program again and again, uses it as a person would, and panics at the first rule that is broken. A
 //! backend takes part by being a [`Driver`]. The rules are of four kinds, by what can break them:
 //!

@@ -1,4 +1,5 @@
 //! The Mikoshi client's own screens: what a person sees of the service, on the toolkit's contract and the
+//!
 //! components, over any [`Feed`] of `mikoshi-state`.
 //!
 //! It stands in layer 8 ([layers](../../../docs/layers.md)), above `native-components`: it names no backend and

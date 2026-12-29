@@ -1,4 +1,5 @@
 //! The client's own screen, [`mikoshi_screens::Screen`], on a made-up service, for `mise run look`, for the bench,
+//!
 //! and for the tests that hold it to the parity matrix and the toolkit's contract.
 //!
 //! It composes what `mikoshi-app` composes, but for the feed: in place of the service and the disk, the

@@ -1,5 +1,6 @@
 //! Mikoshi's entities, and the operations over them, for any native client.
 //!
+//!
 //! Each domain is one service over a [`Client`](native_http::client::Client):
 //! [`contexts::Contexts`], [`items::Items`], [`search::Searches`], [`chat::Sessions`], [`rules::Rules`],
 //! [`events::Events`], and [`uploads::Uploads`]. Each of their methods is one

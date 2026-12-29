@@ -1,5 +1,6 @@
 //! What a Mikoshi client shows, and every command a person can give it, without a UI.
 //!
+//!
 //! # The pieces
 //!
 //! - A [`Command`](command::Command) is plain data that says what a person wants.
