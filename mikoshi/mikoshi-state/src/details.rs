@@ -70,11 +70,13 @@ impl Details {
         }
     }
 
-    /// Takes in how much room there is. What was open beside the content isn't put over it, which nobody asked for, and is there
-    /// again as there is room.
+    /// Takes in how much room there is. What was open over the content stays open beside it. What was open beside it isn't put over
+    /// it, which nobody asked for, and is there again as there is room.
     pub(crate) fn take_room(&mut self, fit: Fit) {
         self.fit = fit;
-        self.is_over &= fit != Fit::Beside;
+        if fit == Fit::Beside {
+            self.stays |= std::mem::take(&mut self.is_over);
+        }
     }
 
     /// Closes them where they are over the content, and says whether they were.
@@ -110,5 +112,8 @@ mod tests {
         details.toggle();
         details.take_room(Fit::Drawer);
         assert!(!details.is_open());
+        details.toggle();
+        details.take_room(Fit::Beside);
+        assert!(details.is_open(), "what was asked for over it stays");
     }
 }

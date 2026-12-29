@@ -310,8 +310,7 @@ fn at_every_width_what_shows_keeps_the_rules<D: Driver<Bar>>() {
                 if is_beneath {
                     assert!(name.bottom <= places[0].top, "{when}: {name:?}");
                 } else {
-                    let is_least = (shown, worded) == (always, 0);
-                    let least = if is_least { 11.0 } else { 12.0 };
+                    let least = if worded > 0 { 13.5 } else { 11.0 };
                     let room = places[0].left;
                     assert!(room >= theme.em(least), "{when}: {room} for the name");
                 }
@@ -331,8 +330,9 @@ fn a_long_name_takes_three_lines_at_the_most<D: Driver<Bar>>() {
             bar.theme = theme.clone();
             bar.name = "bill-of-lading-of-the-harbor-warehouse-1900.pdf";
         });
+        // From a phone of 390 on, or as many letters of a larger size. In less the actions are icons beside four lines at the most.
         for step in 0..120_u16 {
-            let width = 320.0 + 8.0 * f32::from(step);
+            let width = theme.em(24.0) + 8.0 * f32::from(step);
             window.resize((width, HIGH));
             window.frame();
             let name = place(&window, Id::Name).unwrap();

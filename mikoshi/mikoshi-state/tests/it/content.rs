@@ -565,6 +565,8 @@ fn the_stages_are_told_again_as_a_person_comes_back() {
     world.run(&mut state, Command::Open(Location::read(&of_item(FAILED))));
     run(&mut state, [Command::Back]);
     assert!(shown(&state).detail().is_reading());
+    let button = state.control(&Focus::View(InView::Details));
+    assert!(button.is_some(), "before anything of it is read");
     assert_ne!(stages(&state), Some(before), "it is told all of it again");
 }
 

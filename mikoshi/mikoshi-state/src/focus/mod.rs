@@ -43,6 +43,8 @@ pub use files::{STOP_READING, show_all};
 pub const AGAIN: &str = "Try again";
 /// The same over a conversation, far from what says why, so that it says itself what it tries.
 pub const SESSION_AGAIN: &str = "Read the session again";
+/// What the button says that has the service process a file again, which reads nothing again and changes something there.
+pub const PROCESS_AGAIN: &str = "Process again";
 /// What either says while that is under way.
 pub const TRYING: &str = "Trying again\u{2026}";
 /// What is told of it then.
@@ -52,6 +54,8 @@ pub const BEING_READ: &str = "It is being read again.";
 const HOME_NAME: &str = "Mikoshi, home";
 /// What the details of an item are called, by their button and by their tabs.
 pub const DETAILS: &str = "Details";
+/// What closes them says.
+pub const CLOSE_DETAILS: &str = "Close the details";
 
 /// Whether all of those that failed are tried again, or `None` where none failed.
 pub(crate) fn all_try(each: [Option<bool>; 2]) -> Option<bool> {
@@ -1045,7 +1049,7 @@ impl State {
                     },
                 }
             }
-            InDetails::Close => self.button("Close the details", Command::ToggleDetails),
+            InDetails::Close => self.button(CLOSE_DETAILS, Command::ToggleDetails),
         }
     }
 

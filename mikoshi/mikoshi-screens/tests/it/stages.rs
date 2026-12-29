@@ -450,6 +450,74 @@ fn where_nothing_is_known_of_them_or_no_more_is_heard_that_is_said() {
     }
 }
 
+/// Why it failed stands over the content in a few words, without a press, beside what has it done again. All of it is said by the last of
+/// the stages, and to a tool at once.
+#[test]
+fn a_reading_that_failed_says_why_in_a_few_words_where_the_file_shows() {
+    let said = "Mikoshi couldn't read all of this file, so a search may miss what is in it.";
+    let begins =
+        "The model that reads files has answered nothing for a while, which may be since it is";
+    for (reason, few) in [
+        ("no model".to_owned(), "No model.".to_owned()),
+        (
+            format!("{begins} being loaded again\nat 0"),
+            format!("{begins}\u{2026}"),
+        ),
+        ("no model\nat 0".to_owned(), "No model\u{2026}".to_owned()),
+    ] {
+        for size in SIZES {
+            let mut window = answering(IngestState::Running, size, None);
+            finish(&mut window, IngestState::Failed, &reason);
+            pause(&mut window);
+            support::in_view(&window, &LINE);
+            assert!(
+                says(&window, &format!("{said} {few}")),
+                "{size:?}, {reason}"
+            );
+            assert!(
+                support::declared(&window, Region::Unwhole)
+                    .unwrap()
+                    .contains(&reason[2..])
+            );
+            let retry = support::heard(&window, &RETRY).unwrap();
+            assert_eq!(retry.label.as_deref(), Some("Process again"));
+            look_into(&mut window);
+            let last = stages(&window).pop().unwrap();
+            assert!(last.contains(&reason.replace('\n', " | ")), "{last}");
+        }
+    }
+}
+
+/// The button comes as the reading fails, and goes as another client has it done again. A press that began before either is for
+/// nothing.
+#[test]
+fn a_press_during_which_the_button_comes_or_goes_does_nothing() {
+    for size in SIZES {
+        let failed = |window: &mut Window| finish(window, IngestState::Failed, "no model");
+        let mut window = answering(IngestState::Failed, size, None);
+        let at = support::whole(&window, &RETRY).center();
+        window.point(at);
+        window.button(at, false, true);
+        window.frame();
+        stands(&mut window, IngestState::Running);
+        window.button(at, false, false);
+        rest(&mut window);
+        assert_eq!(
+            (asked(&mut window), support::is_gone(&window, &RETRY)),
+            (0, true)
+        );
+
+        window.button(at, false, true);
+        window.frame();
+        failed(&mut window);
+        window.button(at, false, false);
+        rest(&mut window);
+        assert!(!support::is_gone(&window, &RETRY), "{size:?}");
+        assert_eq!(asked(&mut window), 0, "{size:?}");
+        assert!(!state(&window).shows_details(), "{size:?}");
+    }
+}
+
 #[test]
 fn a_doubled_press_on_retry_starts_it_once() {
     let done = || Some(Ok(Outcome::Retried(IngestState::Pending)));

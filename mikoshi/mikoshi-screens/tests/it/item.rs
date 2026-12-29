@@ -91,11 +91,15 @@ pub(crate) fn text(kind: Kind, text: &str, part: Part, note: Option<Unlaid>) -> 
     Heard::Preview(Preview::Text(text.unwrap()))
 }
 
+/// The item with this in it.
+pub(crate) fn of(size: (f32, f32), it: Heard) -> Shown {
+    holding(answer::<0>, size, it)
+}
+
 /// Many lines, each with its number.
 pub(crate) fn lines(size: (f32, f32)) -> Shown {
     let lines: String = (0..300).map(|at| format!("a line <{at}>\n\n")).collect();
-    let it = text(Kind::Markdown, &lines, Part::Whole, None);
-    holding(answer::<0>, size, it)
+    of(size, text(Kind::Markdown, &lines, Part::Whole, None))
 }
 
 fn picture() -> Heard {

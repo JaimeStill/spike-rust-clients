@@ -63,20 +63,29 @@ fn the_head_scrolls_with_the_content_or_stays() {
 /// Nor does the page scroll by a few points beside the content, at whichever height the one becomes the other.
 #[test]
 fn at_no_height_does_the_page_scroll_beside_the_content() {
-    let mut window = sound::unasked((390.0, 640.0), TextSize::default());
-    for high in (360_u16..=640).rev().step_by(4) {
-        window.resize((390.0, f32::from(high)));
-        rest(&mut window);
-        let before = support::extent(&window, &LISTED).top;
-        // Over the name, where nothing but the page has a use for the wheel.
-        window.point(support::shows(&window, &NAME).center());
-        for points in [-5000.0, 5000.0] {
-            window.wheel(Wheel {
-                points,
-                ..Wheel::default()
-            });
+    let largest = *TextSize::ALL.last().unwrap();
+    let sound = sound::unasked((390.0, 640.0), TextSize::default());
+    // On the way down and up again, for whether the head scrolls goes by how the frame before was laid out.
+    for (mut window, highs) in [
+        (sound, 360_u16..=640),
+        (pdf::nine((390.0, 960.0), largest), 480..=960),
+    ] {
+        let step = 8;
+        let down = highs.clone().rev().step_by(step);
+        for high in down.chain(highs.step_by(step)) {
+            window.resize((390.0, f32::from(high)));
             rest(&mut window);
-            assert_eq!(support::extent(&window, &LISTED).top, before, "at {high}");
+            let before = support::extent(&window, &LISTED).top;
+            // Over the name, where nothing but the page has a use for the wheel.
+            window.point(support::shows(&window, &NAME).center());
+            for points in [-5000.0, 5000.0] {
+                window.wheel(Wheel {
+                    points,
+                    ..Wheel::default()
+                });
+                rest(&mut window);
+                assert_eq!(support::extent(&window, &LISTED).top, before, "at {high}");
+            }
         }
     }
 }

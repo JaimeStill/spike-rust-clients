@@ -32,6 +32,9 @@ const REAWAITED: &str = "Reconnecting\u{2026}";
 /// What is said once nothing more is heard of it.
 const UNHEARD: &str = "What happens from here on isn't heard. Open the file again to go on.";
 
+/// How many letters of why a file couldn't be read stand over its content at the most.
+const WHY: usize = 90;
+
 /// How a stage stands, in the web client's words.
 fn standing(stage: &Stage) -> &'static str {
     match stage.standing {
@@ -79,30 +82,52 @@ fn reading(state: &IngestState) -> Option<&'static str> {
     })
 }
 
+/// The beginning of why something failed, as whole words, where that is long.
+fn in_few(why: &str) -> String {
+    let line = why.lines().next().unwrap_or_default();
+    let Some((end, _)) = line.char_indices().nth(WHY) else {
+        let is_all = line.len() == why.len();
+        return if is_all {
+            line.to_owned()
+        } else {
+            format!("{line}\u{2026}")
+        };
+    };
+    let end = line[..end].rfind(' ').unwrap_or(end);
+    format!("{}\u{2026}", &line[..end])
+}
+
 impl<F: Feed> Screen<F> {
     fn steps(&self) -> Option<[Stage; 5]> {
         self.item()?.steps()
     }
 
-    /// What is said beneath the item's actions for as long as not all of it is read. Why it failed is among what happened to
-    /// it, since it can be as long as a page.
-    pub(super) fn unwhole(&self) -> Option<&'static str> {
-        reading(&self.item()?.ingest()?)
+    /// What is said beneath the item's actions for as long as not all of it is read, with why it failed in a few words: all of that
+    /// is among what happened to it, since it can be as long as a page.
+    pub(super) fn unwhole(&self) -> Option<String> {
+        let own = reading(&self.item()?.ingest()?)?;
+        let why = self.why_unread().map(|why| in_few(&why));
+        Some(why.map_or_else(|| own.to_owned(), |why| format!("{own} {why}")))
+    }
+
+    /// Why the ingest ended as it did, where that is known.
+    fn why_unread(&self) -> Option<String> {
+        let ingest = self.item()?.ingest()?;
+        // What came before is told again, too, and why an earlier attempt failed is no news.
+        let stages = self.item()?.stages().filter(|it| it.knows_history());
+        let why = stages.filter(|_| ingest.is_ended())?.stages().reason();
+        why.map(sentence)
     }
 
     /// The same as a tool is told it: with the stage that is under way, or why it failed, and once all of it is read that too,
     /// which is seen as the line goes.
     pub(super) fn unwhole_told(&self) -> Option<String> {
         let ingest = self.item()?.ingest()?;
-        let Some(own) = self.unwhole() else {
+        let Some(own) = reading(&ingest) else {
             let is_read = ingest == IngestState::Completed;
             return is_read.then(|| READ.to_owned());
         };
-        // What came before is told again, too, and why an earlier attempt failed is no news.
-        let stages = self.item()?.stages().filter(|it| it.knows_history());
-        let why = stages.filter(|_| ingest.is_ended());
-        let why = why.and_then(|it| it.stages().reason()).map(sentence);
-        Some(match why.or_else(|| self.stage_told()) {
+        Some(match self.why_unread().or_else(|| self.stage_told()) {
             Some(more) => format!("{own} {more}"),
             None => own.to_owned(),
         })

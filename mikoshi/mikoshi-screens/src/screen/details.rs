@@ -5,6 +5,7 @@
 //! decided here alone, as a frame begins: so that the page that is declared and the picture that is drawn have the same.
 
 use super::body::Which;
+use super::names::asked;
 use super::page::Leave;
 use super::session::{Piece, Placed};
 use super::{Command, Id, PANE, Region, Screen};
@@ -15,10 +16,11 @@ use mikoshi_domain::items::{IngestState, ItemType, size_in_words};
 use mikoshi_domain::signals::duration_text;
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::details::{Fit, Tab};
-use mikoshi_state::focus::{Focus, InDetails};
+use mikoshi_state::focus::{CLOSE_DETAILS as CLOSE, Focus, InDetails};
 use native_components::layout::{Align, Part};
 use native_components::{Contents, Scrolled, Theme, said};
-use native_surface::{Event, Input, Job, Point, Rect};
+use native_interface::{Control, Stop};
+use native_surface::{Job, Rect};
 use native_view::{Page, Ui, width_inside};
 
 /// How wide they are beside the content, and what they leave the content at least, in em. Beside it they have to be high enough
@@ -34,6 +36,7 @@ const NAMES: f32 = 5.5;
 
 const DETAILS: Id = Id::Region(Region::Details);
 const PANEL_OF: Id = Id::Region(Region::Panel);
+const GROUND: Id = Id::Region(Region::Ground);
 
 /// How an item's reading stands, in a word or two.
 fn status(ingest: &IngestState) -> &str {
@@ -52,7 +55,9 @@ impl<F: Feed> Screen<F> {
     /// Tells the state how much room there is for the details, where that has changed.
     pub(super) fn fit_details(&mut self, room: f32) {
         let em = |wide: f32| wide / self.theme.em(1.0);
-        let fit = if em(room) >= PANEL + CONTENT && em(self.high) >= HIGH {
+        // Beside a content that scrolls with its head over it they would have to scroll too.
+        let is_high = em(self.high) >= HIGH && !self.here.head.scrolls;
+        let fit = if em(room) >= PANEL + CONTENT && is_high {
             Fit::Beside
         } else if em(self.wide) < PHONE {
             Fit::Whole
@@ -86,25 +91,14 @@ impl<F: Feed> Screen<F> {
         })
     }
 
-    /// Closes the drawer once a press on the dimmed ground beside it ends. As it goes down would be too soon: what is under the
-    /// pointer would take the rest of the press.
-    pub(super) fn press_beside(&mut self, input: &Input) {
-        let window = Rect::sized(Point::ZERO, input.size.0, input.size.1);
-        let over = self.details_over(window);
-        let over = over.filter(|_| self.feed.state().dialog().is_none());
-        for event in &input.events {
-            match event {
-                Event::Down { at, .. } => {
-                    self.is_beside = over.is_some_and(|it| !it.contains(*at));
-                }
-                Event::Up(at) if std::mem::take(&mut self.is_beside) => {
-                    if over.is_some_and(|it| !it.contains(*at)) {
-                        self.ask(Asked::Close);
-                    }
-                }
-                Event::Lost => self.is_beside = false,
-                _ => {}
-            }
+    /// Declares the dimmed ground beside a drawer, which closes it. The keyboard has the cross and Escape for that.
+    pub(super) fn declare_ground(&self, page: &mut Page<'_, Id, Command>) {
+        if self.feed.state().details_fit() == Fit::Drawer && self.feed.state().has_details_over() {
+            let ground = Control {
+                stop: Stop::Program,
+                ..Control::button(CLOSE, asked(Asked::Close))
+            };
+            page.add(GROUND, ground);
         }
     }
 
@@ -174,6 +168,13 @@ impl<F: Feed> Screen<F> {
     pub(super) fn show_details_over(&mut self, ui: &mut Ui<'_, Id>, window: Rect) {
         if let Some(place) = self.details_over(window) {
             ui.backend.fill(window, 0.0, self.theme.bg.scrim);
+            if place.left > window.left {
+                let ground = Rect {
+                    right: place.left,
+                    ..window
+                };
+                ui.place(&GROUND, ground);
+            }
             self.show_details(ui, place, true);
         }
     }

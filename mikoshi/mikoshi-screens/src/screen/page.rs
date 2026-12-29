@@ -286,6 +286,9 @@ impl<F: Feed> Screen<F> {
             Part::Dialog => self.declare_dialog(page, &controls, leave),
         }
         page.close();
+        if part == Part::Details {
+            self.declare_ground(page);
+        }
     }
 
     /// Declares these controls of the state's, in the order they are given.
@@ -753,6 +756,7 @@ impl<F: Feed> Screen<F> {
             | Region::Lane(_)
             | Region::LanePart(..)
             | Region::NextCall
+            | Region::Ground
             | Region::Ask(..)
             | Region::Asked(..)
             | Region::AskedPart(..) => (String::new(), Role::Text),
