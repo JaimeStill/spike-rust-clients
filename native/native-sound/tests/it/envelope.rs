@@ -139,28 +139,37 @@ fn a_stretch_is_as_loud_as_the_loudest_hundredth_that_begins_in_it() {
 #[test]
 fn a_quiet_sound_is_lifted_by_its_own_loud_places_and_silence_isn_t() {
     let near = |scale: f32, own: f32| (scale / own - 1.0).abs() < 0.03;
-    for (case, quiet, silent, clicks, scale) in [
-        ("as loud as can be", 1.0, 0, 0, 1.0),
-        ("quiet", 0.25, 0, 0, 4.0),
-        ("quiet, with a click of 90 ms", 0.25, 0, 9, 4.0),
+    // The loudness of most of it, how much is silent, and what is louder: how loud, and for how many hundredths.
+    for (case, quiet, silent, (loud, times), scale) in [
+        ("as loud as can be", 1.0, 0, (1.0, 0), 1.0),
+        ("quiet", 0.25, 0, (1.0, 0), 4.0),
+        ("quiet, with a click of 90 ms", 0.25, 0, (1.0, 9), 4.0),
         (
             "quiet, with as much that is loud as isn't rare",
             0.25,
             0,
-            11,
+            (1.0, 11),
             1.0,
         ),
         (
             "quiet for a tenth of it, and else silent",
             0.25,
             9_000,
-            9,
+            (1.0, 9),
             4.0,
         ),
-        ("nothing but noise", 0.001, 0, 9, 8.0),
-        ("nothing at all", 0.0, 0, 0, 1.0),
+        (
+            "the same, with more that is loud",
+            0.25,
+            9_000,
+            (1.0, 20),
+            1.0,
+        ),
+        ("calls over a constant hiss", 0.1, 0, (0.5, 80), 2.0),
+        ("nothing but noise", 0.001, 0, (1.0, 9), 8.0),
+        ("nothing at all", 0.0, 0, (1.0, 0), 1.0),
     ] {
-        let parts = [(silent, 0.0), (1_000 - clicks, quiet), (clicks, 1.0)];
+        let parts = [(silent, 0.0), (1_000 - times, quiet), (times, loud)];
         let heights = parts
             .iter()
             .flat_map(|&(count, height)| vec![height; count * 10]);

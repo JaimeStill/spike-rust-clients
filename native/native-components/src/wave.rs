@@ -203,9 +203,8 @@ fn bar_at<I: Clone + PartialEq + Hash>(
     height: f32,
     color: Color,
 ) {
-    // The root, the same for every sound: speech that was recorded low is seen as well as music, and what stands stays as more
-    // of the sound is read.
-    let high = (height.clamp(0.0, 1.0).sqrt() * high).max(wide);
+    // As it is, and not its root: that lifts the hiss under a voice more than the voice, and the track looks even.
+    let high = (height.clamp(0.0, 1.0) * high).max(wide);
     let corner = Point::new(left, middle - high / 2.0);
     ui.backend
         .fill(Rect::sized(corner, wide, high), wide / 2.0, color);

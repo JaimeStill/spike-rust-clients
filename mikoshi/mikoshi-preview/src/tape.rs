@@ -72,6 +72,8 @@ pub(crate) enum Tape {
     Spoken,
     /// It plays, and is the same with a click in it, as of a switch.
     Clicked,
+    /// It plays, and has short calls over a constant hiss, as over a radio: no hundredth of it is silent.
+    Hissing,
     /// It plays, and has a loud part, a quiet one and silence beside each other.
     Uneven,
     /// It is paused, and its file is read half.
@@ -119,6 +121,7 @@ impl Reel {
             "too-large" => Tape::TooLarge,
             "spoken" => Tape::Spoken,
             "clicked" => Tape::Clicked,
+            "hissing" => Tape::Hissing,
             "uneven" => Tape::Uneven,
             "half-read" => Tape::HalfRead,
             "unread" => Tape::Unread,
@@ -204,6 +207,7 @@ impl Reel {
         let loud = match self.tape {
             Tape::Spoken => spoken,
             Tape::Clicked => clicked,
+            Tape::Hissing => hissing,
             Tape::Uneven => uneven,
             _ => music,
         };
@@ -223,6 +227,7 @@ impl Reel {
             | Tape::Paused
             | Tape::Spoken
             | Tape::Clicked
+            | Tape::Hissing
             | Tape::Uneven
             | Tape::HalfRead
             | Tape::Unread => made,
@@ -318,12 +323,22 @@ fn spoken(at: u32) -> f32 {
     0.05 * (0.4 + 0.6 * chance(said)) * rise * (0.8 + 0.2 * chance(at))
 }
 
-/// The same with the loudest that there is for three hundredths, two seconds after where it stands.
+/// The same with the loudest that there is for three hundredths, two seconds after where it stands and once more later on.
 fn clicked(at: u32) -> f32 {
-    if (7_400..7_403).contains(&at) {
+    if (7_400..7_403).contains(&at) || (15_000..15_003).contains(&at) {
         1.0
     } else {
         spoken(at)
+    }
+}
+
+/// Calls of a few seconds, a third of the time at most, over a hiss that is a fifth as loud.
+fn hissing(at: u32) -> f32 {
+    let hiss = 0.08 + 0.02 * chance(at);
+    if chance(at / 400) < 0.3 {
+        hiss.max(8.0 * spoken(at))
+    } else {
+        hiss
     }
 }
 

@@ -103,6 +103,13 @@ fn largest() -> TextSize {
     *TextSize::ALL.last().unwrap()
 }
 
+/// Lets all come to rest but what plays, which never does.
+fn rest_playing(window: &mut Shown) {
+    for _ in 0..60 {
+        window.frame();
+    }
+}
+
 fn until(what: &str, is_so: impl Fn() -> bool) {
     let begun = Instant::now();
     while !is_so() {
@@ -339,6 +346,100 @@ fn a_sound_that_plays_shows_its_wave_in_the_card() {
     }
 }
 
+/// What a sound's view shows first is the sound: all of its card is in view beside the bar, at the largest letters on a phone too.
+/// Where the item's head is too high for that it scrolls away with the content (D33), and the card has the room after that.
+#[test]
+fn all_of_the_wave_is_in_view() {
+    for size in [(1280.0, 800.0), (390.0, 844.0)] {
+        for text in [TextSize::default(), largest()] {
+            let case = format!("{size:?}, {text:?}");
+            let mut window = unasked(size, text);
+            go_to(&mut window, &PLAY);
+            press(&mut window, Key::Enter);
+            give(&mut window, &tone(Quiet::still()));
+            rest_playing(&mut window);
+            let card = window.app().whole(&CARD);
+            let card = card.unwrap_or_else(|| panic!("{case}: {:?}", window.app().extent(&CARD)));
+            let em = window.app().app.theme().em(1.0);
+            assert!(card.height() > 5.0 * em, "{case}: {card:?}");
+            assert!(card.bottom <= support::whole(&window, &BAR).top, "{case}");
+        }
+    }
+}
+
+/// A quiet recording is lifted by its own loudness, alike in the wave and on the bar.
+#[test]
+fn a_quiet_sound_is_as_high_in_the_wave_as_on_the_bar() {
+    let mut window = unasked(SIZES[0], TextSize::default());
+    window.click(support::whole(&window, &PLAY).center());
+    let sound = Recording::of_sound(Tone::new(LONG, Then::Ends), Quiet::still()).unwrap();
+    // Eight times as loud is a half.
+    let sound = sound.with_envelope(envelope(|_| 0.0625, LONG, LONG));
+    give(&mut window, &sound);
+    rest_playing(&mut window);
+    let bars = |place: Rect, wide: f32| -> Vec<f32> {
+        let marks = window.app().marks().iter().filter_map(|it| match it {
+            native_contract::Mark::Fill(at, _) => Some(*at),
+            _ => None,
+        });
+        let is_bar = |it: &Rect| it.width() < wide && place.contains(it.center());
+        marks.filter(is_bar).map(|it| it.height()).collect()
+    };
+    let theme = window.app().app.theme().clone();
+    let (card, place) = (
+        support::whole(&window, &CARD),
+        support::whole(&window, &PLACE),
+    );
+    // The most that a bar has is 20 em in the wave, or 0.72 of its place, and 0.9 of the slider.
+    let most = (0.72 * (card.height() - 2.0 * theme.space.s)).min(theme.em(20.0));
+    for (place, most) in [(card, most), (place, 0.9 * place.height())] {
+        let all = bars(place, theme.em(0.29));
+        let half = |it: &&f32| (**it / most - 0.5).abs() < 0.02;
+        let count = all.iter().filter(half).count();
+        assert!(count > 40, "{count} of {all:?}, {most}");
+    }
+}
+
+/// What can't be drawn is no fault to a person: the words stay in the card, and the bar has its plain track.
+#[test]
+fn a_sound_whose_shape_isn_t_known_plays_all_the_same() {
+    let mut window = unasked(SIZES[0], TextSize::default());
+    window.click(support::whole(&window, &PLAY).center());
+    let sound = Recording::of_sound(Tone::new(LONG, Then::Ends), Quiet::still()).unwrap();
+    let sound = sound.with_envelope(Envelope::read(|| Err::<Tone, _>(Fault::TooLong)));
+    let envelope = sound.envelope().unwrap();
+    until("it isn't read", || {
+        envelope.known().progress != Progress::Reading
+    });
+    give(&mut window, &sound);
+    rest_playing(&mut window);
+    assert_eq!(sound.now().state, Stands::Playing);
+    assert_eq!(card(&window), ("Recording".to_owned(), None));
+    assert!(says(&window, "Recording"));
+    let place = support::whole(&window, &PLACE);
+    let marks = window.app().marks().iter().filter(
+        |it| matches!(it, native_contract::Mark::Fill(at, _) if place.contains(at.center())),
+    );
+    // The track, as much of it as is heard, and the thumb.
+    assert!((1..=3).contains(&marks.count()));
+}
+
+/// On a phone the details take all of the window, and nobody sees the wave under them.
+#[test]
+fn a_sound_under_the_details_asks_for_no_frames() {
+    let mut window = unasked(SIZES[1], TextSize::default());
+    window.click(support::whole(&window, &PLAY).center());
+    let sound = tone(Quiet::still());
+    give(&mut window, &sound);
+    rest_playing(&mut window);
+    assert_eq!(window.wakes(), Some(Duration::ZERO));
+    let details = Id::View(InView::Details);
+    window.click(support::whole(&window, &details).center());
+    rest_playing(&mut window);
+    assert_eq!(sound.now().state, Stands::Playing);
+    assert_eq!(window.wakes(), None);
+}
+
 /// While a paused sound is read its shape fills in, ten times a second at the most. Then there is nothing more to draw.
 #[test]
 fn a_paused_sound_asks_for_frames_until_it_is_read() {
@@ -355,9 +456,7 @@ fn a_paused_sound_asks_for_frames_until_it_is_read() {
     support::let_click_pass(&mut window);
     window.click(support::whole(&window, &OWN).center());
     assert_eq!(sound.now().state, Stands::Paused);
-    for _ in 0..60 {
-        window.frame();
-    }
+    rest_playing(&mut window);
     let least = Duration::from_millis(90);
     let wakes = window.wakes().unwrap();
     assert!((least..=SOON).contains(&wakes), "{wakes:?}");

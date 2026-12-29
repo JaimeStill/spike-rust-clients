@@ -5,6 +5,7 @@
 
 use super::icons::icon_of;
 use super::item::Far;
+use super::recording::in_card;
 use super::session::{Piece, Placed};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
@@ -248,11 +249,18 @@ impl<F: Feed> Screen<F> {
         if let Some(more) = has(Region::CardMore) {
             told = told.with([more_of(&card.more).key(more)]);
         }
-        // As high as the highest of what may stand there, so that nothing beneath it moves.
+        // As high as the highest of what may stand there, so that nothing beneath it moves. Where a wave stands alone that is no
+        // more than there is room for, since all of it is to show.
+        let is_wave = self.has_wave() && has(Region::CardHead).is_none();
         let sayings = self.recording_sayings().into_iter();
         let others = sayings.map(|(head, more)| {
             let other = Part::column().with([over(), middle_of(&head, title()), more_of(&more)]);
-            other.hidden(true)
+            let other = other.hidden(true);
+            if is_wave {
+                other.max_height(in_card(theme, room))
+            } else {
+                other
+            }
         });
         let words_all = Part::stack().with([told]).with(others);
         let told = Part::column().align_items(Align::Center);

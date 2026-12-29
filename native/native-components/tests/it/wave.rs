@@ -14,6 +14,7 @@ on_egui!(
     a_place_in_a_sound_has_one_picture,
     a_bar_keeps_its_height_as_it_passes,
     silence_is_a_row_of_dots_and_what_isn_t_known_a_line,
+    a_voice_stands_out_of_a_hiss,
     nothing_is_before_a_sound_nor_after_it,
     with_less_motion_only_the_line_moves,
     it_asks_for_a_frame_while_it_plays_and_is_seen_alone,
@@ -33,6 +34,8 @@ struct Hall {
     known: f64,
     plays: bool,
     is_still: bool,
+    /// Whether it is a voice over a constant hiss, a fifth as loud.
+    hisses: bool,
     top: f32,
 }
 
@@ -45,6 +48,7 @@ impl Hall {
             known: 60.0,
             plays: false,
             is_still: false,
+            hisses: false,
             top: 50.0,
         }
     }
@@ -79,6 +83,7 @@ impl App for Hall {
         let window = ui.window();
         ui.place(&0, window);
         let (known, length) = (self.known, self.length);
+        let hisses = self.hisses;
         let told = Wave {
             at: self.at,
             length: Some(length),
@@ -87,7 +92,13 @@ impl App for Hall {
             loudness: &|from, each, count| {
                 let stretches = (0..count).map(|it| from + each * it as f64);
                 // The last stretch may go on past the end.
-                let known = |it: f64| (it + each <= known || known >= length).then(|| loud(it));
+                let known = |it: f64| {
+                    (it + each <= known || known >= length).then(|| match hisses {
+                        true if (10.0..10.5).contains(&it) => 1.0,
+                        true => 0.2,
+                        false => loud(it),
+                    })
+                };
                 stretches.map(known).collect()
             },
         };
@@ -198,6 +209,25 @@ fn silence_is_a_row_of_dots_and_what_isn_t_known_a_line<D: Driver<Hall>>() {
     let known = drawn(&window);
     assert_eq!(known[..dots.len()], *dots);
     assert!(known.len() > all.len());
+}
+
+/// A bar is as high as the sound is loud, and not by its root, which would make a fifth nearly a half.
+fn a_voice_stands_out_of_a_hiss<D: Driver<Hall>>() {
+    for is_still in [false, true] {
+        let mut window: D = opened(|it| (it.hisses, it.is_still, it.at) = (true, is_still, 10.2));
+        let heights = drawn(&window).into_iter().map(|it| it.0.height());
+        let (mut low, mut high): (Vec<f32>, Vec<f32>) = (Vec::new(), Vec::new());
+        for height in heights {
+            if height > 100.0 { &mut high } else { &mut low }.push(height);
+        }
+        assert!(low.len() > 30 && !high.is_empty(), "{is_still}");
+        let most = high.iter().copied().fold(0.0, f32::max);
+        assert!(
+            low.iter().all(|it| near(it * 5.0, most)),
+            "{is_still}: {low:?} of {most}"
+        );
+        window.rest();
+    }
 }
 
 fn nothing_is_before_a_sound_nor_after_it<D: Driver<Hall>>() {

@@ -7,7 +7,7 @@
 //! `LOOK_SCREEN` names what is open or how the service is, a long text's states among them (`beginning`,
 //! `reading`, `unread-rest` and `too-long`), a PDF's (`pdf`, `pdf-letters`, `pdf-slow`, `pdf-failed`, `pdf-damaged`, `pdf-awaited`, `pdf-most`,
 //! `pdf-locked` and `pdf-large`), a recording's (`tape`, `tape-coming`, `tape-lost`, `tape-playing`, `tape-waiting`, `tape-paused`,
-//! `tape-ended`, `tape-unheard`, `tape-damaged`, `tape-too-large`, `tape-spoken`, `tape-clicked`, `tape-uneven`, `tape-half-read` and
+//! `tape-ended`, `tape-unheard`, `tape-damaged`, `tape-too-large`, `tape-spoken`, `tape-clicked`, `tape-hissing`, `tape-uneven`, `tape-half-read` and
 //! `tape-unread`), none of which is ever heard, a video's (the same with `film`,
 //! `film-tall`, `film-tiny`, `film-doubted` and all else that `tape::Reel::of` reads), a copy's
 //! for another program (`copy-coming` and all else that `copying::Copy::of` reads, which nothing is ever opened by), and a search's
