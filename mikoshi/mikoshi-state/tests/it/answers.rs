@@ -1,6 +1,6 @@
 //! Every place a session cites.
 
-use crate::support::chat::{agent, chat_path, ended, hear, here, plain, posts, say, waiting};
+use crate::support::chat::{agent, chat_path, ended, hear, here, plain, posts, quiet, say};
 use crate::support::states::{at, run};
 use crate::support::{ANALYSIS, PLAIN, PSYOPS, TOUR, World, context, item};
 use mikoshi_domain::chat::answer::Ending;
@@ -99,7 +99,7 @@ fn what_a_sub_agent_cites_is_opened_in_the_context_it_works_over() {
         let (.., turns) = workers.find(|(id, ..)| *id == agent()).unwrap();
         *turns = vec![citing(1, &[("h1", item(PLAIN).to_string())])];
     }
-    let mut state = world.open(&format!("{}?agent={}", chat_path(waiting()), agent()));
+    let mut state = world.open(&format!("{}?agent={}", chat_path(quiet()), agent()));
     assert_eq!(state.selected(), context(PSYOPS));
     world.run(&mut state, Command::Begin(Task::Citations));
     let link = state.control(&rows(&state)[0]).unwrap();
