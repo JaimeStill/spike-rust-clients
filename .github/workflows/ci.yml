@@ -7,7 +7,7 @@
 # A job with nothing to check passes at once, so that every required check reports; a job whose plan failed or is
 # empty fails.
 # A run asked for by hand on main checks it whole on every system, the stress tests as well. Until 2026-12-29 one came each night.
-# Started by hand it does the same, as before a build that a person gets: gh workflow run ci. Nothing runs at a merge.
+# It is started by `gh workflow run ci`, before a build that a person gets. Nothing runs at a merge.
 # See docs/decisions/0001-scope-and-licensing.md
 name: ci
 on:
