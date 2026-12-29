@@ -112,6 +112,9 @@ jobs:
         run: printf '%s\n' "$PLAN" >"$RUNNER_TEMP/plan"
       - if: env.WORK == 'true'
         run: scripts/check/layered.sh lint "$RUNNER_TEMP/plan"
+      # What is drawn at random is drawn anew each night, by the date, which a failure names (STANDARDS C10g).
+      - if: github.event_name != 'pull_request' && env.WORK == 'true'
+        run: echo "PROPTEST_RNG_SEED=$(date -u +%Y%m%d)" >>"$GITHUB_ENV"
       - if: env.WORK == 'true'
         run: scripts/check/layered.sh test "$RUNNER_TEMP/plan" --no-fail-fast
         env:
@@ -146,6 +149,7 @@ jobs:
         with:
           key: stress-${{ matrix.workspace }}
           workspaces: ${{ matrix.workspace }} -> ../target
+      - run: echo "PROPTEST_RNG_SEED=$(date -u +%Y%m%d)" >>"$GITHUB_ENV"
       - run: scripts/check/stress.sh --no-fail-fast
         env:
           CHECK_WORKSPACE: ${{ matrix.workspace }}

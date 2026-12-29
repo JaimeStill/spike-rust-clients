@@ -49,7 +49,8 @@ use mikoshi_state::view::View;
 use crate::support::chat::{
     chat_path, ended, happened, hear, parse, paused, plain, posts, quiet, said, the_events, waits,
 };
-use crate::support::states::{Dice, at};
+use crate::support::states::at;
+use crate::support::walk::walks;
 use crate::support::{PSYOPS, TOUR, World, context, gave_up, gone, refusal, silence};
 
 /// The main agent, or the sub-agent.
@@ -903,9 +904,11 @@ impl Life {
                     self.open.extend(words.cloned());
                     self.unsure.push(side);
                 }
-                let cleared = self.cleared.iter().any(|(of, ..)| *of == side);
+                // Other words than those that were cleared are another message, here as in [`write`](Self::write).
+                let mut cleared = self.cleared.iter().filter(|(of, ..)| *of == side);
+                let is_another = cleared.any(|(_, held, _)| !expected.starts_with(held.as_str()));
                 self.unseen.retain(|(of, _, own)| {
-                    *own != Some(id) && (*of != side || own.is_some() || !cleared)
+                    *own != Some(id) && (*of != side || own.is_some() || !is_another)
                 });
                 self.moves(side, Whereabouts::Apart(id), Whereabouts::Written);
                 self.is_filled();
@@ -1688,6 +1691,25 @@ fn nothing_written_is_lost_or_sent_twice_in_any_order_of_what_happens() {
     assert!(count > 3_000, "only {count} were walked");
 }
 
+/// The words that were lost are written once more, come back into the draft, and are cleared there. Then the person takes
+/// the lost ones in, which are the same: these did just come back, and why is told beside them. A long walk found it.
+#[test]
+fn words_that_just_came_back_are_that_message_still_where_they_are_taken_in() {
+    use Step::*;
+    let again = Stop { arrived: false };
+    let steps = [
+        Echo, SEND, Write, LOST, Passes, Clear, Echo, SEND, again, Clear,
+    ];
+    let mut life = Life::new().after(&steps);
+    life.does(TakeIn(0));
+    life.check();
+    assert_eq!(life.state.draft(), ECHO);
+    assert_eq!(life.offer(false), Some(Err(Refusal::CameBack)));
+    assert!(life.state.returned().is_some());
+    life.does(Passes);
+    assert!(matches!(life.offer(false), Some(Ok(_))));
+}
+
 /// The same words are lost on one side and given up there, and then lost on a side again. Each may have arrived, and be
 /// seen at once, late, or not for a while.
 #[test]
@@ -1758,31 +1780,30 @@ fn orders<'a>(ways: &[&'a [Step]], forgets: &[&'a [Step]]) -> Vec<Order<'a>> {
     orders
 }
 
-/// Longer ones than can all be walked. 6,000 of them passed on 2026-12-23, in two minutes.
+/// Longer ones than can all be walked. 6,000 of 50 steps passed on 2026-12-23, in two minutes.
 #[test]
 fn nothing_written_is_lost_or_sent_twice_in_a_long_walk() {
     let beginnings = beginnings();
-    for (seed, life) in (1..=600).zip(beginnings.iter().cycle()) {
-        let mut dice = Dice(seed);
-        let mut life = life.clone();
-        for _ in 0..50 {
+    walks(600, beginnings.len(), 100, |beginning, draws| {
+        let mut life = beginnings[beginning].clone();
+        for draw in draws {
             let mut steps = life.steps();
             // Going about is much of what can happen, and least of what matters, and a session goes seldom.
-            if dice.roll(4) > 0 {
+            if !draw.is_one_in(4, "goes") {
                 steps.retain(|step| {
                     !matches!(step, Step::Go(_) | Step::Back | Step::Forward)
                         || life.here().is_none()
                 });
             }
-            if dice.roll(8) > 0 {
+            if !draw.is_one_in(8, "vanishes") {
                 steps.retain(|step| !matches!(step, Step::Vanish(_)));
             }
             if steps.is_empty() {
                 continue;
             }
-            life.does(steps[dice.roll(steps.len())]);
+            life.does(draw.pick(&steps));
             life.check();
         }
         life.end();
-    }
+    });
 }

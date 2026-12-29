@@ -226,6 +226,32 @@ fn a_file_is_copied_whole_or_what_was_there_stays() {
     assert_eq!(names(&folder), ["from", "to"]);
 }
 
+/// From a pipe whose end hasn't come, what was read is written already, so no file is ever held whole. What is written into it
+/// has to be whole blocks, of 4 MiB each. Each end of a pipe opens once the other does, and to open it is the first that a
+/// copy does; where it didn't, the runner would end the test.
+#[test]
+#[cfg(unix)]
+fn a_copy_holds_no_more_than_a_block_of_the_file() {
+    let folder = folder("copied-by-blocks");
+    let (from, to) = (folder.join("from"), folder.join("to"));
+    let made = std::process::Command::new("mkfifo").arg(&from).status();
+    assert!(made.is_ok_and(|it| it.success()), "mkfifo");
+    let bytes = bytes(4 * MIB);
+    std::thread::scope(|scope| {
+        let copies = scope.spawn(|| runtime().block_on(copy_whole(&from, &to)));
+        let mut pipe = fs::File::options().write(true).open(&from).unwrap();
+        std::io::Write::write_all(&mut pipe, &bytes).unwrap();
+        let written = |name: &String| fs::metadata(folder.join(name)).map_or(0, |it| it.len());
+        support::eventually(|| {
+            names(&folder).iter().map(written).sum::<u64>() == bytes.len() as u64
+        });
+        assert!(!to.exists());
+        drop(pipe);
+        assert_eq!(copies.join().unwrap(), Ok(()));
+    });
+    assert!(fs::read(&to).unwrap() == bytes);
+}
+
 #[test]
 fn many_writers_of_one_file_leave_one_of_them_whole() {
     let folder = folder("writers");

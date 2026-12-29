@@ -361,7 +361,7 @@ pub struct Used {
     pub steered: usize,
     /// How many acts were looked at again after three frames that nobody asked for, and showed no more.
     pub rested: usize,
-    /// How many controls whose press can't be taken back were followed until they took one.
+    /// How many controls whose press can't be taken back were followed until the window told them as ready for one.
     pub stood: usize,
 }
 
@@ -416,7 +416,7 @@ where
     let mut used = Used::default();
     the_first_key_shows_where_the_focus_is::<D, A>(&open);
     tab_goes_round::<D, A>(&open);
-    used.stood = stands::what_cant_be_taken_back_waits::<D, A>(&open).len();
+    used.stood = stands::what_cant_be_taken_back_is_told_as_ready::<D, A>(&open).len();
     used.sent += keys_send_once::<D, A>(&open);
     fields_take_text::<D, A>(&open);
     used.sent += click_sends_once::<D, A>(&open);
@@ -448,19 +448,19 @@ where
     rest::all_of_it_comes::<D, A>(&Open { app: &open, width }, is_tried)
 }
 
-/// Keeps the one rule that a press is for what [can't be taken back](native_interface::Control::is_final) once that has stood for
-/// half a second, frame by frame, in a window this wide, which is then made so high that all of the page shows. Returns those that it
+/// Keeps the one rule that what [can't be taken back](native_interface::Control::is_final) is told as ready for a press once it has
+/// stood for half a second, frame by frame, in a window this wide, which is then made so high that all of the page shows. Returns those that it
 /// followed, so that a test can say which there have to be, each with whether it was out of view until then.
 ///
 /// # Panics
 ///
-/// Where one takes a press a frame too early or too late, or something else moves meanwhile.
+/// Where one is told as ready a frame too early or too late, or is never in view, or something else moves meanwhile.
 pub fn keep_stands<D, A>(width: f32, open: impl Fn(Look) -> A) -> Vec<(A::Id, bool)>
 where
     D: Driver<A>,
     A: App<Id: Debug>,
 {
-    stands::what_cant_be_taken_back_waits::<D, A>(&Open { app: &open, width })
+    stands::what_cant_be_taken_back_is_told_as_ready::<D, A>(&Open { app: &open, width })
 }
 
 /// Keeps the rules of what a backend draws and tells of a page, in a window that starts this wide, or panics.

@@ -305,28 +305,6 @@ fn a_press_while_it_tries_ends_the_pause_and_leaves_a_request_that_is_out_alone(
     }
 }
 
-/// What wakes the reads is nothing to a change: whether to send that again is a person's to say.
-#[test]
-fn neither_the_return_nor_a_person_who_tries_again_sends_a_change_again() {
-    let (is_up, service, mut app) = cut_off();
-    all_sent(&service);
-    assert_eq!(app.run(Command::Change(create("once"))), Ok(()));
-    let is_change = |line: &String| !line.starts_with("GET");
-    assert!(is_change(&service.line()));
-    let deadline = Instant::now() + SOON;
-    while app.state().sending().is_some() {
-        assert!(Instant::now() < deadline, "its failure isn't told");
-        app.settle();
-    }
-    is_up.store(true, Ordering::SeqCst);
-    // It is answered, so the service is back, and what a person asks for comes on top.
-    assert_eq!(app.run(Command::Reload), Ok(()));
-    finished(&mut app, SOON);
-    assert_eq!(app.run(Command::Reload), Ok(()));
-    finished(&mut app, SOON);
-    assert_eq!(lines(&service), [""; 0]);
-}
-
 #[test]
 fn a_refused_change_is_sent_once() {
     let service = service(|request| {

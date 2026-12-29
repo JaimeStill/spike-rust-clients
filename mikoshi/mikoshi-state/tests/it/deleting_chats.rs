@@ -9,6 +9,8 @@
 //! What it leaves out: what comes between the client's look at the chat and the delete after it. The service takes no
 //! condition with a delete of a chat, and refuses it only while an answer is under way there.
 
+use std::cell::RefCell;
+
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::contexts::Context;
 use mikoshi_domain::events::{Happening, Put};
@@ -26,7 +28,8 @@ use mikoshi_state::tree::TreeId;
 use crate::support::chat::{
     chat_path, ended, happened, hear, here, message, plain, posts, quiet, say, the_events, waiting,
 };
-use crate::support::states::{Dice, at, run};
+use crate::support::states::{at, run};
+use crate::support::walk::walks;
 use crate::support::{Frame, PSYOPS, SHARE, TOUR, World, context, refusal, silence};
 
 const SHOW: Command = Command::Open(Location::Chats);
@@ -687,23 +690,24 @@ fn no_message_and_delete_are_out_at_once() {
 
 #[test]
 fn no_chat_is_deleted_unseen_and_no_word_lost_in_a_long_walk() {
-    let mut world = World::new();
+    let world = RefCell::new(World::new());
     let beginnings = beginnings();
-    for (seed, steps) in (1..=300).zip(beginnings.iter().cycle()) {
-        let mut dice = Dice(seed);
+    walks(300, beginnings.len(), 80, |beginning, draws| {
+        let mut world = world.borrow_mut();
         let mut life = Life::new(&mut world);
-        for step in steps {
+        for step in &beginnings[beginning] {
             life.does(*step);
         }
-        for _ in 0..40 {
+        for draw in draws {
             let mut steps = life.steps();
-            if dice.roll(6) > 0 {
+            // A walk is of little use once what it is about is gone.
+            if !draw.is_one_in(6, "gone") {
                 steps.retain(|step| !matches!(step, Step::Other(Theirs::Delete, _)));
             }
-            life.does(steps[dice.roll(steps.len())]);
+            life.does(draw.pick(&steps));
         }
         life.end();
-    }
+    });
 }
 
 /// A state that shows the list of all chats, with the dialog open about the quiet one.
