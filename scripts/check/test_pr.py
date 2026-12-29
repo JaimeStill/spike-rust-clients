@@ -72,13 +72,13 @@ class Pr(unittest.TestCase):
 
     def pr(self, *words):
         ran = subprocess.run([str(ASKED), *words], cwd=self.work, env=self.env, capture_output=True, text=True, timeout=30)
-        return ran.returncode, ran.stderr, self.said.read_text()
+        return ran.returncode, ran.stderr, self.said.read_text(), ran.stdout
 
     def test_ready_names_the_files_in_conflict_and_marks_nothing(self):
         self.write("told", "ours")
         self.git("push", "-q", "origin", "slice")
         self.main_moves("told")
-        code, told, asked = self.pr("ready", self.git("rev-parse", "HEAD"))
+        code, told, asked, _ = self.pr("ready", self.git("rev-parse", "HEAD"))
         self.assertEqual(code, 1, told)
         self.assertIn("pr:   told\n", told)
         for marks in ("statuses", "pr ready", "pr merge"):
@@ -88,7 +88,7 @@ class Pr(unittest.TestCase):
         self.write("told", "ours")
         self.git("push", "-q", "origin", "slice")
         self.main_moves("other")
-        code, told, asked = self.pr("ready", self.git("rev-parse", "HEAD"))
+        code, told, asked, _ = self.pr("ready", self.git("rev-parse", "HEAD"))
         self.assertEqual(code, 0, told)
         for marks in ("statuses", "pr ready", "pr merge"):
             self.assertIn(marks, asked)
@@ -98,7 +98,7 @@ class Pr(unittest.TestCase):
         self.git("push", "-q", "origin", "slice")
         # The branch is still fetched, and its commit is what git fetched last.
         self.git("-C", str(self.top / "hub"), "update-ref", "-d", "refs/heads/main")
-        code, told, asked = self.pr("ready", self.git("rev-parse", "HEAD"))
+        code, told, asked, _ = self.pr("ready", self.git("rev-parse", "HEAD"))
         self.assertEqual(code, 1, told)
         self.assertIn("main couldn't be fetched", told)
         for marks in ("statuses", "pr ready", "pr merge"):
@@ -117,7 +117,7 @@ class Pr(unittest.TestCase):
 
     def marked(self):
         self.git("push", "-q", "origin", "slice")
-        code, told, asked = self.pr("ready", self.git("rev-parse", "HEAD"))
+        code, told, asked, _ = self.pr("ready", self.git("rev-parse", "HEAD"))
         self.assertEqual(code, 0, told)
         for marks in ("statuses", "pr ready", "pr merge"):
             self.assertIn(marks, asked)
@@ -160,7 +160,7 @@ class Pr(unittest.TestCase):
         self.git("push", "-q", "origin", "slice")
         reviewed = self.git("rev-parse", "HEAD")
         self.git("switch", "-q", "--detach", "main")
-        code, told, asked = self.pr("ready", reviewed)
+        code, told, asked, _ = self.pr("ready", reviewed)
         self.assertEqual(code, 0, told)
         self.assertIn(f"pr merge 7 --auto --merge --match-head-commit {reviewed}", asked)
 
@@ -171,7 +171,7 @@ class Pr(unittest.TestCase):
                               ("7 8", self.git("rev-parse", "slice"))):
             with self.subTest(heads=heads, commit=commit):
                 self.env["HEADS"] = heads
-                code, told, asked = self.pr("ready", commit)
+                code, told, asked, _ = self.pr("ready", commit)
                 self.assertEqual(code, 2, told)
                 for marks in ("statuses", "pr ready", "pr merge"):
                     self.assertNotIn(marks, asked)
@@ -180,7 +180,7 @@ class Pr(unittest.TestCase):
         self.write("told", "ours")
         self.git("push", "-q", "origin", "slice")
         self.env["AUTO"] = "off"
-        code, told, _ = self.pr("ready", self.git("rev-parse", "HEAD"))
+        code, told, _, _ = self.pr("ready", self.git("rev-parse", "HEAD"))
         self.assertEqual(code, 1, told)
         self.assertIn("auto-merge isn't on", told)
 
@@ -206,7 +206,7 @@ class Pr(unittest.TestCase):
         self.git("switch", "-q", "--detach", "slice")
         (self.work / "told").write_text("not committed\n")
         self.open([(7, False, "MERGEABLE", {})], [])
-        code, told, _ = self.pr("watch")
+        code, told, _, _ = self.pr("watch")
         self.assertEqual(code, 0, told)
         self.assertIn("stays where it is", told)
         self.assertEqual((self.work / "told").read_text(), "not committed\n")
@@ -221,6 +221,14 @@ class Pr(unittest.TestCase):
         self.open([(7, False, "MERGEABLE", {})], [])
         self.assertIn("stays where it is", self.pr("watch")[1])
         self.assertEqual(self.git("rev-parse", "HEAD"), self.git("rev-parse", "slice"))
+
+    def test_watch_says_when_git_sees_no_conflict_where_github_does(self):
+        self.write("told", "ours")
+        self.git("push", "-q", "origin", "slice:refs/pull/7/head")
+        self.open([(7, False, "CONFLICTING", {})])
+        self.assertIn("git sees no conflict there", self.pr("watch")[3])
+        self.main_moves("told")
+        self.assertNotIn("git sees no conflict", self.pr("watch")[3])
 
     def test_watch_tells_a_merge_beside_a_failure(self):
         self.main_moves("other")
@@ -240,7 +248,7 @@ class Pr(unittest.TestCase):
     def test_a_push_warns_of_a_conflict_and_is_made(self):
         self.write("told", "ours")
         self.main_moves("told")
-        code, told, _ = self.pr()
+        code, told, _, _ = self.pr()
         self.assertEqual(code, 0, told)
         self.assertIn("pr:   told\n", told)
         self.assertEqual(self.git("ls-remote", "origin", "slice").split()[0], self.git("rev-parse", "HEAD"))
