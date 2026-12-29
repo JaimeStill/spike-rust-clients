@@ -390,6 +390,7 @@ fn what_happens_to_a_chat_happens_to_what_was_said_in_it() {
 
     // One that the person deletes here is gone with the answer to that, before anything is read again.
     let task = Task::DeleteChat(context(TOUR), plain());
+    world.run(&mut state, Command::OpenSaid(turn_of(plain(), 1)));
     world.run(&mut state, Command::Begin(task));
     let delete = Change::DeleteSession(context(TOUR), plain());
     run(&mut state, [Command::Change(delete)]);
