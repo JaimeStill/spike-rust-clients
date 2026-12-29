@@ -419,7 +419,7 @@ fn a_context_is_moved_to_one_chosen_by_keys_in_a_tree_of_the_dialog() {
         press(&mut window, Key::Down);
         assert_eq!(window.app().focus(), Some(&row(SHARE)));
         press(&mut window, Key::Down);
-        assert_eq!(window.app().focus(), Some(&pane_row(TOUR)));
+        assert_eq!(window.app().focus(), Some(&row(TOUR)));
         assert!(window.app().whole(&row(TOUR)).is_some(), "it is in view");
         press(&mut window, Key::Enter);
         assert_eq!(
