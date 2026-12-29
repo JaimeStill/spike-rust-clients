@@ -2148,6 +2148,34 @@ fn a_box_that_is_emptied_as_its_call_is_asked_again_is_what_the_call_says() {
     life.ends_well();
 }
 
+/// No answer comes to the decisions on two calls, the one whose press sent them goes, and the person puts the doubt away. The other
+/// is asked again at once, so that a press sends it, and not the one that waits no more.
+#[test]
+fn the_call_that_still_waits_is_asked_again_where_the_one_that_sent_them_all_went() {
+    let mut life = Life::new().after(&[
+        Step::Press(0, Press::Approve),
+        Step::Go(Place::Side),
+        Step::Press(0, Press::Deny),
+    ]);
+    for step in [
+        Step::Lose { arrived: false },
+        Step::Theirs(Theirs::Drop),
+        Step::Read,
+        Step::Read,
+        Step::Dismiss,
+        Step::Go(Place::Main),
+    ] {
+        assert!(life.steps().contains(&step), "{step:?}");
+        life.does(step);
+    }
+    let [ask] = &life.shown()[..] else {
+        panic!("{:?}", life.shown());
+    };
+    let offer = life.press(ask, Press::Approve);
+    assert!(matches!(offer, Some(Ok(Command::Decide(..)))), "{offer:?}");
+    life.ends_well();
+}
+
 mod stress {
     use super::*;
 

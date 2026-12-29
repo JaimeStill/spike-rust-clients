@@ -200,16 +200,17 @@ impl Choices {
         }
     }
 
-    /// Has the person decide the one again that sent them all, or else the one that they chose on last. Its box and its note stay.
+    /// Has the person decide the one again that sent them all, or else the one that they chose on last, of those that still `wait`: a
+    /// choice is kept for a while on one that doesn't. Its box and its note stay.
     /// `why` is said beside it, or else that it wasn't sent, that no answer came, or that the other went.
-    pub(crate) fn ask_again(&mut self, why: Option<Again>) {
+    pub(crate) fn ask_again(&mut self, why: Option<Again>, waits: impl Fn(&Pending) -> bool) {
         if why != Some(Again::Changed) {
             self.turned += 1;
         }
         let chosen = self
             .held
             .iter_mut()
-            .filter(|own| own.chosen.approves.is_some());
+            .filter(|own| own.chosen.approves.is_some() && waits(&own.ask));
         if let Some(own) = chosen.max_by_key(|own| (own.sent_all, own.made)) {
             let known = match (own.sent_all, own.may_have_arrived) {
                 (false, _) => Again::OtherWent,

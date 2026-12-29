@@ -330,7 +330,7 @@ impl State {
         let left: Vec<SessionId> = self.chats.iter().filter(is_left).map(Chat::id).collect();
         for session in left {
             if let Some(chat) = self.chat_mut(session) {
-                chat.choices.ask_again(None);
+                chat.ask_again(None);
             }
         }
     }

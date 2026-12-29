@@ -317,8 +317,16 @@ impl Chat {
     /// Drops decisions that wait to go, as the person changes one of them: the one whose press sent them is asked again.
     pub(crate) fn take_back(&mut self) {
         if self.to_send.take().is_some() {
-            self.choices.ask_again(Some(Again::Changed));
+            self.ask_again(Some(Again::Changed));
         }
+    }
+
+    /// Asks the person again on one of the calls that wait, whose press then sends them all. `why` is said beside it, or else what
+    /// is known of it.
+    pub(crate) fn ask_again(&mut self, why: Option<Again>) {
+        let asks = self.thread.shown().into_iter().flat_map(Thread::asks);
+        let waits: Vec<&Pending> = asks.collect();
+        self.choices.ask_again(why, |ask| waits.contains(&ask));
     }
 
     pub(crate) fn choose(&mut self, ask: &Pending, choice: Choice, adds: Option<Adds>) {
