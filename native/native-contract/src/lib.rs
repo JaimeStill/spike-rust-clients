@@ -876,7 +876,9 @@ fn has_ring<A: App>(app: &Watched<A>, id: &A::Id) -> bool {
 }
 
 /// Where a key's command took the focus from one control to another, that one shows it: also one that Tab never comes to, such as a
-/// region. Where it was given back out of view, as what closes gives it, there is nothing to see until a person goes there.
+/// region. Where it was given back out of view, as what closes gives it, there is nothing to see until a person goes there. Nor is
+/// there where it was given back to a control on which nobody had met it: that is as it was, and the first key that would press it
+/// shows it ([`Watched::meets`]).
 fn leads_to_a_ring<A: App<Id: Debug>>(window: &impl Driver<A>, from: &A::Id, what: &str) {
     let app = window.app();
     let Some(now) = app.focus.as_ref().filter(|now| *now != from) else {
@@ -885,7 +887,7 @@ fn leads_to_a_ring<A: App<Id: Debug>>(window: &impl Driver<A>, from: &A::Id, wha
     let mut own = app.drawn.iter().filter(|it| it.id == *now);
     let is_in_view = own.any(|it| it.shown.width() > 1.0 && it.shown.height() > 1.0);
     assert!(
-        !is_in_view || app.is_marked && has_ring(app, now),
+        !is_in_view || app.unmet.as_ref() == Some(now) || app.is_marked && has_ring(app, now),
         "focus: {what} took it to {now:?}, and nothing on the screen shows that"
     );
 }
