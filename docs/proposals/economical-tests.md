@@ -12,14 +12,14 @@ lab's Go standard covers that in [tests and documentation](https://github.com/st
 
 A test costs time on every run, so it should be kept only while the faults it would catch are worth more than that. In most projects nobody checks this.
 Tests are added one at a time, each for a good reason, and after a while many of them prove the same few things. This page is about looking at the suite as a
-whole: writing down what it must never miss, testing each behaviour in one place, and running each test at the point where its result is useful.
+whole, and the sections below say how.
 
 ### 1. Write down what must never fail
 
 Keep a short list of the failures that would cost a person something they can't get back. Lost work is one. Others are a message sent twice, an
 action approved that nobody approved, and a secret shown on a screen. Beside each, name the tests that guard it, and say what no test guards yet.
 
-What is on the list is tested in depth, and always before a merge. Everything else can be tested more lightly, or later, or not at all. Keep the list short enough
+What is on the list is tested in depth, and always before a merge. Everything else can be tested less, or later. Keep the list short enough
 that it still tells people what matters most. Ours has ten entries.
 
 ### 2. Test a behaviour once, where it is decided
@@ -88,12 +88,12 @@ This repository is a desktop client with about 2,900 tests, which run on Linux, 
 | Faults that a night found after a pull request had let them through | not known | being counted for two weeks from 2026-12-29 |
 
 The first four rows compare one pull request with a second one that was made to start the same checks a day later. Each ran once, on rented machines that vary in speed, so
-small differences mean nothing. The runs are listed in the [journal](../../context/journal/2026-12-29-m4-testing-page.md).
+small differences mean nothing. Some of the full runs before the change ended in a failure, which may have made them shorter. The runs are listed in the [journal](../../context/journal/2026-12-29-m4-testing-page.md).
 
 - **Part of the saving comes from running less before a merge.** Some tests and builds became cheaper. But on Windows and macOS the tests of the app's screens now run only at
   night, and on Linux so do the tests of a second way of drawing. If one of those finds a fault, we hear about it up to a day later. That is why we are counting them.
 - **A full run costs about as much as it did.** We save by running it once a day and not after every merge.
-- **Half of the test time went to one check.** It tries every control on a screen, and it ran on 137 different screens, although most of what it proved was the same on all of them. The tests
+- **Half of the test time went to one check.** It tries every control on a screen, and it ran on 137 states of the app's screens, although most of what it proved was the same on all of them. The tests
   that guard most of what a person could lose took about 5% of the time.
 - **We had worked around the slow suite before asking why it was slow.** Within about a week we had built a queue for heavy jobs, set up a second machine and written a planner that picks which tests to
   run. All three are useful, but we could have measured the tests first.
@@ -107,8 +107,8 @@ small differences mean nothing. The runs are listed in the [journal](../../conte
 
 ## What other people have found
 
-- In four kinds of software, from medical devices to a web browser, 70 to 97% of the faults needed only one or two particular conditions to appear. Testing pairs of conditions is therefore a good place to
-  start ([Kuhn, Wallace and Gallo, 2004](https://csrc.nist.rip/groups/SNS/acts/documents/TSE-0172-1003-1.pdf), table 1).
+- In four kinds of software, from medical devices to a web browser, 70 to 97% of the faults needed only one or two particular conditions to appear. In a fifth, the parts of a spacecraft's software ranged from 47 to
+  97%. So testing pairs is a good place to start, though it won't find everything ([Kuhn, Wallace and Gallo, 2004](https://csrc.nist.rip/groups/SNS/acts/documents/TSE-0172-1003-1.pdf), table 1).
 - Test suites that were reduced using coverage missed as many as 52% of the builds that had really failed ([Shi and others, 2018](https://mir.cs.illinois.edu/gyori/pubs/issta18.pdf)).
 - Of 161 fixes to unreliable tests, 45% were for tests that didn't wait properly for something to finish. In the same study, 78% of the unreliable tests had been unreliable since they were written
   ([Luo and others, 2014](https://huang.isis.vanderbilt.edu/cs8395/paper/flakytest.pdf)).
