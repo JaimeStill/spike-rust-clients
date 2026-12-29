@@ -405,7 +405,7 @@ fn a_stage_that_changes_is_told_once_and_a_batch_never() {
     );
     stands(&mut window, IngestState::Failed);
     heard.hear(&window);
-    assert!(heard.said.len() == 1 && heard.said[0].ends_with("in it. No model."));
+    assert!(heard.said.len() == 1 && heard.said[0].ends_with("It stopped at Processing."));
     let ingest = window.app().page().find(&LINE);
     assert_eq!(ingest.and_then(|it| it.role), Some(Role::Status));
 }

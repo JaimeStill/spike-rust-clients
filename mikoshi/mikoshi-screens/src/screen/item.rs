@@ -439,7 +439,7 @@ impl<F: Feed> Screen<F> {
     /// How the item's reading stands, for as long as not all of it is read, with what leads to why and what reads it again beside
     /// that, or beneath where the room is a phone's. It goes as
     /// the reading succeeds, and never by itself.
-    fn lay_unwhole(&self, theme: &Theme, width: f32) -> Option<Piece> {
+    fn lay_unwhole(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Option<Piece> {
         let ingest = self.item()?.ingest()?;
         let ink = if ingest.is_ended() {
             theme.danger.ink
@@ -450,15 +450,25 @@ impl<F: Feed> Screen<F> {
         let words = words.key(Id::Region(Region::Unwhole));
         let own = [InView::Why, InView::Retry].into_iter();
         let own = own.filter(|it| self.control(&Focus::View(it.clone())).is_some());
-        let own: Vec<_> = own
-            .map(|it| Part::named(Id::View(it)).shrink(0.0))
-            .collect();
-        let row = || Part::row().gap(theme.space.xs).align_items(Align::Center);
+        let own: Vec<_> = own.map(Id::View).collect();
+        let gap = theme.space.xs;
+        let sizes = own.iter().map(|it| self.size(ui, it, width).0 + gap);
+        let is_one_row = sizes.sum::<f32>() - gap <= width;
+        let own = own
+            .into_iter()
+            .map(|it| Part::named(it).shrink(0.0).align_self(Align::End));
+        let own: Vec<_> = own.collect();
+        let row = || Part::row().gap(gap).align_items(Align::Center);
         if own.is_empty() || width >= theme.em(BESIDE) {
             let words = words.flex_share(1.0).min_width(0.0);
             return Some(row().with([words]).with(own));
         }
-        let own = row().align_self(Align::End).with(own);
+        // The largest letters leave a phone room for one of them.
+        let own = if is_one_row {
+            row().align_self(Align::End).with(own)
+        } else {
+            Part::column().gap(theme.space.xs2).with(own)
+        };
         Some(Part::column().gap(theme.space.xs2).with([words, own]))
     }
 
@@ -482,7 +492,7 @@ impl<F: Feed> Screen<F> {
         let head = Part::column()
             .gap(theme.space.xs3)
             .with([self.lay_head(theme)])
-            .with(self.lay_unwhole(theme, width));
+            .with(self.lay_unwhole(ui, theme, width));
         let mut head = self.settled(ui, &page, head.with(told), width);
         if self.has_path_under() {
             place_path(ui, &mut head);
