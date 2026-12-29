@@ -923,9 +923,11 @@ impl Life {
         self.trail.push(step);
         self.happens(step);
         let is_withheld = self.pressed.is_some() && self.trouble().is_some_and(says_it_did_not_go);
-        if is_withheld || was_in_doubt && !self.is_in_doubt() {
-            // The last call is asked again at once, as it didn't go or as that is known by now, and what always would add is read only
-            // after that.
+        // With no press waiting, a read can show the calls again after the person put the doubt away while none showed.
+        let shows_again = is_read && self.pressed.is_none();
+        if is_withheld || shows_again || was_in_doubt && !self.is_in_doubt() {
+            // The last call is asked again at once, as it didn't go, as that is known by now or as it shows again, and what always
+            // would add is read only after that.
             self.check_told(step, is_read, was_in_doubt);
             self.check_kept_back();
             self.asks_again();
@@ -2290,6 +2292,46 @@ fn a_box_that_is_emptied_as_its_call_is_asked_again_is_what_the_call_says() {
     let says = life.chosen().into_iter().map(|(_, it)| it.again);
     assert_eq!(says.collect::<Vec<_>>(), [Some(Again::AlwaysOther)]);
     life.ends_well();
+}
+
+/// The answer to the decisions fails before it says that the service has them, and the person puts that doubt away while no call
+/// shows. The read that shows the calls again asks for the one again whose press sent them, as no answer came to it. Only then does
+/// the client read that a context is called something else, which empties the box on the other and asks for that one too. So each
+/// says a reason of its own, the note stays, and nothing goes until the person decides both.
+#[test]
+fn calls_that_show_again_after_the_doubt_was_put_away_each_say_why_they_are_asked_again() {
+    let mut life = Life::new().after(&[
+        Step::Press(0, Press::Approve),
+        Step::Press(0, Press::Always),
+        Step::Go(Place::Side),
+        Step::Press(0, Press::Note),
+        Step::Press(0, Press::Deny),
+        Step::Arrive,
+    ]);
+    life.does_each(&[
+        Step::Go(Place::Main),
+        Step::Cut,
+        Step::Say { interrupts: false },
+        Step::Lose { arrived: true },
+        Step::Fail,
+        Step::Dismiss,
+        Step::Theirs(Theirs::Rename),
+        Step::Read,
+    ]);
+    let chosen = life.chosen().into_iter().map(|(_, it)| it);
+    let says = chosen.map(|it| (it.approves, it.again, it.note));
+    let expected = [
+        (None, Some(Again::AlwaysOther), String::new()),
+        (None, Some(Again::NoAnswer), "no".to_owned()),
+    ];
+    assert_eq!(says.collect::<Vec<_>>(), expected);
+    let said = life.trouble();
+    let is_told = matches!(said, Some(Trouble::AlwaysOtherwise { .. }));
+    assert!(is_told, "{said:?}");
+    assert!(!life.is_busy(), "something goes");
+    assert_eq!(SENT.get(), 1, "they went once, by the person's press");
+    life.ends_well();
+    assert_eq!(SENT.get(), 2, "they go again by the next press alone");
 }
 
 /// Two calls of the sub-agent wait, and none of the main agent's. So the client has read the rules of the context that the sub-agent
