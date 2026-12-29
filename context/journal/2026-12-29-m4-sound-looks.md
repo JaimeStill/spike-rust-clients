@@ -64,11 +64,12 @@ It goes by the `Feed` that the player's source has, so the limits on a file that
   | On one core for 10 seconds, the envelope's pieces | Gaps |
   |---|---|
   | 5 ms each, handed over one by one | 0 ms |
+  | The same at an ordinary priority | 2,493 ms |
   | 20 µs each, handed over one by one | 4,392 ms |
   | 50 µs each, handed over one by one | 4,295 to 5,445 ms |
   | 20 µs each, in turns of 20 ms | 0 ms |
   | 50 µs each, in turns of 20 ms: the test as it is | 0 ms |
-  | The same at an ordinary priority, as on macOS, Windows and Android | 229 ms |
+  | That at an ordinary priority, as on macOS, Windows and Android | 229 ms |
 
   **With real files** there was no gap at all, at either priority: the hour of MP3 and that of Opus, each played from its beginning on one core while its envelope was
   read whole, in 2.2 and 7.8 s. Decoding for the ear takes little of this laptop's core, so that says nothing of a machine so slow that it takes
@@ -76,7 +77,7 @@ It goes by the `Feed` that the player's source has, so the limits on a file that
 - **Who draws doesn't wait for a thread that seldom gets a turn.** The review of 416 found that the envelope's thread worked a whole piece out with the lock
   held that every question takes, and that it can be put aside there. Now it works first, and holds the lock to put in 41 seconds' worth of
   bytes at the most. All of their room, 4.4 MB, is set aside at the beginning and never moves, also for a file that doesn't tell its length; the system
-  gives the memory as it is written to. The stress test asks as a frame does every 5 ms: an answer took 11 to 42 µs at the most, and 57 ms with the work
+  gives the memory as it is written to. The stress test asks as a frame does every 5 ms: an answer took 9 to 20 µs at the most, and 57 ms with the work
   back under the lock.
 - **An opening that hangs is counted,** and given up after 20 seconds, whoever gives it: `Envelope` opens by `feed::within`, as a decoder does.
 - **It ends after 12 hours of sound,** also where each piece says that it is the first. The sound plays all the same.
