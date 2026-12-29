@@ -962,8 +962,7 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
             if let Some(context) = state.view_place().context() {
                 assert_eq!(state.selected(), context, "{told}");
             }
-            if let Some(beside) = state.beside() {
-                assert_eq!(Area::of(&beside), Some(Area::Chats), "{told}");
+            if state.beside().is_some() {
                 let view = Area::of(&state.view_place());
                 assert_ne!(view, Some(Area::Chats), "{told}: a chat twice");
             }

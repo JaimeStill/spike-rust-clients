@@ -17,7 +17,7 @@ use crate::view::{SessionView, View};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Beside {
     pub(super) talk: Talk,
-    /// Whether a person opened it last, and not the view. It is what shows once there is room for one, where they are in neither.
+    /// Whether a person opened it last, and not the view: neither an answer nor an event says so. It is what shows once there is room for one, where they are in neither.
     pub(super) is_last: bool,
 }
 
@@ -119,7 +119,6 @@ impl State {
     fn show_the_chat(&mut self, talk: Talk) {
         self.left.note(self.view_place());
         self.beside = None;
-        self.undo = None;
         let place = talk.location();
         self.turn_to(place.context(), View::at(place));
         self.visits += 1;

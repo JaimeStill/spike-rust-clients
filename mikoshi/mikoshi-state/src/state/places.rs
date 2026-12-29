@@ -154,31 +154,34 @@ impl State {
     }
 
     pub(super) fn check_back(&self) -> Result<(), Refusal> {
-        let has_back = self.history.has_back();
+        let has_back = self.history.has_back(|step| self.shows_else(step));
         has_back.then_some(()).ok_or(Refusal::NowhereToGo)
     }
 
     pub(super) fn check_forward(&self) -> Result<(), Refusal> {
-        let has_forward = self.history.has_forward();
+        let has_forward = self.history.has_forward(|step| self.shows_else(step));
         has_forward.then_some(()).ok_or(Refusal::NowhereToGo)
     }
 
     pub(super) fn go_back(&mut self) {
-        while let Some(to) = self.history.back(self.leave()) {
-            if self.come_back(to) {
-                break;
-            }
-        }
-        self.let_go_of_far();
+        let mut history = std::mem::take(&mut self.history);
+        let to = history.back(self.leave(), |step| self.shows_else(step));
+        self.history = history;
+        self.come_to(to);
     }
 
     pub(super) fn go_forward(&mut self) {
-        while let Some(to) = self.history.forward(self.leave()) {
-            if self.come_back(to) {
-                break;
-            }
-        }
+        let mut history = std::mem::take(&mut self.history);
+        let to = history.forward(self.leave(), |step| self.shows_else(step));
+        self.history = history;
+        self.come_to(to);
+    }
+
+    fn come_to(&mut self, step: Option<Step>) {
         self.let_go_of_far();
+        if let Some(step) = step {
+            self.come_back(step);
+        }
     }
 
     /// The match that a person came to the item by which shows, and what they had searched for: of the search just behind, as
@@ -232,38 +235,40 @@ impl State {
         }
     }
 
-    /// Shows what showed at a step, and says whether that is anything else than what shows. It isn't where the room for both
-    /// areas came or went since: a step says of the two what its own window had room for.
-    fn come_back(&mut self, step: Step) -> bool {
+    /// Whether anything else shows at a step than what shows. It may not since the room for both areas came or went: a step says
+    /// of the two what its own window had room for.
+    fn shows_else(&self, step: &Step) -> bool {
+        let is_other_view = step.number != self.step;
+        let is_other_talk = step.talk().is_some_and(|it| self.talk() != Some(it));
+        if self.beside.is_some() {
+            step.has_view() && is_other_view || is_other_talk
+        } else if step.beside.is_some_and(|it| it.is_last) {
+            is_other_talk
+        } else {
+            is_other_view
+        }
+    }
+
+    /// Shows what showed at a step, as far as there is room for it.
+    fn come_back(&mut self, step: Step) {
         let (talk, has_view) = (step.talk(), step.has_view());
         let was_last = step.beside.map_or(!has_view, |it| it.is_last);
-        let is_other_talk = talk.is_some_and(|it| self.talk() != Some(it));
-        let is_other_view = has_view && step.number != self.step;
         if self.beside.is_some() {
-            if is_other_view {
+            if has_view && step.number != self.step {
                 self.come_back_to_view(step);
             }
-            if let Some(talk) = talk.filter(|_| is_other_talk) {
+            if let Some(talk) = talk.filter(|it| self.talk() != Some(*it)) {
                 self.turn_beside(talk);
                 self.uncover();
             }
             if let Some(beside) = &mut self.beside {
                 beside.is_last = was_last;
             }
-            return is_other_view || is_other_talk;
+            return;
         }
-        match talk {
-            Some(talk) if was_last && has_view => {
-                if is_other_talk {
-                    self.show(talk.location());
-                }
-                is_other_talk
-            }
-            _ if step.number == self.step => false,
-            _ => {
-                self.come_back_to_view(step);
-                true
-            }
+        match talk.filter(|_| was_last && has_view) {
+            Some(talk) => self.show(talk.location()),
+            None => self.come_back_to_view(step),
         }
     }
 
@@ -317,6 +322,9 @@ impl State {
             self.conversations.ask_anew();
         }
         self.lead(location);
+        if let Some(beside) = &mut self.beside {
+            beside.is_last = false;
+        }
         if !is_same {
             self.unasked = None;
         }
@@ -377,8 +385,7 @@ impl State {
         if self.address_here() != left {
             self.drafts.forget_discarded();
         }
-        if let Some(beside) = &mut self.beside {
-            beside.is_last = false;
+        if self.beside.is_some() {
             self.drop_chats();
         } else {
             self.open_chat();
@@ -394,6 +401,11 @@ impl State {
 
     /// Has this be the view, in a context where it is in one. What else follows from that, whoever turns to it says.
     pub(super) fn turn_to(&mut self, context: Option<ContextId>, view: View) {
+        let is_chat = Talk::read(&view.location(context.unwrap_or(self.selected))).is_some();
+        debug_assert!(
+            self.beside.is_none() || !is_chat,
+            "a chat stands in both places"
+        );
         if let Some(context) = context
             && context != self.selected
         {

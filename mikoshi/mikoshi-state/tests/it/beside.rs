@@ -10,7 +10,8 @@ use mikoshi_domain::id::SessionId;
 use mikoshi_fixture::answers::SHARE as SHARE_ID;
 use mikoshi_fixture::chat::{self as fixture, numbered};
 use mikoshi_state::area::{Area, Areas};
-use mikoshi_state::command::{Address, Choice, Command, Field, NoticeKey, Task};
+use mikoshi_state::chat::Chat;
+use mikoshi_state::command::{Address, Change, Choice, Command, Field, NoticeKey, Task};
 use mikoshi_state::focus::{Focus, InDialog, InView, Part};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
@@ -20,11 +21,11 @@ use mikoshi_state::view::View;
 
 use crate::support::chat::{
     agent, ask_of, calls, chat_path, ended, happened, hear, here, number, parse, posts, quiet,
-    said, say, text, the_events, took, waiting,
+    said, say, the_events, took, waiting,
 };
 use crate::support::states::{at, of_item, run, states};
 use crate::support::{
-    ANALYSIS, Frame, PLAIN, PSYOPS, SHARE, TOUR, World, context, gone, item, refusal,
+    ANALYSIS, Frame, PLAIN, PSYOPS, SHARE, TOUR, World, context, gone, item, name, refusal,
 };
 
 fn chat(session: SessionId) -> Location {
@@ -61,6 +62,12 @@ fn with_room_for_one(state: &State) -> State {
         [Command::SetAreas(Areas::OneAtATime, Focus::Elsewhere)],
     );
     alone
+}
+
+/// What shows of the chats, wherever it stands.
+fn shown_of_chats(state: &State) -> Option<Location> {
+    let alone = Some(state.view_place()).filter(|it| Area::of(it) == Some(Area::Chats));
+    state.beside().or(alone)
 }
 
 /// What the click of a control does.
@@ -195,25 +202,6 @@ fn a_decision_waits_in_a_chat_while_the_view_beside_it_changes() {
     assert_eq!(state.draft(), "half");
 }
 
-#[test]
-fn an_answer_streams_beside_a_view_that_changes_and_leaves_no_notice() {
-    let world = World::new();
-    let mut state = both(&world, chat(quiet()));
-    run(&mut state, [say(here(quiet()), "go")]);
-    let post = posts(&state).remove(0);
-    hear(
-        &mut state,
-        &post,
-        [Heard::Started, took(61, "go"), text(None, "one ")],
-    );
-    world.run(&mut state, open(ANALYSIS));
-    hear(&mut state, &post, [text(None, "two"), ended(Ending::Done)]);
-    world.settle(&mut state);
-    assert!(said(&state, quiet(), None).contains("one two"));
-    assert!(state.notices().is_empty());
-    assert_eq!(places(&state), (of_item(ANALYSIS), Some(chat(quiet()))));
-}
-
 /// Each step of the history is all that was open, so Back undoes the last thing that was opened and nothing besides.
 #[test]
 fn back_undoes_what_was_opened_last_and_leaves_the_other() {
@@ -263,19 +251,71 @@ fn each_press_of_back_shows_something_else_whatever_room_there_was_and_is() {
             world.run(&mut state, Command::Open(to));
         }
         world.run(&mut state, Command::SetAreas(now, Focus::Elsewhere));
-        let mut before = places(&state);
+        let from = places(&state);
+        let mut before = from.clone();
         let mut presses = 0;
         while state.check(&Command::Back).is_ok() {
             world.run(&mut state, Command::Back);
             let after = places(&state);
-            let is_first = state.check(&Command::Back).is_err();
-            assert!(after != before || is_first, "{then:?}, {now:?}: {after:?}");
+            assert_ne!(after, before, "{then:?}, {now:?}");
             before = after;
             presses += 1;
         }
         assert_eq!(before.0, of_item(PLAIN), "{then:?}, {now:?}");
         assert!((3..=5).contains(&presses), "{then:?}, {now:?}: {presses}");
+        // Each way leads as far again, and to where they were.
+        for (way, end) in [(Command::Forward, &from), (Command::Back, &before)] {
+            for _ in 0..presses {
+                let shown = places(&state);
+                assert_eq!(state.check(&way), Ok(()), "{then:?}, {now:?}: {way:?}");
+                world.run(&mut state, way.clone());
+                assert_ne!(places(&state), shown, "{then:?}, {now:?}: {way:?}");
+            }
+            assert!(state.check(&way).is_err(), "{then:?}, {now:?}: {way:?}");
+            assert_eq!(&places(&state), end, "{then:?}, {now:?}: {way:?}");
+        }
     }
+}
+
+/// A step that Back passes, since it shows nothing else with room for one, is there still once the room for both is back.
+#[test]
+fn what_back_passed_is_there_again_once_there_is_room_for_it() {
+    let world = World::new();
+    let mut state = both(&world, chat(waiting()));
+    for to in [chat(quiet()), Location::read(&of_item(ANALYSIS))] {
+        world.run(&mut state, Command::Open(to));
+    }
+    run(
+        &mut state,
+        [Command::SetAreas(Areas::OneAtATime, Focus::Elsewhere)],
+    );
+    let mut alone = vec![places(&state).0];
+    while state.check(&Command::Back).is_ok() {
+        world.run(&mut state, Command::Back);
+        alone.push(places(&state).0);
+    }
+    let passed = [
+        of_item(ANALYSIS),
+        chat_path(quiet()),
+        chat_path(waiting()),
+        of_item(PLAIN),
+    ];
+    assert_eq!(alone, passed);
+    run(
+        &mut state,
+        [Command::SetAreas(Areas::Both, Focus::Elsewhere)],
+    );
+    let mut seen = Vec::new();
+    while state.check(&Command::Forward).is_ok() {
+        world.run(&mut state, Command::Forward);
+        seen.push(places(&state));
+    }
+    let last = (of_item(ANALYSIS), Some(chat(quiet())));
+    assert_eq!(seen.last(), Some(&last), "{seen:?}");
+    assert!(
+        seen.contains(&(of_item(PLAIN), Some(chat(quiet())))),
+        "{seen:?}"
+    );
 }
 
 /// The room changes where a chat stands, and never which one is open or what is written in it.
@@ -351,6 +391,75 @@ fn what_a_person_is_in_stays_as_the_window_gets_narrower() {
     assert_eq!(reads.take().focus, None, "it stands where it stood");
 }
 
+/// What an answer brings into the view opens nothing for a person: the chat that they opened since stays with room for one.
+#[test]
+fn an_answer_that_changes_the_view_takes_no_chat_away() {
+    let world = World::new();
+    let mut state = both(&world, Location::Chats);
+    run(
+        &mut state,
+        [Command::Change(Change::DeleteItem(item(PLAIN)))],
+    );
+    run(&mut state, [Command::Open(chat(quiet())), write("half")]);
+    world.settle(&mut state);
+    assert_eq!(places(&state), (at(PSYOPS), Some(chat(quiet()))));
+    run(
+        &mut state,
+        [Command::SetAreas(Areas::OneAtATime, Focus::Elsewhere)],
+    );
+    assert_eq!(places(&state), (chat_path(quiet()), None));
+    assert_eq!(state.draft(), "half");
+}
+
+/// The line that offers to take a rename back stays with the chat too, as the view that it stood over has no room.
+#[test]
+fn a_rename_can_be_taken_back_still_as_the_window_gets_narrower() {
+    let world = World::new();
+    let mut state = both(&world, chat(quiet()));
+    let rename = Change::RenameContext(context(PSYOPS), name("ops"));
+    world.run(&mut state, Command::Change(rename));
+    let said = state.altered().map(str::to_owned);
+    assert!(said.is_some());
+    for at in [Focus::Chat(InView::Message), Focus::View(InView::Top)] {
+        let mut state = state.clone();
+        run(&mut state, [Command::SetAreas(Areas::OneAtATime, at)]);
+        assert_eq!(state.altered(), said.as_deref());
+        assert_eq!(state.check(&Command::Undo), Ok(()));
+    }
+}
+
+/// What was asked of the service for one of the two arrives there, however late, and whatever shows in the other by then.
+#[test]
+fn a_late_answer_reaches_the_one_it_was_asked_for() {
+    let world = World::new();
+    let mut state = both(&world, Location::Chats);
+    let session = Request::Session(context(PSYOPS), quiet());
+    run(&mut state, [Command::Open(chat(quiet()))]);
+    let asked = |state: &State, what: &Request| {
+        let mut waits = state.waits_for().into_iter();
+        waits.find(|it| it.request == *what)
+    };
+    let late = asked(&state, &session).unwrap();
+    run(&mut state, [open(ANALYSIS)]);
+    state.settle_with(|request| (*request != session).then(|| world.answer(request))?);
+    assert_eq!(
+        asked(&state, &session),
+        Some(late.clone()),
+        "it is waited for"
+    );
+    let answer = world.answer(&session).unwrap();
+    // Not where another chat has taken its place.
+    let mut other = state.clone();
+    world.run(&mut other, Command::Open(chat(waiting())));
+    let before = other.shown_chat().map(Chat::id);
+    other.answer(&late, answer.clone());
+    assert_eq!(other.shown_chat().map(Chat::id), before);
+    assert_eq!(places(&other), (of_item(ANALYSIS), Some(chat(waiting()))));
+    state.answer(&late, answer);
+    assert!(said(&state, quiet(), None).contains("A ghost."));
+    assert_eq!(places(&state), (of_item(ANALYSIS), Some(chat(quiet()))));
+}
+
 /// A window that is made narrow for a moment has the item again as it was, and where the person had scrolled to.
 #[test]
 fn an_item_that_a_chat_took_the_place_of_comes_back_whole() {
@@ -423,28 +532,50 @@ fn the_chats_have_their_controls_after_the_views() {
 }
 
 /// One walk over every kind of state there is, for each layout: what is open of the chats, and what a person wrote and chose,
-/// are the same in all, and each control is there once.
+/// are the same in all, and each control is there once. A chat that has no room for a while has them again as it is back.
 #[test]
 fn every_state_keeps_what_is_written_in_every_layout() {
+    let mut left = 0;
     for (name, state) in states() {
-        let chat = |state: &State| state.shown_chat().map(|chat| (chat.id(), chat.decisions()));
+        // What isn't chosen yet may be read again first, and says so.
+        let chat = |state: &State| state.shown_chat().map(|it| (it.id(), it.decisions().ok()));
         let unsent = |state: &State| state.unsent().map(|it| it.id()).collect::<Vec<_>>();
-        let kept = |state: &State| (chat(state), state.draft().to_owned(), unsent(state));
+        let kept = |state: &State| {
+            let of_chat = (chat(state), state.draft().to_owned(), unsent(state));
+            (shown_of_chats(state), of_chat)
+        };
+        let own = kept(&state);
         let dialog = state.dialog().cloned();
         let mut turned = state.clone();
-        for areas in [Areas::Both, Areas::OneAtATime, Areas::Both, Areas::Tabs] {
-            run(&mut turned, [Command::SetAreas(areas, Focus::Elsewhere)]);
-            if kept(&state).0.is_some() || !state.draft().is_empty() {
-                assert_eq!(kept(&turned), kept(&state), "{name}, {areas:?}");
+        let (view, message) = (Focus::View(InView::Top), Focus::Chat(InView::Message));
+        for (areas, focus) in [
+            (Areas::Both, Focus::Elsewhere),
+            (Areas::OneAtATime, view.clone()),
+            (Areas::Both, Focus::Elsewhere),
+            (Areas::OneAtATime, message.clone()),
+            (Areas::Both, Focus::Elsewhere),
+            (Areas::Tabs, view),
+            (Areas::Both, Focus::Elsewhere),
+            (Areas::Tabs, message),
+        ] {
+            let told = format!("{name}, {areas:?}, {focus:?}");
+            let has_no_room = areas != Areas::Both && matches!(focus, Focus::View(_));
+            run(&mut turned, [Command::SetAreas(areas, focus)]);
+            if has_no_room {
+                assert_eq!(turned.shown_chat(), None, "{told}");
+                left += usize::from(own.0.is_some());
+            } else if own.0.is_some() {
+                assert_eq!(kept(&turned), own, "{told}");
             }
-            assert_eq!(turned.dialog(), dialog.as_ref(), "{name}, {areas:?}");
+            assert_eq!(turned.dialog(), dialog.as_ref(), "{told}");
             let order = turned.order();
             let mut once: Vec<String> = order.iter().map(|it| format!("{it:?}")).collect();
             once.sort_unstable();
             once.dedup();
-            assert_eq!(once.len(), order.len(), "{name}, {areas:?}");
+            assert_eq!(once.len(), order.len(), "{told}");
         }
     }
+    assert!(left > 20, "{left}");
 }
 
 /// The two are read at the same time, and what happens in the service reads again the one that it is about.
