@@ -8,7 +8,7 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
 1. Read [README](README.md). Do its next action.
 2. Give each bounded task to the profile that fits (`.claude/agents/`), with the paths to read. **Three builders at most,**
    each in its own `mise run worktree:new`, and one heavy job at a time in each lane of `bounded.sh`. With four, the build lane was busy for 93% of the
-   night of 2026-12-29, and its runs waited 938 minutes to run for 319. A run of more than three minutes goes by `remote.sh`.
+   night of 2026-12-29, and its runs waited 938 minutes to run for 319. A run of tests that took more than three minutes the last time goes by `remote.sh`, once its commit is pushed.
 3. The agent that builds something never approves it, and neither does the lead what the lead built.
    `architect-reviewer` reviews the code against [STANDARDS](../STANDARDS.md); `parity-verifier` checks a screen against
    [parity](parity.md) by using it.
