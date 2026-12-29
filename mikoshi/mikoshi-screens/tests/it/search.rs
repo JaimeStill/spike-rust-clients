@@ -449,6 +449,8 @@ fn the_head_stays_while_the_matches_scroll() {
         let before: Vec<Rect> = fixed.iter().map(|id| support::whole(&window, id)).collect();
         let list = support::whole(&window, &Id::Region(Region::Listed));
         assert_eq!(window.app().whole(&Id::Region(Region::Listed)), Some(list));
+        // It goes down to the view's edge, but for what keeps off every edge.
+        assert!(size.1 - list.bottom < 16.0, "{list:?} in {size:?}");
         window.point(list.center());
         window.frame();
         scroll(&mut window, -600.0);
