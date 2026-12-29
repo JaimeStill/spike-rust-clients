@@ -732,6 +732,14 @@ impl Life {
         self.state.trouble_of_decisions(waiting())
     }
 
+    /// The same without that decisions were kept back, which is said beside what came then.
+    fn trouble_of_choices(&self) -> Option<&Trouble> {
+        match self.trouble() {
+            Some(Trouble::WithheldToo(other)) => Some(other),
+            other => other,
+        }
+    }
+
     fn is_in_doubt(&self) -> bool {
         self.trouble().is_some_and(Trouble::may_be_done)
     }
@@ -922,14 +930,15 @@ impl Life {
         self.now += 1;
         self.trail.push(step);
         self.happens(step);
+        // The last call is asked again at once where what was held back didn't go, where a doubt has ended, and at any read of the
+        // session, which can show the calls again once the person has put their doubt away. What always would add is read only
+        // after that, so this looks in between. What became of calls that went is judged once, below, by all that is said by then.
         let is_withheld = self.pressed.is_some() && self.trouble().is_some_and(says_it_did_not_go);
-        // With no press waiting, a read can show the calls again after the person put the doubt away while none showed.
-        let shows_again = is_read && self.pressed.is_none();
-        if is_withheld || shows_again || was_in_doubt && !self.is_in_doubt() {
-            // The last call is asked again at once, as it didn't go, as that is known by now or as it shows again, and what always
-            // would add is read only after that.
-            self.check_told(step, is_read, was_in_doubt);
+        if is_withheld {
             self.check_kept_back();
+        }
+        if is_withheld || is_read || was_in_doubt && !self.is_in_doubt() {
+            self.takes_back();
             self.asks_again();
         }
         self.answers_others();
@@ -1832,12 +1841,8 @@ impl Life {
         if self.is_busy() || self.is_in_doubt() {
             return;
         }
-        // What came beside decisions that were kept back is said with that.
-        let trouble = match self.trouble() {
-            Some(Trouble::WithheldToo(other)) => Some((**other).clone()),
-            other => other.cloned(),
-        };
-        self.takes_back(trouble.as_ref());
+        self.takes_back();
+        let trouble = self.trouble_of_choices().cloned();
         if was_in_doubt
             || self
                 .made
@@ -1882,7 +1887,11 @@ impl Life {
     }
 
     /// Always is taken back where it would add something else than was said, and there alone, with a word.
-    fn takes_back(&mut self, trouble: Option<&Trouble>) {
+    fn takes_back(&mut self) {
+        if self.is_busy() || self.is_in_doubt() {
+            return;
+        }
+        let trouble = self.trouble_of_choices().cloned();
         for (ask, chosen) in self.chosen() {
             let number = self
                 .state
@@ -1899,7 +1908,7 @@ impl Life {
             if chosen.always {
                 continue;
             }
-            let is_told = matches!(trouble, Some(Trouble::AlwaysOtherwise { .. }));
+            let is_told = matches!(&trouble, Some(Trouble::AlwaysOtherwise { .. }));
             let allows = self.state.allows(number).map(|it| it.to_string());
             let now = Some([self.state.always_label(&ask), allows.unwrap_or_default()]);
             hold!(
