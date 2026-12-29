@@ -399,12 +399,11 @@ pub(super) fn apart<A: App<Id: Debug>>(window: &impl Driver<A>) -> Option<String
             (Part::Whole, Kind::Choice { .. } | Kind::Select { .. }) if is_framed(it) => {
                 return false;
             }
-            // A slider shows its thumb, and is told by its name. Where the page's edge cuts it, what is left of the thumb isn't
-            // round.
+            // A slider shows its thumb, and is told by its name. Where the page's edge cuts it, what is left of the thumb has
+            // another shape.
             (Part::Whole, Kind::Slider(_)) => {
-                let is_thumb = |mark: &Mark| matches!(mark, Mark::Fill(fill, ..) if is_in(fill, &it.rect) && is_round(fill));
                 let is_whole = it.shown.height() > it.rect.height() - SLACK;
-                return is_whole && !app.marks.iter().any(is_thumb);
+                return is_whole && !has_thumb(&app.marks, &it.rect);
             }
             (Part::Whole, Kind::Inert) | (Part::Key(_) | Part::List, _) => return false,
             (Part::Option(index), Kind::Choice { options, .. }) => options[*index].0.as_str(),
@@ -534,6 +533,34 @@ pub(super) fn crossed(marks: &[Mark]) -> Option<(String, String)> {
     None
 }
 
+/// Whether a slider's thumb is painted in its place. That is round, and at least twice as high as all of the track, or upright, as
+/// high as the slider and less than a third as wide. It is measured by the track, since a slider is as high as a finger needs, however
+/// small the letters are. A track may be of many parts, some of them round, as the dots of a silence are.
+fn has_thumb(marks: &[Mark], place: &Rect) -> bool {
+    let fills: Vec<&Rect> = marks
+        .iter()
+        .filter_map(|mark| match mark {
+            Mark::Fill(fill, _) if is_in(fill, place) => Some(fill),
+            _ => None,
+        })
+        .collect();
+    let is_upright = |it: &Rect| {
+        it.height() >= place.height() - 1.0 && it.width() > 0.0 && it.width() * 3.0 < it.height()
+    };
+    let is_disc = |it: &Rect| {
+        // What is around the thumb, as while it is held, has the same middle.
+        let is_around = |other: &Rect| {
+            let off = (other.center().x - it.center().x).abs();
+            off < 0.5 && other.height() > it.height()
+        };
+        let others = fills.iter().filter(|other| **other != it);
+        let mut track = others.filter(|other| !is_around(other)).peekable();
+        let has_track = track.peek().is_some();
+        is_round(it) && has_track && track.all(|other| it.height() >= 2.0 * other.height())
+    };
+    fills.iter().any(|it| is_upright(it) || is_disc(it))
+}
+
 /// Whether a fill is as wide as it is high, but for what its place takes of that by rounding.
 fn is_round(fill: &Rect) -> bool {
     (fill.width() - fill.height()).abs() < 0.01
@@ -541,7 +568,7 @@ fn is_round(fill: &Rect) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Area, Ink, Out, crossed, is_round, placed};
+    use super::{Area, Ink, Out, crossed, has_thumb, is_round, placed};
     use crate::{Mark, Painted};
     use native_surface::{Color, FillRule, Line, Paint, Path, Point, Rect};
 
@@ -627,6 +654,58 @@ mod tests {
                 is_round(&at(left, 15.0)) && !is_round(&at(left, 6.0)),
                 "{left}"
             );
+        }
+    }
+
+    /// Of a slider 200 wide and 30 high, with the middle of each part at 15.
+    #[test]
+    fn a_thumb_stands_over_its_track() {
+        let place = Rect::new(0.0, 0.0, 200.0, 30.0);
+        let part = |middle: f32, wide: f32, high: f32| {
+            let corner = Point::new(middle - wide / 2.0, 15.0 - high / 2.0);
+            Mark::Fill(Rect::sized(corner, wide, high), Color::new(9, 9, 9))
+        };
+        let track = || part(100.0, 184.0, 6.0);
+        let row = |heights: [f32; 3]| (0..48).map(move |it| (it, heights[it % 3]));
+        let bars = |heights| row(heights).map(|(it, high)| part(8.0 + it as f32 * 4.0, 2.0, high));
+        let dots = [2.0, 2.0, 2.0];
+        let sound = [2.0, 9.0, 27.0];
+        let with = |track: Vec<Mark>, thumb: Vec<Mark>| track.into_iter().chain(thumb).collect();
+        let cases: [(&str, bool, Vec<Mark>); 11] = [
+            ("a disc", true, vec![track(), part(60.0, 16.0, 16.0)]),
+            ("half way", true, vec![track(), part(100.0, 16.0, 16.0)]),
+            (
+                "one that is held",
+                true,
+                vec![track(), part(60.0, 24.0, 24.0), part(60.0, 16.0, 16.0)],
+            ),
+            (
+                "an upright over a sound",
+                true,
+                with(bars(sound).collect(), vec![part(60.0, 5.0, 30.0)]),
+            ),
+            (
+                "one over a silence",
+                true,
+                with(bars(dots).collect(), vec![part(60.0, 5.0, 30.0)]),
+            ),
+            ("nothing", false, vec![]),
+            ("a track alone", false, vec![track()]),
+            (
+                "a disc no higher than the track",
+                false,
+                vec![track(), part(60.0, 6.0, 6.0)],
+            ),
+            ("a silence alone", false, bars(dots).collect()),
+            ("a sound alone, with its dots", false, bars(sound).collect()),
+            (
+                "an upright as high as a bar",
+                false,
+                with(bars(sound).collect(), vec![part(60.0, 5.0, 27.0)]),
+            ),
+        ];
+        for (case, is_there, marks) in cases {
+            assert_eq!(has_thumb(&marks, &place), is_there, "{case}");
         }
     }
 }
