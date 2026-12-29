@@ -876,7 +876,9 @@ fn has_ring<A: App>(app: &Watched<A>, id: &A::Id) -> bool {
 }
 
 /// Where a key's command took the focus from one control to another, that one shows it: also one that Tab never comes to, such as a
-/// region. Where it was given back out of view, as what closes gives it, there is nothing to see until a person goes there.
+/// region. Where it was given back out of view, as what closes gives it, there is nothing to see until a person goes there. Nor is
+/// there where it was given back to a control on which nobody had met it: that is as it was, and the first key that would press it
+/// shows it ([`Watched::meets`]).
 fn leads_to_a_ring<A: App<Id: Debug>>(window: &impl Driver<A>, from: &A::Id, what: &str) {
     let app = window.app();
     let Some(now) = app.focus.as_ref().filter(|now| *now != from) else {
@@ -885,7 +887,7 @@ fn leads_to_a_ring<A: App<Id: Debug>>(window: &impl Driver<A>, from: &A::Id, wha
     let mut own = app.drawn.iter().filter(|it| it.id == *now);
     let is_in_view = own.any(|it| it.shown.width() > 1.0 && it.shown.height() > 1.0);
     assert!(
-        !is_in_view || app.is_marked && has_ring(app, now),
+        !is_in_view || app.unmet.as_ref() == Some(now) || app.is_marked && has_ring(app, now),
         "focus: {what} took it to {now:?}, and nothing on the screen shows that"
     );
 }
@@ -1852,6 +1854,8 @@ pub struct Watched<A: App> {
     is_marked: bool,
     /// Whether the window put it there, and nobody has met it yet.
     is_put: bool,
+    /// The control on which nobody had met it when it was there last.
+    unmet: Option<A::Id>,
     /// Whether the last that a person did was by a key or a tool, and whether that was so before this frame too: what fell before
     /// the first key of a frame came was by none.
     is_by_key: bool,
@@ -1932,6 +1936,7 @@ impl<A: App> Watched<A> {
             focus: None,
             is_marked: false,
             is_put: false,
+            unmet: None,
             is_by_key: false,
             was_by_key: false,
             asked: None,
@@ -1950,13 +1955,20 @@ impl<A: App> Watched<A> {
     }
 
     /// Holds that a tool is told of the window only where the focus may be unmet: not where the program sent it itself, nor where
-    /// it went by a key or a tool's act that wasn't the first after the pointer. It goes by what was done and asked for, and not by
-    /// what the toolkit makes of that.
+    /// it went by a key or a tool's act that wasn't the first after the pointer, unless that gave it back to where nobody had met it
+    /// before. It goes by what was done and asked for, and not by what the toolkit makes of that.
     fn meets(&mut self, now: Option<&A::Id>, is_unmet: bool) {
         let is_asked = self.asked.take().as_ref().is_some_and(|it| Some(it) == now);
         let has_gone = self.focus.is_some() && self.focus.as_ref() != now;
+        let is_back = self.unmet.is_some() && self.unmet.as_ref() == now;
+        let was_taken = has_gone && !is_back && self.is_by_key && self.was_by_key;
+        if is_unmet {
+            self.unmet = now.cloned();
+        } else if is_back {
+            self.unmet = None;
+        }
         assert!(
-            !is_unmet || !is_asked && !(has_gone && self.is_by_key && self.was_by_key),
+            !is_unmet || !is_asked && !was_taken,
             "focus: a key took it where it is, or the program did, and a tool is told that nobody met it there"
         );
     }

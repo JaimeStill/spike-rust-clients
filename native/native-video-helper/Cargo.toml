@@ -24,10 +24,11 @@ libc.workspace = true
 native-lifecycle.workspace = true
 native-video.workspace = true
 rustix = { workspace = true, features = ["stdio"] }
-seccompiler.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 native-sound.workspace = true
+# To start it where the kernel refuses to confine it.
+seccompiler.workspace = true
 
 [lints]
 workspace = true

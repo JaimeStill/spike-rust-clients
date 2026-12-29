@@ -3074,6 +3074,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "rustix 1.1.6",
+ "seccompiler",
 ]
 
 [[package]]
@@ -3107,6 +3108,7 @@ dependencies = [
  "native-http",
  "native-lifecycle",
  "rustix 1.1.6",
+ "seccompiler",
 ]
 
 [[package]]

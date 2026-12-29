@@ -332,7 +332,7 @@ impl<F: Feed> Screen<F> {
         let gap = space.xs2;
         let mut foot = Placed::default();
         let rule = space.xs;
-        foot.line = Some(rule);
+        foot.line = Some((rule, width));
         let top = rule + theme.width.thin + space.xs;
         let (field, high) = number_size(ui, theme, &self.number());
         let size = Id::View(InView::PageSize);

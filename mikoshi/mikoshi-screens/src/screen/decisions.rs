@@ -21,7 +21,7 @@ use mikoshi_state::always::{Called, Reach};
 use mikoshi_state::chat::{Chat, Standing};
 use mikoshi_state::command::Refusal;
 use mikoshi_state::decisions::{Again, Chosen};
-use mikoshi_state::focus::{ADD_NOTE, Focus, InView, KEPT, NOTE, SENDS_ALL};
+use mikoshi_state::focus::{ADD_NOTE, APPROVE, DENY, Focus, InView, KEPT, NOTE, SENDS_ALL};
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::Source;
 use mikoshi_state::view::View;
@@ -1239,8 +1239,7 @@ impl<F: Feed> Screen<F> {
     /// room beside each other, each has a row of its own, all of it.
     fn button(&self, ui: &mut Ui<'_, Id>, inside: f32) -> (f32, f32) {
         let theme = &self.theme;
-        let all =
-            ["Approve", "Deny"].map(|word| [KEPT, SENDS_ALL].map(|it| format!("{word} {it}")));
+        let all = [APPROVE, DENY].map(|word| [KEPT, SENDS_ALL].map(|it| format!("{word} {it}")));
         let mut longest = |most: f32| {
             let mut large = (0.0_f32, 0.0_f32);
             for words in all.as_flattened() {

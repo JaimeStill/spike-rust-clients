@@ -155,8 +155,12 @@ pub(super) struct Placed {
     pub pieces: Vec<Said>,
     /// The line beneath the tabs.
     pub rule: f32,
-    /// The line over what stands beneath the list.
-    pub line: Option<f32>,
+    /// The viewer's own controls beneath an item's content, at the end of the view, which the rest scrolls over.
+    pub strip: Option<Rc<Placed>>,
+    /// Where they start instead, among the rest, in a window so low that they scroll with it.
+    pub strip_from: Option<f32>,
+    /// The line over what stands beneath, and how far to the right it goes.
+    pub line: Option<(f32, f32)>,
     /// The conversation, where it scrolls by itself.
     pub talk: Option<Rect>,
     /// The line that says how the session stands.
@@ -240,6 +244,16 @@ impl Placed {
         if ui.control(&id).is_some() {
             self.regions.push((id, place));
         }
+    }
+
+    /// All that the page has of it, with what is in that.
+    fn holds(&self, ui: &Ui<'_, Id>) -> Vec<Id> {
+        let mut all = Vec::new();
+        self.each(0.0, &mut |id, _| all.push(id.clone()));
+        let inside = all.iter().flat_map(|id| ui.inside(id));
+        let inside: Vec<_> = inside.map(|(id, _)| id.clone()).collect();
+        all.extend(inside);
+        all
     }
 
     /// Where what follows the path and the tabs starts: at the top, where there is neither.
@@ -370,7 +384,10 @@ impl Placed {
         let regions = other.regions.into_iter();
         self.regions
             .extend(regions.map(|(id, place)| (id, place.moved(0.0, down))));
-        self.line = other.line.map(|line| line + down).or(self.line);
+        let player = other.player.map(|it| it.moved(0.0, down));
+        self.player = player.or(self.player);
+        let line = other.line.map(|(top, right)| (top + down, right));
+        self.line = line.or(self.line);
     }
 
     /// Takes in what a part of it has, found from that part's own corner, which goes here.
@@ -549,6 +566,17 @@ impl<F: Feed> Screen<F> {
             self.arrange(ui, &theme, inside, tools)
         };
         let placed = self.with_heading(ui, (&theme, inside.width()), placed);
+        let main = Id::Region(Region::View);
+        ui.place(&main, shown);
+        let strip = placed
+            .strip
+            .clone()
+            .map(|it| (inside.bottom - it.bottom, it));
+        // The rest has what the strip leaves of the view.
+        let shown = Rect {
+            bottom: strip.as_ref().map_or(shown.bottom, |it| it.0),
+            ..shown
+        };
         let focus = ui.focus().and_then(|id| placed.part(id));
         let focus = focus.map(|it| {
             // What is higher than the view shows from its top.
@@ -556,21 +584,29 @@ impl<F: Feed> Screen<F> {
             (over + it.top, over + bottom)
         });
         let focus = focus.or_else(|| focused_banner(ui, banners, reach));
-        let main = Id::Region(Region::View);
-        ui.place(&main, shown);
         let height = over + placed.bottom + 2.0 * reach;
         let pieces = |each: &mut dyn FnMut(&Id, (f32, f32))| {
             each_banner(banners, reach, each);
             placed.each(over + reach, each);
         };
-        let scrolled = Scrolled::still(height, focus, &pieces);
+        let apart = strip.as_ref().map(|(_, strip)| strip.holds(ui));
+        let scrolled = Scrolled {
+            apart: apart.as_deref().unwrap_or_default(),
+            ..Scrolled::still(height, focus, &pieces)
+        };
         let place = (&main, shown, reach);
+        let mut beneath = None;
         self.show_body(Which::View, ui, &theme, place, scrolled, |it, ui, top| {
             let top = top + reach;
             if over > 0.0 {
                 it.show_banners(ui, banners, (Rect { top, ..inside }, shown));
             }
             let top = top + over;
+            // A strip that scrolls with the rest.
+            beneath = placed.strip_from.map(|from| {
+                let place = Rect::new(inside.left, top + from, inside.right, top + placed.bottom);
+                place.cut(&shown)
+            });
             it.show_session(ui, &theme, &placed, (inside, top));
             it.show_listed(ui, &theme, &placed, (inside.left, top));
             if placed.around.is_none() {
@@ -580,13 +616,7 @@ impl<F: Feed> Screen<F> {
                 let view = place.moved(inside.left, top);
                 if it.pdf().is_some() {
                     let room = place.height().max(inside.height() - place.top);
-                    let foot = Rect {
-                        top: view.bottom,
-                        bottom: top + placed.bottom,
-                        ..view
-                    };
-                    let foot = Some(foot).filter(|it| it.height() > 0.0);
-                    it.show_pages(ui, &theme, (view, room, foot), parts);
+                    it.show_pages(ui, &theme, (view, room), parts);
                 } else {
                     it.show_text(ui, &theme, view, parts);
                 }
@@ -602,6 +632,29 @@ impl<F: Feed> Screen<F> {
                 }
             }
         });
+        if let Some((top, strip)) = &strip {
+            self.show_session(ui, &theme, strip, (inside, *top));
+            beneath = Some(Rect {
+                top: *top,
+                ..inside
+            });
+        }
+        // The wheel over the strip, and over what little lies between it and the content, turns the content, and then what that is in.
+        if let Some(strip) = beneath {
+            let place = Rect {
+                top: (strip.top - theme.focus_reach).max(shown.top),
+                ..strip
+            };
+            let here = &self.here;
+            if self.pdf().is_some() {
+                here.leaves.turn_over(ui, place);
+            } else if self.has_text() {
+                here.transcript.turn_over(ui, place);
+            } else {
+                here.listed.turn_over(ui, place);
+            }
+            here.scrolled.turn_over(ui, place);
+        }
     }
 
     /// The same with a place for the heading and for the context's path, where nothing on the screen stands for them, since the
@@ -776,6 +829,21 @@ impl<F: Feed> Screen<F> {
         placed.bottom = placed.rule;
         place_path(ui, &places, &mut placed);
         (placed, rest)
+    }
+
+    /// These parts laid out, this wide, as they are shown.
+    pub(super) fn settled(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        page: &Contents<Id>,
+        parts: Piece,
+        width: f32,
+    ) -> Placed {
+        let measures = &mut self.measures(ui, (width, f32::INFINITY));
+        let places = self.laid(parts, page, measures, width);
+        let mut placed = Placed::of(&places);
+        placed.outlines = self.outlines(&places).collect();
+        placed
     }
 
     /// Lays out what has to give each of these of the page's a place, and keeps what is wrong in it.
@@ -1016,11 +1084,11 @@ impl<F: Feed> Screen<F> {
     ) {
         let left = inside.left;
         let at = |place: &Rect| place.moved(left, top);
-        if let Some(line) = placed.line {
+        if let Some((line, right)) = placed.line {
             let line = Rect::new(
                 left,
                 top + line,
-                inside.right,
+                left + right,
                 top + line + theme.width.thin,
             );
             ui.backend.fill(line, 0.0, theme.rule);
@@ -1029,6 +1097,8 @@ impl<F: Feed> Screen<F> {
             let place = at(place);
             ui.place(&Id::Region(Region::Picture), place);
             ui.backend.picture(place, picture);
+            // As a page of a PDF has its edge: with round corners what is in a picture's own would stand outside.
+            ui.backend.edge(place, 0.0, theme.width.thin, theme.rule);
         }
         if let Some(place) = &placed.film {
             self.show_film(ui, at(place));

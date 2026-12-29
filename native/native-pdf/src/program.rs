@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use native_lifecycle::child::{Child, bare};
 
-use crate::child::{CUT, PANICKED, UNLIMITED};
+use crate::child::{CUT, PANICKED, UNCONFINED, UNLIMITED};
 use crate::words::{Work, read_drawn, read_sizes};
 use crate::{Ask, Drawn, Error, LONGEST, Outline, SLOWEST};
 
@@ -117,6 +117,7 @@ impl Program {
             Some((Some(UNLIMITED), _)) => {
                 Error::Failed("the program sets no limit on its memory".to_owned())
             }
+            Some((Some(UNCONFINED), _)) => Error::Unconfined,
             Some((Some(CUT), _)) => Error::Failed("the file couldn't be read whole".to_owned()),
             // Rust ends a process that has no memory by a signal, and on Windows by a code of the system's.
             Some((None, true)) => Error::TooHeavy,

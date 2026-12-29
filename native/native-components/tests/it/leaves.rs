@@ -106,10 +106,6 @@ impl App for Reader {
         let focus = (ui.focus() == Some(&LEAVES)).then_some(Focused::Rows(100.0));
         let sheaf = Sheaf {
             room: window.height(),
-            foot: Some(Rect {
-                top: view.bottom,
-                ..window
-            }),
             leaf: &leaf,
             sheet: Sheet {
                 around: Around {
@@ -128,6 +124,11 @@ impl App for Reader {
             },
         };
         let (top, _) = self.leaves.show(ui, &self.theme, view, &sheaf);
+        let beneath = Rect {
+            top: view.bottom,
+            ..window
+        };
+        self.leaves.turn_over(ui, beneath);
         let start = top - over;
         ui.place(&FIRST, Rect::new(0.0, start, 200.0, start + first));
         ui.place(&HEAD, Rect::new(0.0, start + first, 200.0, top));

@@ -28,6 +28,7 @@ mod settings;
 mod signals;
 mod sound;
 mod stages;
+mod strip;
 #[cfg(test)]
 mod support;
 mod telling;

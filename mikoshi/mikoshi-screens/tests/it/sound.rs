@@ -66,7 +66,7 @@ fn hear(window: &mut Shown, heard: Heard) {
 }
 
 /// Nobody asked to play it yet.
-fn unasked(size: (f32, f32), text: TextSize) -> Shown {
+pub(crate) fn unasked(size: (f32, f32), text: TextSize) -> Shown {
     opened(size, text, Preview::Playable(Kind::Audio, None))
 }
 
@@ -159,14 +159,13 @@ fn from_play_to_the_bar_the_card_stands_still_and_holds_it_all() {
             assert!(support::is_gone(&window, &PLAY), "{case}");
             let bar = support::whole(&window, &BAR);
             let [card, _] = places(&window);
-            let is_in = bar.left >= card.left && bar.right <= card.right;
+            assert!(bar.top >= card.bottom, "{case}: {bar:?} under {card:?}");
+            let own = support::whole(&window, &OWN);
+            // The bar stands on a whole point, to be sharp, and the margin on a phone may end on part of one.
+            let off = (own.left - play.left).abs().max((own.top - play.top).abs());
             assert!(
-                is_in && bar.bottom < card.bottom,
-                "{case}: {bar:?} in {card:?}"
-            );
-            assert!(
-                bar.top >= play.top - play.height(),
-                "{case}: in Play's place"
+                off < 0.5,
+                "{case}: the bar's own button comes where Play was: {own:?}, {play:?}"
             );
             support::apart(&window, &case);
         }
