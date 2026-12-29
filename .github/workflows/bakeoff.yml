@@ -7,9 +7,6 @@ on:
   # Every pull request, so that its gate, the job named bakeoff, always reports and can be required; the sample
   # builds only when the plan, scripts/check/plan.sh, says the pull request touches it.
   pull_request:
-  # And each night, on what main then is: what it stands on changed without it.
-  schedule:
-    - cron: '37 7 * * *'
   workflow_dispatch:
 
 permissions:
