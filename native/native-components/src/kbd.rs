@@ -1,7 +1,7 @@
 //! A key's name in a small box, as HTML's `kbd` shows it.
 
 use crate::Theme;
-use native_surface::{Color, Point, Rect, Style};
+use native_surface::{Backend, Color, Job, Point, Rect, Style};
 use native_view::Ui;
 use std::hash::Hash;
 
@@ -23,7 +23,12 @@ pub fn kbd_size<I: Clone + PartialEq + Hash>(
     theme: &Theme,
     name: &str,
 ) -> (f32, f32) {
-    let words = ui.words(name, style(theme, theme.ink));
+    key_size(ui.backend, theme, name)
+}
+
+/// The same before there is a frame to show it in.
+pub(crate) fn key_size(backend: &mut dyn Backend, theme: &Theme, name: &str) -> (f32, f32) {
+    let words = backend.lay(Job::new(name, style(theme, theme.ink)));
     let (thin, thick) = (theme.width.thin, theme.width.thick);
     (
         (words.width + 2.0 * (theme.space.xs3 + thin)).ceil(),

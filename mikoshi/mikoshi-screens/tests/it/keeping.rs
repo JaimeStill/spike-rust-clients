@@ -526,7 +526,7 @@ fn a_double_click_on_delete_only_asks() {
     let windows = SIZES.map(|size| texts.map(|text| (size, text, false)));
     let windows = |last| windows.into_iter().flatten().chain([last]);
 
-    for (size, text, is_under) in windows(((440.0, 600.0), largest(), true)) {
+    for (size, text, is_under) in windows(((440.0, 425.0), largest(), true)) {
         let case = format!("a chat at {size:?}, {text:?}");
         let count = |window: &mut Shown| service(window).deleted.len();
         let open = || chatting(size, text);
@@ -534,8 +534,8 @@ fn a_double_click_on_delete_only_asks() {
     }
     let regular = TextSize::default();
     let others = [
-        ("a context", context, own, ((400.0, 515.0), regular, true)),
-        ("an item", item, delete, ((400.0, 448.0), regular, true)),
+        ("a context", context, own, ((390.0, 358.0), regular, true)),
+        ("an item", item, delete, ((390.0, 298.0), regular, true)),
     ];
     for (what, path, delete, last) in others {
         for (size, text, is_under) in windows(last) {

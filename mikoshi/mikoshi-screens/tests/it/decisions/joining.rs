@@ -4,6 +4,7 @@
 use super::whole::{opened, places, with};
 use super::*;
 use mikoshi_domain::id::SubagentId;
+use mikoshi_screens::screen::SEEN;
 use mikoshi_state::command::Choice;
 use native_components::tokens::Scheme;
 
@@ -97,14 +98,23 @@ fn aimed(size: (f32, f32, TextSize), calls: &[String], number: u32) -> (Shown, P
     (window, at)
 }
 
-/// Presses, with the calls changed to these a time before that.
-fn presses(window: &mut Shown, at: Point, by: By, calls: &[String], wait: f64) {
+/// Presses, with the calls changed to these a time before that. Returns whether the press met an Approve that showed.
+fn presses(window: &mut Shown, at: Point, by: By, calls: &[String], wait: f64) -> bool {
     if by == By::Held {
         window.button(at, false, true);
         window.frame();
     }
     become_now(window, calls);
     pass(window, wait);
+    let is_met = window.app().places().any(|(id, place, _)| {
+        let is_approve = matches!(id, Id::View(InView::Approve(_)));
+        let is_there = if matches!(by, By::Key(_)) {
+            window.app().focus() == Some(id) && place.height() >= 1.0
+        } else {
+            place.contains(at)
+        };
+        is_approve && is_there
+    });
     match by {
         By::One => window.click(at),
         By::Two => {
@@ -120,6 +130,7 @@ fn presses(window: &mut Shown, at: Point, by: By, calls: &[String], wait: f64) {
         By::Key(key) => window.press(key, Modifiers::NONE),
     }
     window.frame();
+    is_met
 }
 
 #[test]
@@ -921,6 +932,9 @@ fn a_call_that_somebody_else_decides_as_the_person_s_choices_go_out_says_so() {
         };
         assert_eq!(says(&window, other), showed, "{size:?}: somebody else's");
         assert_eq!(label(&window, &sends), "Approve", "{size:?}");
+        // The line that says that nothing went may have moved it out of view.
+        go_to_approve(&mut window, 31);
+        window.stand();
         window.click(on_approve(&window, 31));
         window.frame();
         let [(post, decided)] = &posts(&window)[..] else {
@@ -2064,7 +2078,7 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
             it.covered
         }),
         (313, "the drawer lies over it", |it| it.in_drawer),
-        (44, "a key brings back the choice with the focus", |it| {
+        (170, "a key brings back the choice with the focus", |it| {
             it.brought
         }),
     ];
@@ -2167,9 +2181,12 @@ fn cut_off_words(window: &Shown) -> usize {
     texts.filter(|it| it.as_str().contains(CUT_OFF)).count()
 }
 
-/// Where each of these stands of which anything shows.
-fn stand(window: &Shown, all: &[Id]) -> Vec<Option<f32>> {
-    let is_in_view = |id: &&Id| is_there(window, id) && !support::is_away(window, id);
+/// Where each of these stands of which at `least` so much shows.
+fn stand(window: &Shown, all: &[Id], least: f32) -> Vec<Option<f32>> {
+    let is_in_view = |id: &&Id| {
+        let mut places = window.app().places();
+        is_there(window, id) && places.any(|it| it.0 == *id && it.1.height() >= least)
+    };
     let place = |id: &Id| {
         Some(id)
             .filter(is_in_view)
@@ -2226,14 +2243,15 @@ fn words_that_were_cut_off_here_leave_no_call_to_move() {
             let turns = [first.clone(), fixture::turn(2, &[answered(&said)])];
             // Another person decides the first, and a turn comes with that. Then they decide the last.
             for left in [&calls[1..], &[]] {
-                let was = stand(&window, &cards);
+                // By less nobody knows of a call, as the screen has it.
+                let was = stand(&window, &cards, window.app().app.theme().em(SEEN));
                 in_view += was.iter().flatten().count();
                 has(&turns, left);
                 let feed = window.app_mut().app.feed_mut();
                 feed.state.run(Command::Reload).unwrap();
                 for frame in 0..40 {
                     window.frame();
-                    let now = stand(&window, &cards);
+                    let now = stand(&window, &cards, 1.0);
                     for (was, now) in was.iter().zip(&now) {
                         let is_same =
                             was.is_none_or(|was| now.is_some_and(|now| (was - now).abs() <= 1.0));
@@ -2560,6 +2578,7 @@ fn a_press_as_the_person_has_just_chosen_on_the_other_call_sends_nothing() {
 /// button that it is now has been seen.
 #[test]
 fn a_press_as_the_other_call_has_just_gone_sends_nothing() {
+    let mut count = [0; ALL.len()];
     for size in sizes() {
         for is_last in [true, false] {
             for by in ALL {
@@ -2571,19 +2590,24 @@ fn a_press_as_the_other_call_has_just_gone_sends_nothing() {
                         choose(&mut window, 32, true);
                         window.stand();
                     }
-                    presses(&mut window, at, by, &calls[..1], wait);
-                    // What says that nothing was sent makes the view lower, which may leave the pointer beside the button.
-                    let shown = support::shows(&window, &approve(&window, 31));
-                    let is_on = matches!(by, By::Key(_)) || shown.contains(at);
+                    // What says that the other went makes the view lower, which may leave the pointer beside the button, or
+                    // the button out of view, where no key presses it until it has come back.
+                    let is_on = presses(&mut window, at, by, &calls[..1], wait);
                     let is_seen = wait > STOOD && by != By::Held && is_on;
                     let sent = posts(&window);
                     assert_eq!(sent.len(), usize::from(is_seen), "{case}");
+                    let own = ALL.iter().position(|it| *it == by).unwrap();
+                    count[own] += sent.len();
                     // By then it says that it sends this one alone.
                     let all: Vec<_> = sent.iter().flat_map(|it| &it.1).map(|it| it.ask).collect();
                     assert_eq!(all, vec![ask(31); usize::from(is_seen)], "{case}");
                 }
             }
         }
+    }
+    // Each way of pressing met a button that had stood there, and sent what that said: else all of the above would hold of nothing.
+    for (by, sent) in ALL.iter().zip(count) {
+        assert_eq!(sent > 0, *by != By::Held, "{by:?}: {sent} sent, {count:?}");
     }
 }
 

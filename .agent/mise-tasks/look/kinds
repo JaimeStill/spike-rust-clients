@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#MISE description="Capture one screen of each kind, for a change to what several share: look:kinds -- TARGET NAME [options of look]"
+# usage: mise run look:kinds -- TARGET NAME [options of look]
+#
+# A list of files, a chat, the chats, a search, a text, a PDF, a picture, a sound, a video, the stages, the signals and a dialog,
+# each in .state/shots/TARGET/NAME-SCREEN/.
+set -euo pipefail
+[ $# -ge 2 ] || { sed -n '/^# usage:/s/^# //p' "$0" >&2; exit 2; }
+target=$1 name=$2
+shift 2
+kinds=(main all-chats results item pdf picture tape-paused film-paused completed signals upload)
+.agent/scripts/look.sh "$target" main --name "$name-files" --env PREVIEW_AT=home "$@"
+for screen in "${kinds[@]}"; do
+  .agent/scripts/look.sh "$target" "$screen" --name "$name-$screen" "$@"
+done
