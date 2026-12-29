@@ -563,6 +563,7 @@ impl<F: Feed> Screen<F> {
         if is_one {
             own.append(std::mem::take(&mut placed), reach);
             own.append(head, reach + mast);
+            placed.head_within = from;
         } else {
             placed.append(head, mast);
         }

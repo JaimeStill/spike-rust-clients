@@ -166,6 +166,8 @@ pub(super) struct Placed {
     pub decisions: Option<Rc<Self>>,
     /// What scrolls with an item's text or its pages, over it and under it, and the place of all three.
     pub around: Option<(Rect, Rc<[Self; 2]>)>,
+    /// How much of what scrolls is an item's head, over its content.
+    pub head_within: f32,
     /// A picture.
     pub picture: Option<(Rect, Picture)>,
     /// The place of the picture of an item's video.
@@ -194,13 +196,14 @@ pub(super) struct Placed {
 }
 
 impl Placed {
-    /// How wide the part is that a person reads, a conversation, a text or pages with what is around them, or a list, and where its view
-    /// begins. Where all of it scrolls as one, that goes past the part's edges by the room for a ring.
-    fn reads(&self) -> Option<(f32, f32)> {
+    /// Where what a person reads begins: a conversation, a text or pages, or a list. An item's head that scrolls with its content counts
+    /// as over it all the same. A low window alone has it do that, and a person comes back to the same place in the content then. A
+    /// session that scrolls as one is another view, since calls that come have it do so while they read.
+    fn begins(&self) -> Option<f32> {
         let around = self.around.as_ref().map(|it| it.0);
         let listed = self.listed.as_ref().map(|it| it.0);
         let place = self.talk.or(around).or(listed)?;
-        Some((place.width() + 2.0 * place.left.min(0.0), place.top))
+        Some(place.top + self.head_within)
     }
 
     /// Takes in where the parts of a layout came to stand, each control by the way it shows, and a region as one whose words
@@ -579,8 +582,9 @@ impl<F: Feed> Screen<F> {
             self.arrange(ui, &theme, inside, tools)
         };
         let placed = self.with_heading(ui, (&theme, inside.width()), placed);
-        if let Some((width, top)) = placed.reads() {
-            let by = (width, theme.em(1.0), ui.backend.fonts());
+        if let Some(top) = placed.begins() {
+            let beside = placed.details.map_or(0.0, |it| it.width());
+            let by = (inside.width() - beside, theme.em(1.0), ui.backend.fonts());
             self.here.lay(by, top);
         }
         let main = Id::Region(Region::View);
