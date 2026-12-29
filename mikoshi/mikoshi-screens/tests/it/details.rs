@@ -9,7 +9,7 @@ use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::details::{Fit, Tab};
 use mikoshi_state::focus::{InDetails, InView};
 use mikoshi_state::settings::TextSize;
-use native_contract::Driver;
+use native_contract::{Driver, Mark};
 use native_interface::Key;
 use native_interface::aria::Role;
 use native_surface::{Point, Rect, Wheel};
@@ -49,6 +49,13 @@ fn stays(window: &Shown, line: &Numbered, case: &str) {
     assert!(is_there, "{case}: {line:?} is at {now:?}");
 }
 
+/// What a tool hears of the button: whether it stays pressed. Its name is the same either way.
+fn is_pressed(window: &Shown) -> Option<bool> {
+    let own = support::heard(window, &BUTTON).unwrap();
+    assert_eq!(own.label.as_deref(), Some("Details"));
+    own.checked
+}
+
 /// They are closed until a person asks, and stand where there is room for them. What was read stays where it is, and the keyboard
 /// comes back to the button that opened them.
 #[test]
@@ -60,6 +67,7 @@ fn they_open_where_there_is_room_and_what_was_read_stays() {
             assert!(!state(&window).shows_details(), "{case}: nobody asked");
             assert_eq!(state(&window).details_fit(), fit, "{case}");
             assert!(support::is_gone(&window, &DETAILS), "{case}");
+            assert_eq!(is_pressed(&window), Some(false), "{case}");
             tab_to(&mut window, &BUTTON);
             // In a low window the bar scrolls with what is read, and coming to it has turned that.
             let shown = support::shows(&window, &LISTED);
@@ -76,6 +84,13 @@ fn they_open_where_there_is_room_and_what_was_read_stays() {
                     let bar = support::extent(&window, &BUTTON);
                     assert!(bar.bottom <= own.top, "{case}: they are over the bar");
                     assert_eq!(window.app().focus(), Some(&BUTTON), "{case}");
+                    assert_eq!(is_pressed(&window), Some(true), "{case}");
+                    let chosen = window.app().app.theme().accent.tint;
+                    let mut marks = window.app().marks().iter();
+                    let is_filled = marks.any(
+                        |it| matches!(it, Mark::Fill(at, ink) if (*at, *ink) == (bar, chosen)),
+                    );
+                    assert!(is_filled, "{case}: it looks so too");
                 }
                 Fit::Drawer => {
                     assert_eq!((own.right, own.top), (whole.right, whole.top), "{case}");

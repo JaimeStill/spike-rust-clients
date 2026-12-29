@@ -18,6 +18,7 @@ use std::rc::Rc;
 on_egui!(
     at_every_width_what_shows_keeps_the_rules,
     how_long_the_name_is_changes_no_action,
+    a_long_name_takes_three_lines_at_the_most,
     an_action_that_says_another_thing_moves_nothing,
     keys_do_an_action_of_the_menu_and_tab_does_none,
     a_letter_is_the_page_s_until_the_menu_is_open,
@@ -310,7 +311,7 @@ fn at_every_width_what_shows_keeps_the_rules<D: Driver<Bar>>() {
                     assert!(name.bottom <= places[0].top, "{when}: {name:?}");
                 } else {
                     let is_least = (shown, worded) == (always, 0);
-                    let least = if is_least { 8.0 } else { 10.0 };
+                    let least = if is_least { 11.0 } else { 12.0 };
                     let room = places[0].left;
                     assert!(room >= theme.em(least), "{when}: {room} for the name");
                 }
@@ -318,6 +319,25 @@ fn at_every_width_what_shows_keeps_the_rules<D: Driver<Bar>>() {
             assert_eq!(before, (4, 4), "{names:?}: all of them show in the end");
             assert!(!was_beneath, "{names:?}: beside the name");
             assert!(forms >= 3, "{names:?}: only {forms} forms");
+        }
+    }
+}
+
+/// Beside the actions or over them, so that it never pushes far down what it is the name of.
+fn a_long_name_takes_three_lines_at_the_most<D: Driver<Bar>>() {
+    for theme in [usual(false), usual(false).with_text(Theme::LARGEST)] {
+        let line = theme.title(theme.size.l).line;
+        let mut window = open::<D>(320.0, |bar| {
+            bar.theme = theme.clone();
+            bar.name = "bill-of-lading-of-the-harbor-warehouse-1900.pdf";
+        });
+        for step in 0..120_u16 {
+            let width = 320.0 + 8.0 * f32::from(step);
+            window.resize((width, HIGH));
+            window.frame();
+            let name = place(&window, Id::Name).unwrap();
+            let lines = (name.height() / line).round();
+            assert!(lines <= 3.0, "{lines} at {width}, text {}", theme.size.m);
         }
     }
 }

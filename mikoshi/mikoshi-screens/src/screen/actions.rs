@@ -11,7 +11,7 @@ use super::session::{Piece, is_tab};
 use super::{Command, Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::Task;
-use mikoshi_state::focus::{DETAILS, Focus, InView, Part as Of};
+use mikoshi_state::focus::{Focus, InView, Part as Of};
 use mikoshi_state::state::Opens;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
@@ -45,7 +45,7 @@ static ALL: [(InView, &[Face]); 12] = [
             (octicons::OPEN, Some("Open again")),
         ],
     ),
-    (InView::Details, &[(octicons::INFO, Some(DETAILS))]),
+    (InView::Details, &[(octicons::INFO, None)]),
     (InView::Citations, &[(octicons::QUOTE, None)]),
     (InView::Answers, &[(octicons::NOTE, None)]),
     (InView::Rename, &[(octicons::PENCIL, None)]),

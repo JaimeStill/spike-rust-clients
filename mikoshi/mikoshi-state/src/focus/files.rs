@@ -357,14 +357,8 @@ impl State {
                     Opens::First => self.button(format!("Open a copy of {}", item.name), open),
                 }
             }
-            InView::Details => {
-                let label = if self.shows_details() {
-                    "Hide the details"
-                } else {
-                    DETAILS
-                };
-                self.button(label, Command::ToggleDetails)
-            }
+            // Whether they show, a button says that stays pressed.
+            InView::Details => self.button(DETAILS, Command::ToggleDetails),
             InView::Play => match view.content()?.playback()? {
                 Playback::Unasked => {
                     let play = Command::Recording(Playing::Play);

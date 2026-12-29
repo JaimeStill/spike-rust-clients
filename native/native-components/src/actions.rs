@@ -16,12 +16,12 @@ use native_view::{Offer, Opened, Painter, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
 
-/// The room that the name of the thing keeps beside its actions, in em. How long the name is changes nothing: it breaks onto
-/// lines there.
-const NAME: f32 = 10.0;
-/// How little it may have where the fewest of them take more than that leaves, in em. With less its words are cut in two, and they
-/// have a line of their own beneath it.
-const LEAST: f32 = 8.0;
+/// The room that the name of the thing keeps beside its actions, in em: a file's of some 48 letters needs no more than three lines
+/// there. How long the name at hand is changes nothing, or the actions would move from one file to the next.
+const NAME: f32 = 12.0;
+/// How little it may have where the fewest of them take more than that leaves, in em. With less they have a line of their own beneath
+/// it.
+const LEAST: f32 = 11.0;
 
 /// One thing a person can do.
 #[derive(Clone, Debug, PartialEq)]
