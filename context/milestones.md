@@ -521,8 +521,9 @@ the standard, and the factory that built them ([factory](factory.md)), with what
 way.
 Adopting either is Jaime's decision.
 
-Last come the one-page designs, one for each of the five things that the experiment tests and then the overview, if the trial of the first held up. What each
-shows, and in what order they are made, is in [reports](reports.md).
+Last, after the report, come the one-page designs. The overview of the experiment is made anew in any case. A page for each of the five things that it tests
+is made if Jaime found that the trial, "Way of working", holds as a complete idea. The verdict, what each page shows and their order are in
+[reports](reports.md).
 
 Drawing a thing to try it before it is built ([leading](leading.md)) is a candidate for the guidelines for interfaces.
 
