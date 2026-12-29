@@ -1376,12 +1376,8 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         let now = focus(&window, &format!("a click on {:?}", hit.id));
         let app = window.app();
         let page = window.used();
-        // What had the focus is gone with the layer that the click closed, and the focus goes back to where it was before that.
-        let is_closed = page.layers().len() < layers && page.place(&before.2).is_none();
-        let is_moved = is_closed
-            || app.wants != before.1
-            || page.place(&hit.id).is_none()
-            || !page.has_regions_of(&which);
+        let is_moved =
+            app.wants != before.1 || page.place(&hit.id).is_none() || !page.has_regions_of(&which);
         drop(page);
         let due = if takes_focus { &hit.id } else { &before.2 };
         assert!(

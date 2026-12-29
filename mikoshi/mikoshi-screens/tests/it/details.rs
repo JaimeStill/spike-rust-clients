@@ -234,6 +234,7 @@ fn they_stay_as_a_person_left_them_while_the_window_is_resized() {
     window.resize(over);
     rest(&mut window);
     assert!(!is_open(&window, Fit::Drawer), "nobody asked for it there");
+    assert_eq!(window.app().focus(), Some(&BUTTON), "it was in the tabs");
     window.resize(beside);
     rest(&mut window);
     assert!(is_open(&window, Fit::Beside));
@@ -251,6 +252,8 @@ fn where_the_head_scrolls_they_lie_over_the_content_however_wide_it_is() {
         for high in (400_u16..=900).rev().step_by(20) {
             window.resize((2000.0, f32::from(high)));
             rest(&mut window);
+            // As the frame that the resize asked for left it, before anything is touched.
+            let is_beside = state(&window).details_fit() == Fit::Beside;
             window.point(support::shows(&window, &LISTED).center());
             let before = support::extent(&window, &name).top;
             let turn = |window: &mut Shown, points: f32| {
@@ -263,7 +266,6 @@ fn where_the_head_scrolls_they_lie_over_the_content_however_wide_it_is() {
             turn(&mut window, -20.0);
             let scrolls = support::extent(&window, &name).top < before;
             turn(&mut window, 20.0);
-            let is_beside = state(&window).details_fit() == Fit::Beside;
             assert!(!(scrolls && is_beside), "{text:?} at {high}");
             assert_eq!(state(&window).shows_details(), is_beside, "{high}");
             counts[usize::from(is_beside)] += 1;
@@ -289,6 +291,27 @@ fn their_key_leaves_a_reader_where_they_were() {
         assert!(!state(&window).shows_details(), "{case}");
         stays(&window, &line, &case);
         assert_eq!(window.app().focus().cloned(), before, "{case}");
+    }
+}
+
+/// The second press of a double click on the button is for nothing that has come over it.
+#[test]
+fn a_double_click_opens_the_details_that_come_over_the_button() {
+    for (size, fit) in WINDOWS.into_iter().filter(|it| it.1 != Fit::Beside) {
+        let (mut window, _) = reading(size);
+        tab_to(&mut window, &BUTTON);
+        let at = support::whole(&window, &BUTTON).center();
+        window.click(at);
+        window.click(at);
+        rest(&mut window);
+        assert!(state(&window).shows_details(), "{size:?}, {fit:?}");
+        // One of its own does what it is for.
+        if fit == Fit::Drawer {
+            support::let_click_pass(&mut window);
+            window.click(Point::new(20.0, size.1 / 2.0));
+            rest(&mut window);
+            assert!(!state(&window).shows_details(), "{size:?}");
+        }
     }
 }
 

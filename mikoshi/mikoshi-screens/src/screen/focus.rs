@@ -204,6 +204,8 @@ impl<F: Feed> Screen<F> {
             page.layer(Id::Region(Region::Notices), 0, first);
         }
         page.alternate([Id::View(InView::Send), Id::View(InView::Stop)]);
+        // The ground beside the drawer comes over the button that opens it, where the second press of a double click lands.
+        page.alternate([Id::View(InView::Details), Id::Region(Region::Ground)]);
         page.fallback = Some(fallbacks);
         page.on_focus = Some(|id, from| Some(Command::Focused(id.clone(), from.cloned())));
     }
