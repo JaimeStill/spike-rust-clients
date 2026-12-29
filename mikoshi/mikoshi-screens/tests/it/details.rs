@@ -145,18 +145,36 @@ fn the_line_that_is_read_stays_while_they_are_open() {
         ..Wheel::default()
     });
     rest(&mut window);
-    let line = line_at(&window, shown.top + 4.0).unwrap();
-    let wide = support::shows(&window, &LISTED).width();
+    // Some lines further down than its paragraph begins, so that a place that is lost shows.
+    let mut line = line_at(&window, shown.top + 4.0).unwrap();
+    for _ in 0..6 {
+        if line.1 > 200 {
+            break;
+        }
+        window.wheel(Wheel {
+            points: -24.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        line = line_at(&window, shown.top + 4.0).unwrap();
+    }
+    let lines = |window: &Shown| {
+        let mut marks = window.app().marks().iter();
+        marks.find_map(|it| match it {
+            Mark::Text(it) if it.text == line.0 => Some(it.lines.len()),
+            _ => None,
+        })
+    };
+    let before = lines(&window).unwrap();
+    assert!(line.1 > 200, "{line:?}");
     press(&mut window, Key::Char('i'));
-    assert!(
-        support::shows(&window, &LISTED).width() < wide,
-        "it is narrower"
-    );
+    assert!(lines(&window).unwrap() > before, "it is broken anew");
     // It may begin a few letters sooner now, and then stands a line higher or lower.
     let now = top_of(&window, &line).unwrap();
     assert!((now - line.2).abs() < 30.0, "{line:?} is at {now}");
     press(&mut window, Key::Char('i'));
-    stays(&window, &line, "once they are closed");
+    let now = top_of(&window, &line).unwrap();
+    assert!((now - line.2).abs() < 30.0, "{line:?} is at {now} again");
 
     let mut window = crate::pdf::nine(WINDOWS[0].0, TextSize::default());
     window.point(support::shows(&window, &Id::Region(Region::Pages)).center());
