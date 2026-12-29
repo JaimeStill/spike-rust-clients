@@ -578,6 +578,10 @@ impl State {
             }
             Command::Begin(Task::EditRules) => self.check_begin_rules(),
             Command::Begin(Task::DeleteItem) => self.check_begin_delete_item(),
+            Command::Begin(Task::RenameChat(context, session)) => {
+                let known = self.known_session(*context, *session);
+                known.map(|_| ()).ok_or(Refusal::NotThere)
+            }
             Command::Begin(Task::DeleteChat(context, session)) => {
                 self.check_begin_delete_chat(*context, *session)
             }
@@ -693,6 +697,9 @@ impl State {
             Command::Begin(Task::DeleteContext) => self.begin_delete_context(),
             Command::Begin(Task::EditRules) => self.begin_rules(),
             Command::Begin(Task::DeleteItem) => self.begin_delete_item()?,
+            Command::Begin(Task::RenameChat(context, session)) => {
+                self.begin_rename_chat(context, session)?;
+            }
             Command::Begin(Task::DeleteChat(context, session)) => {
                 self.begin_delete_chat(context, session)?;
             }

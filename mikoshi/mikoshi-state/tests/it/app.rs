@@ -11,6 +11,7 @@ use crate::support::chat::{chat_path, here, posts, quiet, say};
 use crate::support::service::{create, id, lines, name, opened, pdf, service, shared};
 use crate::support::states::run;
 use crate::support::{World, finished};
+use mikoshi_domain::chat::SessionName;
 use mikoshi_domain::contexts::Move;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::rules::{Effect, NewRule};
@@ -132,7 +133,7 @@ fn a_change_that_got_no_answer_is_not_sent_again_and_is_not_known_to_be_done() {
         Change::MoveContext(tour, to),
         delete,
         Change::DeleteItem(pdf()),
-        Change::SaveSession(tour, session, true),
+        Change::RenameSession(tour, session, SessionName::new("b").unwrap()),
         save,
         Change::AddRule(tour, rule),
         Change::RemoveRule(tour, removed),
@@ -152,7 +153,7 @@ fn a_change_that_got_no_answer_is_not_sent_again_and_is_not_known_to_be_done() {
         // doubt.
         let is_known = matches!(
             change,
-            Change::AddRule(..) | Change::RemoveRule(..) | Change::SaveSession(..)
+            Change::AddRule(..) | Change::RemoveRule(..) | Change::RenameSession(..)
         );
         let notice = app.state().notices().get(&NoticeKey::Failed(change));
         assert_eq!(notice.is_none(), is_known, "{reports:?}: {notice:?}");

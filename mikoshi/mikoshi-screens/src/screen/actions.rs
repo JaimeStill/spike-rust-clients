@@ -48,6 +48,7 @@ static ALL: [(InView, &[Face]); 11] = [
     (InView::Details, &[(octicons::INFO, Some(DETAILS))]),
     (InView::Citations, &[(octicons::QUOTE, None)]),
     (InView::Answers, &[(octicons::NOTE, None)]),
+    (InView::Rename, &[(octicons::PENCIL, None)]),
     (
         InView::Begin(Task::DeleteContext),
         &[(octicons::TRASH, None)],
