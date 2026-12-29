@@ -68,6 +68,15 @@ doesn't heed a rename.
 **It found that a client which hears no events sends an approval for always under the name from before.** The press reads the calls again, and not what
 contexts are called. The rule is the same one by whichever name, on the same context, so the walk excuses exactly that and nothing else.
 
+- **It stays so, and one more read at every press isn't worth it.** The service keeps a rule by its context's id (`chat_rule`), so a rule stays with the
+  context that a person was shown, also where its old name was given to another meanwhile.
+- **In one window the two names could contradict each other, and that is mended.** While the connection for events was lost, Reload read the tree's names again,
+  and not those that a rule is told by. The tree then had the name on another context, and the box beside the call still said it of the one
+  before. Reload reads both now (`decisions::what_always_adds_is_said_by_the_name_that_all_is_read_by_again`, seen failing before).
+
+`Contents::look_again` went by a hash's order as the tree had, and so did what is asked for by it. It goes by the digests now
+(`signals::contents_are_looked_for_again_in_the_same_order_each_time`, seen failing before).
+
 ## The real service has it since 2026-12-29
 
 This experiment's own Mikoshi runs d9cb1e7a. So the live tests take no older service any more:

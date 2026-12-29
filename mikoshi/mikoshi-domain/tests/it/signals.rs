@@ -165,6 +165,21 @@ fn a_content_without_a_name_is_looked_for_once() {
 }
 
 #[test]
+fn contents_are_looked_for_again_in_the_same_order_each_time() {
+    let runs: Vec<Run> = (1..=12).map(|it| Run::new(it, "a.ogg", 0)).collect();
+    let committed: Vec<_> = runs.iter().map(|it| it.committed(900, 1)).collect();
+    let mut flow = after(&committed);
+    for run in &runs {
+        flow.name_content(sha(run), None);
+    }
+    assert_eq!(flow.unnamed().count(), 0);
+    flow.look_again();
+    let again: Vec<_> = flow.unnamed().collect();
+    assert_eq!(again.len(), runs.len());
+    assert!(again.is_sorted(), "{again:?}");
+}
+
+#[test]
 fn a_job_crosses_seven_lanes() {
     let flow = after(&ran());
     let id = flow.shown().unwrap().id.clone();

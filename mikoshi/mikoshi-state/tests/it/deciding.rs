@@ -2366,7 +2366,7 @@ fn an_approval_for_always_never_goes_with_a_rule_for_a_place_that_nobody_was_tol
             press(0, Approve),
         ],
     ];
-    let unknown: [&[Step]; 4] = [
+    let unknown: [&[Step]; 3] = [
         &[
             press(1, Approve),
             press(0, Always),
@@ -2379,7 +2379,6 @@ fn an_approval_for_always_never_goes_with_a_rule_for_a_place_that_nobody_was_tol
             moves,
             press(0, Approve),
         ],
-        &[press(1, Approve), press(1, Always), moves, press(0, Deny)],
         &[
             press(1, Deny),
             press(1, Always),
@@ -2389,6 +2388,8 @@ fn an_approval_for_always_never_goes_with_a_rule_for_a_place_that_nobody_was_tol
         ],
     ];
     let known = known.map(|steps| (Life::new(), steps));
+    let denies: &[Step] = &[press(1, Approve), press(1, Always), moves, press(0, Deny)];
+    let unknown = unknown.into_iter().chain([denies]);
     let unknown = unknown.map(|steps| (both_of_the_sub_agent(), steps));
     for (mut life, steps) in known.into_iter().chain(unknown) {
         life.does_each(steps);
@@ -2398,9 +2399,16 @@ fn an_approval_for_always_never_goes_with_a_rule_for_a_place_that_nobody_was_tol
         let is_told = matches!(said, Some(Trouble::AlwaysOtherwise { .. }));
         assert!(is_told, "{steps:?}: {said:?}");
         assert!(!life.chosen().iter().any(|it| it.1.always), "{steps:?}");
-        life.decides();
-        let both = vec![Decision::Approve { always: false }; 2];
-        assert_eq!(life.reads_and_sends(), Some(both), "{steps:?}");
+        let approved = Decision::Approve { always: false };
+        let both = if steps == denies {
+            life.does_each(&[press(1, Approve), press(0, Deny)]);
+            let note = String::new();
+            [Decision::Deny { note }, approved]
+        } else {
+            life.decides();
+            [approved.clone(), approved]
+        };
+        assert_eq!(life.reads_and_sends(), Some(both.to_vec()), "{steps:?}");
         life.does(Step::Arrive);
         assert_eq!(BLIND.get(), 0, "{steps:?}: nothing is excused");
         life.ends_well();
