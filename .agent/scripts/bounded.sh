@@ -182,6 +182,7 @@ tell_of_waiting() {
     return
   done
 }
-tell_of_waiting <&- 7>&- 8>&- 9>&- &
+# It speaks on stderr alone. Were stdout left to it, who reads a killed run would wait until it wakes.
+tell_of_waiting <&- >/dev/null 7>&- 8>&- 9>&- &
 teller=$!
 wait "$run"
