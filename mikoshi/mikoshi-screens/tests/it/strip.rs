@@ -64,7 +64,7 @@ fn the_head_scrolls_with_the_content_or_stays() {
 #[test]
 fn at_no_height_does_the_page_scroll_beside_the_content() {
     let mut window = sound::unasked((390.0, 640.0), TextSize::default());
-    for high in (400_u16..=640).rev().step_by(5) {
+    for high in (360_u16..=640).rev().step_by(4) {
         window.resize((390.0, f32::from(high)));
         rest(&mut window);
         let before = support::extent(&window, &LISTED).top;
