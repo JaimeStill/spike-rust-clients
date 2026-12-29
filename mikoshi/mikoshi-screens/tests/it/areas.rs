@@ -185,7 +185,7 @@ fn a_window_that_is_left_open_over_night_says_the_day_a_chat_was_used() {
     for width in BOTH {
         let mut window = placed("/chats", three, width);
         for (now, said) in [
-            ("2026-12-19T23:59:00Z", "active 4:03 PM"),
+            ("2026-12-19T23:59:00Z", "active 4:03\u{a0}PM"),
             ("2026-12-20T00:00:00Z", "active Dec 19, 2026"),
         ] {
             window.app_mut().app.feed_mut().now = now.parse().unwrap();
@@ -417,7 +417,7 @@ fn a_row_says_which_chat_it_is_where_and_what_waits_and_one_that_cant_be_read_sa
         assert_eq!(first.name, "Harbors");
         assert_eq!(
             first.about.as_deref(),
-            Some("waiting for you, in share, active 4:03 PM")
+            Some("waiting for you, in share, active 4:03\u{a0}PM")
         );
         let about = of(SESSION).about.unwrap();
         assert!(!about.contains("waiting"), "{about}");

@@ -17,7 +17,7 @@ use mikoshi_state::command::{Command, Field, FilterEdit, Kind, NoticeKey, Refusa
 use mikoshi_state::focus::{InDialog, InFilter, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Found, Request};
-use mikoshi_state::settings::TextSize;
+use mikoshi_state::settings::{Layout, Setting, TextSize};
 use mikoshi_state::state::Start;
 use mikoshi_state::view::View;
 use native_contract::{Driver, Mark};
@@ -458,6 +458,23 @@ fn the_head_stays_while_the_matches_scroll() {
         let after: Vec<Rect> = fixed.iter().map(|id| support::whole(&window, id)).collect();
         assert_eq!(before, after, "{size:?}");
     }
+}
+
+/// On a phone the ways to the areas stand beneath the matches, and the last one comes whole over them.
+#[test]
+fn the_last_match_stands_whole_over_the_ways_to_the_areas() {
+    let mut start = starting_at("?q=ghost", TextSize::default());
+    start.left.settings = start.left.settings.with(Setting::Layout(Layout::Places));
+    let mut window = open_at(start, many as Answers, PHONE);
+    let ways = support::whole(&window, &Id::Region(Region::Areas));
+    assert_eq!(ways.bottom, PHONE.1);
+    let list = support::whole(&window, &Id::Region(Region::Listed));
+    assert!(list.bottom <= ways.top, "{list:?} over {ways:?}");
+    window.point(list.center());
+    window.frame();
+    scroll(&mut window, -50_000.0);
+    let last = support::whole(&window, &row(40));
+    assert!(last.bottom <= ways.top, "{last:?} over {ways:?}");
 }
 
 /// At 390 by 500 in the largest text there is no room beneath the head for all of a match: what shows of it is its name.

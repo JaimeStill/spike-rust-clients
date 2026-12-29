@@ -12,6 +12,7 @@ use mikoshi_state::dialog::Dialog;
 use mikoshi_state::signals::SignalsView;
 use native_components::glyph::octicons;
 use native_components::{Theme, glyph, look, row_back, row_ring};
+use native_frame::Effect;
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Kind, Many};
 use native_surface::{Backend, Job, Laid, Point, Rect};
@@ -442,7 +443,7 @@ impl<F: Feed> Screen<F> {
         };
         let log = &mut self.events;
         match act {
-            Act::Go(number) => self.goes_to = Some(Id::Event(number)),
+            Act::Go(number) => self.goes_to = Some(Effect::Focus(Id::Event(number))),
             Act::Show(number) => {
                 if log.open.remove(&number).is_none() {
                     log.open.extend(text(number).map(|text| (number, text)));

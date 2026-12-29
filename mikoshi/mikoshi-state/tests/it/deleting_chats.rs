@@ -730,18 +730,21 @@ fn the_dialog_names_the_chat_and_says_what_goes() {
         (dialog.title(), dialog.action().as_deref()),
         ("Delete chat", Some("Delete"))
     );
-    let asks = "Delete Tapes? It is in share/psyops, and something last happened in it on Dec 28, 2026, 12:00 AM. Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
+    let asks = "Delete Tapes? It is in share/psyops, and something last happened in it on Dec 28, 2026, 12:00\u{a0}AM. Everything said in it goes, and what its sub-agents did. The analyses that were saved from it stay.";
     assert_eq!(state.removal().unwrap().to_string(), asks);
     with(&world, quiet(), |it| it.name = None);
     let mut state = asking(&world);
     let asked = state.removal().unwrap().to_string();
     assert!(
-        asked.starts_with("Delete Chat of Dec 19, 2026, 4:03 PM? "),
+        asked.starts_with("Delete Chat of Dec 19, 2026, 4:03\u{a0}PM? "),
         "{asked}"
     );
     Life::press(&mut state).unwrap();
     world.settle(&mut state);
-    assert_eq!(state.told(), ["Deleted Chat of Dec 19, 2026, 4:03 PM."]);
+    assert_eq!(
+        state.told(),
+        ["Deleted Chat of Dec 19, 2026, 4:03\u{a0}PM."]
+    );
     assert!(!listed(&state).contains(&quiet()));
 }
 
@@ -1083,8 +1086,8 @@ fn two_chats_of_one_name_are_told_apart_in_the_dialog() {
     };
     let (one, other) = (asked(quiet()), asked(waiting()));
     assert_ne!(one, other);
-    assert!(one.contains("on Dec 28, 2026, 12:00 AM."), "{one}");
-    assert!(other.contains("on Dec 27, 2026, 12:00 AM."), "{other}");
+    assert!(one.contains("on Dec 28, 2026, 12:00\u{a0}AM."), "{one}");
+    assert!(other.contains("on Dec 27, 2026, 12:00\u{a0}AM."), "{other}");
     let waits = "A call in it waits for a decision, and will never run.";
     assert!(!one.contains(waits) && other.contains(waits), "{other}");
 }
