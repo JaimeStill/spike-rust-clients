@@ -78,13 +78,20 @@ fn a_stretch_is_as_loud_as_the_loudest_hundredth_that_begins_in_it() {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
         (seed >> 33) % most
     };
-    // Mostly quiet, so that one that is missed shows.
+    // The loud ones stand where one coarser one ends and the next begins, each 64 long, and no two are alike, so that one that is
+    // missed there shows.
     #[expect(clippy::cast_precision_loss, reason = "it is small")]
     let heights: Vec<f32> = (0..1_000)
-        .map(|_| below(20).pow(3) as f32 / 8_000.0)
+        .map(|at| (at, below(1_000) as f32 / 2_000.0))
+        .map(|(at, low)| {
+            if matches!(at % 64, 0 | 63) {
+                0.5 + low
+            } else {
+                low
+            }
+        })
         .collect();
-    let mut samples = heights.iter().flat_map(|height| [*height; 10]);
-    let samples: Vec<f32> = samples.by_ref().collect();
+    let samples: Vec<f32> = heights.iter().flat_map(|height| [*height; 10]).collect();
     let mut at = 0_usize;
     let source = Told::new(move |number| {
         let end = (at + 333).min(samples.len());
