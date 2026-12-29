@@ -101,6 +101,8 @@ pub enum Command {
     ReadOlder,
     /// Show more of them.
     ReadMoreConversations,
+    /// Have the list of every context's chats be of those of this context and of all beneath it, or of all again.
+    LookWithin(Option<ContextId>),
     /// Send a message, and listen to its answer. It isn't a [`Change`], since an answer can take minutes, and
     /// changes wait for each other.
     Say(Address, NewMessage),
@@ -252,6 +254,7 @@ impl Command {
             | Self::ShowPageSize(_)
             | Self::Begin(
                 Task::FilterSearch
+                | Task::LookWithin
                 | Task::EditRules
                 | Task::Upload
                 | Task::Citations
@@ -263,10 +266,11 @@ impl Command {
             | Self::PutBack(_)
             | Self::CopyUnsent(_)
             | Self::Leave(_)
-            | Self::Write(Field::Search | Field::Page | Field::Condition(_), _)
+            | Self::Write(Field::Search | Field::Chats | Field::Page | Field::Condition(_), _)
             | Self::EditFilter(_)
             | Self::ReadOlder
             | Self::ReadMoreConversations
+            | Self::LookWithin(_)
             | Self::Pick(Pick::Place(_))
             | Self::LeaveOut(_)
             | Self::LeaveAllOut
@@ -372,6 +376,7 @@ impl Command {
             Self::ChooseKind(chosen) => node_id(&(kind, chosen)),
             Self::ChooseParent(context) | Self::ChooseTarget(context) => node_id(&(kind, context)),
             Self::EditFilter(edit) => node_id(&(kind, edit)),
+            Self::LookWithin(context) => node_id(&(kind, context)),
             Self::EditRule(edit) => node_id(&(kind, edit)),
             Self::SendAgain(id)
             | Self::EditUnsent(id)
@@ -461,6 +466,7 @@ impl Command {
             | Self::Close
             | Self::Leave(_)
             | Self::EditFilter(_)
+            | Self::LookWithin(_)
             | Self::ReadOlder
             | Self::ReadMoreConversations
             | Self::Clear(_)
@@ -551,6 +557,7 @@ impl Command {
             | Self::Close
             | Self::Leave(_)
             | Self::EditFilter(_)
+            | Self::LookWithin(_)
             | Self::Clear(_)
             | Self::SeePages(..)
             | Self::ShowStages(_)
@@ -627,6 +634,7 @@ impl Command {
             | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
+            | Self::LookWithin(_)
             | Self::ReadMoreConversations
             | Self::Cancel(_)
             | Self::Clear(_)
@@ -724,6 +732,8 @@ pub enum Task {
     DeleteChat(ContextId, SessionId),
     /// Narrowing the search that shows.
     FilterSearch,
+    /// Choosing the context whose chats, and those of all beneath it, the list of every context's is to be of.
+    LookWithin,
     /// Seeing, adding, and removing the tool rules of the selected context.
     EditRules,
     /// Uploading files, and seeing how they stand.
@@ -854,6 +864,8 @@ impl Change {
 pub enum Field {
     /// What to search for.
     Search,
+    /// What to find among the chats of every context.
+    Chats,
     /// The name of the context being made or renamed.
     Name,
     /// The name to save the answer of a turn under. With none, the service gives it one.

@@ -24,6 +24,7 @@ pub(super) fn name(focus: &Focus) -> Option<Id> {
 pub(super) fn field_of(id: &Id) -> Option<Field> {
     Some(match id {
         Id::Header(InHeader::Search) => Field::Search,
+        Id::Pane(InPane::FindChat) | Id::View(InView::FindChat) => Field::Chats,
         Id::View(InView::PageNumber) => Field::Page,
         Id::View(InView::Message) => Field::Message,
         Id::View(InView::Note(call)) => Field::Note(*call),

@@ -98,6 +98,12 @@ pub enum Dialog {
         /// The conditions.
         filter: FilterDraft,
     },
+    /// Choosing the context whose chats, and those of all beneath it, the list of every context's is to be of. A choice holds
+    /// at once, and closes it.
+    LookWithin {
+        /// The context, as it was chosen before.
+        to: Picker,
+    },
 }
 
 /// The context a dialog is about. It shows as its path of names, each as it can be [`shown`], or as its id when they aren't
@@ -147,6 +153,7 @@ impl Dialog {
             },
             Self::Rules { .. } => "Tool rules",
             Self::FilterSearch { .. } => "Filters",
+            Self::LookWithin { .. } => "Choose a context",
         }
     }
 
@@ -157,7 +164,8 @@ impl Dialog {
             | Self::Settings
             | Self::Citations { .. }
             | Self::Answers { .. }
-            | Self::Events => return None,
+            | Self::Events
+            | Self::LookWithin { .. } => return None,
             Self::Upload { adding, .. } => match adding.listed().files().len() {
                 0 if !adding.listed().has_been_used() => return None,
                 // It stays where it is: a press that comes late would else land on what takes its place.
@@ -182,7 +190,8 @@ impl Dialog {
             | Self::Settings
             | Self::Citations { .. }
             | Self::Answers { .. }
-            | Self::Events => return Err(Refusal::NotThere),
+            | Self::Events
+            | Self::LookWithin { .. } => return Err(Refusal::NotThere),
             Self::Upload { adding, .. } if adding.listed().files().is_empty() => {
                 return Err(Refusal::Unfinished("No file is listed.".to_owned()));
             }
@@ -435,7 +444,9 @@ impl Dialog {
     pub(crate) fn picker(&self) -> Option<&Picker> {
         match self {
             Self::Rules { draft, .. } if self.tool()?.key.is_some() => Some(draft.target()),
-            Self::MoveContext { to, .. } | Self::Upload { to, .. } => Some(to),
+            Self::MoveContext { to, .. } | Self::Upload { to, .. } | Self::LookWithin { to } => {
+                Some(to)
+            }
             _ => None,
         }
     }
@@ -444,7 +455,9 @@ impl Dialog {
     pub(crate) fn picker_mut(&mut self) -> Option<&mut Picker> {
         match self {
             Self::Rules { draft, .. } => Some(draft.target_mut()),
-            Self::MoveContext { to, .. } | Self::Upload { to, .. } => Some(to),
+            Self::MoveContext { to, .. } | Self::Upload { to, .. } | Self::LookWithin { to } => {
+                Some(to)
+            }
             _ => None,
         }
     }

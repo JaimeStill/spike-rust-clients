@@ -1150,7 +1150,7 @@ fn the_dialog_never_goes_back_to_an_older_name_of_the_chat_s_context() {
     for lets_go in [false, true] {
         hear(&mut state, &events, [happened(renamed.clone())]);
         state.settle_with(|request| match request {
-            Request::Conversations(_) | Request::Pause(_) => None,
+            Request::Conversations(..) | Request::Pause(_) => None,
             Request::Children(..) => {
                 let mut answer = world.answer(request);
                 if let (true, Some(Answer::Children(Ok(page)))) = (lets_go, &mut answer) {

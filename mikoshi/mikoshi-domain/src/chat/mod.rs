@@ -14,7 +14,7 @@ pub mod turn;
 
 use std::sync::Arc;
 
-use native_core::page::{Page, PageRequest};
+use native_core::page::{At, Page, PageRequest};
 use native_core::request::Write;
 use native_http::client::{Client, Reply as Answered};
 use serde::{Deserialize, Serialize, Serializer};
@@ -30,7 +30,7 @@ use answer::AnswerStream;
 use given::Given;
 use turn::{CallId, SubagentStatus, Turn};
 
-pub use conversation::{Conversation, Place};
+pub use conversation::{Conversation, Place, Sought};
 pub use session::{Lasts, Session, SessionName};
 
 /// A session with everything in it.
@@ -367,16 +367,32 @@ impl Sessions {
         Ok(entries(self.client.page(&path, &[], page).await?))
     }
 
-    /// Reads one page of every context's sessions, the latest active first.
+    /// Reads one page of every context's sessions, the latest active first, or of those that are sought. A service that can list
+    /// them and not look for some says so by [`Lack::FindConversations`].
     ///
     /// One that becomes active while the pages after are read goes ahead of them: no page repeats it, and one that wasn't read
     /// yet is missing until the list is read from its start.
     pub async fn all(
         &self,
+        sought: &Sought,
         page: &PageRequest,
     ) -> Result<Page<Entry<Conversation, SessionId>>, Error> {
-        let read = self.client.page(&["sessions"], &[], page).await;
-        let read = read.map_err(|error| Error::from(error).or_lacks(Lack::Conversations));
+        let context = sought.context().map(|it| it.to_string());
+        let context = context.as_deref().map(|it| ("context", it));
+        let words = Some(sought.words()).filter(|it| !it.is_empty());
+        let words = words.map(|it| ("q", it));
+        let query: Vec<_> = context.into_iter().chain(words).collect();
+        let read = self.client.page(&["sessions"], &query, page).await;
+        // On a later page the cursor may be what is refused.
+        let may_lack = !sought.is_all() && page.at == At::First;
+        let read = read.map_err(|error| {
+            let error = Error::from(error).or_lacks(Lack::Conversations);
+            if may_lack {
+                error.or_unknown(Lack::FindConversations)
+            } else {
+                error
+            }
+        });
         Ok(entries(read?))
     }
 

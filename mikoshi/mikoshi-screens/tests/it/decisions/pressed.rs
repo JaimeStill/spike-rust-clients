@@ -243,7 +243,7 @@ fn what_was_chosen_and_written_stays_as_the_layout_changes() {
         window.text("half a");
         rest(&mut window);
         let before = stands(&window);
-        for layout in [Layout::Places, Layout::One] {
+        for layout in [Layout::Places, Layout::Standard] {
             support::lay_out(&mut window, layout);
             rest(&mut window);
             assert_eq!(stands(&window), before, "{size:?} {layout:?}");
@@ -268,7 +268,7 @@ fn what_was_chosen_and_written_stays_as_the_layout_changes() {
 /// pressed as it is let go.
 #[test]
 fn a_press_under_which_the_layout_changes_is_for_nothing_that_came_there() {
-    let layouts = [Layout::One, Layout::Places];
+    let layouts = [Layout::Standard, Layout::Places];
     let mut tried = 0;
     for size in sizes() {
         with(&[short(31, "c1"), short(32, "c2")]);

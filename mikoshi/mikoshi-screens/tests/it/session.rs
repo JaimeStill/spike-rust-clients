@@ -1050,7 +1050,7 @@ fn an_answer_goes_on_and_a_question_stays_as_the_layout_changes() {
         let (mut answer, mut draft) = ("Because".to_owned(), "And".to_owned());
         for (layout, more, typed) in [
             (Layout::Places, " it", " then"),
-            (Layout::One, " is so.", " what?"),
+            (Layout::Standard, " is so.", " what?"),
         ] {
             support::lay_out(&mut window, layout);
             rest(&mut window);
