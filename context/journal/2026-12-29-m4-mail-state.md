@@ -71,3 +71,5 @@ The review of 493ea1f1 accepted the state. Its points about the state are done a
 - **No other crate was compiled.** `Focus::List` and `Part::List` are new, so the matches in `mikoshi-screens` and `mikoshi-preview` don't compile until the screens name them. The branch goes in with those.
 - While Details lie over the file, the list can't be used (`Covered`). `split` needs the same for its chat; its slice C changes the layer, and this follows it.
 - A chat that is slow to read may say so while a person goes down the list.
+- **A restart on a new chat** (`/contexts/<id>/chat/new`) in `standard`, in `places` or in a narrow window shows what to write in without the list, where no other
+  way leads there. `Location::to_keep` could write `Sessions` of that context in its place.
