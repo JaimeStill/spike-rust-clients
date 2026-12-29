@@ -9,7 +9,7 @@
 //!
 //! [`may_act`] says the rule from the frames that were shown, all of them, and knows nothing of how the crate keeps count.
 
-use native_interaction::{Drawn, Interaction, Next, Page, Part, RING, Room, Wrote};
+use native_interaction::{Drawn, Effect, Interaction, Next, Page, Part, RING, Room, Wrote};
 use native_interface::aria::Role;
 use native_interface::{Control, Key, Press};
 use native_surface::{DOUBLE_CLICK, Event, Input, Point, Rect};
@@ -68,6 +68,39 @@ enum Step {
     /// They press a key that the button hears once the focus is there, which Tab takes there first; or press it twice in a frame.
     Types(Key),
     TypesTwice(Key),
+    /// They do all of this before the next frame, in this order, where the other button does something to this one.
+    Together {
+        acts: [Act; 5],
+        does: Does,
+    },
+}
+
+/// One thing that a person does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Act {
+    Nothing,
+    Tabs {
+        back: bool,
+    },
+    Types(Key),
+    /// A press where the button was shown last, or on the other one.
+    Clicks {
+        is_finger: bool,
+        is_other: bool,
+    },
+}
+
+/// What comes of the other button, while the events of the frame go on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Does {
+    Nothing,
+    Means,
+    Renews,
+    Goes,
+    Covers,
+    Moves(f32),
+    /// The program sends the focus to the button.
+    Leads,
 }
 
 /// A frame as it was shown.
@@ -155,6 +188,8 @@ struct World {
     does: (u64, u64),
     /// Whether it does something else once it was pressed, as an Approve that takes its choice back then.
     turns: bool,
+    /// What the other button does, while a step says so.
+    other_does: Does,
     is_there: bool,
     is_covered: bool,
     is_under: bool,
@@ -175,6 +210,7 @@ impl World {
             scrolled: 0.0,
             does: (1, 1),
             turns,
+            other_does: Does::Nothing,
             is_there: true,
             is_covered: false,
             is_under: false,
@@ -222,11 +258,15 @@ impl World {
         let mut own = std::mem::take(&mut self.own);
         let mut sent = Vec::new();
         let mut changed = own.begin(input);
+        let mut asked = Vec::new();
         let rested = loop {
-            changed = match changed.next(self.page(), Vec::new()) {
+            changed = match changed.next(self.page(), std::mem::take(&mut asked)) {
                 Next::Landed(_, round) | Next::Focus(round) => round,
                 Next::Command(command, round) => {
                     sent.push(command);
+                    if command == (0, 0) {
+                        asked.extend(self.press_other());
+                    }
                     self.does.0 += u64::from(self.turns && command != (0, 0));
                     round
                 }
@@ -277,6 +317,20 @@ impl World {
         });
         sent.retain(|it| *it != (0, 0));
         sent
+    }
+
+    /// Does what the other button does, and gives what the program asks for by that.
+    fn press_other(&mut self) -> Option<Effect<&'static str>> {
+        match self.other_does {
+            Does::Nothing => {}
+            Does::Means => self.does.0 += 1,
+            Does::Renews => self.does.1 += 1,
+            Does::Goes => self.is_there = !self.is_there,
+            Does::Covers => self.is_covered = !self.is_covered,
+            Does::Moves(by) => self.stands += by,
+            Does::Leads => return Some(Effect::Focus(ASK)),
+        }
+        None
     }
 
     /// A press where the button would be now.
@@ -386,6 +440,61 @@ impl World {
         count.keys += sent.len();
     }
 
+    /// Does all of this before one frame. What the button does by any of it, it had said for long enough before, and by a key alone it
+    /// was also in view.
+    fn together(&mut self, acts: [Act; 5], does: Does, count: &mut Count) {
+        let own = self.aim();
+        let other = Aim {
+            at: Point::new(50.0, 520.0),
+            ..self.aim()
+        };
+        let (mut events, mut keys, mut clicks) = (Vec::new(), 0, 0);
+        for act in acts {
+            match act {
+                Act::Nothing => {}
+                Act::Tabs { back } => events.push(Event::Tab { back }),
+                Act::Types(key) => {
+                    keys += 1;
+                    events.push(Event::Key(Press::from(key)));
+                }
+                Act::Clicks {
+                    is_finger,
+                    is_other,
+                } => {
+                    let aim = if is_other { &other } else { &own };
+                    clicks += usize::from(!is_other);
+                    let (down, up) = aim.events(is_finger);
+                    events.extend([down, up]);
+                }
+            }
+        }
+        let last = self.frames.last().copied();
+        let does_now = last.and_then(|it| it.does);
+        let may = does_now.is_some_and(|it| may_act(&self.frames, it).0);
+        let shows = last.map_or(0.0, |it| it.shows);
+        self.other_does = does;
+        let sent = self.frame(SHORT, 0.0, events);
+        self.other_does = Does::Nothing;
+        for it in &sent {
+            assert_eq!(Some(*it), does_now, "it did what the button hadn't said");
+        }
+        assert!(may || sent.is_empty(), "it was sent before its time");
+        assert!(
+            clicks > 0 || shows > HIGH - 1.1 || sent.is_empty(),
+            "a key sent it with {shows} of it in view"
+        );
+        assert!(
+            sent.len() <= keys + clicks,
+            "{keys} and {clicks} sent {sent:?}"
+        );
+        for act in acts {
+            if let Act::Clicks { is_other, .. } = act {
+                self.went(if is_other { &other } else { &own });
+            }
+        }
+        count.together += sent.len();
+    }
+
     fn take(&mut self, step: Step, count: &mut Count) {
         let mut sent = Vec::new();
         match step {
@@ -464,6 +573,7 @@ impl World {
             }
             Step::Types(key) => self.types(vec![key], count),
             Step::TypesTwice(key) => self.types(vec![key; 2], count),
+            Step::Together { acts, does } => self.together(acts, does, count),
         }
         assert!(sent.is_empty(), "{sent:?} was sent by no press");
     }
@@ -476,6 +586,8 @@ struct Count {
     keys: usize,
     /// Those that would have counted, and were held until the button was another.
     held: usize,
+    /// Those that counted in a frame with more than them.
+    together: usize,
 }
 
 /// Knuth's generator, by which a seed gives the same steps on every machine.
@@ -494,9 +606,23 @@ impl Random {
         all[self.below(all.len() as u64) as usize]
     }
 
+    fn act(&mut self) -> Act {
+        match self.below(8) {
+            0 | 1 => Act::Nothing,
+            2 | 3 => Act::Tabs {
+                back: self.below(2) == 0,
+            },
+            4 | 5 => Act::Types(self.one_of(&[Key::Enter, Key::Space])),
+            _ => Act::Clicks {
+                is_finger: self.below(2) == 0,
+                is_other: self.below(2) == 0,
+            },
+        }
+    }
+
     fn step(&mut self) -> Step {
         let by = [-300.0, -30.0, -2.0, 0.6, 2.0, 30.0, 300.0];
-        match self.below(28) {
+        match self.below(32) {
             0..=5 => Step::Waits(self.one_of(&[0.016, 0.1, 0.24, 0.49, 0.51, 0.6])),
             6 => Step::Moves(self.one_of(&by)),
             7 => Step::Scrolls(self.one_of(&by)),
@@ -519,6 +645,18 @@ impl Random {
                 is_finger: self.below(2) == 0,
                 after: self.one_of(&[None, None, Some(0.0), Some(0.1), Some(0.51)]),
             },
+            25..=28 => Step::Together {
+                acts: [(); 5].map(|()| self.act()),
+                does: self.one_of(&[
+                    Does::Nothing,
+                    Does::Means,
+                    Does::Renews,
+                    Does::Goes,
+                    Does::Covers,
+                    Does::Moves(30.0),
+                    Does::Leads,
+                ]),
+            },
             _ => Step::Holds {
                 is_finger: self.below(2) == 0,
                 renews: self.below(4) == 0,
@@ -537,7 +675,7 @@ fn a_press_counts_once_what_it_does_has_stood_there_for_half_a_second() {
 }
 
 mod stress {
-    /// The orders that 10,000 walks don't come to. Seeds 21,043, 45,012 and 51,699 each showed that the model said the rule wrongly.
+    /// The orders that 10,000 walks don't come to. Three of them showed that the model said the rule wrongly, as it was written.
     #[test]
     fn a_press_counts_once_it_has_stood_in_rarer_orders() {
         super::walk(10_000..1_000_000);
@@ -570,11 +708,14 @@ fn walk(seeds: std::ops::Range<u64>) {
         count.kept += own.kept;
         count.keys += own.keys;
         count.held += own.held;
+        count.together += own.together;
     }
     assert!(
         count.sent > 1_000 && count.kept > 1_000 && count.keys > 100 && count.held > 1_000,
         "{count:?}"
     );
+    assert!(count.together > 1_000, "{count:?}");
+    println!("{count:?}");
 }
 
 /// Goes through these steps, and says how many of its presses were for something.
