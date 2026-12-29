@@ -1153,7 +1153,7 @@ fn an_item_that_can_t_be_read_again_says_why_beside_what_was_read_until_it_is_re
 fn a_text_that_has_the_keyboard_comes_into_view_in_a_low_window() {
     let long = "a line of it\n\n".repeat(400);
     let it = text(Kind::Markdown, &long, Part::Whole, None);
-    let mut window = holding(answer::<0>, (390.0, 260.0), it);
+    let mut window = holding(answer::<0>, (390.0, 180.0), it);
     let content = Id::Region(Region::Conversation);
     let before = window.app().places().find(|(id, ..)| **id == content);
     assert!(
@@ -1227,7 +1227,7 @@ fn a_download_that_ends_leaves_a_person_where_they_have_scrolled() {
 /// What is said over a picture as its download fails takes several lines more.
 #[test]
 fn a_picture_that_is_looked_at_stays_as_what_is_over_it_grows() {
-    for size in [(1280.0, 420.0), (390.0, 420.0)] {
+    for size in [(1280.0, 420.0), (390.0, 340.0)] {
         let it = Heard::Preview(Preview::Picture(wide()));
         let mut window = holding(answer::<1>, size, it);
         go_to(&mut window, &Id::View(InView::Save));
