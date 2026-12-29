@@ -157,7 +157,7 @@ fn the_context_is_chosen_in_the_tree_and_the_dialog_says_what_a_choice_brings() 
     window.app_mut().app.ask(Command::Begin(Task::LookWithin));
     support::rest(&mut window);
     let subject = declared(&window, Region::Subject).unwrap();
-    assert!(subject.contains("all contexts beneath it"), "{subject}");
+    assert!(subject.contains("every context inside it"), "{subject}");
     support::shows(&window, &Id::Region(Region::Subject));
     let row = |context| Id::Dialog(InDialog::Row(RowKey::Context(context)));
     go_to(&mut window, &row(ContextId::ROOT));
