@@ -147,8 +147,12 @@ impl State {
     /// Enter opens the first chat that was found. While others may be, it would be one that nobody looked for.
     fn first_found(&self) -> Offer {
         let list = self.conversations().ok_or(Refusal::NotThere)?;
-        if !self.chats_are_narrowed() {
+        if self.chats_typed().trim().is_empty() {
             return Err(Refusal::Unfinished(NOTHING_TYPED.to_owned()));
+        }
+        // What shows is found by something else then: all of them, or by the words before.
+        if let Some(why) = self.chats_unsought() {
+            return Err(Refusal::Unfinished(why));
         }
         if list.is_replaced() {
             return Err(Refusal::Unfinished("The chats are being read.".to_owned()));

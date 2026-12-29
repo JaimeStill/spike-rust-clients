@@ -67,19 +67,33 @@ impl State {
     /// Why the list isn't of what a person looks for: there is too much of that, the service can't find any, or the context that
     /// they chose is gone.
     pub fn chats_trouble(&self) -> Option<String> {
+        self.chats_unsought().or_else(|| {
+            let Unsought::Gone(name) = self.conversations.trouble()? else {
+                return None;
+            };
+            Some(format!(
+                "The context {name} is gone. Now all contexts are looked through."
+            ))
+        })
+    }
+
+    /// Why what was typed isn't what the list is read by.
+    pub(crate) fn chats_unsought(&self) -> Option<String> {
         if let Some(why) = self.conversations.unread() {
             return Some(why.to_string());
         }
+        let is_wanted = !self.chats_typed().trim().is_empty() || self.chats_within().is_some();
         match self.conversations.trouble()? {
-            Unsought::Lacks(_)
-                if self.chats_typed().trim().is_empty() && self.chats_within().is_none() =>
-            {
-                None
-            }
-            Unsought::Lacks(why) => Some(format!("{why} All chats show.")),
-            Unsought::Gone(name) => Some(format!(
-                "The context {name} is gone. Now all contexts are looked through."
-            )),
+            Unsought::Lacks(why) if is_wanted => Some(format!("{why} All chats show.")),
+            _ => None,
+        }
+    }
+
+    /// Tells why, where it is another reason than `before`.
+    fn tell_unsought(&mut self, before: Option<&String>) {
+        let why = self.chats_trouble();
+        if let Some(why) = why.filter(|it| before != Some(it)) {
+            self.tell(why);
         }
     }
 
@@ -89,11 +103,13 @@ impl State {
     }
 
     pub(super) fn find_chats(&mut self, text: String) {
+        let before = self.chats_trouble();
         if self.conversations.write(text) {
             // What the read before owes is in this one.
             self.drop_pins();
             self.read_calmly(Topic::Conversations);
         }
+        self.tell_unsought(before.as_ref());
     }
 
     pub(super) fn begin_look_within(&mut self) {
@@ -142,12 +158,7 @@ impl State {
     ) {
         let before = self.chats_trouble();
         let found = self.conversations.settle(page, read);
-        if let Some(why) = self
-            .chats_trouble()
-            .filter(|it| before.as_ref() != Some(it))
-        {
-            self.tell(why);
-        }
+        self.tell_unsought(before.as_ref());
         if let Some(count) = found {
             self.tell(match count {
                 0 => "No chat was found.".to_owned(),

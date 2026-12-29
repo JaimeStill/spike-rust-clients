@@ -258,10 +258,14 @@ fn a_service_that_can_t_find_any_says_so_and_all_show() {
 fn more_than_the_service_takes_is_told_and_not_looked_for() {
     let world = world();
     let mut state = shown(&world);
+    state.told();
     run(&mut state, [write(&"a".repeat(201))]);
     assert_eq!(reads(&state), []);
     let said = "A chat is looked for by 200 characters at most.";
     assert_eq!(state.chats_trouble().as_deref(), Some(said));
+    assert_eq!(state.told(), [said]);
+    run(&mut state, [write(&"a".repeat(202))]);
+    assert_eq!(state.told(), [""; 0], "once");
     assert_eq!(listed(&state).len(), 2);
     world.run(&mut state, write("1906"));
     assert_eq!(
@@ -314,6 +318,12 @@ fn escape_clears_the_field_and_enter_opens_the_first_chat_that_was_found() {
     assert_eq!(state.left_by(&field), Some(Ok(write(""))));
     world.run(&mut state, write("nowhere"));
     assert!(submit(&state).is_err());
+    look_within(&world, &mut state, context(TOUR));
+    world.run(&mut state, write(""));
+    assert_eq!(listed(&state), [plain()]);
+    assert!(submit(&state).is_err(), "nothing was typed to find it by");
+    run(&mut state, [write(&"a".repeat(201))]);
+    assert!(submit(&state).is_err(), "it isn't found by that");
 }
 
 /// What a person looks for stays where they go to a chat and come back.
