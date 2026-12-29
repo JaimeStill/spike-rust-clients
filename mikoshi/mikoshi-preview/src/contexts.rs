@@ -355,7 +355,7 @@ impl Service {
             Request::Pause(_) => Some(Answer::Paused),
             Request::Note(..) => Some(Answer::Note(Ok(()))),
             Request::Covered(..) => Some(Answer::Covered(Ok(items(self.talk)?))),
-            Request::Conversations(page) if page.at == At::First => {
+            Request::Conversations(_, page) if page.at == At::First => {
                 Some(Answer::Conversations(Ok(self.conversations()?)))
             }
             Request::Sessions(_, page) if self.has_chats.get() && page.at == At::First => {

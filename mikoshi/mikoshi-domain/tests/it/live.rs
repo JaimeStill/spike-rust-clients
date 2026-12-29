@@ -15,7 +15,7 @@ use std::time::Duration;
 use crate::support::live::{Cleanup, RECORD, client, create_record};
 use crate::support::tree::{keeps_its_rules, lists_keep_their_rules};
 use crate::support::{condition, name, runtime, search};
-use mikoshi_domain::chat::{Lasts, SessionName, Sessions};
+use mikoshi_domain::chat::{Lasts, SessionName, Sessions, Sought};
 use mikoshi_domain::contexts::{Contents, Contexts, FILTER_FIELDS, Move, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::{FieldKind, Filter};
@@ -358,7 +358,10 @@ fn a_session_is_listed_among_all_renamed_and_deleted() {
         let renamed = sessions.rename(context, made.id, &title, &once()).await;
         assert_eq!(renamed.unwrap().name.as_deref(), Some("Of ghosts"));
         // It is the latest, but for what others do here meanwhile.
-        let all = sessions.all(&sized(At::First, 100)).await.unwrap();
+        let all = sessions
+            .all(&Sought::default(), &sized(At::First, 100))
+            .await
+            .unwrap();
         let mut all = all.items.into_iter().map(Result::unwrap);
         let found = all.find(|it| it.session.id == made.id).unwrap();
         assert_eq!(found.session.name.as_deref(), Some("Of ghosts"));

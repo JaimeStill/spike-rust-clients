@@ -4,7 +4,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use mikoshi_domain::signals::Job;
 
-use super::chats::OfChats;
+use super::chats::{Named, OfChats};
 use super::{AGAIN, CONTEXT_TASKS, Control, InView, context_label, path_label};
 use crate::command::{Change, Command, Refusal, Task};
 use crate::kit::controls::{Key, Kind, SelectOption, Short, node_id};
@@ -41,7 +41,15 @@ impl State {
             // They are beside it, with the way to a new one over them.
             View::Chats if self.lists_chats_beside() => {}
             View::Chats => {
-                let chats = self.chats_controls(InView::NewChat, InView::Session, InView::Older);
+                let chats = self.chats_controls(Named {
+                    find: InView::FindChat,
+                    new: InView::NewChat,
+                    within: InView::ChatsWithin,
+                    in_all: InView::ChatsOfAll,
+                    one: InView::Session,
+                    more: InView::Older,
+                    instead: InView::LookInAll,
+                });
                 controls.extend(chats);
             }
             View::Sessions(view) => controls.extend(self.sessions_controls(view)),
@@ -108,6 +116,10 @@ impl State {
             (_, InView::Context) => Some(self.link("Context", Location::Context(self.selected()))),
             (_, InView::Chat) => Some(self.link("Chat", Location::Sessions(self.selected()))),
             (View::Chats, InView::Top) => Some(top("Chats")),
+            (View::Chats, InView::FindChat) => self.chats_control(OfChats::Find),
+            (View::Chats, InView::ChatsWithin) => self.chats_control(OfChats::Within),
+            (View::Chats, InView::ChatsOfAll) => self.chats_control(OfChats::InAll),
+            (View::Chats, InView::LookInAll) => self.chats_control(OfChats::Instead),
             (View::Chats, InView::NewChat) => self.chats_control(OfChats::New),
             (View::Chats, InView::Session(id)) => self.chats_control(OfChats::One(*id)),
             (View::Chats, InView::Older) => self.chats_control(OfChats::More),

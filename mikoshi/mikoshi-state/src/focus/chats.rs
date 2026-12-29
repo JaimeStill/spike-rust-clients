@@ -4,9 +4,10 @@ use mikoshi_domain::id::SessionId;
 use mikoshi_domain::time::Timestamp;
 use native_core::page::At;
 
-use super::Control;
+use super::{Control, Offer};
 use crate::area::Area;
-use crate::command::{Command, Refusal};
+use crate::command::{Command, Refusal, Task};
+use crate::conversations::List;
 use crate::handed;
 use crate::kit::controls::Kind;
 use crate::kit::list::Rest;
@@ -16,13 +17,33 @@ use crate::state::State;
 /// What reads more of them, and why it can't while that is under way.
 const MORE: &str = "More chats";
 const READING: &str = "More chats are being read.";
+/// What the field finds a chat by, which it says as long as nothing is typed in it. What was said in one it doesn't find yet.
+const FIND: &str = "Find a chat by name or context";
+const NOTHING_TYPED: &str = "Type a part of the name of a chat or of its context.";
+const IN_ALL: &str = "Show the chats of all contexts";
 
 /// A control of the list, whatever it is called where that stands.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum OfChats {
+    Find,
     New,
+    Within,
+    InAll,
     One(SessionId),
     More,
+    /// What to do where nothing was found in the context that was chosen.
+    Instead,
+}
+
+/// What each of them is where the list stands.
+pub(super) struct Named<T> {
+    pub find: T,
+    pub new: T,
+    pub within: T,
+    pub in_all: T,
+    pub one: fn(SessionId) -> T,
+    pub more: T,
+    pub instead: T,
 }
 
 /// What a row of the list says of a chat.
@@ -44,20 +65,37 @@ impl State {
     }
 
     /// The controls of the list, in order, by what each is called where it stands.
-    pub(super) fn chats_controls<T>(
-        &self,
-        new: T,
-        one: impl Fn(SessionId) -> T,
-        more: T,
-    ) -> Vec<T> {
+    pub(super) fn chats_controls<T>(&self, named: Named<T>) -> Vec<T> {
         let list = self.conversations().into_iter();
         let entries = list.flat_map(|list| list.entries()).flatten();
-        let ids = entries.map(|it| one(it.session.id));
-        std::iter::once(new).chain(ids).chain([more]).collect()
+        let ids = entries.map(|it| (named.one)(it.session.id));
+        let over = [named.find, named.new, named.within, named.in_all];
+        let over = over.into_iter().chain(ids);
+        over.chain([named.more, named.instead]).collect()
     }
 
     pub(super) fn chats_control(&self, control: OfChats) -> Option<Control> {
         Some(match control {
+            OfChats::Find | OfChats::Within if self.check_find_chats().is_err() => return None,
+            OfChats::Find => Control {
+                label: FIND.to_owned(),
+                kind: Kind::Field {
+                    submit: self.first_found(),
+                },
+            },
+            OfChats::Within => {
+                let within = self.chats_within().map(|it| format!("In {it}"));
+                let within = within.unwrap_or_else(|| "In all contexts".to_owned());
+                self.button(within, Command::Begin(Task::LookWithin))
+            }
+            OfChats::InAll => {
+                self.chats_within()?;
+                self.button(IN_ALL, Command::LookWithin(None))
+            }
+            OfChats::Instead => {
+                self.chats_within().filter(|_| self.finds_no_chat())?;
+                self.button("Look in all contexts", Command::LookWithin(None))
+            }
             OfChats::New => self.link("New chat", Location::Sessions(self.selected())),
             OfChats::One(id) => {
                 let list = self.conversations()?;
@@ -84,6 +122,30 @@ impl State {
                 Rest::Reading(_) | Rest::End => return None,
             },
         })
+    }
+
+    /// Whether no chat is what a person looks for, once the service has said so.
+    pub fn finds_no_chat(&self) -> bool {
+        let is_empty = |list: &List| list.entries().is_empty() && *list.rest() == Rest::End;
+        self.chats_are_narrowed() && self.conversations().is_some_and(is_empty)
+    }
+
+    /// Enter opens the first chat that was found. While others may be, it would be one that nobody looked for.
+    fn first_found(&self) -> Offer {
+        let list = self.conversations().ok_or(Refusal::NotThere)?;
+        if !self.chats_are_narrowed() {
+            return Err(Refusal::Unfinished(NOTHING_TYPED.to_owned()));
+        }
+        if list.is_replaced() {
+            return Err(Refusal::Unfinished("The chats are being read.".to_owned()));
+        }
+        let first = list.entries().iter().flatten().next();
+        let session = &first.ok_or(Refusal::NotThere)?.session;
+        self.offer(Command::Open(Location::Session {
+            context: session.context,
+            session: session.id,
+            agent: None,
+        }))
     }
 
     /// What the list says of one of its chats.

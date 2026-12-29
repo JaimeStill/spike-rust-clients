@@ -211,7 +211,7 @@ fn three(request: &Request) -> Option<Answer> {
         Ok(serde_json::from_str(&conversation(&own, &path, waits)).unwrap())
     };
     match request {
-        Request::Conversations(page) if page.at == At::First => {
+        Request::Conversations(_, page) if page.at == At::First => {
             let items = vec![
                 read(&numbered(1), "Harbors", true),
                 Err(Unreadable {
@@ -491,7 +491,7 @@ fn the_focus_stays_on_what_is_over_and_under_the_chats_as_the_window_gets_narrow
 fn what_there_is_to_say_of_the_chats_is_said_in_their_place() {
     type Case = (Answers, &'static str);
     let none: Answers = |request| {
-        matches!(request, Request::Conversations(_)).then(|| {
+        matches!(request, Request::Conversations(..)).then(|| {
             Answer::Conversations(Ok(Page {
                 items: Vec::new(),
                 size: 20,
