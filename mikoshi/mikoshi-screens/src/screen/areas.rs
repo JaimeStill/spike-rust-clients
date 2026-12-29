@@ -71,31 +71,19 @@ impl<F: Feed> Screen<F> {
     /// alone decides it: what shows stands there, and what has to fit into the view is given its width before a frame.
     pub(super) fn rooms(&self, backend: &mut dyn Backend, room: Rect) -> Rooms {
         let state = self.feed.state();
-        let mut view = room;
-        let mut areas = None;
-        if state.has_areas() {
-            let beside = self.beside_areas(backend);
-            let is_beside = beside > 0.0;
-            areas = Some(if is_beside {
-                view.left += beside;
-                let right = view.left;
-                (Rect { right, ..room }, is_beside)
-            } else {
-                view.bottom -= self.way_high() + self.theme.width.thin;
-                let top = view.bottom;
-                (Rect { top, ..room }, is_beside)
-            });
-        }
+        let beside = self.beside_areas(backend);
         let is_docked = state.shows_contexts() && !state.has_drawer();
-        let pane = is_docked.then(|| {
-            let wide = self.theme.em(PANE).min(room.width() * 0.45).round();
-            let pane = Rect {
-                right: view.left + wide,
-                ..view
-            };
-            view.left = pane.right;
-            pane
-        });
+        let own = |part| match part {
+            Part::Areas if beside > 0.0 => Some(beside),
+            Part::Areas => Some(self.way_high() + self.theme.width.thin),
+            Part::Pane if is_docked => Some(self.theme.em(PANE).min(room.width() * 0.45).round()),
+            _ => None,
+        };
+        let places = self.arrangement().divide(room, own);
+        let place = |part| places.iter().find(|it| it.0 == part).map(|it| it.1);
+        let areas = place(Part::Areas).map(|it| (it, beside > 0.0));
+        let pane = place(Part::Pane);
+        let view = place(Part::View).unwrap_or(room);
         Rooms { areas, pane, view }
     }
 
