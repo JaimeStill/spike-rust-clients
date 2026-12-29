@@ -153,7 +153,7 @@ impl Dialog {
             },
             Self::Rules { .. } => "Tool rules",
             Self::FilterSearch { .. } => "Filters",
-            Self::LookWithin { .. } => "Chats of a context",
+            Self::LookWithin { .. } => "Choose a context",
         }
     }
 

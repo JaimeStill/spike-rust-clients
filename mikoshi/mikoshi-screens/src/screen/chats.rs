@@ -243,13 +243,10 @@ impl<F: Feed> Screen<F> {
                 Some(context) if words.is_empty() => {
                     format!("There are no chats in {context}, nor beneath it.")
                 }
-                Some(context) => format!(
-                    "Nothing was found for \u{201c}{words}\u{201d}. Only {context} and what is beneath it was looked through."
-                ),
-                None => format!(
-                    "Nothing was found for \u{201c}{words}\u{201d}. A chat is found by its name and its context, not yet by what \
-                     was said in it."
-                ),
+                Some(context) => {
+                    format!("No chats found for \u{201c}{words}\u{201d} in {context}.")
+                }
+                None => format!("No chats found for \u{201c}{words}\u{201d}."),
             });
         }
         let list = state.conversations();

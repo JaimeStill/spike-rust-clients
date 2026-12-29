@@ -17,7 +17,7 @@ use crate::support::tree::{keeps_its_rules, lists_keep_their_rules};
 use crate::support::{condition, name, runtime, search};
 use mikoshi_domain::chat::{Lasts, SessionName, Sessions, Sought};
 use mikoshi_domain::contexts::{Contents, Contexts, FILTER_FIELDS, Move, NewContext};
-use mikoshi_domain::error::Error;
+use mikoshi_domain::error::{Error, Lack};
 use mikoshi_domain::filter::{FieldKind, Filter};
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::{IngestState, Item, ItemType, Items};
@@ -334,6 +334,20 @@ fn a_session_that_went_with_its_context_is_gone() {
         let error = sessions.find(first, session).await.unwrap_err();
         assert!(error.is_gone(), "{error:?}");
     });
+}
+
+#[test]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
+fn chats_are_found_by_a_word_or_the_service_is_known_to_be_older() {
+    let sessions = Sessions::new(client(Access::ReadOnly));
+    let sought = Sought::new("a", None).unwrap();
+    let read = sessions.all(&sought, &PageRequest::default());
+    // An older one is known by the shape of its refusal alone, by which all chats show and a person is told why.
+    match runtime().block_on(read) {
+        Ok(found) => println!("it finds: {:?} chats", found.total),
+        Err(Error::Lacks(Lack::FindConversations)) => println!("it is older, and finds none"),
+        Err(other) => panic!("{other:?}"),
+    }
 }
 
 #[test]

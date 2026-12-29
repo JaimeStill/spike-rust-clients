@@ -35,7 +35,7 @@ impl<F: Feed> Screen<F> {
             ],
             Dialog::LookWithin { .. } => {
                 vec![plain(
-                    "The chats of the context that you choose show, and those of all contexts beneath it.",
+                    "You'll see the chats in it and in every context inside it.",
                 )]
             }
             Dialog::Upload { .. } => vec![plain(INTO), (self.chosen_in_tree()?, true)],

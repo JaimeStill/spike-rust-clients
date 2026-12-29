@@ -7,6 +7,8 @@
 //! It changes only the contexts it makes, which it removes again. It needs the demo tree. None asks
 //! the agent, which may cost money: what does is in `live_ask` and `live_agents`.
 
+mod finding;
+
 use std::cell::Cell;
 use std::fs;
 use std::path::Path;

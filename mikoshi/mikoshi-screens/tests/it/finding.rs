@@ -73,10 +73,7 @@ fn a_person_types_a_part_of_a_name_and_opens_what_is_found() {
     assert_eq!(support::state(&window).chats_typed(), "tape");
     assert!(support::says(&window, "tape"), "it shows what is typed");
     let none = declared(&window, Region::NoChats).unwrap();
-    assert!(
-        none.starts_with("Nothing was found for \u{201c}tape\u{201d}"),
-        "{none}"
-    );
+    assert_eq!(none, "No chats found for \u{201c}tape\u{201d}.");
     support::shows(&window, &Id::Region(Region::NoChats));
     press(&mut window, Key::Escape);
     assert_eq!(support::state(&window).chats_typed(), "");

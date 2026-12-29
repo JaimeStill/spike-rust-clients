@@ -110,7 +110,12 @@ impl State {
                 self.chats_within().filter(|_| self.finds_no_chat())?;
                 self.button("Look in all contexts", Command::LookWithin(None))
             }
-            OfChats::New => self.link("New chat", Location::Sessions(self.selected())),
+            // Where a person looks in one context, that is the one they mean, and the new chat stands in the list beside it.
+            OfChats::New => {
+                let within = self.chats_within().map(|it| it.id);
+                let on = within.unwrap_or_else(|| self.selected());
+                self.link("New chat", Location::Sessions(on))
+            }
             OfChats::One(id) => {
                 let list = self.conversations()?;
                 let mut entries = list.entries().iter().flatten();

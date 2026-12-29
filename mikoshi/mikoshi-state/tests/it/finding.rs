@@ -205,6 +205,41 @@ fn a_client_that_only_reads_finds_chats_too() {
     assert_eq!(listed(&state), [plain()]);
 }
 
+/// It is the one that the list is of, and not the one that was open among the files, as long as one is chosen.
+#[test]
+fn a_new_chat_begins_in_the_context_whose_chats_show() {
+    let world = world();
+    let mut state = world.open("/");
+    world.run(&mut state, Command::Open(Location::Context(context(SHARE))));
+    world.run(&mut state, SHOW);
+    let begins = |state: &State| match state.place(&Focus::View(InView::NewChat)).kind {
+        Kind::Link(Ok(Command::Open(Location::Sessions(on)))) => on,
+        other => panic!("{other:?}"),
+    };
+    let among_files = begins(&state);
+    assert_eq!(among_files, context(SHARE));
+    look_within(&world, &mut state, context(TOUR));
+    assert_eq!(begins(&state), context(TOUR));
+    world.run(&mut state, Command::LookWithin(None));
+    assert_eq!(begins(&state), among_files);
+}
+
+/// A person who can't see the list is told what was found by the read that they asked for again, too.
+#[test]
+fn what_is_found_at_the_second_try_is_told() {
+    let world = world();
+    let mut state = shown(&world);
+    state.told();
+    run(&mut state, [write("1906")]);
+    let wait = read(&state);
+    state.answer(&wait, wait.request.failed(silence()));
+    let found = "One chat was found.".to_owned();
+    assert!(!state.told().contains(&found));
+    world.run(&mut state, Command::ReadMoreConversations);
+    assert_eq!(listed(&state), [plain()]);
+    assert_eq!(state.told(), [found]);
+}
+
 #[test]
 fn a_context_that_is_gone_is_let_go_and_the_person_is_told() {
     let world = world();
