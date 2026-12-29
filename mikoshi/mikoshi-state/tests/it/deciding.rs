@@ -53,6 +53,8 @@
 //! - that a restart forgets what was chosen and what isn't known;
 //! - calls that can't be read, contexts and rules that change or can't be read, sub-agents that start others, and a
 //!   sub-agent that works beside calls that wait;
+//! - two things that the service tells of a sub-agent and this one doesn't: the `tool_call` of a new call, before it asks for it, and
+//!   that the sub-agent has ended (`subagent_finished`);
 //! - an event of an answer that is lost by itself: an answer is heard to a point, and not after it;
 //! - the words of a message, which `kept` follows.
 
@@ -367,6 +369,10 @@ struct Life {
     named: u32,
     is_unnamed: bool,
     was_unnamed: bool,
+    /// What `share` was called in the last answer to what each context is called, as it is now and as it was when they went. The
+    /// client reads each by itself, so one can be older than another.
+    heard: Vec<(ContextId, &'static str)>,
+    had_heard: Vec<(ContextId, &'static str)>,
     next: u32,
     /// Which of the [`ENDINGS`] it comes to: with an even one the client hears, and from the third on the way is slow.
     ending: usize,
@@ -566,6 +572,8 @@ impl Life {
             named: 0,
             is_unnamed: false,
             was_unnamed: false,
+            heard: Vec::new(),
+            had_heard: Vec::new(),
             next: 100,
             ending: 0,
             trail: Vec::new(),
@@ -745,8 +753,12 @@ impl Life {
             let Some(wait) = waits.into_iter().find(|it| !is_its(it)) else {
                 break;
             };
-            if matches!(wait.request, Request::Path(_)) && self.renamed > 0 {
-                self.named = self.now;
+            if let Request::Path(of) = wait.request {
+                if self.renamed > 0 {
+                    self.named = self.now;
+                }
+                self.heard.retain(|it| it.0 != of);
+                self.heard.push((of, self.home.share));
             }
             let answer = elsewhere(self.home.share, &wait.request);
             self.state.answer(&wait, answer);
@@ -1544,6 +1556,7 @@ impl Life {
         let is_untold = !self.hears() || !self.news.is_empty() || self.quiet > self.read;
         self.was_untold = self.changed > self.read && is_untold;
         self.was_unnamed = self.is_unnamed;
+        self.had_heard.clone_from(&self.heard);
         SENT.set(SENT.get() + 1);
         SURE.set(SURE.get() + usize::from(!self.was_untold));
         DEAF.set(DEAF.get() + usize::from(!self.hears()));
@@ -1651,13 +1664,19 @@ impl Life {
                 // A rule comes of an approval for always alone. A denial adds none, though its box is ticked still.
                 let adds_rule = *taken == Decision::Approve { always: true };
                 let is_told = own.adds.as_ref().is_some_and(|said| {
-                    let by = |share| {
-                        let [label, adds] = rule_of(call, &self.home, share);
-                        said[0] == label && said[1].starts_with(&adds)
-                    };
-                    // It is the same rule by whichever name, so a name that they couldn't know of excuses that and nothing else.
+                    let now = rule_of(call, &self.home, |_| self.home.share);
+                    // The rule goes by the contexts' ids. So where the client couldn't know of another name, each of the two may
+                    // be called as that same context was when the client last read it. No other is ever called so.
                     let is_new = self.was_unnamed || self.renamed > self.sent;
-                    by(self.home.share) || is_new && by(self.home.other_share())
+                    let heard = rule_of(call, &self.home, |of| {
+                        let own = self.had_heard.iter().find(|it| it.0 == of);
+                        own.map_or(self.home.share, |it| it.1)
+                    });
+                    let is_so = |line: usize| {
+                        let says = |it: &[String; 2]| said[line].starts_with(&it[line]);
+                        says(&now) || is_new && says(&heard)
+                    };
+                    is_so(0) && is_so(1)
                 });
                 *taken == decision(&own.chosen) && (is_told || !adds_rule)
             });
@@ -2028,14 +2047,15 @@ impl Life {
     }
 }
 
-/// What an approval for always of `call` adds at the service: what it allows, and where.
-fn rule_of(call: &Call, home: &Home, share: &str) -> [String; 2] {
+/// What an approval for always of `call` adds at the service: what it allows, and where, each context by what `share` is called for it.
+fn rule_of(call: &Call, home: &Home, share: impl Fn(ContextId) -> &'static str) -> [String; 2] {
     let tool = &call.ask.call.name;
     let only = call.ask.target().filter(|_| tool == "start_subagent");
     let only = only.map_or(String::new(), |it| {
-        format!(" when target is {}", path_of(it, share))
+        format!(" when target is {}", path_of(it, share(it)))
     });
-    let on = path_of(call.by.map_or(context(PSYOPS), |_| home.target), share);
+    let on = call.by.map_or(context(PSYOPS), |_| home.target);
+    let on = path_of(on, share(on));
     [
         format!("Always allow \u{201c}{tool}{only}\u{201d}"),
         format!("Adds a rule to {on} and everything below it."),
@@ -2347,6 +2367,44 @@ fn calls_that_show_again_after_the_doubt_was_put_away_each_say_why_they_are_aske
     assert_eq!(SENT.get(), 1, "they went once, by the person's press");
     life.ends_well();
     assert_eq!(SENT.get(), 2, "they go again by the next press alone");
+}
+
+/// A context is renamed as the client hears nothing, and only one of the two names that a rule is told by was read again since. The
+/// rule is the one that the person was told of all the same, as it goes by the contexts' ids.
+#[test]
+fn a_rule_is_the_same_where_one_of_its_contexts_is_told_by_the_name_it_had() {
+    use Press::{Always, Approve, Deny};
+    let press = Step::Press;
+    let mut life = Life::new();
+    life.does_each(&[
+        press(0, Approve),
+        press(0, Always),
+        Step::Go(Place::Side),
+        press(0, Deny),
+        Step::Read,
+        Step::Arrive,
+        Step::Go(Place::Main),
+        Step::Say { interrupts: false },
+        Step::Lose { arrived: true },
+        Step::Run,
+        Step::Fail,
+        Step::Dismiss,
+        Step::Theirs(Theirs::Rename),
+        Step::Read,
+        press(0, Always),
+        Step::Read,
+        press(0, Approve),
+        Step::Go(Place::Side),
+        Step::Read,
+        press(0, Deny),
+        Step::Read,
+        Step::Stop { arrived: true },
+    ]);
+    let [label, adds] = life.made[0].adds.clone().unwrap();
+    assert!(label.ends_with("target is share\u{201d}"), "{label}");
+    assert!(adds.starts_with("Adds a rule to shared/psyops "), "{adds}");
+    assert_eq!((SENT.get(), BLIND.get()), (2, 0));
+    life.ends_well();
 }
 
 /// Two calls of the sub-agent wait, and none of the main agent's. So the client has read the rules of the context that the sub-agent
