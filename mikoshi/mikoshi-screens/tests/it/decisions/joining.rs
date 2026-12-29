@@ -921,6 +921,9 @@ fn a_call_that_somebody_else_decides_as_the_person_s_choices_go_out_says_so() {
         };
         assert_eq!(says(&window, other), showed, "{size:?}: somebody else's");
         assert_eq!(label(&window, &sends), "Approve", "{size:?}");
+        // The line that says that nothing went may have moved it out of view.
+        go_to_approve(&mut window, 31);
+        window.stand();
         window.click(on_approve(&window, 31));
         window.frame();
         let [(post, decided)] = &posts(&window)[..] else {
@@ -2153,9 +2156,11 @@ fn cut_off_words(window: &Shown) -> usize {
     texts.filter(|it| it.as_str().contains(CUT_OFF)).count()
 }
 
-/// Where each of these stands of which anything shows.
+/// Where each of these stands of which so much shows that a person knows of it: three em, as the screen has it.
 fn stand(window: &Shown, all: &[Id]) -> Vec<Option<f32>> {
-    let is_in_view = |id: &&Id| is_there(window, id) && !support::is_away(window, id);
+    let least = window.app().app.theme().em(3.0);
+    let is_in_view =
+        |id: &&Id| is_there(window, id) && support::extent(window, id).height() >= least;
     let place = |id: &Id| {
         Some(id)
             .filter(is_in_view)

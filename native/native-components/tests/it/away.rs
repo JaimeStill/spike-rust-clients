@@ -21,6 +21,7 @@ on_egui!(
     what_comes_gives_way_to_where_a_person_goes_as_it_waits,
     a_part_that_comes_as_the_focus_goes_elsewhere_is_seen,
     what_has_the_focus_stays_in_view_as_it_moves_and_away_where_a_person_left_it,
+    what_has_the_focus_stays_in_view_as_the_view_gets_lower,
 );
 
 const HEIGHT: f32 = 300.0;
@@ -366,4 +367,21 @@ fn a_part_that_comes_as_the_focus_goes_elsewhere_is_seen<D: Driver<Sheet>>() {
     window.rest();
     assert_eq!(window.app().focus(), Some(&CHOICE));
     assert!(window.app().app.shows(1200.0));
+}
+
+/// As where a line comes under what scrolls, or a phone's keyboard does. A person who has scrolled away is reading something else.
+fn what_has_the_focus_stays_in_view_as_the_view_gets_lower<D: Driver<Sheet>>() {
+    for is_left in [false, true] {
+        let mut window = on::<D>(BUTTON);
+        if is_left {
+            scroll(&mut window, -900.0);
+        }
+        let low = 2.0 * ROOM;
+        window.resize((WIDTH, low));
+        window.frame();
+        window.rest();
+        let top = window.app().app.list.top(0) + ROOM * f32::from(BUTTON);
+        let shows = (0.0..low - ROOM + 1.0).contains(&top);
+        assert_eq!(shows, !is_left, "at {top}, left: {is_left}");
+    }
 }

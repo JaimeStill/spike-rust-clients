@@ -6,8 +6,8 @@ use native_surface::Rect;
 /// How far the top and the bottom of something are from the top of all that scrolls.
 type Edges = (f32, f32);
 
-/// What moves, by a choice or by the text growing, or what is in a place that changed its height, is brought into view as the
-/// focus going to it is, where it showed before. What a person has scrolled away from stays away, until they go to it, type in
+/// What moves, by a choice or by the text growing, what is in a place that changed its height, and what the view leaves out as it
+/// gets lower, is brought into view as the focus going to it is, where it showed before. What a person has scrolled away from stays away, until they go to it, type in
 /// it, or scroll back towards it: from the first turn that leaves it nearer an edge, though it still shows, or what grows would
 /// bring it back between the turns of a slow hand. What they have just pressed isn't brought, as in a browser: it would leave
 /// the pointer before they let go. A place that is new grows from nothing, so its focus is brought; so is a focus just given
@@ -18,6 +18,8 @@ type Edges = (f32, f32);
 #[derive(Default)]
 pub(crate) struct Held {
     height: f32,
+    /// How high the view was.
+    view: f32,
     /// What had the focus in the last frame, where it was, and whether it showed as that frame ended.
     focus: Option<(NodeId, Edges, bool)>,
     /// Whether the person is scrolling away from that.
@@ -25,14 +27,16 @@ pub(crate) struct Held {
 }
 
 impl Held {
-    /// Takes in where what has the focus is now, in all of it this high, and says whether that moved it and is to be followed.
-    pub fn follow(&mut self, height: f32, now: Option<(NodeId, Edges)>) -> bool {
+    /// Takes in where what has the focus is now, in all of it this high and in a `view` this high, and says whether that moved it
+    /// and is to be followed.
+    pub fn follow(&mut self, (height, view): (f32, f32), now: Option<(NodeId, Edges)>) -> bool {
         let has_grown = self.height.to_bits() != height.to_bits();
         self.height = height;
+        let is_lower = view < std::mem::replace(&mut self.view, view);
         let bits = |(top, bottom): Edges| (top.to_bits(), bottom.to_bits());
         match (&self.focus, now) {
             (Some((old, before, was_shown)), Some((own, now))) if *old == own => {
-                let has_moved = has_grown || bits(*before) != bits(now);
+                let has_moved = has_grown || is_lower || bits(*before) != bits(now);
                 *was_shown && !self.is_left && has_moved
             }
             _ => {
