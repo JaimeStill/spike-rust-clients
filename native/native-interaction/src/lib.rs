@@ -28,7 +28,7 @@
 //!
 //! - **Does it do something else?** Its [meaning](native_interface::Control::meaning), which the program says.
 //! - **Is it another by the same name,** as after a navigation? The [generation](Page::generation) of a region around it. Both are asked
-//!   by `is_as_shown`, for the pointer and for a key, however the focus came there; of a tool, by what it was told.
+//!   by `is_as_shown`, for the pointer, a key and a tool alike, however the focus came there.
 //! - **Has a frame shown it there?** To the pointer, what was shown last; to a key, `Focus`, for which a
 //!   person knows where they took it themselves, by a Tab before the same frame. Before that no key scrolls either.
 //! - **Has it stood there for long enough?** `Standing`, of what [can't be taken back](native_interface::Control::is_final). It asks
