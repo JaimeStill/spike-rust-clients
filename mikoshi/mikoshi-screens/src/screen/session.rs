@@ -718,7 +718,7 @@ impl<F: Feed> Screen<F> {
 
     /// Whether the docked tree says which context it is: it has that marked and named, so it isn't said again. A tree that was put
     /// away says nothing.
-    fn is_path_beside(&self) -> bool {
+    pub(super) fn is_path_beside(&self) -> bool {
         let state = self.feed.state();
         state.is_wide() && state.shows_contexts() && !state.pane_has_chats()
     }

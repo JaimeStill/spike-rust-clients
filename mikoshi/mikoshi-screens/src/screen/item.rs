@@ -455,12 +455,11 @@ impl<F: Feed> Screen<F> {
         // A tool alone is told that all of it is read.
         let is_quiet = self.unwhole().is_none();
         let is_there = |id: &Id| is_told(id) && !(is_quiet && *id == Id::Region(Region::Unwhole));
+        let says_path = self.has_path_under() && !self.is_path_beside();
         let page = Contents::of(ui, &Id::Region(Region::View)).only(|id| {
-            let is_own = matches!(
-                id,
-                Id::View(InView::Top | InView::Retry) | Id::Region(Region::Path)
-            );
-            is_there(id) || is_own || is_action(id)
+            let is_own = matches!(id, Id::View(InView::Top | InView::Retry));
+            let is_path = says_path && *id == Id::Region(Region::Path);
+            is_there(id) || is_own || is_path || is_action(id)
         });
         let told = [self.lay_saving(theme), self.lay_copying(theme)];
         let told = told
