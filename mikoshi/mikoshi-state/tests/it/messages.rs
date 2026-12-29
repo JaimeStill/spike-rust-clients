@@ -6,7 +6,8 @@
 //!
 //! Gone through is what becomes of the message, where among the pieces of its answer the reads' answers and the next act come,
 //! and whether the piece right before the act was taken in by then. Until the stream has ended it is counted that each piece
-//! has come and no more. After that a frame waits for the state, so that a read's answer that lies there untaken isn't claimed: `orders` has those.
+//! has come and no more. After that a frame waits for the state, so that a read's answer that lies there untaken isn't
+//! claimed: `orders` has those.
 //!
 //! What it leaves out: the first message of a new session, decisions, a sub-agent, and an answer that never comes while its
 //! connection stays open. Who presses again at once is refused for a second, and what they may do after that is `kept`'s.
