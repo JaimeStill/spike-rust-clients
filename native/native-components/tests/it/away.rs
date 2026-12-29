@@ -20,7 +20,9 @@ on_egui!(
     what_comes_waits_for_who_scrolls_and_is_brought_once,
     what_comes_gives_way_to_where_a_person_goes_as_it_waits,
     a_part_that_comes_as_the_focus_goes_elsewhere_is_seen,
+    a_part_as_high_as_the_view_shows_whole_however_its_places_are_rounded,
     what_has_the_focus_stays_in_view_as_it_moves_and_away_where_a_person_left_it,
+    what_has_the_focus_stays_in_view_as_the_view_gets_lower,
 );
 
 const HEIGHT: f32 = 300.0;
@@ -41,8 +43,9 @@ struct Sheet {
     ran: Vec<u8>,
     /// What it asks for at the next chance.
     asks: Vec<Effect<u8>>,
-    /// How far down stands what has come last.
+    /// How far down stands what has come last, and how high that is.
     came: Option<f32>,
+    high: f32,
     /// How high what has grown over them all is.
     over: f32,
 }
@@ -55,6 +58,7 @@ impl Sheet {
             ran: Vec::new(),
             asks: Vec::new(),
             came: None,
+            high: ROOM,
             over: 0.0,
         }
     }
@@ -115,7 +119,7 @@ impl App for Sheet {
         };
         let look = native_components::look(&theme, view.width());
         let focus = ui.focus().map(|id| (at(*id), at(*id) + ROOM));
-        let came = self.came.map(|down| (down, down + ROOM));
+        let came = self.came.map(|down| (down, down + self.high));
         self.list.show_one(
             ui,
             view,
@@ -205,6 +209,21 @@ fn a_press_on_what_was_scrolled_away_brings_it_into_view_and_the_next_one_presse
         window.press(key, Modifiers::NONE);
         window.rest();
         assert_eq!(window.app().app.ran, [id], "{key:?} on {id}");
+    }
+}
+
+/// What a program makes just as high as the view comes a hair higher out of its own sums. One that is truly higher has room for the
+/// ring of what has the focus over its beginning.
+fn a_part_as_high_as_the_view_shows_whole_however_its_places_are_rounded<D: Driver<Sheet>>() {
+    for (more, over) in [(0.0, 0.0), (0.04, 0.0), (1.0, 5.0)] {
+        let mut window = on::<D>(BOX);
+        let app = &mut window.app_mut().app;
+        app.high = HEIGHT + more;
+        app.brings(600.0);
+        window.frame();
+        window.rest();
+        let top = window.app().app.list.top(0) + 600.0;
+        assert!((top - over).abs() < 0.1, "{more} higher, it is at {top}");
     }
 }
 
@@ -366,4 +385,21 @@ fn a_part_that_comes_as_the_focus_goes_elsewhere_is_seen<D: Driver<Sheet>>() {
     window.rest();
     assert_eq!(window.app().focus(), Some(&CHOICE));
     assert!(window.app().app.shows(1200.0));
+}
+
+/// As where a line comes under what scrolls, or a phone's keyboard does. A person who has scrolled away is reading something else.
+fn what_has_the_focus_stays_in_view_as_the_view_gets_lower<D: Driver<Sheet>>() {
+    for is_left in [false, true] {
+        let mut window = on::<D>(BUTTON);
+        if is_left {
+            scroll(&mut window, -900.0);
+        }
+        let low = 2.0 * ROOM;
+        window.resize((WIDTH, low));
+        window.frame();
+        window.rest();
+        let top = window.app().app.list.top(0) + ROOM * f32::from(BUTTON);
+        let shows = (0.0..low - ROOM + 1.0).contains(&top);
+        assert_eq!(shows, !is_left, "at {top}, left: {is_left}");
+    }
 }

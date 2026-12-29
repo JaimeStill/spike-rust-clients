@@ -248,7 +248,7 @@ fn show<I: Clone + PartialEq + Hash, R: Rows<I>>(
     let is_held = matches!(list.anchor, Anchor::Under { .. });
     let is_pressed = is_held && ui.pressing().is_on();
     let stays = std::mem::take(&mut list.stays) || is_held;
-    let has_moved = list.kept.follow(height, held) && !stays;
+    let has_moved = list.kept.follow((height, view.height()), held) && !stays;
     let gone = ui.focus().filter(|_| has_gone);
     let wanted = match gone.and_then(|id| rows.find(id)) {
         Some(found) => Some(Wanted::Asked(found)),

@@ -4,6 +4,8 @@
 
 use std::time::{Duration, Instant};
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use native_pdf::Ask;
 use native_pdf::{Error, Program};
 
 use crate::support::{Kept, ask, plain, program};
@@ -141,6 +143,86 @@ fn it_is_the_first_to_be_ended_where_memory_runs_short() {
         !is_first.get() && begun.elapsed() < LONG
     });
     assert!(is_first.get(), "{came:?}");
+}
+
+/// The kernel says of a process whether a filter holds it, and what its limit of memory is.
+#[cfg(target_os = "linux")]
+#[test]
+fn it_is_held_to_its_work_and_its_memory_by_the_kernel() {
+    let file = endless();
+    let begun = Instant::now();
+    let is_held = std::cell::Cell::new(false);
+    let came = program().draw(file.open(), ask(200), || {
+        let says = |id, what, line: &str| {
+            let said = std::fs::read_to_string(format!("/proc/{id}/{what}")).unwrap_or_default();
+            let words = |it: &str| it.split_whitespace().collect::<Vec<_>>().join(" ");
+            said.lines().any(|it| words(it) == line)
+        };
+        let most = native_pdf::HEAVIEST + (128 << 20);
+        let limit = format!("Max data size {most} {most} bytes");
+        let mut own = own_children().into_iter();
+        is_held.set(own.any(|id| says(id, "status", "Seccomp: 2") && says(id, "limits", &limit)));
+        !is_held.get() && begun.elapsed() < LONG
+    });
+    assert!(is_held.get(), "{came:?}");
+}
+
+/// Why there are no sizes and no page of the file where the system doesn't confine the program: under a filter that refuses to
+/// add another, as a kernel without filters answers.
+#[cfg(target_os = "linux")]
+fn unconfined(file: &Kept, page: Ask) -> [Option<Error>; 2] {
+    use seccompiler::{BpfProgram, SeccompAction, SeccompFilter};
+    std::thread::scope(|threads| {
+        // It holds this thread, and what that starts.
+        let held = threads.spawn(|| {
+            let refused = [(libc::SYS_seccomp, vec![])].into();
+            let no = SeccompAction::Errno(libc::EINVAL.unsigned_abs());
+            let arch = std::env::consts::ARCH.try_into().unwrap();
+            let filter = SeccompFilter::new(refused, SeccompAction::Allow, no, arch).unwrap();
+            seccompiler::apply_filter(&BpfProgram::try_from(filter).unwrap()).unwrap();
+            [
+                program().sizes(file.open(), || true).err(),
+                program().draw(file.open(), page, || true).err(),
+            ]
+        });
+        held.join().unwrap()
+    })
+}
+
+/// The same within a sandbox that allows everything: a process that is in one can't be put into another.
+#[cfg(target_os = "macos")]
+fn unconfined(file: &Kept, page: Ask) -> [Option<Error>; 2] {
+    use std::os::unix::fs::PermissionsExt as _;
+    let own = env!("CARGO_BIN_EXE_native-pdf");
+    let script = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("sandboxed.sh");
+    let within = "/usr/bin/sandbox-exec -p '(version 1)(allow default)'";
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\nexec {within} '{own}' \"$@\"\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let program = Program::at(script);
+    [
+        program.sizes(file.open(), || true).err(),
+        program.draw(file.open(), page, || true).err(),
+    ]
+}
+
+/// What a stranger made isn't read by a process that could do what the person can.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn where_the_system_does_not_confine_it_no_file_is_opened() {
+    let file = Kept::of(&plain());
+    let page = ask(200);
+    assert!(program().draw(file.open(), page, || true).is_ok());
+    assert_eq!(
+        unconfined(&file, page),
+        [const { Some(Error::Unconfined) }; 2]
+    );
+    let said = Error::Unconfined.to_string();
+    assert_eq!(said, "It can't be opened safely on this system.");
+    assert!(!Error::Unconfined.may_pass(), "another try does no better");
 }
 
 /// A panic is one way out of the work that no line of it chose.

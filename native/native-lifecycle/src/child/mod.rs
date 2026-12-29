@@ -1,10 +1,21 @@
 //! [`Child`]: another program, started bare and gone once it is dropped.
 //!
-//! What it is started for, what is said to it and how long it may take stay with who starts it.
+//! What it is started for, what is said to it and how long it may take stay with who starts it. What it may do beside its work is
+//! for the child itself to give up, by [`confine`], or by a longer list of `Calls`, on Linux, where it takes more.
+
+#[cfg(target_os = "linux")]
+mod calls;
+mod confine;
 
 use std::ffi::OsStr;
 use std::io;
 use std::process::{ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+
+#[cfg(target_os = "linux")]
+pub use calls::{Calls, Where};
+pub use confine::confine;
+#[cfg(target_os = "linux")]
+pub use confine::limit;
 
 /// What starts the program at `path` with nothing of ours: no variable of the environment, where a key may be, and no
 /// window. What it says of its errors is lost. What is left open to it, a program of ours closes by [`begin`]. Whoever calls this says what its input and its output are.

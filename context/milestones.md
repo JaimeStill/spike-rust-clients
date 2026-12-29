@@ -434,6 +434,29 @@ across all of them.
 4. **Apply it and prove it.** Change the client to the layout and the conventions, one at a time, with the numbers before
    and after. One that doesn't pay is taken out again. `parity-verifier` then checks the whole client by use.
 
+**A second app on the same crates** (Jaime, 2026-12-28: "We could prove it out as part of the experiment with a small standalone app?"). That
+`native/` serves more than Mikoshi is what we say and haven't shown: nothing else has been built on it. What kind of app, when, by whom and what is
+counted are the lead's proposal, which Jaime accepted that day: a small app for Markdown notes, built once the layout above is applied and before
+M7 writes the standard. What it changes in `native/` or in the layout is applied to Mikoshi's client too before M5 ends, or written down as too large, with
+its cost.
+
+- **What it does:** it opens a folder on the computer, shows its notes as a tree, and reads, edits and searches them. No service, no account and
+  no assistant, so that what assumes one shows. Its features are listed before it starts, and it ends with that list. It saves what a person
+  writes, so before the first version that writes a file, its saving gets a row in [the critical bases](../docs/critical-bases.md).
+- **Where it lives:** in a Cargo workspace of its own beside `mikoshi/`, which CLAUDE.md and the lists of the checks then name. Until a build goes to Jaime it is tried only on made-up
+  folders under `.agent/`.
+- **Its design is drawn first,** by [the way of drawings](leading.md#drawing-before-building), and Jaime settles it (Jaime, 2026-12-28). The lead's order: the drawings begin late in M4,
+  once the design language stands. First comes whether a note is read and edited in one place, in two modes, or side by side; then the tree and
+  search, at narrow widths too; then saving, and a note that another program changes while it is open. The rest starts from
+  [the design principles](../docs/design-principles.md), and where one doesn't fit an app of this kind, that is a finding.
+- **Who builds it** is a fresh agent, given the documentation of `native/` and the drawings, and not the code of Mikoshi's client, since reading there how a
+  crate is used would spoil the count. They don't change `native/`: what is missing or in the way is written down first, and then its owner mends it.
+- **What is counted:** the crates used as they are, those that had to change, and what was missing; what had to come down from `mikoshi/`, where
+  [layers](../docs/layers.md) already names some; and the time and the tokens for each feature on its list, beside those for each row of
+  Mikoshi's screens in [costs](costs.md).
+- **What it can't show:** it is small, by agents of the same kind, on the same laptop. It answers whether a second app can stand on the crates, not
+  how the tenth would.
+
 **The interface is evaluated beside the code,** in both clients, on the same tasks: find an item, ask about it, upload a
 file, approve a tool, recover from an error.
 
@@ -477,7 +500,7 @@ its clone ([0018](../docs/decisions/0018-one-design.md)).
 
 Ends when Jaime accepts the refined client, it follows the layout it recommends, parity still holds, the interface's findings are fixed or
 recorded, each convention and guideline has its evidence, and the interface stack's measures are recorded for both
-stacks, or the shell's failure to pass its licences is. What it
+stacks, or the shell's failure to pass its licences is. The second app does what its list says, and what it showed of the crates is recorded. What it
 finds too large to change is written down for the report, with its cost.
 
 ## M6. Devices and releases
@@ -486,9 +509,11 @@ Desktop packages, then Android, then the iOS simulator, with narrow layouts. Eac
 generated third-party notices file ([0003](../docs/decisions/0003-licenses.md)). A throwaway mobile
 build runs in CI from M1, so a blocker surfaces early.
 
+Before the first package for Windows, the process that reads a PDF is confined there too ([396](https://github.com/JaimeStill/spike-rust-clients/issues/396)).
+
 ## M7. The standard and the report
 
-Both draw on what M5 proved in the code, and the standard recommends nothing that the client doesn't do.
+Both draw on what M5 proved in the code, and the standard recommends nothing that Mikoshi's client doesn't do.
 
 The draft in `standard/`, in the form of `architecture/standards/go-elemental/`: general Rust
 principles, with native clients as a group inside, and beside it the revised guidelines for interfaces, with the changes
@@ -497,6 +522,10 @@ proposed to the web standard and the capstone. Two principles go up to the archi
 the standard, and the factory that built them ([factory](factory.md)), with what another effort would need to work this
 way.
 Adopting either is Jaime's decision.
+
+Last, after the report, come the one-page designs. The overview of the experiment is made anew in any case. A page for each of the five things that it tests
+is made if Jaime found that the trial, "Way of working", holds as a complete idea. The verdict, what each page shows and their order are in
+[reports](reports.md).
 
 Drawing a thing to try it before it is built ([leading](leading.md)) is a candidate for the guidelines for interfaces.
 

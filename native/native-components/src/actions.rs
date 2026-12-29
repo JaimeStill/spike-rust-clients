@@ -75,17 +75,22 @@ struct Form {
     worded: usize,
 }
 
-/// Every form that so many actions have, of which the first few always show, each narrower than the one before.
-fn forms(count: usize, always: usize) -> impl Iterator<Item = Form> {
+/// Every form that so many actions have, of which the first few always show, and which `has_words` at the most, each narrower
+/// than the one before.
+fn forms(count: usize, always: usize, has_words: bool) -> impl Iterator<Item = Form> {
     let always = always.min(count);
-    let main = always.min(1);
+    let (all, main) = if has_words {
+        (count, always.min(1))
+    } else {
+        (0, 0)
+    };
     let of = |shown, worded| Form { shown, worded };
     // A menu has the room of one action, and holds two at least.
     let with_menu = count.checked_sub(2).filter(|most| *most >= always);
     let fewer = with_menu.map(|most| (always..=most).rev());
     let fewer = fewer.into_iter().flatten().map(move |it| of(it, main));
     let least = if with_menu.is_some() { always } else { count };
-    [of(count, count), of(count, main)]
+    [of(count, all), of(count, main)]
         .into_iter()
         .chain(fewer)
         .chain([of(least, 0)])
@@ -127,6 +132,26 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
         (all, always): (Vec<Action<I>>, usize),
         room: f32,
     ) -> Self {
+        Self::fitting(backend, theme, (all, always, true), room)
+    }
+
+    /// The same where none has its word beside it, however much room there is, and none is the main one: a header's, which are
+    /// known by their icons.
+    pub fn icons(
+        backend: &mut dyn Backend,
+        theme: &Theme,
+        (all, always): (Vec<Action<I>>, usize),
+        room: f32,
+    ) -> Self {
+        Self::fitting(backend, theme, (all, always, false), room)
+    }
+
+    fn fitting(
+        backend: &mut dyn Backend,
+        theme: &Theme,
+        (all, always, has_words): (Vec<Action<I>>, usize, bool),
+        room: f32,
+    ) -> Self {
         let plain = action_size(backend, theme, None);
         let worded = all.iter().map(|it| {
             let says = std::iter::once(&it.name).chain(&it.others);
@@ -140,10 +165,10 @@ impl<I: Clone + PartialEq + Hash> Actions<I> {
                 shown: 0,
                 worded: 0,
             },
-            has_main: always > 0,
+            has_main: has_words && always > 0,
             all,
         };
-        for form in forms(own.all.len(), always) {
+        for form in forms(own.all.len(), always, has_words) {
             own.form = form;
             if own.width(theme) <= room {
                 break;
@@ -389,15 +414,20 @@ mod tests {
     #[test]
     fn what_shows_gives_way_step_by_step() {
         let of = |shown, worded| Form { shown, worded };
-        let file: Vec<_> = forms(4, 1).collect();
+        let file: Vec<_> = forms(4, 1, true).collect();
         assert_eq!(file, [of(4, 4), of(4, 1), of(2, 1), of(1, 1), of(1, 0)]);
-        let two: Vec<_> = forms(5, 2).collect();
+        let two: Vec<_> = forms(5, 2, true).collect();
         assert_eq!(two, [of(5, 5), of(5, 1), of(3, 1), of(2, 1), of(2, 0)]);
-        let none: Vec<_> = forms(4, 0).collect();
+        let none: Vec<_> = forms(4, 0, true).collect();
         assert_eq!(none[..4], [of(4, 4), of(4, 0), of(2, 0), of(1, 0)]);
         assert_eq!(none.last(), Some(&of(0, 0)));
-        for (count, always) in (0..8).flat_map(|it| [(it, 0), (it, 1), (it, 2)]) {
-            let all: Vec<_> = forms(count, always).collect();
+        let icons: Vec<_> = forms(5, 2, false).collect();
+        assert_eq!(icons[1..4], [of(5, 0), of(3, 0), of(2, 0)]);
+        let few = (0..8).flat_map(|it| [(it, 0), (it, 1), (it, 2)]);
+        for (count, always, has_words) in
+            few.flat_map(|(count, always)| [(count, always, true), (count, always, false)])
+        {
+            let all: Vec<_> = forms(count, always, has_words).collect();
             for pair in all.windows(2) {
                 assert!(pair[1].shown <= pair[0].shown, "{count}: {pair:?}");
                 assert!(pair[1].worded <= pair[0].worded, "{count}: {pair:?}");

@@ -33,8 +33,8 @@ use crate::tree::{RowKey, Tree, TreeId};
 use crate::uploads::UploadId;
 use crate::view::{Lead, View};
 
-pub use chat::NOTE;
 pub(crate) use chat::cited;
+pub use chat::{ADD_NOTE, APPROVE, DENY, KEPT, NOTE, SENDS_ALL};
 pub use chats::Listed;
 use chats::OfChats;
 pub use files::{STOP_READING, show_all};
@@ -429,14 +429,16 @@ pub enum InView {
     Agent,
     /// The link to the analysis that the sub-agent which shows saved last.
     Analysis,
-    /// Whether a call that waits may run.
-    Verdict(CallNumber),
-    /// Whether its approval is for always.
+    /// Whether an approval of a call that waits is for always.
     Always(CallNumber),
-    /// What the agent is told when it may not.
+    /// The button that has room made for a note.
+    AddNote(CallNumber),
+    /// What the agent is told when the call may not run.
     Note(CallNumber),
-    /// The button that sends the decisions.
-    Decide,
+    /// The button that lets it run. The last to be decided sends all of them.
+    Approve(CallNumber),
+    /// The button that doesn't.
+    Deny(CallNumber),
     /// The link to another side of the session with a call that nothing was chosen on yet.
     Undecided,
     /// A button of a message that wasn't sent, which stands over the one being written.
@@ -636,6 +638,15 @@ impl State {
             }
             // It is all that a person agrees to: that a context is called something else is other words for one rule, and yet
             // they haven't read them.
+            // Which calls wait, which of the person's choices were lost or asked again, and whether it sends them all, also where it
+            // came to that by their own choice on another: a press that was on its way meant what it said before.
+            Focus::View(InView::Approve(call) | InView::Deny(call)) => {
+                let chat = self.shown_chat()?;
+                let waiting = chat.waiting_calls().into_iter();
+                let waiting: Vec<_> = waiting.map(|ask| chat.number(ask)).collect();
+                let sends = chat.numbered(*call).is_some_and(|ask| chat.sends_all(ask));
+                Some(format!("{waiting:?} {} {sends}", chat.choices.turned()))
+            }
             Focus::View(InView::Always(call)) => {
                 let ask = self.shown_chat()?.numbered(*call)?;
                 Some(format!(

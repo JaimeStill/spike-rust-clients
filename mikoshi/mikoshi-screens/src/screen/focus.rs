@@ -1,6 +1,7 @@
 //! What the toolkit, which owns the focus, needs to keep it, and what a control does as the focus lands on it.
 
 use super::actions::{instead_of, is_action};
+use super::header;
 use super::names::{field_of, name};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
@@ -51,13 +52,19 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::Pane(_) => vec![Id::Header(InHeader::Contexts)],
         Id::Dialog(InDialog::Row(_)) => vec![Id::Region(Region::Targets)],
         Id::View(InView::Send | InView::Stop) => vec![Id::View(InView::Message)],
+        // The room for the reason stands where the button was that makes it.
+        Id::View(InView::AddNote(call)) => vec![
+            Id::View(InView::Note(*call)),
+            Id::Region(Region::Decisions),
+            Id::Region(Region::Conversation),
+        ],
         // A second Enter is to do nothing: not to choose on another call, nor to send what is written in the message.
         Id::View(
-            InView::Verdict(_)
-            | InView::Always(_)
+            InView::Always(_)
             | InView::Note(_)
-            | InView::Undecided
-            | InView::Decide,
+            | InView::Approve(_)
+            | InView::Deny(_)
+            | InView::Undecided,
         )
         | Id::Region(Region::Decisions | Region::Ask(_) | Region::NextCall) => vec![
             Id::Region(Region::Decisions),
@@ -89,6 +96,7 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         // Once all of the text is there, which was asked for by it.
         Id::View(InView::Fetch | InView::FetchBelow) => vec![Id::Region(Region::Conversation)],
         id if is_action(id) => instead_of(id),
+        Id::Header(_) | Id::HeaderMenu | Id::ShowSearch | Id::EndSearch => header::instead_of(id),
         // The bar has its place once the recording is here.
         Id::View(InView::Play) => vec![Id::Player(InPlayer::Play)],
         // How loud it is goes where the window has no room for it.
@@ -210,6 +218,7 @@ impl<F: Feed> Screen<F> {
         self.say_of_left();
         self.note_focus(id);
         self.note_action(id, from);
+        self.note_search(id);
         if let Id::Event(number) = id {
             self.events.note(*number);
         }

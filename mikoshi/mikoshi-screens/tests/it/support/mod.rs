@@ -8,7 +8,7 @@ use mikoshi_fixture::answers::problem;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
-use mikoshi_state::focus::InView;
+use mikoshi_state::focus::{InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request, Source};
 use mikoshi_state::settings::{self, Layout, Setting, Settings, TextSize};
@@ -397,6 +397,27 @@ pub fn act<F: Feed>(window: &mut Window<Screen<F>>, id: &Id, word: &str) {
     press(window, Key::Enter);
 }
 
+/// Does what a control of the header does, by the pointer: on it, or on the button or the menu that has it where the header
+/// has no room.
+#[track_caller]
+pub fn press_in_header<F: Feed>(window: &mut Window<Screen<F>>, control: InHeader) {
+    let own = Id::Header(control);
+    let stands = window.app().page().find(&own).is_some();
+    let at = match control {
+        _ if stands => own,
+        InHeader::Search => Id::ShowSearch,
+        _ => Id::HeaderMenu,
+    };
+    window.click(whole(window, &at).center());
+    rest(window);
+    if at == Id::HeaderMenu {
+        let_click_pass(window);
+        let row = text_with(window, control.name()).unwrap_or_else(|| panic!("no {control:?}"));
+        window.click(row.rect.center());
+        rest(window);
+    }
+}
+
 /// The texts that the last frame painted, in order, but for those in fields.
 pub fn texts<F: Feed>(window: &Window<Screen<F>>) -> impl Iterator<Item = &Painted> {
     window.app().marks().iter().filter_map(|mark| match mark {
@@ -471,7 +492,7 @@ pub fn let_turn<S: Service>(window: &mut Shown<S>) {
 }
 
 /// Lets the time pass in which a second press on the same control is that of a double click.
-pub fn let_click_pass<S: Service>(window: &mut Shown<S>) {
+pub fn let_click_pass<F: Feed>(window: &mut Window<Screen<F>>) {
     for _ in 0..60 {
         window.frame();
     }
