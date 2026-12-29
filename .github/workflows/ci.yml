@@ -124,12 +124,12 @@ jobs:
       # Before the tests, so that a broken page is told of in the first minutes and not after them all.
       - if: env.WORK == 'true'
         run: scripts/check/layered.sh docs "$RUNNER_TEMP/plan"
-      # After a broken page too, which hides no test's result so. The job fails by it all the same.
+      # After a broken page too, as the step after it: that hides no result of theirs so. The job fails by it all the same.
       - if: env.WORK == 'true' && !cancelled() && steps.lint.outcome == 'success'
         run: scripts/check/layered.sh test "$RUNNER_TEMP/plan" --no-fail-fast
       # Adds an authority to what the runner trusts, and takes it out again. A tool of the system's that waits for a person
       # is ended here.
-      - if: env.WORK == 'true'
+      - if: env.WORK == 'true' && !cancelled() && steps.lint.outcome == 'success'
         timeout-minutes: 10
         run: scripts/check/trust.sh "$RUNNER_TEMP/plan"
 

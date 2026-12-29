@@ -26,5 +26,11 @@ names every try that got through). The PDF's program: its answer not heeded, not
 - Each was seen to fail once: six faults, one at a time.
 
 **The docs step runs right after lint in CI.** Twice, of the 252 runs of CI that failed or were cancelled since 2026-12-19 (695 in all), a job failed by a broken link in a page, after all its tests: on Linux after 25.6 minutes (a link to a private function, 2026-12-28), and on macOS
-after 12.4 (a link to what only Linux has, this change's own). The step takes 16 to 25 s at the median. The tests run after a broken page too, as a trial of the steps showed
-([run](https://github.com/JaimeStill/spike-rust-clients/actions/runs/52449032906)). Building a crate's pages for the other two systems here takes under half a second after a change, but whatever stands on `native-http` needs a C library that doesn't build here for them, so `check:fast` doesn't.
+after 12.4 (a link to what only Linux has, this change's own). The step takes 16 to 25 s at the median. The tests and the trust store's step run after a broken page too, as a trial of the steps showed for the tests
+([run](https://github.com/JaimeStill/spike-rust-clients/actions/runs/52449032906)). `check:fast` stays as it is: the order catches both kinds, for every crate, at no cost.
+By one run of each order: the pages took the same 12 s on Linux and 18 on macOS, and the tests then built the same 142 and 84 packages. The jobs were 2.2 and 1.1 minutes slower, by how fast those machines were: that build alone took from
+340 to 651 s on Linux, and from 334 to 698 on macOS, in the runs before.
+
+**A change that differs by system can be linted for the others here, tests included.** CI's Windows job found an import that only a test for Unix used. What had stood in the way was a C library beneath `native-http`, which the tests stand on; Cargo can be given what its build script
+would say ([overriding build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html#overriding-build-scripts)), since a lint links nothing. It then found the same import in 13.6 s. Seven crates of the platform took 13 s for Windows and 12 for macOS. The command is in
+[leading](../leading.md), under the machine. Mikoshi's crates weren't tried to the end.
