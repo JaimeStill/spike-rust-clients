@@ -145,11 +145,12 @@ pub fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
     }
 }
 
-/// A source of one channel and 1,000 frames a second that is told what to answer, and says when it was dropped.
+/// A source, of one channel and 1,000 frames a second at first, that is told what to answer, and says when it was dropped.
 pub struct Told {
     pub asks: Arc<AtomicU32>,
     pub is_gone: Arc<AtomicBool>,
     pub length: Option<Duration>,
+    pub shape: Shape,
     answer: Box<dyn FnMut(u32) -> Result<Read, Fault> + Send>,
     number: u32,
 }
@@ -160,6 +161,7 @@ impl Told {
             asks: Arc::default(),
             is_gone: Arc::default(),
             length: Some(Duration::from_secs(10)),
+            shape: Shape::new(1_000, 1).unwrap(),
             answer: Box::new(answer),
             number: 0,
         }
@@ -168,7 +170,7 @@ impl Told {
 
 impl Source for Told {
     fn shape(&self) -> Shape {
-        Shape::new(1_000, 1).unwrap()
+        self.shape
     }
     fn length(&self) -> Option<Duration> {
         self.length
