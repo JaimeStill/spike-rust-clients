@@ -1587,11 +1587,13 @@ impl Life {
         for (call, taken) in &self.run.as_ref().unwrap().does {
             let own = self.made.iter().find(|it| it.ask == call.ask);
             let is_so = own.is_some_and(|own| {
-                let said = own.adds.as_ref().is_none_or(|said| {
+                // A rule comes of an approval for always alone. A denial adds none, though its box is ticked still.
+                let adds_rule = *taken == Decision::Approve { always: true };
+                let is_told = own.adds.as_ref().is_some_and(|said| {
                     let [label, adds] = rule_of(call, &self.home);
                     said[0] == label && said[1].starts_with(&adds)
                 });
-                *taken == decision(&own.chosen) && said
+                *taken == decision(&own.chosen) && (is_told || !adds_rule)
             });
             if is_so {
                 continue;
