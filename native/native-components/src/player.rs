@@ -15,7 +15,7 @@ use crate::wave::Loudness;
 use crate::{Theme, glyph_button, glyph_button_size, shaped_slider, slider, slider_height};
 use native_interface::aria::Role;
 use native_interface::{Control, Kind, Slider, Tells};
-use native_surface::{Laid, Point, Rect};
+use native_surface::{Color, Laid, Point, Rect};
 use native_view::{Page, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
@@ -227,14 +227,14 @@ impl PlayerBar {
     }
 
     /// Shows it in a place of [`Self::height`], from side to side of it, the place in it with the shape of the sound where that is
-    /// told. While it plays and can be seen, it asks for the frame that will show it further on, and for none otherwise.
+    /// told, by what it stands on. While it plays and can be seen, it asks for the frame that will show it further on, and for none otherwise.
     pub fn show<I: Clone + PartialEq + Hash>(
         &mut self,
         ui: &mut Ui<'_, I>,
         theme: &Theme,
         player: &Player,
         name: fn(InPlayer) -> I,
-        (rect, loudness): (Rect, Option<Loudness<'_>>),
+        (rect, shape): (Rect, Option<(Loudness<'_>, Color)>),
     ) {
         let laid = lay(ui, theme, player, rect.width());
         let own = |it: Rect| it.moved(rect.left.round(), rect.top);
@@ -248,7 +248,7 @@ impl PlayerBar {
             octicons::PLAY
         };
         let place = own(laid.place);
-        match loudness.filter(|_| player.length.is_some()) {
+        match shape.filter(|_| player.length.is_some()) {
             Some(it) => shaped_slider(ui, theme, &name(InPlayer::Place), place, it),
             None => slider(ui, theme, &name(InPlayer::Place), (place, false)),
         }

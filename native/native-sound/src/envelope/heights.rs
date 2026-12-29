@@ -151,7 +151,7 @@ impl Heights {
 
     fn scale_so_far(&self) -> f32 {
         let heard = self.counts[1..].iter().map(|&count| u64::from(count));
-        let mut louder = heard.sum::<u64>() / RARE;
+        let mut louder = (heard.sum::<u64>() / RARE).max(1);
         let loud = (1..=255_u8).rev().find(|&height| {
             let count = u64::from(self.counts[usize::from(height)]);
             let is_it = count > louder;

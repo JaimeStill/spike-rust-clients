@@ -30,27 +30,40 @@ pub(super) fn loudest(envelope: &Envelope, from: f64, each: f64, count: usize) -
     heights.into_iter().map(scaled).collect()
 }
 
-/// What tells the bar the shape of the sound that is open. That has none of one that isn't read to its end: one that is longer
-/// than is read has the plain track.
-pub(super) fn shape(state: &State) -> Option<&Envelope> {
-    let envelope = state.recording().and_then(Recording::envelope);
-    envelope.filter(|it| !matches!(it.known().progress, Progress::Stopped(_)))
+/// How much there is of the shape of the sound that is open, which the card and the bar both go by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Shape {
+    /// None: no sound is open, or it couldn't be read to its end, one that is longer than is read among them. What was read of it
+    /// before that isn't shown, since the rest would look for good as if it were still to come.
+    #[default]
+    None,
+    /// What has been read so far, and more is to come.
+    Part,
+    /// All of it.
+    Whole,
+}
+
+impl Shape {
+    /// That of this one, as another thread has read it by now.
+    pub(super) fn of(recording: &Recording) -> Self {
+        match recording.envelope().map(|it| it.known().progress) {
+            None | Some(Progress::Stopped(_)) => Self::None,
+            Some(Progress::Reading) => Self::Part,
+            Some(Progress::Whole) => Self::Whole,
+        }
+    }
+
+    /// What tells it, of the sound that is open.
+    pub(super) fn told(self, state: &State) -> Option<&Envelope> {
+        let envelope = state.recording().and_then(Recording::envelope);
+        envelope.filter(|_| self != Self::None)
+    }
 }
 
 impl<F: Feed> Screen<F> {
-    /// What tells how loud the sound is that is open.
-    fn heard(&self) -> Option<&Envelope> {
-        self.feed.state().recording().and_then(Recording::envelope)
-    }
-
     /// Whether the wave has the place in the card, where the words stood that say what it is.
     pub(super) fn has_wave(&self) -> bool {
-        self.heard().is_some_and(|it| {
-            let known = it.known();
-            // Nothing of one that couldn't be read at all, and of one that is longer than is read.
-            let has_none = matches!(known.progress, Progress::Stopped(_)) && known.until.is_zero();
-            !has_none
-        })
+        self.shape != Shape::None
     }
 
     /// How high the place of the wave is in its card, which is so wide inside, and of which so much shows at once. It is so before
@@ -68,7 +81,7 @@ impl<F: Feed> Screen<F> {
     /// Shows the wave, where there is one.
     pub(super) fn show_wave(&self, ui: &mut Ui<'_, Id>, theme: &Theme, place: Rect) {
         self.await_shape(ui, place);
-        let (Some(envelope), Some(now)) = (self.heard(), &self.stands) else {
+        let (Some(envelope), Some(now)) = (self.shape.told(self.feed.state()), &self.stands) else {
             return;
         };
         let told = Wave {
@@ -81,11 +94,9 @@ impl<F: Feed> Screen<F> {
         wave(ui, theme, &told, place);
     }
 
-    /// Asks for a frame that shows more of a sound that is still read, and for none after that. It is asked before anything of the
-    /// sound is drawn: what comes between the two is in the next frame, and there is one.
+    /// Asks for a frame that shows more of a sound that was still read as this frame began, and for none after that.
     pub(super) fn await_shape(&self, ui: &mut Ui<'_, Id>, place: Rect) {
-        let is_read = |it: &Envelope| it.known().progress == Progress::Reading;
-        if self.heard().is_some_and(is_read) && ui.shows(place) {
+        if self.shape == Shape::Part && ui.shows(place) {
             ui.backend.wake_after(READ);
         }
     }

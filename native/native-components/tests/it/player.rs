@@ -152,7 +152,8 @@ impl App for Hall {
                     let known = |it: usize| (it * 10 < count * 9).then_some(0.4);
                     (0..count).map(known).collect()
                 };
-                let shape: Option<Loudness<'_>> = is_shaped.then_some(&shape);
+                let shape: Loudness<'_> = &shape;
+                let shape = is_shaped.then_some((shape, theme.bg.base));
                 bar.show(ui, &theme, player, Id::In, (rect, shape));
             } else {
                 button(ui, &theme, Kind::Plain, &Id::Start, |_, _| {

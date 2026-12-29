@@ -9,7 +9,7 @@ use super::item::Far;
 use super::names::asked;
 use super::page::Leave;
 use super::session::Placed;
-use super::wave::{loudest, shape};
+use super::wave::{Shape, loudest};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::content::kind::Kind;
@@ -158,10 +158,14 @@ pub(super) fn slid(id: &Id, value: f64) -> Option<Command> {
 }
 
 impl<F: Feed> Screen<F> {
-    /// Asks the recording that shows how it stands, once for a frame and after each command: so that all of a frame shows it
-    /// one way, whatever happens to it meanwhile.
+    /// Asks the recording that shows how it stands and what is read of it, once for a frame and after each command: so that all of a
+    /// frame shows it one way, whatever happens to it meanwhile.
     pub(super) fn look_at_recording(&mut self) {
-        self.stands = self.feed.state().recording().map(Recording::now);
+        let recording = self.feed.state().recording();
+        (self.stands, self.shape) = (
+            recording.map(Recording::now),
+            recording.map(Shape::of).unwrap_or_default(),
+        );
     }
 
     fn own_content(&self) -> Option<&ContentView> {
@@ -448,9 +452,10 @@ impl<F: Feed> Screen<F> {
     pub(super) fn show_bar(&mut self, ui: &mut Ui<'_, Id>, theme: &Theme, place: Rect) {
         self.await_shape(ui, place);
         if let Some(player) = self.player() {
-            let shape = shape(self.feed.state())
-                .map(|it| move |from, each, count| loudest(it, from, each, count));
-            let shape = shape.as_ref().map(|it| it as Loudness<'_>);
+            let envelope = self.shape.told(self.feed.state());
+            let shape = envelope.map(|it| move |from, each, count| loudest(it, from, each, count));
+            let ground = theme.bg.base;
+            let shape = shape.as_ref().map(|it| (it as Loudness<'_>, ground));
             let bar = &mut self.here.bar;
             bar.show(ui, theme, &player, Id::Player, (place, shape));
         }

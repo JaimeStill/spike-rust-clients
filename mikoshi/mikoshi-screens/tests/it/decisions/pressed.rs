@@ -361,6 +361,37 @@ fn a_call_that_comes_back_from_under_the_contexts_takes_no_press_at_once() {
     }
 }
 
+/// The key that closes the contexts and the next one can come before one frame. The call has the focus again by then, and nobody has
+/// seen it yet.
+#[test]
+fn a_key_in_the_frame_in_which_the_contexts_close_chooses_nothing() {
+    for (size, next) in [(SMALL[0], Key::Enter), (SMALL[1], Key::Space)] {
+        let case = format!("{size:?}, {next:?}");
+        with(&[short(31, "c1"), short(32, "c2")]);
+        let mut window = opened(size);
+        go_to_approve(&mut window, 31);
+        window.rest();
+        let button = approve(&window, 31);
+        press(&mut window, Key::Char('c'));
+        window.rest();
+        assert!(window.app().app.state().shows_contexts(), "{case}");
+        for key in [Key::Escape, next] {
+            for is_down in [true, false] {
+                window.key(key, Modifiers::NONE, is_down);
+            }
+        }
+        window.frame();
+        assert!(!window.app().app.state().shows_contexts(), "{case}");
+        assert_eq!(window.app().focus(), Some(&button), "{case}");
+        assert_eq!(chosen(&window, 31), None, "{case}");
+        window.rest();
+        assert_eq!(chosen(&window, 31), None, "{case}: nor later");
+        press(&mut window, next);
+        assert_eq!(chosen(&window, 31), Some(true), "{case}: then it does");
+        assert_eq!(posts(&window), [], "{case}");
+    }
+}
+
 /// An answer goes on under the contexts, and is there as they close: only what is painted waits.
 #[test]
 fn an_answer_that_streams_under_the_contexts_is_there_as_they_close() {

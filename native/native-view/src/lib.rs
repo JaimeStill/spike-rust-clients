@@ -55,7 +55,7 @@
 //! # Queries, commands, events, reactors
 //!
 //! - **Commands** of a frame: [`Ui::place`] with its kin for a drag, a handle, a key and an option, [`Ui::within`], which clips,
-//!   [`Ui::edit`], [`Ui::hint`] and [`Ui::options`]. Of a list: [`List::show`] for controls, [`List::show_one`],
+//!   [`Ui::unseen`], [`Ui::edit`], [`Ui::hint`] and [`Ui::options`]. Of a list: [`List::show`] for controls, [`List::show_one`],
 //!   [`show_rows`] for whatever shows itself in [`Rows`]; [`List::bring`], which waits while the person scrolls; and those that
 //!   move it.
 //! - **Queries** of a frame: [`Ui::window`], [`Ui::control`], [`Ui::focus`], [`Ui::is_marked`], [`Ui::has_gone`],

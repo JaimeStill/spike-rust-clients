@@ -36,6 +36,12 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// Where they lie over the window, where they do: over all of it, as the web client's.
+    pub(super) fn contexts_over(&self, window: Rect) -> Option<Rect> {
+        let state = self.feed.state();
+        (state.has_drawer() && state.shows_contexts()).then_some(window)
+    }
+
     pub(super) fn pane(&mut self, ui: &mut Ui<'_, Id>, pane: Rect) {
         if self.feed.state().pane_has_chats() {
             self.chats_pane(ui, pane);

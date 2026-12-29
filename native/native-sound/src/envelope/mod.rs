@@ -119,7 +119,7 @@ impl Envelope {
     }
 
     /// What to multiply all of [`loudest`](Self::loudest) by, so that a quiet recording is seen as well as a loud one: its own
-    /// loud places come to 1 then, and one hundredth of a second in a hundred is louder still. It is from 1 to 8.
+    /// loud places come to 1 then, and one hundredth of a second in a hundred, at least one, is left out for that. It is from 1 to 8.
     ///
     /// It has two values at the most: that of the first ten minutes once they are read, and that of all of it once no more comes.
     /// Before the first it is `None`, and nothing is drawn yet: bars that come up at another height would leap to theirs, a quiet

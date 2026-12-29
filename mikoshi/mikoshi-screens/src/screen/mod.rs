@@ -473,9 +473,6 @@ pub enum Command {
     Focused(Id, Option<Id>),
 }
 
-/// How far out of every window something is that nobody sees.
-const AWAY: f32 = 10_000.0;
-
 /// The whole client screen: the header, the contexts, a conversation, the message to send, and what opens over
 /// them, over a [`Feed`] of the state.
 pub struct Screen<F> {
@@ -553,6 +550,8 @@ pub struct Screen<F> {
     checks_since: Option<Timestamp>,
     /// How the recording that shows stands in this frame.
     stands: Option<Now>,
+    /// How much there is of its shape in this frame.
+    shape: wave::Shape,
     /// The events in their dialog, or in the last one.
     events: EventLog,
     /// The moment that the frame is of, from its start.
@@ -619,6 +618,7 @@ impl<F: Feed> Screen<F> {
             faults: Faults::default(),
             checks_since: None,
             stands: None,
+            shape: wave::Shape::None,
             events: EventLog::new(0),
             now,
             actions: Actions::default(),
@@ -848,9 +848,8 @@ impl<F: Feed> native_frame::App for Screen<F> {
             ui.backend.fill(line, 0.0, theme.rule);
         }
         if self.is_covered(window) {
-            // It keeps its places for when it comes back, and nothing of it shows: so what moves in it asks for no frame either.
-            let nowhere = Rect::sized(Point::new(-AWAY, -AWAY), 0.0, 0.0);
-            ui.within(nowhere, |ui| self.view(ui, view));
+            // It keeps its places for when it comes back.
+            ui.unseen(|ui| self.view(ui, view));
         } else {
             self.view(ui, view);
         }
@@ -858,9 +857,8 @@ impl<F: Feed> native_frame::App for Screen<F> {
             self.notices(ui, window, header);
         }
         self.show_details_over(ui, window);
-        if self.feed.state().has_drawer() && self.feed.state().shows_contexts() {
-            // All of the window, as the web client's.
-            self.pane(ui, window);
+        if let Some(drawer) = self.contexts_over(window) {
+            self.pane(ui, drawer);
         }
         if self.feed.state().dialog().is_some() {
             self.dialog(ui, window);

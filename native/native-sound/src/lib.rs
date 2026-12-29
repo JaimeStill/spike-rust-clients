@@ -53,7 +53,8 @@
 //! [`--amplitude-scale auto`](https://github.com/bbc/audiowaveform). Two things differ here, and are ours:
 //!
 //! - **The loudness is that which one hundredth of a second in a hundred exceeds,** and not the very highest. With the highest,
-//!   a single click undoes it for the whole recording. What is louder is cut off by who draws it.
+//!   a single click undoes it for the whole recording. At least one is left out, so in less than a second of sound a click
+//!   of more than that one still counts. What is louder is cut off by who draws it.
 //! - **It is 8 at the most,** so that the noise of an empty room isn't shown as speech.
 //!
 //! That one in a hundred is of those that aren't silent, so that a recording of long pauses is scaled by what is between them.

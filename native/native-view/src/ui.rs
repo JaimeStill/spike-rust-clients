@@ -12,6 +12,9 @@ use native_surface::{Backend, Drag, Field, Job, Laid, Point, Rect, Style};
 use std::hash::Hash;
 use std::rc::Rc;
 
+/// How far out of every window something is that nobody sees.
+const AWAY: f32 = 10_000.0;
+
 /// One frame, as a component sees it: what happened, where the focus is, and the backend to paint with.
 pub struct Ui<'a, I> {
     /// Paints, and lays text out.
@@ -356,6 +359,12 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.clip = around;
         self.backend.clip(around);
         shown
+    }
+
+    /// Has `show` paint nothing, as what lies under a sheet over all of the window: what it places keeps its places, and nothing in it
+    /// [shows](Self::shows), so that none of it asks for a frame.
+    pub fn unseen<T>(&mut self, show: impl FnOnce(&mut Self) -> T) -> T {
+        self.within(Rect::sized(Point::new(-AWAY, -AWAY), 0.0, 0.0), show)
     }
 
     /// Shows a field for a control, which is named in the accessibility tree by the backend. What a person changes

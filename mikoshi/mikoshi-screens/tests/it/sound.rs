@@ -422,25 +422,64 @@ fn a_quiet_sound_is_as_high_in_the_wave_as_on_the_bar() {
 /// What can't be drawn is no fault to a person: the words stay in the card, and the bar has its plain track.
 #[test]
 fn a_sound_whose_shape_isn_t_known_plays_all_the_same() {
-    let mut window = unasked(SIZES[0], TextSize::default());
-    window.click(support::whole(&window, &PLAY).center());
-    let sound = Recording::of_sound(Tone::new(LONG, Then::Ends), Quiet::still()).unwrap();
-    let sound = sound.with_envelope(Envelope::read(|| Err::<Tone, _>(Fault::TooLong)));
-    let envelope = sound.envelope().unwrap();
-    until("it isn't read", || {
-        envelope.known().progress != Progress::Reading
-    });
-    give(&mut window, &sound);
-    rest_playing(&mut window);
-    assert_eq!(sound.now().state, Stands::Playing);
-    assert_eq!(card(&window), ("Recording".to_owned(), None));
-    assert!(says(&window, "Recording"));
-    let place = support::whole(&window, &PLACE);
+    let half = || Envelope::read(|| Ok(Tone::new(LONG, Then::Fails)));
+    let none = || Envelope::read(|| Err::<Tone, _>(Fault::TooLong));
+    for (case, envelope) in [("none", none()), ("damaged half way", half())] {
+        let mut window = unasked(SIZES[0], TextSize::default());
+        window.click(support::whole(&window, &PLAY).center());
+        let sound = Recording::of_sound(Tone::new(LONG, Then::Ends), Quiet::still()).unwrap();
+        let sound = sound.with_envelope(envelope);
+        let envelope = sound.envelope().unwrap();
+        until("it isn't read", || {
+            envelope.known().progress != Progress::Reading
+        });
+        assert_eq!(envelope.known().until.is_zero(), case == "none");
+        give(&mut window, &sound);
+        rest_playing(&mut window);
+        assert_eq!(sound.now().state, Stands::Playing, "{case}");
+        has_words_alone(&window, case);
+    }
+}
+
+/// The words are in the card, and the bar has its plain track.
+#[track_caller]
+fn has_words_alone(window: &Shown, case: &str) {
+    assert_eq!(card(window), ("Recording".to_owned(), None), "{case}");
+    assert!(says(window, "Recording"), "{case}");
+    let place = support::whole(window, &PLACE);
     let marks = window.app().marks().iter().filter(
         |it| matches!(it, native_contract::Mark::Fill(at, _) if place.contains(at.center())),
     );
     // The track, as much of it as is heard, and the thumb.
-    assert!((1..=3).contains(&marks.count()));
+    assert!((1..=3).contains(&marks.count()), "{case}");
+}
+
+/// The wave has the card while its file is read. Where that fails the words come back, in a pause too, when nothing else asks for a
+/// frame.
+#[test]
+fn a_paused_sound_whose_reading_fails_has_its_words_again() {
+    let mut window = unasked(SIZES[0], TextSize::default());
+    window.click(support::whole(&window, &PLAY).center());
+    let (lets_go, goes_on) = std::sync::mpsc::channel::<()>();
+    let sound = Recording::of_sound(Tone::new(LONG, Then::Ends), Quiet::still()).unwrap();
+    let sound = sound.with_envelope(Envelope::read(move || {
+        let _ = goes_on.recv_timeout(SOON);
+        Err::<Tone, _>(Fault::Damaged)
+    }));
+    give(&mut window, &sound);
+    support::let_click_pass(&mut window);
+    window.click(support::whole(&window, &OWN).center());
+    rest_playing(&mut window);
+    assert_eq!(sound.now().state, Stands::Paused);
+    assert!(!says(&window, "Recording"), "the wave has the card");
+    drop(lets_go);
+    let envelope = sound.envelope().unwrap();
+    until("it isn't read", || {
+        envelope.known().progress != Progress::Reading
+    });
+    rest(&mut window);
+    has_words_alone(&window, "in a pause");
+    assert_eq!(window.wakes(), None);
 }
 
 /// On a phone the details take all of the window, and nobody sees the wave under them.

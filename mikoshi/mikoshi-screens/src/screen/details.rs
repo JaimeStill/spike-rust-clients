@@ -93,9 +93,7 @@ impl<F: Feed> Screen<F> {
 
     /// Whether something lies over all of the window that nothing shows through: these, or the contexts.
     pub(super) fn is_covered(&self, window: Rect) -> bool {
-        let state = self.feed.state();
-        let has_contexts = state.has_drawer() && state.shows_contexts();
-        has_contexts || self.details_over(window) == Some(window)
+        [self.contexts_over(window), self.details_over(window)].contains(&Some(window))
     }
 
     /// Declares the dimmed ground beside a drawer, which closes it. The keyboard has the cross and Escape for that.

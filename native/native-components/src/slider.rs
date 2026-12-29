@@ -3,7 +3,7 @@
 use crate::wave::{Loudness, bars};
 use crate::{Theme, glyph_button_size, ring};
 use native_interface::Kind;
-use native_surface::{Point, Rect};
+use native_surface::{Color, Point, Rect};
 use native_view::{Track, Ui};
 use std::hash::Hash;
 
@@ -12,10 +12,12 @@ const TRACK: f32 = 0.375;
 /// How high a slider is at the least, for a finger.
 const LEAST: f32 = 24.0;
 /// How far the bars are from each other on a track that has the shape of a sound, in em; how much of the slider's height the
-/// loudest takes; and how wide the thumb is there.
+/// loudest takes; and how wide the thumb is there, and the gap at each side of it: both wider than a bar and what is between two,
+/// so that it stands out by its form where all the bars are high.
 const APART: f32 = 0.25;
 const HIGH: f32 = 0.9;
-const THUMB: f32 = 0.3;
+const THUMB: f32 = 0.45;
+const GAP: f32 = 0.25;
 
 /// How high a slider is: as high as a glyph's button, which it stands beside.
 pub fn slider_height<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme) -> f32 {
@@ -34,15 +36,16 @@ pub fn slider<I: Clone + PartialEq + Hash>(
 }
 
 /// Shows one whose values are the seconds of a sound, from 0 on: its track is as high at each place as the sound is loud there.
-/// Its thumb is narrower, for that to be seen beside it, and as high as the slider.
+/// Its thumb is narrower, for that to be seen beside it, and as high as the slider. Beside it a gap shows the ground that the slider
+/// stands on.
 pub fn shaped_slider<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     id: &I,
     rect: Rect,
-    loudness: Loudness<'_>,
+    shape: (Loudness<'_>, Color),
 ) {
-    show(ui, theme, id, (rect, false), Some(loudness));
+    show(ui, theme, id, (rect, false), Some(shape));
 }
 
 fn show<I: Clone + PartialEq + Hash>(
@@ -50,7 +53,7 @@ fn show<I: Clone + PartialEq + Hash>(
     theme: &Theme,
     id: &I,
     (rect, rests): (Rect, bool),
-    loudness: Option<Loudness<'_>>,
+    shape: Option<(Loudness<'_>, Color)>,
 ) {
     let Some(control) = ui.control(id) else {
         return;
@@ -77,12 +80,12 @@ fn show<I: Clone + PartialEq + Hash>(
         is_held: held.is_some(),
         rests,
     };
-    match loudness {
-        Some(loudness) => {
+    match shape {
+        Some(shape) => {
             let end = slider.ends.1;
             let at = held.unwrap_or(slider.now);
             let way = Rect::new(track.ends.0, rect.top, track.ends.1, rect.bottom);
-            shaped(ui, theme, look, (way, thumb.x), (end, at), loudness);
+            shaped(ui, theme, look, (way, thumb.x), (end, at), shape);
         }
         None => plain(ui, theme, look, (rect, thumb)),
     }
@@ -152,7 +155,7 @@ fn shaped<I: Clone + PartialEq + Hash>(
     look: Look,
     (way, thumb): (Rect, f32),
     (length, at): (f64, f64),
-    loudness: Loudness<'_>,
+    (loudness, ground): (Loudness<'_>, Color),
 ) {
     let coming = if look.is_under {
         theme.muted
@@ -175,14 +178,13 @@ fn shaped<I: Clone + PartialEq + Hash>(
         let (left, right) = (thumb - half - more, thumb + half + more);
         Rect::new(left, way.top, right, way.bottom)
     };
-    if look.is_held {
-        let reach = half + theme.space.xs2;
-        ui.backend
-            .fill(upright(theme.space.xs2), reach, theme.primary.tint);
-    }
     // It stands apart from the bars on both sides, so that where the sound is isn't told by a color alone.
-    let gap = theme.width.thick;
-    ui.backend.fill(upright(gap), 0.0, theme.bg.base);
+    let around = if look.is_held {
+        theme.primary.tint
+    } else {
+        ground
+    };
+    ui.backend.fill(upright(theme.em(GAP)), 0.0, around);
     let full = if look.is_usable {
         theme.primary.solid
     } else {

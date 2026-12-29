@@ -691,7 +691,7 @@ mod tests {
         };
         let white = Color::new(255, 255, 255);
         let page = || Mark::Fill(place.inset(-50.0, -50.0), white);
-        let gap = || Mark::Fill(Rect::new(55.0, 0.0, 65.0, 30.0), white);
+        let gap = || Mark::Fill(Rect::new(56.0, 0.0, 64.0, 30.0), white);
         let cases: [(&str, bool, Vec<Mark>); 13] = [
             ("a disc", true, vec![track(), part(60.0, 16.0, 16.0)]),
             ("half way", true, vec![track(), part(100.0, 16.0, 16.0)]),
