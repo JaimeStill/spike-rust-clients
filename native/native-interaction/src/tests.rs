@@ -310,9 +310,9 @@ fn no_second_press_comes_once_a_letter_stood_for_an_arrow() {
 }
 
 /// The first Tab stays where the focus was put, for nobody has seen it there yet, and an arrow before it changes nothing in that.
-/// Neither does a letter that stands for one, though its key types it.
+/// Neither does a letter, whether it stands for one, is a shortcut or is nothing, though its key types it: a button takes no text.
 #[test]
-fn a_letter_that_stood_for_an_arrow_types_nothing() {
+fn a_letter_typed_on_a_button_shows_nobody_where_the_focus_is() {
     let key = |key| Event::Key(Press::from(key));
     let after = |mut events: Vec<Event>| {
         let mut own = Interaction::default();
@@ -323,5 +323,5 @@ fn a_letter_that_stood_for_an_arrow_types_nothing() {
     assert_eq!(after(vec![key(Key::Down)]), Some("button"));
     let letter = |letter: char| vec![key(Key::Char(letter)), Event::Text(letter.to_string())];
     assert_eq!(after(letter('j')), Some("button"));
-    assert_eq!(after(letter('a')), Some("after"));
+    assert_eq!(after(letter('a')), Some("button"));
 }

@@ -100,6 +100,8 @@ struct Left<I> {
     /// Where the focus goes from it, should it be gone, and where it stood among the stops.
     fallbacks: Vec<I>,
     place: usize,
+    /// Whether the window had [put it there](Focus::is_put), and nobody had met it yet.
+    is_put: bool,
 }
 
 /// A layer that is open, and what to give the focus back to as it closes.
@@ -220,9 +222,13 @@ impl<I> Focus<I> {
         if let Event::Key(press) = event {
             self.is_marked |= gets_about(press);
         }
-        // Who types sees where that goes.
-        self.is_put &= !matches!(event, Event::Text(_));
         before
+    }
+
+    /// Takes in that a person writes in its control, which is a field: they see where that goes. A letter that a button has is
+    /// typed into nothing.
+    pub fn write_in(&mut self) {
+        self.is_put = false;
     }
 
     /// Has its control come into view in the next frame that is shown, wherever that was scrolled to.
@@ -322,6 +328,7 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
             which: self.which.clone(),
             fallbacks: self.fallbacks.clone(),
             place: self.place,
+            is_put: self.is_put,
         }
     }
 
@@ -338,6 +345,9 @@ impl<I: Clone + PartialEq + Hash> Focus<I> {
         let is_there = |id: &I| page.place(id).is_some() && page.has_regions_of(&left.which);
         if let Some(id) = left.id.filter(is_there) {
             self.send(id, true);
+            // They have still not met it, so nothing marks it, and a key shows it before it presses it.
+            self.is_put = left.is_put;
+            self.is_marked &= !left.is_put;
         } else {
             self.set(None);
             self.fallbacks = left.fallbacks;
