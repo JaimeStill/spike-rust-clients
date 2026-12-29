@@ -11,6 +11,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std", "handle-panics"] }
 mikoshi-domain = { path = "mikoshi-domain" }
 mikoshi-fixture = { path = "mikoshi-fixture" }
 mikoshi-screens = { path = "mikoshi-screens" }
