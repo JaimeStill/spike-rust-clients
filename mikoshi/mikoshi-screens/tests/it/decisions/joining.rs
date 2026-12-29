@@ -2383,6 +2383,7 @@ fn nothing_once_a_call_has_gone_brings_another_s_button_there() {
         &few_sizes(),
         &[0.0, 240.0, 700.0],
     );
+    println!("{in_view} in view");
     assert!(wrong.is_empty(), "{} are wrong: {wrong:#?}", wrong.len());
     assert!(in_view > 40, "{in_view}");
     // Where a card went that a phone's keyboard cut off, and another call's button came to stand in its place.
