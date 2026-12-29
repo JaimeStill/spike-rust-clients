@@ -1,6 +1,7 @@
 """worktree.sh, on a repository and folders that each test makes: when it makes a folder, and when it removes one."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -85,29 +86,36 @@ class Worktree(unittest.TestCase):
                          [f"trust --quiet {folder}/{name}" for name in ("mise.toml", "mise.agent.toml")])
         self.refuses("a branch one already", "new", "one")
 
-    def test_a_fifth_is_refused_whether_the_four_have_commits_or_not(self):
-        four = ("one", "two", "three", "four")
-        for branch in four:
+    def as_many_as_build(self):
+        """A branch for each that may build at once, as the script has it."""
+        most = re.search(r"^MOST=(\d+)$", (TOP / SCRIPT).read_text(), re.MULTILINE)
+        return [f"work-{n}" for n in range(int(most[1]))]
+
+    def test_one_too_many_is_refused_whether_the_others_have_commits_or_not(self):
+        others = self.as_many_as_build()
+        for branch in others:
             self.made(branch)
-        self.refuses("at most 4", "new", "five")
-        for branch in four:
+        self.refuses(f"at most {len(others)}", "new", "more")
+        for branch in others:
             self.commit(branch)
-        self.refuses("at most 4", "new", "five")
-        self.assertFalse(self.folder("five").exists())
-        self.assertEqual(self.git(self.main, "branch", "--list", "five"), "")
+        self.refuses(f"at most {len(others)}", "new", "more")
+        self.assertFalse(self.folder("more").exists())
+        self.assertEqual(self.git(self.main, "branch", "--list", "more"), "")
 
     def test_one_that_was_merged_or_is_kept_isn_t_counted(self):
-        for branch in ("one", "two", "three", "four"):
+        others = self.as_many_as_build()
+        for branch in others:
             self.made(branch)
             self.commit(branch)
-        self.merge("one")
-        self.made("five")
-        self.refuses("at most 4", "new", "six")
-        self.assertEqual(self.ask("keep", "two", "a trial")[0], 0)
-        self.made("six")
-        self.refuses("is kept: a trial", "done", "two")
-        self.assertEqual(self.ask("keep", "two", "")[0], 0)
-        self.refuses("at most 4", "new", "seven")
+        merged, kept = others[:2]
+        self.merge(merged)
+        self.made("for-merged")
+        self.refuses(f"at most {len(others)}", "new", "more")
+        self.assertEqual(self.ask("keep", kept, "a trial")[0], 0)
+        self.made("for-kept")
+        self.refuses("is kept: a trial", "done", kept)
+        self.assertEqual(self.ask("keep", kept, "")[0], 0)
+        self.refuses(f"at most {len(others)}", "new", "more")
 
     def test_done_removes_a_merged_folder_and_not_its_branch(self):
         folder = self.made("one")
