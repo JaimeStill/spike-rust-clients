@@ -525,8 +525,8 @@ impl<F: Feed> Screen<F> {
         let few = SEEN * line;
         // Nor may what it can come to say leave next to none of it, so that is known from the start.
         let left = inside.height() - (high - said);
-        let most_said = said.max(self.may_say(ui, theme, width));
-        let least_left = left - most_said;
+        let may_say = self.may_say(ui, theme, width);
+        let least_left = left - said.max(may_say);
         let stays = left >= few && least_left >= few / 2.0;
         let beneath = if stays { high } else { 0.0 };
         let over = Rect {
@@ -535,7 +535,8 @@ impl<F: Feed> Screen<F> {
         };
         // Where the item's head would leave the content too little, all of it scrolls as one: the content has all that the strip leaves of
         // the view, and the head goes away over it. So there is one scroll bar, and not one of the page beside one of the content.
-        let is_low = over.height() + said - most_said - top < least;
+        // What is said on the strip now has no part in it, or the content would jump as that comes.
+        let is_low = over.height() + said - may_say - top < least;
         self.here.head.is_to_scroll = is_low && stays && details.is_none();
         if self.here.head.is_to_scroll != is_one {
             ui.backend.wake();
