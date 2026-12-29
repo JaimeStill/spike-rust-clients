@@ -15,6 +15,7 @@ restored their whole cache on every system.
 | The whole job | 22m55s | 14m21s | 38m43s | 11m58s | 19m48s | 8m49s |
 | Tests run | 2,989 | 2,193 | 2,961 | 1,257 | 2,961 | 1,257 |
 
+- From a run's start to its last test job: 38m58s and 14m40s. The first run's macOS job waited six minutes for a machine.
 - The three jobs together took 81m26s and take 35m08s. With the phone samples (31m27s in three jobs, which a pull request now builds only for a change of their own) and
   `policy`, all jobs that took more than seconds went from 115m41s to 37m55s.
 - **What moved to the night:** on Windows and macOS `mikoshi-screens` and `mikoshi-preview`, which a pull request there neither builds nor runs; on Linux the headless
@@ -31,7 +32,14 @@ with a narrowed plan (373, 377, 380, 381, 382, 384, 385 and 386). Pull request 3
 So 386 gives back what the cuts had cost, and saves nothing against the time before them. It was told as a saving at first. Two things to keep: **a gain is measured against
 the state before the work began,** and after a cut every step's time is looked at, not only the one that was cut.
 
-## The night
+## A full run
 
-Minutes of machine time for all jobs, at each commit: 93824a48 132 and 64ecc69c 132 before; 392b5b9a 127, 8592671d 124 and 07eb34d5 127 after. That is no
-measured gain, by one run each.
+Machine minutes of all jobs together, by GitHub's times. Some of the first eight ended in a failure, which may have made them shorter.
+
+| When | Runs |
+|---|---|
+| After a merge, on 2026-12-28, before the work began | 2523eb94 119, 158a1a3a 135, 0ad633ba 154, e86cb6eb and 2b5ead29 158, 76388990 164, 95ae8670 167, 8e6ede7e 170 |
+| The same whole run as a night, once the new order had begun | 93824a48 132 (135 by its jobs' own times), 64ecc69c 132, 392b5b9a 127, 8592671d 124, 07eb34d5 127 |
+
+[0019](../../docs/decisions/0019-economical-tests.md) names 154 to 170, from three of the first eight. The nights are all of one evening and of the new order, so they aren't a before and an after: at first
+the first two were taken for a before. There was no night until then. What was saved is the run after every merge.

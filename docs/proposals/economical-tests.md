@@ -1,128 +1,119 @@
 # Proposal: a testing strategy for the Elemental Architecture
 
-A proposal to [`standards-lab/architecture`](https://github.com/standards-lab/architecture), which is read-only here. Jaime asked on 2026-12-28 for
-tests that are "fast, efficient, and cover all of our critical bases", and for a page that the Standards Lab can use. This repository tries it as C10 of
-its [standards](../../STANDARDS.md), by [decision 0019](../decisions/0019-economical-tests.md). It goes up once Jaime has read it. The last
-row of its numbers needs two weeks more.
+This is a proposal to [`standards-lab/architecture`](https://github.com/standards-lab/architecture), which is read-only from here. On 2026-12-28 Jaime
+asked for tests that are "fast, efficient, and cover all of our critical bases", and for a page that the Standards Lab can use. This repository is trying
+the strategy as C10 of its [standards](../../STANDARDS.md), by [decision 0019](../decisions/0019-economical-tests.md). Jaime decides whether it is offered to the
+lab, and when.
 
-It is written for any project, whatever its language or size. What a language adds, such as where a test's file stands, is its own standard's to say. The
-lab's Go standard does so in [tests and documentation](https://github.com/standards-lab/architecture/blob/main/standards/go-elemental/principles/tests-and-docs.md).
+It is written for any project, whatever its language or size. Where a test's file stands and what it is called belong to a language's own standard. The
+lab's Go standard covers that in [tests and documentation](https://github.com/standards-lab/architecture/blob/main/standards/go-elemental/principles/tests-and-docs.md).
 
-## Tests that earn their time
+## The strategy
 
-A test is worth what it would find, less what it costs each time it runs. A suite grows by adding, and nobody sees the cost until it is large: each new
-test is right by itself, while the whole proves the same few things many times. So a suite is designed, as code is. What it must never miss is written
-down first, each behaviour is proved in one place, and each test runs at the moment when its answer is of use.
+A test costs time on every run, so it should be kept only while the faults it would catch are worth more than that. In most projects nobody checks this.
+Tests are added one at a time, each for a good reason, and after a while many of them prove the same few things. This page is about looking at the suite as a
+whole: writing down what it must never miss, testing each behaviour in one place, and running each test at the point where its result is useful.
 
-### 1. Name what must never fail
+### 1. Write down what must never fail
 
-A project keeps a short list of its critical bases: what a failure would cost a person that can't be given back. Lost work is one, and so are something
-sent twice, something approved that nobody approved, and a secret that is shown. For each it says which tests hold it, and what no test holds yet.
+Keep a short list of the failures that would cost a person something they can't get back. Lost work is one. Others are a message sent twice, an
+action approved that nobody approved, and a secret shown on a screen. Beside each, name the tests that guard it, and say what no test guards yet.
 
-The list decides everything after it. What is on it is tested in depth and before every merge. What isn't may be tested lightly, later, or not at all. Ten
-entries are enough for an application; a list of fifty says that nobody chose.
+What is on the list is tested in depth, and always before a merge. Everything else can be tested more lightly, or later, or not at all. Keep the list short enough
+that it still tells people what matters most. Ours has ten entries.
 
-### 2. Prove a behaviour once, where it is decided
+### 2. Test a behaviour once, where it is decided
 
-A rule is proved in the lowest layer that can show it, at the smallest size that shows it. The layer above proves only that it is joined to the one
-beneath. A button's rule is proved on a button, not again on each screen that has one.
+If a rule belongs to a button, test it on the button. There is no need to test it again on every screen that has one. A good way to find this kind of repetition is to
+look at what happens when something breaks: if one fault makes a hundred tests fail with the same message, ninety-nine of them can probably go.
 
-The sign that this has slipped is one fault that fails a hundred tests with one message. Such tests cost a hundred times what one does, and say no more.
+### 3. Test what people will run
 
-### 3. Test what ships
+Use a stand-in only where the real thing is slow, expensive or not yours, and compare it with the real thing on a written schedule, because every test that uses the
+stand-in depends on the two behaving alike. If there is a second implementation that nobody uses, one small program is enough to show that it still works.
 
-A test runs what a person will run. A stand-in earns its place where the real thing is slow, costly or not ours, and it is checked against the real thing
-on a schedule that is written down, since every test that uses it rests on the two being alike. A second implementation that nobody uses keeps one small
-program that proves that the interface holds for it, and no more.
+### 4. Choose when each test runs
 
-### 4. Run each test when its answer is of use
-
-| When | What runs | Why then |
+| When | What runs | Why |
 |---|---|---|
-| While working | What the change touches, on one system, in about a minute | The author can still see the cause |
-| Before a merge | What the change can reach, by the graph of dependencies; what is critical, always; other systems only where the code meets them | It decides whether the change goes in |
-| Each night | Everything, on every system, with load, endurance, real devices and speed | It finds what is rare, once a day and not once a change |
-| Before a release | What needs a person's machine or the real service | It decides whether a person gets it |
+| While working | What the change touches, on one system, in about a minute | The author still remembers what they changed |
+| Before a merge | What the change can affect, found from the dependencies, and everything on the critical list. Other systems only where the code deals with them | This decides whether the change goes in |
+| Each night | Everything, on every system, with the load, endurance and speed tests | These find rare problems, and once a day is often enough |
+| Before a release | Whatever needs a person's own machine or the real service | This decides whether people get it |
 
-Each run happens once. An author doesn't run the whole suite to learn what the server will say a few minutes later, and nothing runs again after a merge
-that ran before it.
+Try not to run the same thing twice. The author doesn't need to run the whole suite when the server is about to do it, and nothing has to run again after a
+merge if it has just passed before it.
 
-The night has an owner. A red night is the next thing mended, and a night that didn't come is said as loudly as one that failed.
+Name someone who reads the nightly result every morning. If it failed, fixing it comes first. If it didn't run at all, that has to be as visible as a failure.
 
-### 5. Leave no test to chance
+### 5. Make tests give the same answer every time
 
-- **It waits for nothing.** Time is handed to it. A wait for a real thing is a poll with a limit, and reaching the limit is a failure.
-- **It shares nothing.** It writes to a folder of its own and reads no other test's.
-- **What may come in any order is a property,** drawn at random and shrunk to the smallest case that fails. That case is then kept as a test with a name.
-- **One that fails now and then is mended or taken out within a week.** It is run again to learn from it, never until it passes. A suite that is sometimes
-  wrong teaches everyone to look away.
+- Don't let a test wait for real time to pass. Give it a clock that it controls. When it has to wait for something real, check repeatedly up to a limit, and fail when
+  the limit is reached.
+- Give each test a folder of its own, and don't let it read another test's files.
+- Where events can come in any order, generate the orders at random, and have the tool reduce a failing one to the shortest that still fails. Keep that
+  one as a test with a name.
+- When a test fails only now and then, fix it or remove it within a week. Running it again is fine for finding out why, but not for getting a pass. Once people expect
+  false alarms, they stop reading the failures.
 
-### 6. See each test fail once
+### 6. Make each new test fail once
 
-A test that has never failed may not be able to. The author breaks the code on purpose, watches the new test find it, and puts the code back. Several such
-faults go into one build, so that it costs little.
+A new test can pass whatever the code does, and nobody will notice. So break the code on purpose, check that the test catches it, and put the code back. Several of these
+can share one build, which keeps it cheap.
 
-### 7. Look for the cause before building around it
+### 7. Find out why the suite is slow before working around it
 
-A slow suite is measured before it is worked around. The first question is which tests take the time and what each one proves; a queue, a cache, a second
-machine or a clever choice of what to run comes after the answer. Each of those has to be kept working, and hides the cause from whoever comes next.
+Start by measuring which tests take the time, and ask what each of them proves. It is tempting to add a cache, a queue, a second machine or a tool that picks which tests to
+run. Any of those may be worth having, but each needs looking after, and each makes the original problem harder to see.
 
-### 8. Cut with care
+### 8. When a test is removed
 
-A test goes to the night before it is deleted, unless what it proves is named elsewhere. Coverage alone isn't a reason to delete one, since it says that a
-line ran and not that anything looked at it. What a cut gives up is written down with it, and if a night then finds a fault of a critical base, its test
-goes back before the merge.
+Move it to the nightly run first, unless another test clearly covers the same thing. Don't remove one only because the coverage report says that its lines are covered elsewhere. That
+report shows which lines ran, and not whether anything checked the result. Write down what the removal gives up. If the nightly run later finds a fault that turns out to belong on the critical
+list, its test goes back to running before the merge.
 
-**Where it stops.** A project of a few hundred quick tests needs the first section, the second and the fifth, and no schedule. No share of small and large
-tests is asked for, since none was found that has evidence behind it: a test is judged by what it touches and what it finds.
+**Smaller projects** with a few hundred quick tests need only sections 1, 2 and 5. We don't recommend a ratio of small tests to large ones, because we found no evidence for any.
 
-## What the first use showed
+## What happened when we tried it
 
-This repository, a client of about 2,900 tests on three systems, on 2026-12-28.
+This repository is a desktop client with about 2,900 tests, which run on Linux, macOS and Windows. We made the changes on 2026-12-28.
 
 | | Before | After |
 |---|---|---|
-| A pull request that changes seven parts of the app: its test jobs on Linux, macOS and Windows | 23, 20 and 39 minutes | 14, 9 and 12 minutes |
-| How long its author waits for the slowest of them | 39 minutes | 14 minutes |
-| Tests that it runs on Linux, and on each of the other two | 2,989 and 2,961 | 2,193 and 1,257 |
-| Machine minutes for everything such a pull request starts | 116 | 38 |
-| Machine minutes after each merge | 154 to 170 | none |
-| Machine minutes of a night | 132, twice | 127, 124 and 127 |
-| Faults that a night found and a pull request had let through | not known | counted from 2026-12-29, for two weeks |
+| Test jobs for a pull request that touches seven parts of the app, on Linux, macOS and Windows | 23, 20 and 39 minutes | 14, 9 and 12 minutes |
+| Time from the start until the last of them is done | 39 minutes | 15 minutes |
+| Tests in those jobs, on Linux and on each of the other two | 2,989 and 2,961 | 2,193 and 1,257 |
+| Machine time for everything that such a pull request starts | 116 minutes | 38 minutes |
+| Machine time for a full run | 119 to 170 minutes, after every merge | 124 to 132 minutes, once a night |
+| Faults that a night found after a pull request had let them through | not known | being counted for two weeks from 2026-12-29 |
 
-The first four rows are one pull request and a second one made to start the same work on the code of a day later, each run once, with the same parts already built. The machines
-are hired and differ, so the minutes are rounded and a small difference says nothing. The numbers and the runs behind them are in the
-[journal](../../context/journal/2026-12-29-m4-testing-page.md).
+The first four rows compare one pull request with a second one that was made to start the same checks a day later. Each ran once, on rented machines that vary in speed, so
+small differences mean nothing. The runs are listed in the [journal](../../context/journal/2026-12-29-m4-testing-page.md).
 
-- **Two kinds of saving stand in one number.** Some of it is the same proof for less: cheaper tests, and builds that aren't made twice. The rest is
-  proof that moved: on Windows and macOS the screens' own tests, and on Linux those of a second way of drawing, now wait for the night. A pull request
-  shows less than it did, and a fault that only those tests find is known a day later. The last row is there to say whether that was right.
-- **The night costs what it did.** The cuts were made where a person waits. A night of two hours of machine time, once a day, wasn't worth more work.
-- **The cost was one proof, repeated.** A walk that tries every control of a screen ran on each of 137 states, each time over the whole frame of the
-  application: 51% of all test time. The tests that hold most of what guards a
-  person's work took 5%.
-- **A cut moved a cost before it saved one.** Once pull requests no longer built some tests on two systems, a later step built them for itself, and took five
-  minutes in place of five seconds. It went unseen for some hours, since everyone looked at the step that had been cut.
-- **What was built around it hid it.** A queue for heavy jobs, a second machine and a planner of what to run were made within a week. In that week nobody
-  asked why the walk was slow.
-- **More runs weren't more safety.** The run after each merge was red for hours and nobody saw it, since nobody was asked to look.
-- **Writing the list found gaps that 2,900 tests had not.** Among them were that a deletion was guarded for one kind of thing and not for two others, and that
-  the stand-in for the service was compared with the real one by hand alone.
-- **A property found in a second what the examples had missed:** a button that drifts slowly never counted as having moved, and so could be pressed too
-  early.
-- **Seeing each test fail once was doubted and kept.** No study of it was found. The records here showed that it had exposed weak tests again and again, and
-  once 94 that passed with nothing drawn.
+- **Part of the saving comes from running less before a merge.** Some tests and builds became cheaper. But on Windows and macOS the tests of the app's screens now run only at
+  night, and on Linux so do the tests of a second way of drawing. If one of those finds a fault, we hear about it up to a day later. That is why we are counting them.
+- **A full run costs about as much as it did.** We save by running it once a day and not after every merge.
+- **Half of the test time went to one check.** It tries every control on a screen, and it ran on 137 different screens, although most of what it proved was the same on all of them. The tests
+  that guard most of what a person could lose took about 5% of the time.
+- **We had worked around the slow suite before asking why it was slow.** Within about a week we had built a queue for heavy jobs, set up a second machine and written a planner that picks which tests to
+  run. All three are useful, but we could have measured the tests first.
+- **One of our cuts made another step slower.** When pull requests stopped building some of the tests, a later step started building them for itself, and went from about five seconds to
+  about five minutes. It took us an evening to notice, because we were only looking at the step we had changed.
+- **The full run after each merge failed for hours one day while merges went on.** Reading it wasn't anyone's job.
+- **Writing the critical list turned up gaps.** For example, deleting was protected against a mistaken press for one kind of thing and not for two others, and nothing but a manual check compared our stand-in for the
+  service with the real one.
+- **We considered dropping the rule that each new test has to fail once.** We found no study of it. We kept it because our own records show it exposing weak tests several times, and
+  once 94 tests that still passed when no text was drawn at all.
 
-## What others found
+## What other people have found
 
-- Two factors together set off 76 to 97% of the faults in four fields, so pairs come before every combination
-  ([NIST](https://csrc.nist.rip/groups/SNS/acts/documents/TSE-0172-1003-1.pdf)).
-- Suites that were cut by coverage missed up to half of the builds that really failed ([Shi and others, 2018](https://mir.cs.illinois.edu/gyori/pubs/issta18.pdf)).
-- Waiting on time is the first cause of tests that fail now and then, at 45%, and 78% of those did so from the day they were written
+- In four kinds of software, from medical devices to a web browser, 70 to 97% of the faults needed only one or two particular conditions to appear. Testing pairs of conditions is therefore a good place to
+  start ([Kuhn, Wallace and Gallo, 2004](https://csrc.nist.rip/groups/SNS/acts/documents/TSE-0172-1003-1.pdf), table 1).
+- Test suites that were reduced using coverage missed as many as 52% of the builds that had really failed ([Shi and others, 2018](https://mir.cs.illinois.edu/gyori/pubs/issta18.pdf)).
+- Of 161 fixes to unreliable tests, 45% were for tests that didn't wait properly for something to finish. In the same study, 78% of the unreliable tests had been unreliable since they were written
   ([Luo and others, 2014](https://huang.isis.vanderbilt.edu/cs8395/paper/flakytest.pdf)).
-- Google sorts tests by what they may touch and not by what they are called ([Software Engineering at Google, chapter 11
-  on](https://abseil.io/resources/swe-book/html/ch11.html)).
-- The Rust compiler's project tests a pull request on Linux alone, and every system only as changes go in, several together
+- Google sorts tests into sizes by how they run, what they are allowed to do and how many resources they use ([Software Engineering at Google, chapter 11](https://abseil.io/resources/swe-book/html/ch11.html)).
+- The Rust compiler's project runs a small set of tests, on Linux, for each push to a pull request. Before a change is merged, a larger run covers many systems, though most of those only build
   ([its guide](https://rustc-dev-guide.rust-lang.org/tests/ci.html)).
 
-It is one use, in one program. Another, in one of the lab's Go services, would show what of it is ours alone.
+All of this comes from one project. Trying the strategy in one of the lab's Go services would show which parts apply more widely.
