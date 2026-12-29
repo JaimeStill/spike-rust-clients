@@ -2747,3 +2747,48 @@ fn a_call_that_is_gone_stays_while_a_line_of_it_shows() {
         assert_eq!(high(&window), showed, "{size:?}");
     }
 }
+
+#[test]
+fn probe_407_session() {
+    let clause = "word for word ".repeat(400);
+    let given = format!(r#"{{"clause":"{clause}"}}"#);
+    let long = pending(&numbered(31), "c1", "extract", &given);
+    for large in [TextSize::Regular, TextSize::Largest] {
+        for width in [820, 1300] {
+            with(&[long.clone(), lasting(32, "c2", 2)]);
+            let mut window = opened((width as f32, 844.0, large));
+            go_to_approve(&mut window, 31);
+            window.rest();
+            let ask = Id::Region(Region::Ask(call(&window, 31)));
+            window.point(view(&window).center());
+            window.wheel(native_surface::Wheel { points: 700.0, lines: 0.0 });
+            window.frame();
+            window.rest();
+            let of = |window: &Shown| {
+                let approve = approve(window, 31);
+                let at = is_there(window, &approve).then(|| support::extent(window, &approve).top);
+                (view(window).top, view(window).width(), support::extent(window, &ask).top, at)
+            };
+            let line = |window: &Shown| {
+                let top = view(window).top;
+                let text = support::text_with(window, "word for word");
+                text.map(|it| {
+                    let at = it.lines.iter().position(|l| it.rect.top + l.bottom > top + 1.0);
+                    (it.rect.top, it.rect.height(), it.lines.len(), at)
+                })
+            };
+            eprintln!("PROBE {large:?} {width} at rest: {:?} {:?} focus {:?}", of(&window), line(&window), window.app().focus());
+            for times in 0..4 {
+                window.key(Key::Char('c'), Modifiers::NONE, true);
+                for frame in 0..5 {
+                    window.frame();
+                    if frame == 0 { window.key(Key::Char('c'), Modifiers::NONE, false); }
+                    if frame % 4 == 0 {
+                    eprintln!("PROBE   {times} {frame}: {:?} {:?} focus {:?}", of(&window), line(&window), window.app().focus()); }
+                }
+                rest(&mut window);
+            }
+        }
+    }
+    eprintln!("PROBE done");
+}
