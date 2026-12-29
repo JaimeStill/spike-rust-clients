@@ -56,6 +56,8 @@ pub enum Lack {
     Conversations,
     /// The same of some of them, by a [`Sought`](crate::chat::Sought).
     FindConversations,
+    /// [`Sessions::said`](crate::chat::Sessions::said).
+    FindSaid,
     /// [`Sessions::rename`](crate::chat::Sessions::rename).
     RenameSession,
     /// [`Sessions::delete`](crate::chat::Sessions::delete).
@@ -69,6 +71,7 @@ impl fmt::Display for Lack {
         let what = match self {
             Self::Conversations => "list the chats of all contexts",
             Self::FindConversations => "find a chat by its name or its context",
+            Self::FindSaid => "find a chat by what was said in it",
             Self::RenameSession => "rename a chat",
             Self::DeleteSession => "delete a chat",
             Self::Story => "tell what happened to an item",
@@ -107,6 +110,13 @@ impl Error {
     pub fn is_gone(&self) -> bool {
         matches!(self, Self::Service(ServiceError::Refused(problem))
             if problem.status == 404 && problem.member::<String>("instance").is_some())
+    }
+
+    /// Whether the service itself ended a search that took it too long. The same one takes as long again, as a rule, and another
+    /// may not.
+    pub fn took_too_long(&self) -> bool {
+        matches!(self, Self::Service(ServiceError::Refused(problem))
+            if problem.status == 504 && problem.member::<String>("instance").is_some())
     }
 
     /// Whether the system refused the service's certificate, so that nothing was asked.

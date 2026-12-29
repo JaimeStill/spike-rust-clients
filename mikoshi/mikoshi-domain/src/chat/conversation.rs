@@ -1,11 +1,14 @@
 //! A session as the list of every context's sessions has it.
 
+use std::ops::Range;
+
 use serde::Deserialize;
 
 use super::session::Session;
 use crate::entry::Listed;
 use crate::error::Error;
 use crate::id::{ContextId, SessionId};
+use crate::phrase::Phrase;
 
 /// A session among those of every context, with where it is and whether it waits for a person.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -53,6 +56,35 @@ impl Sought {
         // Every context is beneath the root.
         let context = context.filter(|it| *it != ContextId::ROOT);
         Ok(Self { words, context })
+    }
+
+    /// The words that what was said can be found by. A character alone is in nearly everything.
+    fn long_words(&self) -> impl Iterator<Item = &str> {
+        let words = self.words.split(' ');
+        words.filter(|it| it.chars().nth(1).is_some())
+    }
+
+    /// Whether what was [said](super::Said) can be looked for by them.
+    pub fn finds_said(&self) -> bool {
+        self.long_words().next().is_some()
+    }
+
+    /// Every place in `text` where one of the words stands that what was said is found by, in bytes, from the first on, and
+    /// none within or beside another.
+    pub fn places_in(&self, text: &str) -> Vec<Range<usize>> {
+        let words = self.long_words();
+        let mut places: Vec<_> = words
+            .flat_map(|it| Phrase::of(it).places_in(text))
+            .collect();
+        places.sort_by_key(|it| it.start);
+        places.dedup_by(|next, last| {
+            let is_one = next.start <= last.end;
+            if is_one {
+                last.end = last.end.max(next.end);
+            }
+            is_one
+        });
+        places
     }
 
     /// Whether every session is.
