@@ -3,6 +3,7 @@
 mod agents;
 mod answers;
 mod app;
+mod areas;
 mod chat;
 mod content;
 #[cfg(test)]
@@ -25,6 +26,7 @@ mod live_agents;
 mod live_ask;
 mod live_chat;
 mod location;
+mod orders;
 mod places;
 #[cfg(test)]
 mod removing;

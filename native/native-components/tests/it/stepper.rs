@@ -6,7 +6,7 @@ use crate::reading::usual;
 use native_contract::{Driver, Mark, Watched};
 use native_interface::{Key, Modifiers};
 
-on_each_backend!(the_arrows_beside_a_value_go_back_and_on_as_a_letter_that_stands_for_one_does);
+on_egui!(the_arrows_beside_a_value_go_back_and_on_as_a_letter_that_stands_for_one_does);
 
 /// The value that shows.
 fn value(window: &impl Driver<Desk>) -> String {

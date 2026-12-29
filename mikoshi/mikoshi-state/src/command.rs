@@ -58,6 +58,9 @@ pub enum Command {
     Settings(settings::Command),
     /// The window has room for the side pane beside the view, or hasn't. The UI tells it when that changes.
     SetWide(bool),
+    /// The layout has a way to each [area](crate::area::Area) that always stands there, and lists the chats beside a chat, or it
+    /// hasn't. The UI tells it when that changes.
+    SetAreas(bool),
     /// Go to the search field.
     EditSearch,
     /// Leave the search field, keeping its text.
@@ -96,8 +99,6 @@ pub enum Command {
     EditRule(RuleEdit),
     /// Show more of the sessions.
     ReadOlder,
-    /// The list of every context's chats shows, or no longer does. The UI tells it when that changes, as it does the width.
-    ShowConversations(bool),
     /// Show more of them.
     ReadMoreConversations,
     /// Send a message, and listen to its answer. It isn't a [`Change`], since an answer can take minutes, and
@@ -234,6 +235,7 @@ impl Command {
             | Self::GoToSetting(_)
             | Self::Settings(_)
             | Self::SetWide(_)
+            | Self::SetAreas(_)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -259,7 +261,6 @@ impl Command {
             | Self::Write(Field::Search | Field::Page | Field::Condition(_), _)
             | Self::EditFilter(_)
             | Self::ReadOlder
-            | Self::ShowConversations(_)
             | Self::ReadMoreConversations
             | Self::Pick(Pick::Place(_))
             | Self::LeaveOut(_)
@@ -348,7 +349,7 @@ impl Command {
             Self::TryPage(page) => node_id(&(kind, page)),
             Self::Recording(playing) => node_id(&(kind, std::mem::discriminant(playing))),
             // The stages open by themselves too.
-            Self::SetWide(way) | Self::ShowConversations(way) | Self::ShowStages(way) => {
+            Self::SetWide(way) | Self::SetAreas(way) | Self::ShowStages(way) => {
                 node_id(&(kind, way))
             }
             Self::Expand(tree, context)
@@ -437,6 +438,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
+            | Self::SetAreas(_)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -450,7 +452,6 @@ impl Command {
             | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
-            | Self::ShowConversations(_)
             | Self::ReadMoreConversations
             | Self::Clear(_)
             | Self::Fetch
@@ -526,6 +527,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
+            | Self::SetAreas(_)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -538,7 +540,6 @@ impl Command {
             | Self::Close
             | Self::Leave(_)
             | Self::EditFilter(_)
-            | Self::ShowConversations(_)
             | Self::Clear(_)
             | Self::SeePages(..)
             | Self::ShowStages(_)
@@ -600,6 +601,7 @@ impl Command {
             | Self::GoToMissing
             | Self::Settings(_)
             | Self::SetWide(_)
+            | Self::SetAreas(_)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
@@ -613,7 +615,6 @@ impl Command {
             | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
-            | Self::ShowConversations(_)
             | Self::ReadMoreConversations
             | Self::Cancel(_)
             | Self::Clear(_)
@@ -941,6 +942,12 @@ pub enum Refusal {
     NotRetryable,
     /// No change is left that can be taken back.
     NothingToUndo,
+    /// Nothing that was said here cites a source.
+    CitesNothing,
+    /// Nothing was answered here yet that can be saved.
+    NoAnswer,
+    /// What a sub-agent answers isn't saved from its side.
+    MainAnswers,
     /// The message before this one hasn't been answered yet, not even by the start of an answer.
     Sending,
     /// Decisions were sent here, and nobody knows yet whether the service took them.
@@ -1009,6 +1016,9 @@ impl fmt::Display for Refusal {
             Self::Unfinished(detail) => detail,
             Self::NotRetryable => "Only an ingest that ended unfinished can be retried.",
             Self::NothingToUndo => "There is nothing to undo.",
+            Self::CitesNothing => "Nothing here cites a source yet.",
+            Self::NoAnswer => "There is no answer to save yet.",
+            Self::MainAnswers => "Only the main agent's answers can be saved.",
             Self::Sending => "The message before is still being sent.",
             Self::Undecided => {
                 "Whether your decisions arrived isn't known yet. The session is read again to tell."

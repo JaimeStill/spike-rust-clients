@@ -32,7 +32,9 @@ fn a_file_arrives_in_pieces_and_says_how_far_it_is() {
     assert_eq!(case.requests(), pieces);
 
     let read = |it: &Progress| matches!(it, Progress::Reading(_));
-    assert_eq!(told.iter().filter(|it| read(it)).count(), 3);
+    let reading = told.iter().filter(|it| read(it)).cloned();
+    let blocks = [4 * MIB, 8 * MIB, length].map(|it| Progress::Reading(it as u64));
+    assert_eq!(reading.collect::<Vec<_>>(), blocks);
     let begun = told
         .iter()
         .position(|it| matches!(it, Progress::Begun(_)))

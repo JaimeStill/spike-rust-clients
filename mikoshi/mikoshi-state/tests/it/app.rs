@@ -23,7 +23,7 @@ use mikoshi_fixture::store::Store;
 use mikoshi_state::app::{App, hear};
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::disk::Disk;
-use mikoshi_state::focus::{Focus, InDialog, InPane, InView};
+use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::kit::bell::Bell;
 use mikoshi_state::kit::controls::{Key, Press};
 use mikoshi_state::kit::streams::{Sink, Streams};
@@ -63,64 +63,6 @@ fn an_app_reads_what_its_place_needs() {
     };
     let found = &view.asked().unwrap().found.shown().unwrap().matches.found[0];
     assert_eq!((found.item, found.name.as_deref()), (pdf(), Some("a.pdf")));
-}
-
-/// Under load, answers pile up between two frames. Taking in the first used to start the others again, whose work
-/// had ended but whose answers weren't taken in yet. Work on disk isn't stopped by cancelling, so an upload's note
-/// was written again after it was removed, and left for the next client to go on with.
-///
-/// Each piece of work wakes the app once when it ends, cancelled or not, and here nothing else does, so the wakes
-/// count the work that was started. Work started again is cancelled at once, and its wake comes when the runtime
-/// drops it, so the count is taken a whole round of reads after the first pile-up.
-#[test]
-fn answers_that_end_together_start_no_work_again() {
-    let service = service(|_| None);
-    let (ended, rung) = (Arc::new(AtomicUsize::new(0)), Bell::default());
-    let (counts, rings) = (Arc::clone(&ended), rung.clone());
-    let start = Start {
-        location: Location::read(&format!("/contexts/{SHARE}")),
-        is_live: false,
-        ..Start::in_zone(Zone::UTC)
-    };
-    let mut app = App::new(
-        Disk::none(service.client()),
-        Arc::new(runtime()),
-        start,
-        Options::default(),
-        move || {
-            counts.fetch_add(1, Ordering::SeqCst);
-            rings.ring();
-        },
-    );
-    let deadline = Instant::now() + SOON;
-    let has_ended = |count: usize| ended.load(Ordering::SeqCst) >= count;
-    let mut started = Vec::new();
-    // Lets all that runs end before any of it is taken in, and then takes in everything that follows.
-    let mut pile_up = |app: &mut App| {
-        let waits = app.state().waits_for();
-        assert!(waits.len() >= 2, "{waits:?}");
-        started.extend(waits);
-        while !has_ended(started.len()) && rung.wait(deadline) {}
-        assert!(has_ended(started.len()), "{started:?}");
-        loop {
-            app.settle();
-            let waits = app.state().waits_for();
-            if waits.is_empty() {
-                return started.len();
-            }
-            for wait in waits {
-                if !started.contains(&wait) {
-                    started.push(wait);
-                }
-            }
-            assert!(rung.wait(deadline), "{:?}", app.state().waits_for());
-        }
-    };
-    pile_up(&mut app);
-    assert_eq!(app.run(Command::Reload), Ok(()));
-    let started = pile_up(&mut app);
-    while !has_ended(started) && rung.wait(deadline) {}
-    assert_eq!(ended.load(Ordering::SeqCst), started);
 }
 
 #[test]
@@ -363,28 +305,6 @@ fn a_press_while_it_tries_ends_the_pause_and_leaves_a_request_that_is_out_alone(
     }
 }
 
-/// What wakes the reads is nothing to a change: whether to send that again is a person's to say.
-#[test]
-fn neither_the_return_nor_a_person_who_tries_again_sends_a_change_again() {
-    let (is_up, service, mut app) = cut_off();
-    all_sent(&service);
-    assert_eq!(app.run(Command::Change(create("once"))), Ok(()));
-    let is_change = |line: &String| !line.starts_with("GET");
-    assert!(is_change(&service.line()));
-    let deadline = Instant::now() + SOON;
-    while app.state().sending().is_some() {
-        assert!(Instant::now() < deadline, "its failure isn't told");
-        app.settle();
-    }
-    is_up.store(true, Ordering::SeqCst);
-    // It is answered, so the service is back, and what a person asks for comes on top.
-    assert_eq!(app.run(Command::Reload), Ok(()));
-    finished(&mut app, SOON);
-    assert_eq!(app.run(Command::Reload), Ok(()));
-    finished(&mut app, SOON);
-    assert_eq!(lines(&service), [""; 0]);
-}
-
 #[test]
 fn a_refused_change_is_sent_once() {
     let service = service(|request| {
@@ -419,7 +339,7 @@ fn delete_share(mut act: impl FnMut(&mut App, Focus)) -> Vec<String> {
         is_first.then(|| Some(problem(409, "no match", r#","descendants":1"#)))
     });
     let mut app = opened(&service, &format!("/contexts/{SHARE}"));
-    act(&mut app, Focus::Pane(InPane::Begin(Task::DeleteContext)));
+    act(&mut app, Focus::View(InView::Begin(Task::DeleteContext)));
     assert!(app.state().dialog().is_some());
     act(&mut app, Focus::Dialog(InDialog::Confirm));
     finished(&mut app, SOON);

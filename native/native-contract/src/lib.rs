@@ -1118,7 +1118,11 @@ where
 
 /// A letter that means a command isn't typed as well, also where the command takes the focus to a field, and however
 /// long its key is held.
-fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
+fn letters_that_are_commands_type_nothing<D, A>(open: &Open<'_, A>)
+where
+    D: Driver<A>,
+    A: App<Id: Debug, Command: PartialEq + Debug>,
+{
     let letters = |window: &D| -> Vec<char> {
         let page = window.used();
         page.shortcuts.iter().map(|it| it.character).collect()
@@ -1162,11 +1166,13 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
     }
 }
 
-/// A letter that means a command means none with Control, Alt, or Meta held, and types nothing.
-fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>(
-    window: &mut D,
-    letter: char,
-) {
+/// A letter that means a command means none with Control, Alt, or Meta held, and types nothing. Where the page hears that
+/// press as a key of its own, such as the one that copies, it does that and no more.
+fn held_with_another_key_a_letter_is_no_command<D, A>(window: &mut D, letter: char)
+where
+    D: Driver<A>,
+    A: App<Id: Debug, Command: PartialEq + Debug>,
+{
     let (control, alt, meta) = (true, true, true);
     let none = Modifiers::NONE;
     for modifiers in [
@@ -1175,21 +1181,29 @@ fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>
         Modifiers { meta, ..none },
     ] {
         let key = Key::Char(letter);
+        // A page hears a command as Control on every system. So Command and C on a Mac, which copies, is Control and C here.
+        let heard = if modifiers == D::COMMAND {
+            Modifiers { control, ..none }
+        } else {
+            modifiers
+        };
         let press = Press {
-            modifiers,
+            modifiers: heard,
             ..key.into()
         };
-        if window.used().keys().any(|known| *known == press) {
-            continue;
-        }
+        let is_known = window.used().keys().any(|known| *known == press);
+        let on = window.app().focus.clone().filter(|_| is_known);
+        let means = on.and_then(|on| window.used().pressed(&on, &press));
         let app = window.app();
-        let before = (app.ran, app.edits);
+        let (from, edits) = (app.sent.len(), app.edits);
         window.press(key, modifiers);
         settle(window);
         let app = window.app();
+        let sent = &app.sent[from..];
         assert!(
-            (app.ran, app.edits) == before,
-            "keys: {letter:?} did something with {modifiers:?} held"
+            sent.iter().eq(&means) && app.edits == edits,
+            "keys: {letter:?} with {modifiers:?} held sent {sent:?} in the place of {means:?}, and was typed {} times",
+            app.edits - edits
         );
     }
 }
@@ -1803,6 +1817,13 @@ pub struct Painted {
     styles: Vec<(Range<usize>, Style)>,
     /// Each color in it, and what is behind.
     inks: Vec<(Color, Color)>,
+}
+
+impl Painted {
+    /// Whether any of it is in this color.
+    pub fn has_ink(&self, color: Color) -> bool {
+        self.inks.iter().any(|(ink, _)| *ink == color)
+    }
 }
 
 impl Painted {

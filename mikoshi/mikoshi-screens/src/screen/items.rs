@@ -242,7 +242,7 @@ impl<F: Feed> Screen<F> {
     ) -> Placed {
         let (width, space) = (inside.width(), theme.space);
         let (mut placed, tools) = self.masthead(ui, width, tools);
-        let mut top = placed.rule + space.xs;
+        let mut top = placed.under_mast(theme);
         top = self.arrange_counted(ui, theme, (top, width), &mut placed) + space.xs2;
 
         let has = |id: InView| tools.contains(&Id::View(id));

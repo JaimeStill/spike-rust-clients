@@ -1,4 +1,4 @@
-//! The rules for each select of a page, with its list open: that it takes what a person does, and nothing under it does,
+//! The rules for each select and each menu of a page, with its list open: that it takes what a person does, and nothing under it does,
 //! and that it lies in the window.
 
 use super::{
@@ -7,7 +7,7 @@ use super::{
 use native_frame::App;
 use native_interaction::Part;
 use native_interface::aria::Action;
-use native_interface::{Control, Key, Kind, Modifiers, node_id};
+use native_interface::{Control, Key, Modifiers, node_id};
 use native_surface::Point;
 use std::fmt::Debug;
 
@@ -19,13 +19,16 @@ const LOW: [f32; 2] = [500.0, 300.0];
 /// The width of a phone, which has the low heights too, as a wide window has.
 const NARROW: f32 = WIDTHS[1];
 
-/// The page's selects that can be used, by Tab's order.
+/// The page's selects and menus that can be used, by Tab's order.
 fn selects<A: App>(window: &impl Driver<A>) -> Vec<(A::Id, Control<A::Command>)> {
     let page = window.used();
     let all = stops(window).into_iter();
     let all = all.filter_map(|id| page.find(&id).map(|control| (id, control)));
     let usable = |(_, it): &(A::Id, Control<A::Command>)| {
-        let has_options = matches!(&it.kind, Kind::Select { options, .. } if !options.is_empty());
+        let has_options = it
+            .kind
+            .opens()
+            .is_some_and(|(options, _)| !options.is_empty());
         has_options && it.refused.is_none()
     };
     all.filter(usable).take(SELECTS).collect()
@@ -57,7 +60,7 @@ where
     for (id, control) in selects(&super::start::<D, A>(open)) {
         let start = || start_at::<D, A>(open, &id);
         opens(&start, &id);
-        let Kind::Select { options, .. } = &control.kind else {
+        let Some((options, _)) = control.kind.opens() else {
             continue;
         };
         for index in 0..options.len().min(OPTIONS) {

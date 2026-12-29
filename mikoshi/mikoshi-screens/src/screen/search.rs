@@ -335,7 +335,7 @@ impl<F: Feed> Screen<F> {
         let (width, space) = (inside.width(), theme.space);
         let (mut placed, tools) = self.masthead(ui, width, tools);
         // How it stands, and the button at the end of that line.
-        let top = placed.rule + space.xs;
+        let top = placed.under_mast(theme);
         let filters = Id::View(InView::Filters);
         let (wide, high) = self.size(ui, &filters, width);
         let across = (width - wide - space.xs).max(1.0);

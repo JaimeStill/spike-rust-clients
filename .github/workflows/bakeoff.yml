@@ -62,6 +62,8 @@ jobs:
           install_args: rust aqua:EmbarkStudios/cargo-deny
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          # As in ci.yml: pull requests start from main's, and save none.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: bakeoff/egui
       - run: cargo build --release --locked
       # Only the drawing test needs a driver, so this follows the build.

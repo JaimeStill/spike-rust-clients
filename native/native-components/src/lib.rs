@@ -3,6 +3,7 @@
 //! Each is shown with a [`native_view::Ui`], and neither knows what lies beneath that.
 //! [`native_markdown`] holds what a [`Transcript`] shows and what is selected in it.
 
+mod actions;
 mod body;
 mod busy;
 mod button;
@@ -33,6 +34,7 @@ mod transcript;
 mod tree;
 mod waterfall;
 
+pub use actions::{Action, Actions};
 pub use body::{Body, Layout, Scrolled, SizeOf};
 pub use busy::busy;
 pub use button::{

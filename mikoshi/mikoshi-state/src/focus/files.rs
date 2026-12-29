@@ -11,19 +11,20 @@ use crate::handed::ListedFile;
 use crate::kit::controls::{Key, Kind};
 use crate::kit::load::Load;
 use crate::location::Location;
-use crate::settings::{self, CodeLines, Scheme, SetName, Setting, TextSize};
+use crate::settings::{self, CodeLines, Layout, Scheme, SetName, Setting, TextSize};
 use crate::state::{Opens, State};
 use crate::uploads::{Stage, Upload, UploadId};
 use crate::view::{ItemView, Playback, Remainder};
 
 /// The rows of the settings, each one value of a few, in the web client's order. The size of text is this client's
 /// own, where a browser zooms.
-const ROWS: [InDialog; 6] = [
+const ROWS: [InDialog; 7] = [
     InDialog::Palette,
     InDialog::Scheme,
     InDialog::Space,
     InDialog::Letters,
     InDialog::CodeLines,
+    InDialog::Layout,
     InDialog::TextSize,
 ];
 
@@ -145,6 +146,10 @@ impl State {
                     chosen.code_lines,
                     Setting::CodeLines,
                 )
+            }
+            InDialog::Layout => {
+                let options = Layout::ALL.iter().map(|&it| (it.label(), it));
+                self.choice(control, "Layout", options, chosen.layout, Setting::Layout)
             }
             InDialog::Shortcuts => {
                 let label =
@@ -325,20 +330,16 @@ impl State {
 
     pub(super) fn content_control(&self, view: &ItemView, control: &InView) -> Option<Control> {
         let item = &view.detail().shown()?.item;
-        if control == &InView::SaveBelow && !view.content()?.has_no_more() {
-            return None;
-        }
         Some(match control {
-            InView::Save | InView::SaveBelow
-                if self.saves().iter().any(|save| save.item().id == item.id) =>
-            {
+            InView::Save if self.saves().iter().any(|save| save.item().id == item.id) => {
                 self.button("Stop saving", Command::StopSaving(item.id))
             }
-            InView::Save | InView::SaveBelow => {
+            InView::Save => {
                 let saves = self.saving(item);
                 self.button(format!("Download {}", item.name), saves)
             }
-            InView::OpenCopy if !self.may_be_opened(item) => return None,
+            // Where this system opens none at all, nothing speaks of it.
+            InView::OpenCopy if !self.opens_any() => return None,
             InView::OpenCopy => {
                 let open = Command::OpenCopy(item.id);
                 match self.opens(item.id) {

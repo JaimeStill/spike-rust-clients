@@ -97,6 +97,7 @@ pub mod adding;
 pub mod agents;
 pub mod always;
 pub mod app;
+pub mod area;
 pub mod chat;
 pub mod command;
 pub mod conversations;

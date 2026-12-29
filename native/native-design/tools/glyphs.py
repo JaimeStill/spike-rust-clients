@@ -27,6 +27,7 @@ ICONS = [
     ("CHEVRON_LEFT", "chevron-left", "The page before."),
     ("CHEVRON_RIGHT", "chevron-right", "The page after."),
     ("CHEVRON_DOWN", "chevron-down", "Opens a list."),
+    ("KEBAB", "kebab-horizontal", "Opens a menu of more actions."),
     ("CHECK", "check", "It is chosen."),
     ("PLUS", "plus", "Makes a new one, or shows it larger."),
     ("DASH", "dash", "Shows it smaller."),
@@ -41,6 +42,8 @@ ICONS = [
     ("SOUND", "unmute", "There is sound, and it can be turned off."),
     ("MUTED", "mute", "There is none, and it can be turned on."),
     ("DOWNLOAD", "download", "Saves to this computer."),
+    ("OPEN", "link-external", "Opens it in another program."),
+    ("STOP", "x-circle", "Stops what goes on."),
     ("DOCUMENT", "file", "A document, or a text to read: the page of a file, with two lines of ours on it."),
     ("TABLE", "table", "A table."),
     ("IMAGE", "image", "A picture."),
@@ -48,6 +51,8 @@ ICONS = [
     ("DATA", "file-code", "What programs read."),
     ("ARCHIVE", "file-zip", "Files in one."),
     ("MAIL", "mail", "A message."),
+    ("FOLDER", "file-directory", "The files."),
+    ("CHATS", "comment-discussion", "The chats."),
 ]
 # What we add to an icon of the set, which has no page with words on it: two lines within the page of FILE, as thick and as round
 # at their ends as its edge.

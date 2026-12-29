@@ -11,7 +11,7 @@ use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request, Source};
-use mikoshi_state::settings::{self, Setting, Settings, TextSize};
+use mikoshi_state::settings::{self, Layout, Setting, Settings, TextSize};
 use mikoshi_state::state::{Event, Start, State};
 use native_catalog::Themes;
 use native_components::tokens::Scheme;
@@ -20,7 +20,7 @@ use native_core::error::Error as ServiceError;
 use native_frame::App as _;
 use native_headless::Window;
 use native_interface::aria::{Action, Node, NodeId};
-use native_interface::{Key, Modifiers, node_id};
+use native_interface::{Key, Kind, Modifiers, node_id};
 use native_surface::Rect;
 
 /// A window over the state alone, with its service.
@@ -347,6 +347,56 @@ pub fn tab_until<F: Feed>(window: &mut Window<Screen<F>>, is_it: impl Fn(&Id) ->
     panic!("Tab doesn't come there, and is at {focus:?}");
 }
 
+/// The actions of the bar that shows, in order: those that show, each by its control, and those in its menu, each by its word,
+/// with why it can't be used where that is so.
+pub fn actions<F: Feed>(window: &Window<Screen<F>>) -> (Vec<Id>, Vec<(String, Option<String>)>) {
+    let is_it = |id: &Id| {
+        matches!(
+            id,
+            Id::View(
+                InView::Begin(_)
+                    | InView::Save
+                    | InView::OpenCopy
+                    | InView::Citations
+                    | InView::Answers
+                    | InView::Delete
+            )
+        )
+    };
+    let page = window.app().page();
+    let shown = page.ids().into_iter().map(|(_, id)| id).filter(is_it);
+    let menu = page.find(&Id::More).map(|it| it.kind);
+    let menu = match &menu {
+        Some(Kind::Menu { options }) => {
+            let each = options
+                .iter()
+                .map(|it| (it.name.clone(), it.refused.clone()));
+            each.collect()
+        }
+        _ => Vec::new(),
+    };
+    (shown.collect(), menu)
+}
+
+/// Does an action of the bar by the keyboard, where it shows, or by its `word` in the menu.
+#[track_caller]
+pub fn act<F: Feed>(window: &mut Window<Screen<F>>, id: &Id, word: &str) {
+    let (shown, menu) = actions(window);
+    if shown.contains(id) {
+        go_to(window, id);
+        press(window, Key::Enter);
+        return;
+    }
+    let at = menu.iter().position(|(own, _)| own == word);
+    let at = at.unwrap_or_else(|| panic!("{word} is neither in the bar nor in its menu: {menu:?}"));
+    go_to(window, &Id::More);
+    press(window, Key::Enter);
+    for _ in 0..at {
+        press(window, Key::Down);
+    }
+    press(window, Key::Enter);
+}
+
 /// The texts that the last frame painted, in order, but for those in fields.
 pub fn texts<F: Feed>(window: &Window<Screen<F>>) -> impl Iterator<Item = &Painted> {
     window.app().marks().iter().filter_map(|mark| match mark {
@@ -404,6 +454,12 @@ enum Way {
     Finger,
     Key,
     Tool,
+}
+
+/// Has the parts of the window stand as in this layout, as the settings do. The next frame shows it.
+pub fn lay_out<F: Feed>(window: &mut Window<Screen<F>>, layout: Layout) {
+    let set = settings::Command::Set(Setting::Layout(layout));
+    window.app_mut().app.ask(Command::Settings(set));
 }
 
 /// Lets the time pass in which a press on what has just come to do something else is for nothing, where a page

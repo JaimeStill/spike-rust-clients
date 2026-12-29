@@ -302,10 +302,6 @@ fn a_video_without_its_sound_plays_and_says_why() {
             note.top >= bar.bottom && painted(&window).is_some(),
             "{size:?}"
         );
-        assert!(
-            note.bottom <= support::whole(&window, &SAVE).top,
-            "{size:?}"
-        );
         support::apart(&window, "a note");
     }
 }
@@ -350,7 +346,7 @@ fn a_video_without_its_picture_has_its_bar_where_one_with_it_does() {
                     let words = support::whole(&window, &MORE);
                     assert!(words.bottom <= support::whole(&window, &BAR).top);
                 }
-                [&BAR, &SAVE, &CARD].map(|it| support::whole(&window, it))
+                [&BAR, &CARD].map(|it| support::whole(&window, it))
             };
             let bare = stands(Made::sound(LONG).lacking(missing()));
             let whole = stands(film(SHAPES[0]));
@@ -360,7 +356,7 @@ fn a_video_without_its_picture_has_its_bar_where_one_with_it_does() {
             }
             let lower = bare[0].top - whole[0].top;
             assert!((0.0..200.0).contains(&lower), "{size:?}: {lower}");
-            assert!((bare[1].top - whole[1].top - lower).abs() < 0.01);
+            assert!((bare[1].bottom - whole[1].bottom - lower).abs() < 0.01);
         }
     }
 }
@@ -442,7 +438,7 @@ fn a_missing_package_is_named_and_a_person_may_try_again() {
             hear(&mut window, Heard::Failed(Error::Unplayed(why.clone())));
             rest(&mut window);
             assert!(says(&window, more), "{size:?}: {more}");
-            assert!(says(&window, "Try again") && says(&window, "Download"));
+            assert!(says(&window, "Try again") && !support::is_gone(&window, &SAVE));
             support::apart(&window, "a package");
             window.click(support::whole(&window, &PLAY).center());
             assert_eq!(reads(&mut window).map(|it| it.1), Some(Asked::ByPerson));
@@ -493,7 +489,7 @@ fn a_video_that_probably_wont_play_says_so_beside_play() {
         rest(&mut window);
         for turn in ["before", "stopped"] {
             assert!(says(&window, more), "{size:?}, {turn}");
-            assert!(says(&window, "Play") && says(&window, "Download"));
+            assert!(says(&window, "Play") && !support::is_gone(&window, &SAVE));
             support::let_click_pass(&mut window);
             window.click(support::whole(&window, &PLAY).center());
             assert_eq!(reads(&mut window).map(|it| it.1), Some(Asked::ByPerson));

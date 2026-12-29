@@ -149,7 +149,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::EditFilter(FilterEdit::Add), false),
         (Command::EditRule(RuleEdit::Tool("relay".to_owned())), true),
         (Command::ReadOlder, false),
-        (Command::ShowConversations(true), false),
+        (Command::SetAreas(true), false),
         (Command::ReadMoreConversations, false),
         (say(here(quiet()), "hello"), true),
         (Command::SendAgain(unsent), true),
@@ -236,7 +236,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::EditFilter(_)
             | Command::EditRule(_)
             | Command::ReadOlder
-            | Command::ShowConversations(_)
+            | Command::SetAreas(_)
             | Command::ReadMoreConversations
             | Command::Say(..)
             | Command::SendAgain(_)
@@ -299,8 +299,8 @@ fn every_command_says_whether_it_writes_and_a_client_that_only_reads_refuses_eac
         }
     }
     // The control says why before it is used.
-    let begin = state.control(&mikoshi_state::focus::Focus::Pane(
-        mikoshi_state::focus::InPane::Begin(Task::CreateContext),
+    let begin = state.control(&mikoshi_state::focus::Focus::View(
+        mikoshi_state::focus::InView::Begin(Task::CreateContext),
     ));
     let offered = begin.map(|it| it.kind.click().cloned());
     assert_eq!(offered, Some(Some(Err(Refusal::ReadOnly))));

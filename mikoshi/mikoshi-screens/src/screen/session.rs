@@ -6,6 +6,7 @@
 //! all beneath the tabs scrolls as one, as an item does with its text, and the calls, the message to send and all else show
 //! whole in it: [`super::whole`] says when.
 
+use super::actions::is_action;
 use super::body::Which;
 use super::card::Sign;
 use super::controls::count;
@@ -20,11 +21,10 @@ use mikoshi_state::chat::Standing;
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::view::View;
-use native_components::glyph::octicons;
 use native_components::layout::{Align, Measure, Outline, Part, Places, Room, outline};
 use native_components::{
     Contents, InPlayer, Over, RowLaid, Scrolled, Sheet, StepMark, Theme, area_height, busy,
-    field_height, glyph_button, glyph_button_size, hint_all, link, mark_button, ring, said, step,
+    field_height, hint_all, link, mark_button, ring, said, step,
 };
 use native_interface::{Control, Kind as Does};
 use native_surface::{Job, Laid, Picture, Point, Rect, Segment};
@@ -36,8 +36,6 @@ use std::rc::Rc;
 const LINES: u16 = 8;
 /// How many lines the conversation shows at the least.
 const LEAST: f32 = 4.0;
-/// From what height of the view, in em, the choice of agent may have a row of its own.
-const HIGH: f32 = 24.0;
 
 /// What a conversation, or the text in an item, is called.
 const TALK: Id = Id::Region(Region::Conversation);
@@ -50,22 +48,12 @@ const VIEW: Id = Id::Region(Region::View);
 const FAILURE: Id = Id::Region(Region::Failure);
 /// The messages over the one to send.
 const BESIDE: Id = Id::Region(Region::Beside);
+/// The heading of the view.
+const TOP: Id = Id::View(InView::Top);
 /// The message to send.
 const MESSAGE: Id = Id::View(InView::Message);
 /// How much of it is brought into view as the keyboard goes to it.
 const FIRST: f32 = 120.0;
-
-/// The icon of a control that is one, at the end of the session's own row.
-fn icon(id: &Id, is_on: bool) -> Option<&'static [Segment]> {
-    Some(match id {
-        Id::View(InView::Citations) => octicons::QUOTE,
-        Id::View(InView::Delete) => octicons::TRASH,
-        Id::View(InView::Answers) => octicons::NOTE,
-        Id::View(InView::Keep) if is_on => octicons::BOOKMARK_FILL,
-        Id::View(InView::Keep) => octicons::BOOKMARK,
-        _ => return None,
-    })
-}
 
 /// Whether it is of the message to send.
 fn is_composer(id: &Id) -> bool {
@@ -126,7 +114,6 @@ impl<F: Feed> Measure<Id> for Measures<'_, '_, F> {
                 let under = 2.0 * theme.space.xs3 + theme.width.thick;
                 (words.width.ceil(), (words.height + under).ceil())
             }
-            _ if icon(id, false).is_some() => glyph_button_size(ui, theme, None),
             _ if is_below(id) => {
                 // As wide as either name, so that the field stays as wide when Stop takes Send's place.
                 let names = ["Send", "Stop"];
@@ -148,7 +135,8 @@ pub(super) struct Placed {
     /// Controls that show as any other does.
     pub controls: Vec<(Id, Rect)>,
     pub tabs: Vec<(Id, Rect)>,
-    pub glyphs: Vec<(Id, Rect)>,
+    /// What can be done with what shows, and the menu of what has no room.
+    pub actions: Vec<(Id, Rect)>,
     /// What is said on one line, whatever it says.
     pub lines: Vec<(Id, Rect)>,
     /// Links in running text.
@@ -222,7 +210,7 @@ impl Placed {
                 }
                 id if is_by_tabs(id) => &mut placed.tabs,
                 Id::Region(_) => &mut placed.regions,
-                id if icon(id, false).is_some() => &mut placed.glyphs,
+                id if is_action(id) => &mut placed.actions,
                 _ => &mut placed.controls,
             };
             all.push((id.clone(), place));
@@ -249,6 +237,15 @@ impl Placed {
         }
     }
 
+    /// Where what follows the path and the tabs starts: at the top, where there is neither.
+    pub(super) fn under_mast(&self, theme: &Theme) -> f32 {
+        if self.rule > 0.0 {
+            self.rule + theme.space.xs
+        } else {
+            0.0
+        }
+    }
+
     /// Where the first of its controls starts.
     pub(super) fn tops(&self) -> f32 {
         let tops = self.controls.iter().map(|(_, place)| place.top);
@@ -266,7 +263,7 @@ impl Placed {
     pub(super) fn place(&self, id: &Id) -> Option<Rect> {
         let all = self.controls.iter().chain(&self.tabs);
         let all = all
-            .chain(&self.glyphs)
+            .chain(&self.actions)
             .chain(&self.links)
             .chain(&self.regions);
         let mut all = all.map(|(id, place)| (id, place));
@@ -306,7 +303,7 @@ impl Placed {
     /// Says each piece of it that has a name, with its edges `down` from its top.
     pub(super) fn each(&self, down: f32, each: &mut dyn FnMut(&Id, (f32, f32))) {
         let mut say = |id: &Id, place: &Rect| each(id, (down + place.top, down + place.bottom));
-        let all = [&self.controls, &self.tabs, &self.glyphs, &self.lines];
+        let all = [&self.controls, &self.tabs, &self.actions, &self.lines];
         let all = all.into_iter().chain([&self.links, &self.regions]);
         all.flatten().for_each(|(id, place)| say(id, place));
         self.marks.iter().for_each(|(id, _, place)| say(id, place));
@@ -345,6 +342,12 @@ impl Placed {
     pub(super) fn append(&mut self, other: Self, down: f32) {
         let moved = |(id, place): (Id, Rect)| (id, place.moved(0.0, down));
         self.controls.extend(other.controls.into_iter().map(moved));
+        self.actions.extend(other.actions.into_iter().map(moved));
+        self.outlines
+            .extend(other.outlines.into_iter().map(|it| Outline {
+                rect: it.rect.moved(0.0, down),
+                ..it
+            }));
         let marks = other.marks.into_iter();
         self.marks
             .extend(marks.map(|(id, mark, place)| (id, mark, place.moved(0.0, down))));
@@ -444,8 +447,10 @@ impl<F: Feed> Screen<F> {
     ) {
         let (tools, rest) = self.before(controls, |id| is_decision(id) || is_below(id));
         let (decisions, composer) = self.before(rest, is_below);
-        let (tabs, tools) = self.before(tools, |id| !is_tab(id) && *id != Id::View(InView::Top));
+        let (tabs, tools) = self.before(tools, |id| !is_tab(id));
         self.declare_controls(page, tabs, leave);
+        let (name, tools) = self.before(tools, is_action);
+        let (actions, tools) = self.before(tools, |id| !is_action(id));
         if let Some(call) = self.next_call() {
             page.add(
                 NEXT_CALL,
@@ -458,6 +463,9 @@ impl<F: Feed> Screen<F> {
             page.open(Id::Region(listed), self.region(listed), Vec::new());
             self.here.transcript.declare_around(page);
         }
+        self.declare_controls(page, name, leave);
+        self.declare_path_under(page);
+        self.declare_actions(page, actions, leave);
         self.declare_controls(page, tools, leave);
         let has_talk = self.has_talk();
         if has_talk {
@@ -518,6 +526,8 @@ impl<F: Feed> Screen<F> {
             self.arrange_items(ui, &theme, inside, tools)
         } else if self.has_search() {
             self.arrange_search(ui, &theme, inside, tools)
+        } else if self.has_chats() {
+            self.arrange_chats(ui, &theme, inside)
         } else if self.has_sessions() {
             self.arrange_sessions(ui, &theme, inside, tools)
         } else if self.is_whole() {
@@ -525,6 +535,7 @@ impl<F: Feed> Screen<F> {
         } else {
             self.arrange(ui, &theme, inside, tools)
         };
+        let placed = self.with_heading(ui, (&theme, inside.width()), placed);
         let focus = ui.focus().and_then(|id| placed.part(id));
         let focus = focus.map(|it| {
             // What is higher than the view shows from its top.
@@ -569,7 +580,9 @@ impl<F: Feed> Screen<F> {
             }
             if let Some(place) = placed.items {
                 let place = place.moved(inside.left, top);
-                if it.has_search() {
+                if it.has_chats() {
+                    it.show_chats(ui, &theme, place);
+                } else if it.has_search() {
                     it.show_matches(ui, &theme, place);
                 } else {
                     it.show_items(ui, &theme, place);
@@ -578,45 +591,152 @@ impl<F: Feed> Screen<F> {
         });
     }
 
+    /// The same with a place for the heading and for the context's path, where nothing on the screen stands for them, since the
+    /// tree or the list beside has them marked and named: the first line there is.
+    fn with_heading(
+        &self,
+        ui: &Ui<'_, Id>,
+        (theme, width): (&Theme, f32),
+        mut placed: Placed,
+    ) -> Placed {
+        let heading = Id::View(InView::Top);
+        let first = placed.said.first();
+        let words =
+            first.map(|(at, words)| Rect::sized(*at, words.width.max(1.0).ceil(), words.height));
+        let line = theme.reading(theme.ink).line;
+        let line = Rect::sized(Point::default(), width, line);
+        let place = words.unwrap_or(line);
+        if ui.control(&heading).is_some() && placed.part(&heading).is_none() {
+            placed.controls.push((heading.clone(), place));
+        }
+        if placed.part(&Id::Region(Region::Path)).is_none() {
+            let place = placed.place(&heading).unwrap_or(place);
+            placed.stands(ui, Region::Path, place);
+        }
+        placed
+    }
+
     /// The tab of what shows: the context's items, or its sessions. An item is neither, nor a search, as in the web client.
     pub(super) fn current_tab(&self) -> Option<Id> {
         let tab = match self.feed.state().view() {
-            View::Item(_) | View::Search(_) => return None,
+            View::Item(_) | View::Search(_) | View::Chats => return None,
             View::Context(_) => InView::Context,
             _ => InView::Chat,
         };
         Some(Id::View(tab))
     }
 
-    /// The context's path over the tabs, which are each view's of a context.
+    /// Whether what shows has a name of its own, which stands with what can be done with it, beneath the tabs.
+    fn has_own_name(&self) -> bool {
+        matches!(self.feed.state().view(), View::Item(_) | View::Session(_))
+    }
+
+    /// Whether the context is a quiet line under the name of what is in it, as in a row of a list. Only tabs belong to the context
+    /// itself, so where they stand its path is over them, and said there alone.
+    pub(super) fn has_path_under(&self) -> bool {
+        self.has_own_name() && self.feed.state().has_areas()
+    }
+
+    /// Declares the context after the name that it is under.
+    pub(super) fn declare_path_under(&self, page: &mut Page<'_, Id, Command>) {
+        let holds = self.has_path_under() && self.feed.state().path_said().is_some();
+        self.declare_said(page, [(Region::Path, holds)]);
+    }
+
+    /// Whether the docked tree says which context it is: it has that marked and named, so it isn't said again. A tree that was put
+    /// away says nothing.
+    fn is_path_beside(&self) -> bool {
+        let state = self.feed.state();
+        state.is_wide() && state.shows_contexts() && !state.pane_has_chats()
+    }
+
+    /// The context's path over the tabs, which are each view's of a context, with what can be done with it beside them.
     fn mast(&self, path: Option<String>, tabs: Vec<Id>) -> Piece {
         let theme = &self.theme;
-        // Until the path is read, the heading's own words stand there, or none where the heading has its own place.
-        let is_blank = (self.has_items() || self.has_search() || self.item().is_some())
-            && self.feed.state().path_said().is_none();
-        // Beside the docked tree, which has the context marked and named, it isn't said again. A tree that was put away says
-        // nothing.
         let state = self.feed.state();
-        let is_told = state.is_wide() && state.shows_contexts();
-        let path = path.filter(|_| !is_told).map(|path| {
-            let said = if is_blank { " " } else { &path };
-            let style = theme.reading(theme.ink).weighing(theme.strong);
-            let words = Part::words(Job::new(said, style));
-            words.key(Id::View(InView::Top)).align_self(Align::Start)
-        });
-        let tabs = tabs.into_iter().map(Part::named);
+        let is_named = self.has_own_name();
+        let is_of_context = matches!(state.view(), View::Context(_) | View::Sessions(_));
+        // As high with the actions beside the tabs as without, so that the tabs are where they were as a person goes on. Where the
+        // actions have a line of their own beneath, the tabs keep their place, and what is under both comes lower.
+        let (clear, high) = (theme.space.xs3, self.actions.high());
+        // Until the path is read, the heading's own words stand there, or none where they say nothing of the context.
+        let is_blank =
+            (self.has_items() || self.has_search() || is_named) && state.path_said().is_none();
+        let is_told = self.is_path_beside();
+        // Until the path is read the page has no region for it, and one that the page doesn't have would keep the wheel from
+        // what scrolls beneath it.
+        let head = if is_named {
+            state.path_said().map(|_| Id::Region(Region::Path))
+        } else {
+            Some(TOP)
+        };
+        let named = |part: Piece| match head.clone() {
+            Some(head) => part.key(head),
+            None => part,
+        };
+        let path = path
+            .filter(|_| !is_told && !self.has_path_under())
+            .map(|path| {
+                let said = if is_blank { " " } else { &path };
+                let style = theme.reading(theme.ink).weighing(theme.strong);
+                Job::new(said, style)
+            });
+        // Where no tabs stand beside what can be done with the context, its path does, as the name of a file or a chat does.
+        let (name, path) = if is_of_context && tabs.is_empty() {
+            (path, None)
+        } else {
+            (None, path)
+        };
+        let path = path.map(|path| named(Part::words(path)).align_self(Align::Start));
+        let tabs = tabs.into_iter();
+        let tabs = tabs.map(|id| Part::named(id).shrink(0.0).align_self(Align::End));
         // The row stands for the heading then, for whoever hears it or comes to it by keyboard.
-        let row = if path.is_none() {
-            Part::row().key(Id::View(InView::Top))
+        let row = if path.is_none() && tabs.len() > 0 {
+            named(Part::row())
         } else {
             Part::row()
         };
+        // The areas and the tree lead to what the tabs do, where there are those, and then no room is kept for tabs.
+        let has_row = tabs.len() > 0 || is_of_context || self.next_call().is_some();
+        let row = row.min_height(high + clear);
+        let has_both = is_of_context && tabs.len() > 0;
+        // In the narrowest view with the largest text the actions may go to a line of their own beneath the tabs.
+        let row = if has_both { row.wrap() } else { row };
         let tabs = row.gap(theme.space.xs).with(tabs);
+        let actions = is_of_context.then(|| {
+            let bar = self.lay_actions(theme, name, None);
+            let bar = if has_both {
+                bar.grow(1.0)
+            } else {
+                bar.flex_share(1.0)
+            };
+            // Clear of the line beneath the tabs.
+            bar.margin_bottom(clear)
+        });
         // At the row's end, so that it comes and goes and moves nothing.
         let next = Part::named(NEXT_CALL).shrink(0.0);
         let next = Part::row().flex_share(1.0).justify_end().with([next]);
+        let tabs = tabs.with(actions);
         let tabs = tabs.with(self.next_call().map(|_| next));
-        Part::column().gap(theme.space.xs).with(path).with([tabs])
+        let tabs = has_row.then_some(tabs);
+        Part::column().gap(theme.space.xs).with(path).with(tabs)
+    }
+
+    /// The name of the item or the chat that shows, with what can be done with it beside that.
+    pub(super) fn lay_head(&self, theme: &Theme) -> Piece {
+        let name = self.control(&Focus::View(InView::Top));
+        let name = name.map_or(String::new(), |it| it.name.to_string());
+        let name = Job::new(name, theme.title(theme.size.l));
+        let has_path = self.has_path_under() && !self.is_path_beside();
+        let under = has_path.then(|| {
+            let quiet = theme.small(theme.muted);
+            // Its line is there before it is read, so that nothing moves as it comes.
+            match self.feed.state().path_said() {
+                Some(path) => Part::words(Job::new(path, quiet)).key(Id::Region(Region::Path)),
+                None => Part::words(Job::new(" ", quiet)),
+            }
+        });
+        self.lay_actions(theme, Some(name), under)
     }
 
     /// Finds the place of the context's path and of the tabs, and gives back the rest of the `tools`. What follows starts
@@ -629,7 +749,9 @@ impl<F: Feed> Screen<F> {
     ) -> (Placed, Vec<Id>) {
         let (tabs, rest): (Vec<_>, _) = tools.into_iter().partition(is_tab);
         let mast = self.mast(path_of(ui), tabs);
-        let page = Contents::of(ui, &VIEW).only(is_by_tabs);
+        let has_own_name = self.has_own_name();
+        let page =
+            Contents::of(ui, &VIEW).only(|id| is_by_tabs(id) || (!has_own_name && is_action(id)));
         let places = self.laid(
             mast,
             &page,
@@ -670,30 +792,12 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// The session's own row, in the page's order in every width: what has words, then what is a glyph, at the row's end.
-    /// What has no room beside the others goes on in another row, and the glyphs with it. In a `low` view the glyphs stay
-    /// beside the rest, and the name of an agent ends the earlier: a row of its own is the conversation's then.
-    fn tools(&self, ids: Vec<Id>, is_low: bool) -> Piece {
-        let gap = self.theme.space.xs2;
-        let ids = ids.into_iter().filter(|id| *id != Id::View(InView::Top));
-        let (glyphs, plain): (Vec<_>, Vec<_>) = ids.partition(|id| icon(id, false).is_some());
-        let has_rows = plain.len() > 1;
-        let plain = plain.into_iter().map(|id| Part::named(id).min_width(0.0));
-        let glyphs = glyphs.into_iter().map(|id| Part::named(id).shrink(0.0));
-        let end = (glyphs.len() > 0).then(|| {
-            let end = Part::row().gap(gap).shrink(0.0).grow(1.0);
-            end.justify_end().with(glyphs)
-        });
-        let row = Part::row().gap(gap).align_items(Align::Start);
-        if !is_low {
-            return row.wrap().with(plain).with(end);
-        }
-        let start = Part::row().wrap().gap(gap).align_items(Align::Center);
-        let start = start.flex_share(1.0).with(plain);
-        // Beside the last of several rows, so that who reads row by row still comes to the glyphs last.
-        let at = if has_rows { Align::End } else { Align::Start };
-        row.with([start])
-            .with(end.map(|it| it.grow(0.0).align_self(at)))
+    /// What there is to choose or to read again of a session, in a row beneath its name, where there is any of it.
+    fn tools(&self, ids: Vec<Id>) -> Option<Piece> {
+        let ids = ids.into_iter().filter(|id| *id != TOP);
+        let parts: Vec<_> = ids.map(|id| Part::named(id).min_width(0.0)).collect();
+        let row = Part::row().wrap().gap(self.theme.space.xs2);
+        (!parts.is_empty()).then(|| row.align_items(Align::Start).with(parts))
     }
 
     /// A session, as high as the view at the least. The conversation and the messages over the one to send share what the
@@ -724,10 +828,12 @@ impl<F: Feed> Screen<F> {
         });
         let failure = failure.map(|it| it.margin_bottom(gap));
         let standing = Part::named(Id::Region(self.standing_region())).margin_bottom(close);
-        let page = Part::column().min_height(high).with([
-            self.mast(path, tabs).margin_bottom(theme.space.xs),
-            self.tools(tools, high < theme.em(HIGH)).margin_bottom(gap),
-        ]);
+        // Over the name are the tabs, with the way to the next call at their end, or nothing.
+        let has_mast = !self.has_path_under() || self.next_call().is_some();
+        let mast = has_mast.then(|| self.mast(path, tabs).margin_bottom(theme.space.xs));
+        let page = Part::column().min_height(high).with(mast);
+        let page = page.with([self.lay_head(theme).margin_bottom(gap)]);
+        let page = page.with(self.tools(tools).map(|it| it.margin_bottom(gap)));
         if !self.has_talk() {
             // Under what reads it again stands that it is read, or why it can't be, and the message to send where it will be.
             let is_said = !self.standing().is_empty()
@@ -749,8 +855,10 @@ impl<F: Feed> Screen<F> {
         let beside = self.arrange_beside(ui, theme, width);
         let whole = beside.as_ref().map(|it| it.bottom);
         let page = Contents::of(ui, &VIEW);
-        let page = page
-            .only(|id| [FAILURE, NEXT_CALL].contains(id) || tools.contains(id) || is_composer(id));
+        let page = page.only(|id| {
+            let is_own = [FAILURE, NEXT_CALL, TOP].contains(id) || is_action(id);
+            is_own || tools.contains(id) || is_composer(id)
+        });
         let failure = page.ids().contains(&FAILURE);
         let failure = failure.then(|| said(ui, &FAILURE, theme.reading(theme.danger.ink)));
         let parts = self.declare_places((path_of(ui), tools), (whole, failure), high);
@@ -783,16 +891,18 @@ impl<F: Feed> Screen<F> {
         let width = inside.width();
         let (mut placed, tools) = self.masthead(ui, width, tools);
         // It starts further out than the rest of the view, by the room for the ring around what has the focus.
-        let top = placed.rule + theme.space.xs - reach;
+        let top = placed.under_mast(theme) - reach;
         let least = 6.0 * theme.reading(theme.ink).line;
         let room = fit(reach, inside, inside.height() - top, least);
         let place = Rect::new(-reach, top, width + reach, top + room);
         let across = width_inside(place.width());
         let page = Id::Region(Region::Listed);
 
-        let own = Contents::of(ui, &page).only(|id| tools.contains(id));
+        let own = Contents::of(ui, &page);
+        let own = own.only(|id| tools.contains(id) || is_action(id) || *id == TOP);
         let row = Part::column().padding(reach, reach);
-        let row = row.with([self.tools(tools, false)]);
+        let row = row.gap(gap).with([self.lay_head(theme)]);
+        let row = row.with(self.tools(tools));
         let measures = (across, f32::INFINITY);
         let places = self.laid(row, &own, &mut self.measures(ui, measures), across);
         let mut over = Placed::of(&places);
@@ -848,8 +958,8 @@ impl<F: Feed> Screen<F> {
         self.ids(is_composer)
     }
 
-    /// The message to send, with its button beside it at the bottom, and room for the ring around what has the keyboard, as
-    /// the web's has.
+    /// The message to send, with its button beside it at the bottom, and room over and under them for the ring around what has
+    /// the keyboard. At their sides it goes past the view's edge, which they begin and end on as all else does.
     fn compose(&self, ids: Vec<Id>) -> Piece {
         let around = self.theme.focus_reach;
         let parts = ids.into_iter().map(|id| match id {
@@ -859,9 +969,7 @@ impl<F: Feed> Screen<F> {
                 .align_self(Align::Stretch),
             id => Part::named(id).shrink(0.0),
         });
-        let row = Part::row()
-            .padding(around, around)
-            .gap(self.theme.space.xs2);
+        let row = Part::row().padding(0.0, around).gap(self.theme.space.xs2);
         let row = row.align_items(Align::End).justify_end();
         row.with(parts)
     }
@@ -1000,11 +1108,11 @@ impl<F: Feed> Screen<F> {
                 ui.backend.fill(under, 0.0, theme.accent.stroke);
             }
         }
-        for (id, place) in &placed.glyphs {
-            let kind = ui.control(id).map(|it| &it.kind);
-            let is_on = matches!(kind, Some(Does::Check { checked: true, .. }));
-            if let Some(icon) = icon(id, is_on) {
-                glyph_button(ui, theme, id, (icon, None), at(place));
+        for (id, place) in &placed.actions {
+            if *id == Id::More {
+                self.put(ui, id, at(place));
+            } else {
+                self.actions.show(ui, theme, id, at(place));
             }
         }
         if let Some(line) = &placed.sending {
@@ -1303,7 +1411,7 @@ fn say(ui: &mut Ui<'_, Id>, theme: &Theme, line: Rect, (said, is_busy): (&str, b
 /// The path of the context, or until it is read what stands for it.
 fn path_of(ui: &Ui<'_, Id>) -> Option<String> {
     let path = ui.control(&Id::Region(Region::Path));
-    let path = path.or_else(|| ui.control(&Id::View(InView::Top)));
+    let path = path.or_else(|| ui.control(&TOP));
     path.map(|it| it.name.to_string())
 }
 

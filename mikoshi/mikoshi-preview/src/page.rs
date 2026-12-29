@@ -15,9 +15,10 @@ use crate::stages::Ingest;
 use crate::tape::{Tape, WIDE as WIDE_PICTURE};
 use crate::upload::Adding;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::MessageId;
+use mikoshi_domain::id::{MessageId, SessionId};
 use mikoshi_domain::signals::LaneKind;
 use mikoshi_fixture::chat::{numbered, session as listed};
+use mikoshi_state::area::Area;
 use mikoshi_state::command::{Command as Asked, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::drafts::UnsentId;
@@ -25,6 +26,7 @@ use mikoshi_state::focus::{Act, Focus, InDialog, InPane, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::numbers::CallNumber;
 use mikoshi_state::request::{Answer, Covered, Request};
+use mikoshi_state::settings::{Layout, Setting, Settings};
 use mikoshi_state::state::State;
 use mikoshi_state::view::{Lead, View};
 use native_core::error::Error as ServiceError;
@@ -37,6 +39,7 @@ fn region(part: Part) -> Region {
     match part {
         Part::Header => Region::Header,
         Part::Notices => Region::Notices,
+        Part::Areas => Region::Areas,
         Part::Pane => Region::Pane,
         Part::View => Region::View,
         Part::Dialog => Region::Dialog,
@@ -48,6 +51,7 @@ fn named(at: &Focus) -> Option<Id> {
     Some(match at {
         Focus::Elsewhere => return None,
         Focus::Header(at) => Id::Header(*at),
+        Focus::Area(at) => Id::Area(*at),
         Focus::Pane(at) => Id::Pane(*at),
         Focus::View(at) => Id::View(at.clone()),
         Focus::Dialog(at) => Id::Dialog(at.clone()),
@@ -95,7 +99,8 @@ type Kind = (Part, &'static str);
 /// Which one of its kinds a part is now. A new view or dialog is named here before this builds.
 fn kind(state: &State, part: Part) -> Kind {
     let name = match part {
-        Part::Header | Part::Notices | Part::Pane => "",
+        Part::Pane if state.pane_has_chats() => "the chats",
+        Part::Header | Part::Notices | Part::Areas | Part::Pane => "",
         Part::View => match state.view() {
             View::Context(_) => "a context's items",
             View::Item(_) => "an item",
@@ -103,6 +108,7 @@ fn kind(state: &State, part: Part) -> Kind {
             View::Sessions(_) => "the sessions",
             View::Session(_) => "a session",
             View::Signals(_) => "the signals",
+            View::Chats => "the chats of every context",
             View::Unknown(_) => "where nothing lives",
         },
         Part::Dialog => match state.dialog() {
@@ -193,9 +199,14 @@ fn hold_all(options: &[Options]) {
     assert_eq!(stale, None, "it has a case, and is no exemption");
 }
 
-fn on_both_widths(options: Options) -> [Options; 2] {
-    [true, false].map(|is_wide| Options {
+/// The same in every layout, as wide and as narrow as a window can be.
+fn everywhere(options: Options) -> impl Iterator<Item = Options> {
+    let layouts = Layout::ALL
+        .iter()
+        .flat_map(|it| [(*it, true), (*it, false)]);
+    layouts.map(move |(layout, is_wide)| Options {
         is_wide,
+        settings: options.settings.clone().with(Setting::Layout(layout)),
         ..options.clone()
     })
 }
@@ -250,6 +261,7 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Open::Delete,
         Open::CutOff,
         Open::Chats,
+        Open::AllChats,
         Open::Unsent,
         Open::Gone,
         Open::Barred,
@@ -282,7 +294,7 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         open,
         ..Options::default()
     });
-    hold_all(&options.flat_map(on_both_widths).collect::<Vec<_>>());
+    hold_all(&options.flat_map(everywhere).collect::<Vec<_>>());
 }
 
 #[test]
@@ -297,6 +309,7 @@ fn wherever_it_is_and_however_the_service_answers_so_it_has() {
         // The service never says what it is.
         Held::location(),
         Some(Location::Signals),
+        Some(Location::Chats),
         Some(Location::read("/nowhere/at/all")),
     ];
     let services = [
@@ -319,7 +332,7 @@ fn wherever_it_is_and_however_the_service_answers_so_it_has() {
             ..Options::default()
         })
     });
-    hold_all(&options.flat_map(on_both_widths).collect::<Vec<_>>());
+    hold_all(&options.flat_map(everywhere).collect::<Vec<_>>());
 }
 
 /// What a person hears in a part of the page, in order, by id: every region in it, which is all that is only said, and of
@@ -359,6 +372,19 @@ fn open_talking(open: Open, talk: Talk) -> Client {
         talk,
         ..Options::default()
     })
+}
+
+/// In the layout that has a way to each area.
+fn placed(open: Open, is_wide: bool) -> Client {
+    let mut client = opened(Options {
+        open,
+        is_wide,
+        settings: Settings::default().with(Setting::Layout(Layout::Places)),
+        ..Options::default()
+    });
+    // The chats are asked for once the screen has told what the layout has, and answered by the next that is asked.
+    client.ask(Asked::Close);
+    client
 }
 
 fn at(location: Option<Location>) -> Client {
@@ -417,7 +443,12 @@ fn no_answer(request: &Request) -> Option<Answer> {
 #[test]
 fn what_is_said_is_heard_where_it_belongs_among_the_controls() {
     let mut wrong = Vec::new();
-    for (told, client, part, wanted) in cases() {
+    for (told, client, part, mut wanted) in cases() {
+        // The name of an item and of a chat stands with its actions, beneath the tabs.
+        let is_named = matches!(client.state().view(), View::Item(_) | View::Session(_));
+        if is_named && let Some(at) = wanted.iter().position(|it| *it == Id::View(InView::Top)) {
+            wanted[at..=at + 3].rotate_left(1);
+        }
         let heard = heard(&client, part, &wanted);
         if heard != wanted {
             wrong.push(format!("{told}:\n  heard  {heard:?}\n  wanted {wanted:?}"));
@@ -442,15 +473,7 @@ fn cases() -> Vec<Case> {
         let top = [said(Said::View), view(Top), said(Said::Path)];
         top.into_iter().chain(tabs)
     };
-    let within = |rest: Vec<Id>| -> Vec<Id> {
-        let is_item = rest.first() == Some(&said(Said::Listed));
-        let mut ids: Vec<Id> = head().chain(rest).collect();
-        if is_item {
-            // Its name stands within what scrolls.
-            ids[1..=5].rotate_left(1);
-        }
-        ids
-    };
+    let within = |rest: Vec<Id>| -> Vec<Id> { head().chain(rest).collect() };
     // The same while the service can't be reached.
     let cut_off = |rest: Vec<Id>| {
         let mut ids = within(rest);
@@ -651,7 +674,49 @@ fn cases() -> Vec<Case> {
         [Queue, Docproc, Docinfer, ModelCalls, BatchCommit, Relay]
     };
 
+    let own = numbered(1).parse::<SessionId>();
+    let own = own.unwrap_or_else(|error| panic!("{error}"));
+
     vec![
+        (
+            "the ways to the areas",
+            placed(Open::Nothing, true),
+            Part::Areas,
+            vec![
+                said(Said::Areas),
+                Id::Area(Area::Files),
+                Id::Area(Area::Chats),
+            ],
+        ),
+        (
+            "the chats beside one of them",
+            placed(Open::Nothing, true),
+            Part::Pane,
+            vec![
+                said(Said::Pane),
+                pane(InPane::NewChat),
+                said(Said::Chats),
+                pane(InPane::Chat(own)),
+            ],
+        ),
+        (
+            "the chats, where none shows beside them",
+            placed(Open::AllChats, true),
+            Part::View,
+            vec![said(Said::View), view(Top), said(Said::ChooseChat)],
+        ),
+        (
+            "the chats in a narrow window",
+            placed(Open::AllChats, false),
+            Part::View,
+            vec![
+                said(Said::View),
+                view(Top),
+                view(InView::NewChat),
+                said(Said::Chats),
+                view(InView::Session(own)),
+            ],
+        ),
         (
             "answers to save",
             answers(Keeping::Nothing),
@@ -675,10 +740,10 @@ fn cases() -> Vec<Case> {
             open(Open::Item(Held::Analysis(Made::Bound))),
             Part::View,
             within(
-                [said(Said::Listed), view(InView::Delete)]
+                [view(Save), view(InView::Delete), said(Said::Listed)]
                     .into_iter()
                     .chain(facts())
-                    .chain([view(Save), said(Said::Conversation)])
+                    .chain([said(Said::Conversation)])
                     .chain(came_from)
                     .collect(),
             ),
@@ -1053,12 +1118,11 @@ fn cases() -> Vec<Case> {
             open(Open::Item(Held::Long(Shows::Beginning))),
             Part::View,
             within(
-                [said(Said::Listed), view(InView::Delete)]
+                [view(Save), view(InView::Delete), said(Said::Listed)]
                     .into_iter()
                     .chain(facts())
                     .chain([
                         view(InView::Stages),
-                        view(Save),
                         said(Said::Standing),
                         view(InView::Fetch),
                         said(Said::Conversation),
@@ -1073,11 +1137,11 @@ fn cases() -> Vec<Case> {
             open(Open::Item(Held::Unshown)),
             Part::View,
             within(
-                [said(Said::Listed), view(InView::Delete)]
+                [view(Save), view(InView::Delete), said(Said::Listed)]
                     .into_iter()
                     .chain(facts())
                     .chain([Said::Card, Said::CardHead, Said::CardMore].map(said))
-                    .chain([view(Save), view(InView::Stages)])
+                    .chain([view(InView::Stages)])
                     .collect(),
             ),
         ),
@@ -1086,11 +1150,11 @@ fn cases() -> Vec<Case> {
             open(Open::OldItem(Held::Unshown)),
             Part::View,
             within(
-                [said(Said::Listed), view(InView::Delete)]
+                [view(Save), view(InView::Delete), said(Said::Listed)]
                     .into_iter()
                     .chain(facts())
                     .chain([Said::Card, Said::CardHead, Said::CardMore].map(said))
-                    .chain([view(Save), view(InView::Stages)])
+                    .chain([view(InView::Stages)])
                     .chain([said(Said::Failure), view(Reload)])
                     .collect(),
             ),
@@ -1100,10 +1164,10 @@ fn cases() -> Vec<Case> {
             open(Open::OldItem(Held::Long(Shows::Beginning))),
             Part::View,
             within(
-                [said(Said::Listed), view(InView::Delete)]
+                [view(Save), view(InView::Delete), said(Said::Listed)]
                     .into_iter()
                     .chain(facts())
-                    .chain([view(InView::Stages), view(Save), said(Said::Failure)])
+                    .chain([view(InView::Stages), said(Said::Failure)])
                     .chain([view(Reload), view(InView::Fetch), said(Said::Conversation)])
                     .chain([said(Said::Below), view(InView::FetchBelow)])
                     .collect(),
@@ -1114,11 +1178,12 @@ fn cases() -> Vec<Case> {
             open(Open::Item(Held::Picture)),
             Part::View,
             within(
-                [said(Said::Listed), view(InView::Delete)]
+                [Save, OpenCopy, InView::Delete]
+                    .map(view)
                     .into_iter()
+                    .chain([said(Said::Listed)])
                     .chain(facts())
-                    .chain([view(OpenCopy), said(Said::Copied)])
-                    .chain([view(Save), said(Said::Picture)])
+                    .chain([said(Said::Picture)])
                     .collect(),
             ),
         ),
@@ -1137,13 +1202,7 @@ fn cases() -> Vec<Case> {
             "the side pane",
             open(Open::Nothing),
             Part::Pane,
-            vec![
-                said(Said::Pane),
-                said(Said::Selected),
-                pane(InPane::Begin(Task::CreateContext)),
-                pane(InPane::Begin(Task::RenameContext)),
-                said(Said::Contexts),
-            ],
+            vec![said(Said::Pane), said(Said::Contexts)],
         ),
         (
             "a context that was renamed",

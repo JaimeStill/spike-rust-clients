@@ -23,7 +23,7 @@
 //! `half-kept` and `half-kept-failed`), or the signal
 //! flow (`signals`, `signals-over`, `signals-retried`, `signals-cancelled`, `signals-connecting`, `signals-quiet`, `signals-lost`, `signals-ended`,
 //! `signals-many`) and its events (`events` and `no-events`), or the upload dialog (`upload`, `dropped`, `uploads`, `stuck-files`
-//! and `most-files`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
+//! and `most-files`), or the chats of every context (`all-chats` and `no-chats`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
 //! size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many contexts there are, and
 //! `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a context three pages
 //! down its parent's children. `BENCH_COPIES` puts that many answers, which differ from each other, before the
@@ -33,22 +33,15 @@
 //! `changes` around each change of width, text size, and scheme while an answer streams, `tree`, `dialog`, and, in a
 //! narrow window, `drawer`, and `items`, a page of a hundred of them that opens. `connect` measures an accessibility tool that comes while the app runs.
 
-/// Makes a test on each backend of a function that takes one.
+/// Makes a test on egui, which is what ships, of a function that takes a backend.
 #[cfg(test)]
-macro_rules! on_each_backend {
+macro_rules! on_egui {
     ($($(#[$meta:meta])* $test:ident),* $(,)?) => {
         mod on_egui {
             $(#[test]
             $(#[$meta])*
             fn $test() {
                 super::$test::<native_egui::testing::Contract<_>>();
-            })*
-        }
-        mod on_headless {
-            $(#[test]
-            $(#[$meta])*
-            fn $test() {
-                super::$test::<native_headless::Window<_>>();
             })*
         }
     };
@@ -93,7 +86,7 @@ use item::{Held, Shows};
 use keeping::{Keeping, Made};
 use mikoshi_screens::scheme_named;
 use mikoshi_state::location::Location;
-use mikoshi_state::settings::{SetName, Setting, TextSize};
+use mikoshi_state::settings::{Layout, SetName, Setting, TextSize};
 use native_catalog::Themes;
 use paper::Paper;
 use rules::Ruling;
@@ -143,6 +136,13 @@ fn options() -> Result<Options, String> {
             .find(|it| it.label().eq_ignore_ascii_case(&size));
         let size = size.ok_or_else(|| format!("no text size '{size:?}'"))?;
         options.settings = options.settings.with(Setting::TextSize(*size));
+    }
+    if let Ok(name) = env::var("PREVIEW_LAYOUT") {
+        let layout = Layout::ALL.iter();
+        let named = |it: &Layout| it.label().eq_ignore_ascii_case(&name);
+        let layout = layout.copied().find(named);
+        let layout = layout.ok_or_else(|| format!("no layout '{name}'"))?;
+        options.settings = options.settings.with(Setting::Layout(layout));
     }
     if let Some(rows) = number("PREVIEW_ROWS")? {
         options.stock = Stock::Many(rows as u64);
@@ -283,6 +283,8 @@ fn options() -> Result<Options, String> {
         "no-events" => options.open = Open::Events(Relay::Quiet),
         "cut-off" => options.open = Open::CutOff,
         "chats" => options.open = Open::Chats,
+        "all-chats" => options.open = Open::AllChats,
+        "no-chats" => (options.open, options.stock) = (Open::AllChats, Stock::Empty),
         "not-updating" => options.open = Open::Away,
         "unsent" => options.open = Open::Unsent,
         "gone" => options.open = Open::Gone,

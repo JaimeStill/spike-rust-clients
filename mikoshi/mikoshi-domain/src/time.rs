@@ -120,6 +120,15 @@ impl LocalTime {
         self.0.strftime("%b %-d, %Y").to_string()
     }
 
+    /// When it was, in as few words as say it `now`: the time alone on the same day, as in "11:12 AM", and else the date alone.
+    pub fn shortly_in_words(self, now: Self) -> String {
+        if self.0.date() == now.0.date() {
+            self.0.strftime("%-I:%M %p").to_string()
+        } else {
+            self.date_in_words()
+        }
+    }
+
     /// The time of day to the second in words, as in "11:12:05 AM".
     pub fn clock_in_words(self) -> String {
         self.0.strftime("%-I:%M:%S %p").to_string()

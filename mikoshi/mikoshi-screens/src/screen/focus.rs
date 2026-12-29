@@ -3,7 +3,8 @@
 use super::names::{field_of, name};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_state::command::{Command as Asked, Field};
+use mikoshi_state::area::Area;
+use mikoshi_state::command::{Command as Asked, Field, Task};
 use mikoshi_state::focus::{InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::tree::TreeId;
 use native_components::InPlayer;
@@ -21,6 +22,31 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::Pane(InPane::Row(_)) => {
             vec![Id::Region(Region::Contexts), Id::Header(InHeader::Contexts)]
         }
+        // The list of chats goes from beside the view into it as the window gets narrow, and back as it gets wide.
+        Id::Pane(InPane::Chat(id)) => vec![
+            Id::View(InView::Session(*id)),
+            Id::Pane(InPane::NewChat),
+            Id::Area(Area::Chats),
+        ],
+        Id::Pane(InPane::MoreChats) => vec![
+            Id::View(InView::Older),
+            Id::Pane(InPane::NewChat),
+            Id::View(InView::NewChat),
+            Id::Area(Area::Chats),
+        ],
+        Id::View(InView::Older) => vec![Id::Pane(InPane::MoreChats)],
+        Id::Pane(InPane::NewChat) => vec![
+            Id::View(InView::NewChat),
+            Id::Pane(InPane::NewChat),
+            Id::Area(Area::Chats),
+        ],
+        Id::View(InView::Session(id)) => vec![
+            Id::Pane(InPane::Chat(*id)),
+            Id::Pane(InPane::NewChat),
+            Id::View(InView::NewChat),
+        ],
+        Id::View(InView::NewChat) => vec![Id::Pane(InPane::NewChat)],
+        Id::Area(_) => vec![Id::Header(InHeader::Home)],
         Id::Pane(_) => vec![Id::Header(InHeader::Contexts)],
         Id::Dialog(InDialog::Row(_)) => vec![Id::Region(Region::Targets)],
         Id::View(InView::Send | InView::Stop) => vec![Id::View(InView::Message)],
@@ -61,6 +87,20 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         Id::Dialog(InDialog::SavedAs(seq)) => vec![Id::Dialog(InDialog::AnswerName(*seq))],
         // Once all of the text is there, which was asked for by it.
         Id::View(InView::Fetch | InView::FetchBelow) => vec![Id::Region(Region::Conversation)],
+        // The menu that an action went into as its room became less, or the first of those that it held.
+        Id::View(
+            InView::Begin(_)
+            | InView::Save
+            | InView::OpenCopy
+            | InView::Citations
+            | InView::Answers
+            | InView::Delete,
+        ) => vec![Id::More],
+        Id::More => vec![
+            Id::View(InView::Begin(Task::RenameContext)),
+            Id::View(InView::OpenCopy),
+            Id::View(InView::Citations),
+        ],
         // The bar has its place once the recording is here.
         Id::View(InView::Play) => vec![Id::Player(InPlayer::Play)],
         // How loud it is goes where the window has no room for it.

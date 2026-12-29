@@ -12,7 +12,7 @@ for try in 1 2 3; do
     sudo timeout --kill-after=10 120 "${install[@]}" --download-only "$@"; then
     exec sudo "${install[@]}" --no-download "$@"
   fi
-  echo "apt: try $try got not all of it in its time" >&2
+  echo "apt: try $try failed" >&2
   [ ! -f "$mirrors" ] || sudo sed -i /azure/d "$mirrors"
 done
 exit 1

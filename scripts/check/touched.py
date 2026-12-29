@@ -35,7 +35,7 @@ WORKSPACES = ("native", "mikoshi", "bakeoff/egui")
 BUILDS = {"bakeoff/egui": "bakeoff", "bakeoff/egui-android": "android", "bakeoff/egui-ios": "ios"}
 POLICY = re.compile(
     r"(\.agent/(scripts|mise-tasks)|scripts/hooks|mise-tasks/crate)/.+|scripts/[^/]+\.sh|\w+/deny\.toml"
-    r"|scripts/check/((test_\w+|\w+_names|ignored)\.py|(deps|format|keys|private|scripts|targets)\.sh)"
+    r"|scripts/check/((test_\w+|\w+_names|ignored)\.py|(deps|format|keys|names|private|scripts|targets)\.sh)"
 )
 NOTHING = re.compile(r"(docs|context|templates|\.claude)/.+|(bakeoff/)?[^/]+\.md|LICENSE|\.gitignore")
 

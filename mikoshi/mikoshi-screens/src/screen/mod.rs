@@ -6,16 +6,20 @@
 //!
 //! Each concern is a module of its own: what the state's controls are called here (`names`), the page the toolkit
 //! asks for (`page`) and what it needs to keep the focus (`focus`), the state's outbox (`outbox`), the look
-//! (`look`), and the drawing of each part: the header, the side pane, the main view, the open
+//! (`look`), and the drawing of each part: the header, the ways to the areas (`areas`), the side pane with the contexts or the
+//! chats of all of them (`chats`), the main view, the open
 //! dialog, and the help in it, what else lies over them (`over`),
 //! each control (`controls`), the calls that wait for a person (`decisions`) and when a session scrolls as one with
 //! them (`whole`), the messages over the one to send (`unsent`), what scrolls as one (`body`), and what is
 //! kept of each place a person has been at (`places`). This module holds the screen's ids and commands,
 //! and its frame: what the toolkit calls, in order.
 
+mod actions;
 mod answers;
+mod areas;
 mod body;
 mod card;
+mod chats;
 mod controls;
 mod copying;
 mod decisions;
@@ -74,6 +78,7 @@ use mikoshi_domain::id::{ContextId, MessageId, RuleId};
 use mikoshi_domain::items::Item;
 use mikoshi_domain::signals::LaneKind;
 use mikoshi_domain::time::Timestamp;
+use mikoshi_state::area::Area;
 use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::drafts::UnsentId;
 use mikoshi_state::focus::{InDialog, InHeader, InNotices, InPane, InView, Offer};
@@ -87,7 +92,8 @@ use native_catalog::{Event, Themes};
 use native_components::layout::Breadth;
 use native_components::tokens::Scheme;
 use native_components::{
-    Body, Command as Reading, Destination, Grip, InPlayer, Lead, LeafRoom, LinkKey, Theme, Tree,
+    Actions, Body, Command as Reading, Destination, EntryList, Grip, InPlayer, Lead, LeafRoom,
+    LinkKey, Theme, Tree,
 };
 use native_frame::Effect;
 use native_surface::{Backend, Color, Files, Input, Point, Rect};
@@ -108,6 +114,8 @@ const DIALOG: f32 = 56.0;
 pub enum Id {
     /// A control of the header.
     Header(InHeader),
+    /// The way to an area, where the layout has one that always stands there.
+    Area(Area),
     /// A control of the side pane.
     Pane(InPane),
     /// A control of the main view.
@@ -116,6 +124,8 @@ pub enum Id {
     Dialog(InDialog),
     /// A control of a notice, by what the notice is about, so that it stays the same one as others come and go.
     Notice(InNotices),
+    /// The button that opens the menu of the actions that have no room in their bar.
+    More,
     /// A region, or what says something.
     Region(Region),
     /// A link in the conversation.
@@ -151,8 +161,16 @@ pub enum Region {
     Header,
     /// The side pane, docked or as a drawer.
     Pane,
+    /// The ways to the areas, in the layouts that have them.
+    Areas,
     /// The tree of contexts in the side pane.
     Contexts,
+    /// The chats of every context, in the side pane or in a view of their own.
+    Chats,
+    /// That there are none, or that they are being read.
+    NoChats,
+    /// What to do while they are listed beside the view and none is open.
+    ChooseChat,
     /// The main view.
     View,
     /// The messages of the session shown.
@@ -187,8 +205,6 @@ pub enum Region {
     Sending,
     /// Why the items or the sessions, or more of these, can't be read, or a search failed.
     Unlisted,
-    /// The path of the selected context, over its actions.
-    Selected,
     /// What there is to say of the item that shows, by its place among that: its type, how its ingest stands.
     Fact(usize),
     /// The stages of the ingest of the file that shows, where they are open.
@@ -449,6 +465,9 @@ pub struct Screen<F> {
     choosing: Option<Choosing>,
     /// The context whose row the tree was last asked to bring into view.
     selected_in_tree: Option<ContextId>,
+    /// The chats in the side pane, and where each goes in the list.
+    chats: EntryList<Id>,
+    chats_at: RefCell<Option<Rc<chats::Places>>>,
     /// The place that shows, and those a person may come back to.
     here: Place,
     places: Vec<Place>,
@@ -504,7 +523,10 @@ pub struct Screen<F> {
     events: EventLog,
     /// The moment that the frame is of, from its start.
     now: Timestamp,
-    /// How high the window is, and how a press in it stands.
+    /// What can be done with what shows, as the bar has room for it.
+    actions: Actions<Id>,
+    /// How wide and high the window is, and how a press in it stands.
+    wide: f32,
     high: f32,
     pressing: Pressing,
 }
@@ -533,6 +555,8 @@ impl<F: Feed> Screen<F> {
             tree: Tree::new("contexts"),
             choosing: None,
             selected_in_tree: None,
+            chats: EntryList::new(chats::CHATS),
+            chats_at: RefCell::new(None),
             here,
             places: Vec::new(),
             shows_boxes: false,
@@ -560,6 +584,8 @@ impl<F: Feed> Screen<F> {
             stands: None,
             events: EventLog::new(0),
             now,
+            actions: Actions::default(),
+            wide: 1280.0,
             high: f32::INFINITY,
             pressing: Pressing::default(),
         };
@@ -670,6 +696,7 @@ impl<F: Feed> Screen<F> {
 
     fn settle(&mut self) {
         self.feed.settle();
+        self.tell_of_areas();
         self.follow();
         self.end_refusal();
     }
@@ -683,13 +710,13 @@ impl<F: Feed> native_frame::App for Screen<F> {
         Some(self.theme.bg.base)
     }
 
-    fn begin(&mut self, input: &Input, pressing: Pressing, _backend: &mut dyn Backend) {
+    fn begin(&mut self, input: &Input, pressing: Pressing, backend: &mut dyn Backend) {
         let is_wide = Breadth::of(input.size.0) == Breadth::Wide;
         if self.feed.state().is_wide() != is_wide {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }
         self.pressing = pressing;
-        self.high = input.size.1;
+        (self.wide, self.high) = input.size;
         self.see_pages(input.time);
         self.end_over(input);
         self.press_on(input);
@@ -705,6 +732,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
             .is_checking()
             .then(|| self.checks_since.unwrap_or(self.now));
         self.look_at_recording();
+        self.fit_actions(backend);
     }
 
     fn page(&self) -> Page<'_, Id, Command> {
@@ -744,6 +772,7 @@ impl<F: Feed> native_frame::App for Screen<F> {
             Command::Focused(id, from) => self.focused(&id, from.as_ref()),
         }
         self.look_at_recording();
+        self.fit_actions(backend);
     }
 
     fn events(&mut self) -> Vec<Effect<Id>> {
@@ -754,22 +783,22 @@ impl<F: Feed> native_frame::App for Screen<F> {
         let window = ui.window();
         self.altered_seen.set(None);
         self.ask_system(ui.backend);
-        self.restyle(window.width());
         let theme = self.theme.clone();
         ui.backend.fill(window, 0.0, theme.bg.base);
         let header = self.header(ui, window);
-        let mut view = Rect {
+        let view = Rect {
             top: header,
             ..window
         };
-        let is_docked = self.feed.state().shows_contexts() && !self.feed.state().has_drawer();
-        if is_docked {
-            let wide = theme.em(PANE).min(window.width() * 0.45).round();
+        let mut view = self.areas(ui, view);
+        let left = view.left;
+        let wide = self.docked(window.width());
+        if wide > 0.0 {
             view.left += wide;
             let pane = Rect {
-                top: header,
+                left,
                 right: view.left,
-                ..window
+                ..view
             };
             self.pane(ui, pane);
             let line = Rect::new(pane.right - 1.0, pane.top, pane.right, pane.bottom);

@@ -32,6 +32,9 @@ pub enum View {
     Item(Box<ItemView>),
     /// A search.
     Search(SearchView),
+    /// The chats of every context. The state [holds](crate::state::State::conversations) them, since they show beside other
+    /// views too.
+    Chats,
     /// A context's chat sessions.
     Sessions(SessionsView),
     /// One chat session. What is in it outlives the view, so the state
@@ -191,12 +194,6 @@ impl ContentView {
         let can_ask =
             matches!(&self.shown, Load::Ready(Preview::Text(text)) if text.part == Part::Beginning);
         can_ask.then_some(&self.rest)
-    }
-
-    /// Whether a text's beginning shows, and no more of it can.
-    pub fn has_no_more(&self) -> bool {
-        let is_cut = |part| matches!(part, Part::TooLong | Part::TooHeavy);
-        matches!(&self.shown, Load::Ready(Preview::Text(text)) if is_cut(text.part))
     }
 
     /// How much memory the text takes that shows.
@@ -643,6 +640,7 @@ impl View {
                     found: Load::Reading(None),
                 }),
             }),
+            Location::Chats => Self::Chats,
             Location::Sessions(_) => Self::Sessions(SessionsView {
                 sessions: Growing::reading(),
             }),
@@ -665,6 +663,7 @@ impl View {
                 context,
                 terms: view.terms(),
             },
+            Self::Chats => Location::Chats,
             Self::Sessions(_) => Location::Sessions(context),
             Self::Session(view) => Location::Session {
                 context,
@@ -698,7 +697,7 @@ impl View {
                 let held = view.sessions.entries().len();
                 view.sessions.restart(again(held, usual, most));
             }
-            Self::Session(_) | Self::Signals(_) | Self::Unknown(_) => {}
+            Self::Chats | Self::Session(_) | Self::Signals(_) | Self::Unknown(_) => {}
         }
     }
 
@@ -738,7 +737,7 @@ impl View {
                 }
             }
             Self::Sessions(view) => view.sessions = Growing::reading(),
-            Self::Session(_) | Self::Signals(_) | Self::Unknown(_) => {}
+            Self::Chats | Self::Session(_) | Self::Signals(_) | Self::Unknown(_) => {}
         }
     }
 
@@ -786,7 +785,7 @@ impl View {
                 let page = view.sessions.awaited()?;
                 Some(Request::Sessions(context, page.clone()))
             }
-            Self::Session(_) | Self::Signals(_) | Self::Unknown(_) => None,
+            Self::Chats | Self::Session(_) | Self::Signals(_) | Self::Unknown(_) => None,
         }
     }
 }

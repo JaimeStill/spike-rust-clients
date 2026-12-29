@@ -57,12 +57,13 @@ fn checked_focus(window: &Shown) -> (String, String, usize, usize) {
 }
 
 /// The settings' rows, by the names a person reads.
-const ROWS: [&str; 6] = [
+const ROWS: [&str; 7] = [
     "Color",
     "Scheme",
     "Space",
     "Type",
     "Code lines",
+    "Layout",
     "Text size",
 ];
 
@@ -89,7 +90,7 @@ fn a_row_is_heard_by_its_checked_option_its_arrows_wrap_and_up_and_down_go_from_
             assert_eq!(checked_focus(&window).1, row);
             press(&mut window, on);
         }
-        assert_eq!(checked_focus(&window).1, ROWS[5]);
+        assert_eq!(checked_focus(&window).1, ROWS[6]);
         for _ in ROWS {
             press(&mut window, back);
         }
@@ -153,7 +154,9 @@ fn a_click_on_an_arrow_beside_the_value_chooses_the_one_before_or_after() {
                 }),
                 _ => None,
             });
+            // What the dialog lies over is drawn before it.
             let mut arrows: Vec<_> = arrows.collect();
+            arrows.drain(..arrows.len().saturating_sub(2));
             arrows.sort_by(|one, other| one.x.total_cmp(&other.x));
             let [left, on] = arrows[..] else {
                 panic!("{arrows:?} at {width}");
