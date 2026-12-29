@@ -43,6 +43,10 @@ pub struct Lane {
     asked: Vec<(usize, MessageId)>,
     reports: Vec<Part>,
     is_cut: bool,
+    /// The last turn before what was cut off.
+    cut_after: u32,
+    /// Whether what was cut off stood over a call that waits as a newer turn came. It stays from then, also once none waits.
+    is_held: bool,
     is_whole: bool,
 }
 
@@ -220,6 +224,7 @@ impl Lane {
 
     /// Readies it for something new. Words that were cut off go.
     fn goes_on(&mut self) -> &mut Vec<Part> {
+        self.is_held = false;
         if std::mem::take(&mut self.is_cut) {
             self.arriving.clear();
             self.asked.clear();
@@ -261,6 +266,9 @@ impl Lane {
             self.asked = asked.collect();
         }
         self.arriving.retain(stays);
+        if !self.is_cut {
+            self.cut_after = self.last();
+        }
         self.is_cut = !self.arriving.is_empty();
         if !self.is_cut {
             self.asked.clear();
@@ -268,10 +276,10 @@ impl Lane {
         taken.into_iter().map(|it| it.waiting).collect()
     }
 
-    /// Takes the turns as they were read again. Words that were cut off stay, unless a turn was kept that this
-    /// didn't know of, since that is the one they were of. Says whether anything but growth happened.
-    fn renew(&mut self, turns: Vec<Entry<Turn, u32>>) -> bool {
-        let known = self.last();
+    /// Takes the turns as they were read again. Words that were cut off go once a turn was kept that this didn't know of. While a
+    /// call `waits` beneath them they go only if that turn [has them](Self::is_kept), or else stay until something new
+    /// is said here: they must not leave from over it. Says whether anything but growth happened.
+    fn renew(&mut self, turns: Vec<Entry<Turn, u32>>, waits: bool) -> bool {
         let had_words = self.is_cut;
         let parts = |turns: &[Entry<Turn, u32>]| {
             let turns = turns.iter().map(|turn| {
@@ -284,10 +292,41 @@ impl Lane {
         let is_same = parts(&self.turns) == parts(&turns);
         self.turns = turns;
         self.is_whole = true;
-        if self.is_cut && self.last() > known {
-            self.goes_on();
+        if self.is_cut && self.last() > self.cut_after {
+            self.is_held |= waits;
+            if !self.is_held || self.is_kept() {
+                self.goes_on();
+            }
         }
         !is_same || had_words != self.is_cut
+    }
+
+    /// Whether the turn that came next after what was cut off is the one that it was of: all that was said and called until the cut is
+    /// in it.
+    fn is_kept(&self) -> bool {
+        let mut turns = self.turns.iter().flatten();
+        let Some(turn) = turns.find(|it| it.seq == self.cut_after.saturating_add(1)) else {
+            return false;
+        };
+        let said = |part: &Part| match part {
+            Part::Said {
+                by: Author::Agent,
+                text,
+                ..
+            } => Some(text.clone()),
+            _ => None,
+        };
+        let words: String = self.arriving.iter().filter_map(said).collect();
+        let kept: String = turn.parts.iter().flatten().filter_map(said).collect();
+        let mut calls = self.arriving.iter().filter_map(|part| match part {
+            Part::Called(call) => Some(&call.id),
+            _ => None,
+        });
+        let has = |id: &super::turn::CallId| {
+            let mut parts = turn.parts.iter().flatten();
+            parts.any(|part| matches!(part, Part::Called(call) if call.id == *id))
+        };
+        kept.starts_with(&words) && calls.all(has)
     }
 
     /// Whether a turn after `seq` holds a person's message that says `text`.
@@ -880,10 +919,12 @@ impl Thread {
     ///
     /// The words of a cut-off turn stay, unless the service kept that turn after all. A message that went back
     /// to the queue stays there too until the service shows it, since a read right after the cut can come
-    /// before the service has noticed.
+    /// before the service has noticed. Where a call waited before the read, they stay beside another answer's turn too:
+    /// nothing that stands over a call goes away while a person may be deciding, nor as the last one is decided.
     pub fn renew(&mut self, read: Transcript) {
         self.session = read.session;
-        let mut has_changed = self.main.renew(read.turns);
+        let waits = self.asks().next().is_some();
+        let mut has_changed = self.main.renew(read.turns, waits);
         let mut workers = Vec::new();
         self.unreadable.clear();
         for subagent in read.subagents {
@@ -951,7 +992,7 @@ impl Thread {
         };
         worker.subagent = read.subagent;
         worker.mend();
-        let has_changed = worker.lane.renew(read.turns);
+        let has_changed = worker.lane.renew(read.turns, false);
         let (agent, lane) = (worker.subagent.id, worker.lane.clone());
         let is_taken = |it: &Returned| {
             it.by == Some(agent) && lane.says_after(it.after, &it.waiting.message.text)
