@@ -17,7 +17,7 @@ use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::id::SessionId;
@@ -31,7 +31,7 @@ use mikoshi_fixture::store::Store;
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Address, Command, Field, Refusal};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Source, Trouble};
+use mikoshi_state::request::{Request, Source, Trouble};
 use mikoshi_state::state::State;
 
 use crate::support::orders::{Counted, Gate, READS, Shared, Table, pauses};
@@ -232,7 +232,12 @@ struct Meeting {
     is_over: bool,
     /// Whether the last act went through.
     went: bool,
+    /// Whether it sent words that had come back, since the second in which the client refuses that was over.
+    is_late: bool,
 }
+
+/// How long the client refuses to send words that have just come back.
+const SEEN: Duration = Duration::from_secs(1);
 
 const FIRST: &str = "go";
 const OTHER: &str = "more";
@@ -283,6 +288,7 @@ impl Meeting {
             sent: Vec::new(),
             is_over: false,
             went: false,
+            is_late: false,
         };
         meeting.says(FIRST).unwrap();
         // Else a stop could end the request before it was sent.
@@ -303,7 +309,16 @@ impl Meeting {
         }
         let written = self.app.app.state().draft().to_owned();
         let message = NewMessage::new(written.as_str()).unwrap();
+        let state = self.app.app.state();
+        let came_back = state.returned().is_some();
+        let is_refused = came_back
+            && state
+                .waits_for()
+                .iter()
+                .any(|it| it.request == Request::Pause(SEEN));
         let ran = self.app.act(|app| app.run(Command::Say(there, message)));
+        assert_eq!(ran == Err(Refusal::CameBack), is_refused);
+        self.is_late |= came_back && ran.is_ok();
         if ran.is_ok() {
             self.sent.push(written);
         }
@@ -456,24 +471,18 @@ struct Tally {
     told: usize,
 }
 
-/// Goes through `order`. What became of the messages is asserted however long it takes. How often an act goes through isn't, for
-/// the client refuses words that came back for a second by the clock: a meeting that takes longer is counted by another.
+/// Goes through `order`. On a slow machine the second in which the client refuses words that came back may be over before the
+/// person sends them again. Then what becomes of them is asserted as ever, and they count as refused.
 fn meets(shared: &Shared, was_said: bool, fate: &[Part], order: &[Step], is_taken: bool) -> Tally {
     let what =
         format!("{order:?}, the last before the act taken in: {is_taken}, said before: {was_said}");
-    for _ in 0..10 {
-        let began = Instant::now();
-        let mut meeting = Meeting::new(shared, was_said).after(order, is_taken);
-        let is_told = meeting.ends(fate, &what);
-        if began.elapsed() < Duration::from_secs(1) {
-            return Tally {
-                met: 1,
-                went: usize::from(meeting.went),
-                told: usize::from(is_told),
-            };
-        }
+    let mut meeting = Meeting::new(shared, was_said).after(order, is_taken);
+    let is_told = meeting.ends(fate, &what);
+    Tally {
+        met: 1,
+        went: usize::from(meeting.went && !meeting.is_late),
+        told: usize::from(is_told && !meeting.is_late),
     }
-    panic!("this machine takes more than a second for it, ten times: {what}");
 }
 
 /// The words were said and answered before, or they are new, so what became of the ones before is never taken for theirs.
