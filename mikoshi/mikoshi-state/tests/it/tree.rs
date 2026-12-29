@@ -277,3 +277,26 @@ fn a_deleted_context_leaves_the_tree_at_once() {
     assert_eq!(tree.index(RowKey::Context(context(TOUR))), None);
     assert_eq!((tree.count(), tree.rows().count()), (3, 3));
 }
+
+/// The branches are read in one order, whenever the client runs: who takes the reads in turn, as a test does that goes through many
+/// orders of events, gets the same ones again.
+#[test]
+fn the_branches_are_read_in_the_same_order_each_time() {
+    let world = World::new();
+    let reads = || {
+        let mut state = world.open(&format!("/contexts/{}", context(PSYOPS)));
+        for id in [SHARE, TOUR, PSYOPS] {
+            let _ = state.run(Command::Expand(TreeId::Side, context(id)));
+        }
+        world.settle(&mut state);
+        assert_eq!(state.run(Command::Reload), Ok(()));
+        let waits = state.waits_for().into_iter().map(|it| it.request);
+        let reads = waits.filter(|it| matches!(it, Request::Children(..)));
+        reads.collect::<Vec<_>>()
+    };
+    let first = reads();
+    assert!(first.len() > 1, "{first:?}");
+    for _ in 0..50 {
+        assert_eq!(reads(), first);
+    }
+}
