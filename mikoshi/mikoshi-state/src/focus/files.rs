@@ -4,7 +4,7 @@ use mikoshi_domain::content::Preview;
 use mikoshi_domain::items::size_in_words;
 use mikoshi_domain::occurrence::Occurrence;
 
-use super::{CitedPlace, Control, InDialog, InView, Offer};
+use super::{CitedPlace, Control, DETAILS, InDialog, InView, Offer};
 use crate::command::{Command, Playing, Refusal};
 use crate::dialog::Dialog;
 use crate::handed::ListedFile;
@@ -26,6 +26,14 @@ const ROWS: [InDialog; 7] = [
     InDialog::Layout,
     InDialog::TextSize,
 ];
+
+/// What the button says that ends the reading of all of a text, which stands where [`show_all`] stood.
+pub const STOP_READING: &str = "Stop reading";
+
+/// What the button says that shows all of a text whose beginning shows, of a file this large.
+pub fn show_all(size: u64) -> String {
+    format!("Show all of it ({})", size_in_words(size))
+}
 
 impl InDialog {
     /// Whether it is a row of the settings, one value of a few.
@@ -349,6 +357,8 @@ impl State {
                     Opens::First => self.button(format!("Open a copy of {}", item.name), open),
                 }
             }
+            // Whether they show, a button says that stays pressed.
+            InView::Details => self.button(DETAILS, Command::ToggleDetails),
             InView::Play => match view.content()?.playback()? {
                 Playback::Unasked => {
                     let play = Command::Recording(Playing::Play);
@@ -364,22 +374,11 @@ impl State {
                 self.check_uncovered(&command).ok()?;
                 self.button("Try again", command)
             }
-            InView::Stages => {
-                view.stages()?;
-                let is_open = view.shows_stages();
-                let label = if is_open {
-                    "Hide the stages"
-                } else {
-                    "Show the stages"
-                };
-                self.button(label, Command::ShowStages(!is_open))
-            }
             InView::Fetch | InView::FetchBelow if let Some(rest) = view.content()?.rest() => {
                 match rest {
-                    Remainder::Reading => self.button("Stop reading", Command::StopFetching),
+                    Remainder::Reading => self.button(STOP_READING, Command::StopFetching),
                     Remainder::Unasked | Remainder::Failed(_) | Remainder::LetGo => {
-                        let all = size_in_words(item.size);
-                        self.button(format!("Show all of it ({all})"), Command::Fetch)
+                        self.button(show_all(item.size), Command::Fetch)
                     }
                 }
             }

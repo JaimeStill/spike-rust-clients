@@ -449,7 +449,8 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
     }
 
     /// Whether a control is the one that stood there as the page was last shown and told, and not another of its name, in a
-    /// region that is of a new generation since, or with another meaning. Nobody has seen or heard of that one yet.
+    /// region that is of a new generation since, or with another meaning. Nobody has seen or heard of that one yet. It holds of a
+    /// control that the last page lacked as well: nothing of that has changed.
     fn is_as_shown<C: Clone>(&self, page: &Used<'_, I, C>, id: &I) -> bool {
         let shown = self.controls.iter().find(|it| it.id == *id);
         let meaning = shown.and_then(|it| it.control.meaning);

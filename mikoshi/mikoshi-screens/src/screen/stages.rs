@@ -1,34 +1,39 @@
-//! How far the ingest of the file that shows is: its five stages under the button that opens them, in the web client's order
-//! and words. Which there are, how each stands and whether they are open is the state's.
+//! How the file that shows was read, or how far that is: its five stages in the web client's order and words, on a tab of
+//! its details, and one line beneath its actions for as long as not all of it is read. Which stages there are and how each stands
+//! is the state's.
 //!
 //! What is said of a stage stands in one list of [parts](StagePart), which the page is declared from and which is laid out.
 
 use super::session::{Piece, Placed};
 use super::{Command, Id, Region, Screen, StagePart};
 use crate::Feed;
+use mikoshi_domain::error::sentence;
+use mikoshi_domain::items::IngestState;
 use mikoshi_domain::signals::duration_text;
 use mikoshi_domain::stages::{Stage, Standing};
 use mikoshi_domain::time::Timestamp;
 use mikoshi_state::state::Live;
 use native_components::layout::Part;
 use native_components::{Contents, StepMark, Theme, said, step_size};
-use native_interface::aria::Role;
-use native_interface::{Control, Stop, Text};
+use native_interface::Text;
 use native_view::{Page, Ui};
 
-/// What a tool is told they are.
-pub(super) const STAGES: &str = "Stages";
 /// What is said of an ingest that is over and of which no event came.
 const UNKEPT: &str =
     "Nothing is known of its stages: the service keeps what happened for a week only.";
 /// What is said over the stages where that is so of some.
 const PART_UNKEPT: &str =
     "Some details are no longer kept: the service keeps what happened for a week only.";
+/// What a tool is told once all of it is read.
+const READ: &str = "Mikoshi has read all of this file.";
 const READING: &str = "Reading the stages\u{2026}";
 /// What is said while the stream of them is opened again.
 const REAWAITED: &str = "Reconnecting\u{2026}";
 /// What is said once nothing more is heard of it.
 const UNHEARD: &str = "What happens from here on isn't heard. Open the file again to go on.";
+
+/// How many letters of why a file couldn't be read stand over its content at the most.
+const WHY: usize = 60;
 
 /// How a stage stands, in the web client's words.
 fn standing(stage: &Stage) -> &'static str {
@@ -57,14 +62,77 @@ fn mark(at: usize, stage: &Stage) -> StepMark {
     }
 }
 
+/// Where the reading isn't whole, what that means for who searches. Nothing of a state that this client doesn't know.
+fn reading(state: &IngestState) -> Option<&'static str> {
+    Some(match state {
+        IngestState::Pending => "Mikoshi hasn't begun to read this file.",
+        IngestState::Running => {
+            "Mikoshi is still reading this file. A search finds all of it once that is done."
+        }
+        IngestState::Failed => {
+            "Mikoshi couldn't read all of this file, so a search may miss what is in it."
+        }
+        IngestState::Incomplete => {
+            "Mikoshi read only part of this file, so a search may miss some of it."
+        }
+        IngestState::Cancelled => {
+            "The reading of this file was stopped, so a search may miss what is in it."
+        }
+        IngestState::Completed | IngestState::Unknown(_) => return None,
+    })
+}
+
+/// The beginning of why something failed, as whole words, where that is long.
+fn in_few(why: &str) -> String {
+    let line = why.lines().next().unwrap_or_default();
+    let Some((end, _)) = line.char_indices().nth(WHY) else {
+        let is_all = line.len() == why.len();
+        return if is_all {
+            line.to_owned()
+        } else {
+            format!("{line}\u{2026}")
+        };
+    };
+    let is_word = line[end..].starts_with(' ');
+    let word = line[..end].rfind(' ').filter(|_| !is_word);
+    let end = word.unwrap_or(end);
+    format!("{}\u{2026}", &line[..end])
+}
+
 impl<F: Feed> Screen<F> {
     fn steps(&self) -> Option<[Stage; 5]> {
         self.item()?.steps()
     }
 
-    /// Whether they are open.
-    fn shows_stages(&self) -> bool {
-        self.item().is_some_and(|it| it.shows_stages())
+    /// What is said beneath the item's actions for as long as not all of it is read, with why it failed in a few words: all of that
+    /// is among what happened to it, since it can be as long as a page.
+    pub(super) fn unwhole(&self) -> Option<String> {
+        let own = reading(&self.item()?.ingest()?)?;
+        let why = self.why_unread().map(|why| in_few(&why));
+        Some(why.map_or_else(|| own.to_owned(), |why| format!("{own} {why}")))
+    }
+
+    /// Why the ingest ended as it did, where that is known.
+    fn why_unread(&self) -> Option<String> {
+        let ingest = self.item()?.ingest()?;
+        // What came before is told again, too, and why an earlier attempt failed is no news.
+        let stages = self.item()?.stages().filter(|it| it.knows_history());
+        let why = stages.filter(|_| ingest.is_ended())?.stages().reason();
+        why.map(sentence)
+    }
+
+    /// The same as a tool is told it: with the stage that is under way, or why it failed, and once all of it is read that too,
+    /// which is seen as the line goes.
+    pub(super) fn unwhole_told(&self) -> Option<String> {
+        let ingest = self.item()?.ingest()?;
+        let Some(own) = reading(&ingest) else {
+            let is_read = ingest == IngestState::Completed;
+            return is_read.then(|| READ.to_owned());
+        };
+        Some(match self.why_unread().or_else(|| self.stage_told()) {
+            Some(more) => format!("{own} {more}"),
+            None => own.to_owned(),
+        })
     }
 
     /// When a stage began that goes on, or when it ended and how long it took. The state has no clock, so how long one has
@@ -123,16 +191,12 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// How far the ingest is, for the one status that tells how it stands, so that a tool is told of each stage once, and of
-    /// no batch: those come many in a second. Nothing of it until all that happened before has been told, which is no news.
-    /// Of one that is over it says why, where that isn't said by how it ended.
-    pub(super) fn stage_told(&self) -> Option<String> {
-        let stages = self.item()?.stages().filter(|it| it.knows_history())?;
-        let ingest = self.item()?.ingest()?;
-        if ingest.is_ended() {
-            let reason = stages.stages().reason().filter(|_| ingest.is_retryable());
-            return reason.map(str::to_owned);
-        }
+    /// How far an ingest is that goes on, for the one status that tells how it stands, so that a tool is told of each stage
+    /// once, and of no batch: those come many in a second. Nothing of it until all that happened before has been told, which is no
+    /// news.
+    fn stage_told(&self) -> Option<String> {
+        self.item()?.stages().filter(|it| it.knows_history())?;
+        self.item()?.ingest().filter(|it| !it.is_ended())?;
         let [_, queued, processing, ..] = self.steps()?;
         let attempt = again(&processing).map(|attempt| format!(", attempt {attempt}"));
         let attempt = attempt.unwrap_or_default();
@@ -145,17 +209,8 @@ impl<F: Feed> Screen<F> {
         })
     }
 
-    /// Declares them, where they are open.
+    /// Declares them, beneath what is said of all of them.
     pub(super) fn declare_stages(&self, page: &mut Page<'_, Id, Command>) {
-        if !self.shows_stages() {
-            return;
-        }
-        // The focus goes there from Retry.
-        let whole = Control {
-            stop: Stop::Program,
-            ..Control::inert(STAGES, Role::Group)
-        };
-        page.open(Id::Region(Region::Stages), whole, Vec::new());
         self.declare_said(page, [(Region::Unheard, self.stages_said().is_some())]);
         for (at, stage) in self.steps().iter().flatten().enumerate() {
             let parts = self.parts_of(stage).into_iter().map(|(part, said)| {
@@ -164,21 +219,13 @@ impl<F: Feed> Screen<F> {
             });
             page.text(Id::Region(Region::Stage(at)), parts);
         }
-        page.close();
     }
 
-    /// Finds the place of them, from their own corner, where they are this wide and open.
-    pub(super) fn arrange_stages(
-        &self,
-        ui: &mut Ui<'_, Id>,
-        theme: &Theme,
-        width: f32,
-    ) -> Option<Placed> {
-        let whole = Id::Region(Region::Stages);
-        ui.control(&whole)?;
-        let page = Contents::of(ui, &whole);
+    /// Finds the place of them, from their own corner, where they are this wide.
+    pub(super) fn arrange_stages(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Placed {
+        let page = Contents::of(ui, &Id::Region(Region::Panel));
         let steps = self.steps();
-        let mut parts = Part::column().key(whole).gap(theme.space.xs);
+        let mut parts = Part::column().gap(theme.space.xs);
         for id in page.ids() {
             match id {
                 Id::Region(Region::Unheard) => {
@@ -205,7 +252,7 @@ impl<F: Feed> Screen<F> {
             let next = tops.get(at + 1).map(|it| it.top);
             placed.steps.push((*place, mark(at, stage), next));
         }
-        Some(placed)
+        placed
     }
 
     /// One stage: beside its mark its name, over how it stands, and more about that.

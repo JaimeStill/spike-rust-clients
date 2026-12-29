@@ -52,6 +52,7 @@ use crate::area;
 use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, Task};
 use crate::conversations::Conversations;
+use crate::details::Details;
 use crate::dialog::Dialog;
 use crate::disk::Left;
 use crate::doubt::{Doubts, Keep};
@@ -222,6 +223,7 @@ pub struct State {
     view: View,
     tree: Tree,
     pane: Pane,
+    details: Details,
     has_areas: bool,
     /// What shows of the chats beside the view, where the layout has both.
     beside: Option<Beside>,
@@ -290,6 +292,7 @@ impl State {
             was_called: None,
             view: View::Signals(Box::default()),
             tree: Tree::new(),
+            details: Details::default(),
             pane: if start.is_wide {
                 Pane::Docked
             } else {
@@ -552,6 +555,7 @@ impl State {
             | Command::ShowHelp
             | Command::ShowSettings
             | Command::SetWide(_)
+            | Command::FitDetails(_)
             | Command::SetAreas(..)
             | Command::EditSearch
             | Command::LeaveSearch
@@ -633,7 +637,7 @@ impl State {
             Command::SeePages(..) => self.pdf().map(|_| ()).ok_or(Refusal::NotThere),
             Command::TryPage(page) => self.check_try_page(*page),
             Command::Recording(playing) => self.check_playing(*playing),
-            Command::ShowStages(_) => self.check_stages(),
+            Command::ToggleDetails | Command::ShowTab(_) => self.check_details(),
             Command::ShowJob(job) => self.check_show_job(job),
             Command::TogglePrompt => self.check_prompt(),
             Command::Save(item, _) => self.check_save(item),
@@ -765,7 +769,9 @@ impl State {
             Command::SeePages(sight, now) => self.see_pages(sight, now),
             Command::TryPage(page) => self.try_page(page),
             Command::Recording(playing) => self.do_playing(playing),
-            Command::ShowStages(shows) => self.show_stages(shows),
+            Command::ToggleDetails => self.toggle_details(),
+            Command::ShowTab(tab) => self.details.tab = tab,
+            Command::FitDetails(fit) => self.details.take_room(fit),
             Command::ShowJob(job) => self.show_job(&job),
             Command::TogglePrompt => self.toggle_prompt(),
             Command::Save(item, to) => self.save(item, to),

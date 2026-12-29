@@ -1,5 +1,6 @@
 //! What a person sees of what scrolls and has no lines of its own, so that it stays where it is as something above it changes.
 
+use native_interface::Control;
 use native_view::{Seen, Ui, Went};
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -72,9 +73,13 @@ impl<I: Clone + PartialEq + Hash> Pieces<I> {
     }
 
     /// Ends a debug build over the first of these of the page that is no piece, nor in a region that is one: it isn't held, and
-    /// nothing else would say so.
-    pub fn hold_to<'a>(&self, name: &str, ui: &Ui<'_, I>, page: impl Iterator<Item = &'a I>)
-    where
+    /// nothing else would say so. What is only told is drawn nowhere.
+    pub fn hold_to<'a>(
+        &self,
+        name: &str,
+        ui: &Ui<'_, I>,
+        page: impl Iterator<Item = (&'a I, &'a Control<()>)>,
+    ) where
         I: Debug + 'a,
     {
         if cfg!(debug_assertions) {
@@ -83,7 +88,7 @@ impl<I: Clone + PartialEq + Hash> Pieces<I> {
                 let mut inside = self.0.iter().flat_map(|(own, _)| ui.inside(own));
                 inside.any(|(own, _)| own == id)
             };
-            for id in page {
+            for (id, _) in page.filter(|(_, control)| !control.is_only_told) {
                 assert!(
                     is_said(id) || is_in(id),
                     "{name} isn't told where {id:?} is"

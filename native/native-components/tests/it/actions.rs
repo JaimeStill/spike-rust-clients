@@ -5,7 +5,7 @@
 use crate::reading::{arrive, usual};
 use native_components::glyph::octicons;
 use native_components::layout::{Measure, Part, Room};
-use native_components::{Action, Actions, Contents, Theme, beside_name};
+use native_components::{Action, Actions, Contents, Theme};
 use native_contract::{Driver, Mark, Watched};
 use native_frame::App;
 use native_interface::aria::{Action as Asks, Role};
@@ -18,6 +18,7 @@ use std::rc::Rc;
 on_egui!(
     at_every_width_what_shows_keeps_the_rules,
     how_long_the_name_is_changes_no_action,
+    a_long_name_takes_three_lines_at_the_most,
     an_action_that_says_another_thing_moves_nothing,
     keys_do_an_action_of_the_menu_and_tab_does_none,
     a_letter_is_the_page_s_until_the_menu_is_open,
@@ -128,8 +129,8 @@ impl App for Bar {
             destroys: at == DELETE,
         });
         let all = (all.collect(), self.always);
-        let room = beside_name(&self.theme, input.size.0);
-        self.actions = Some(Actions::fit(backend, &self.theme, all, room));
+        let width = input.size.0;
+        self.actions = Some(Actions::with_name(backend, &self.theme, all, width));
     }
 
     fn page(&self) -> Page<'_, Id, Act> {
@@ -252,7 +253,7 @@ fn at_every_width_what_shows_keeps_the_rules<D: Driver<Bar>>() {
                 bar.names = names;
                 bar.always = always;
             });
-            let mut before = (0, 0);
+            let (mut before, mut was_beneath) = ((0, 0), false);
             let mut forms = 0;
             for step in 0..190_u16 {
                 let width = 280.0 + 8.0 * f32::from(step);
@@ -268,9 +269,13 @@ fn at_every_width_what_shows_keeps_the_rules<D: Driver<Bar>>() {
                 let painted = texts(&window);
                 let is_worded = |name: &&&str| painted.iter().any(|it| it == **name);
                 let worded = names[..shown].iter().filter(is_worded).count();
-                // As the room grows, no fewer of them show, and no fewer have their words.
+                // As the room grows, no fewer of them show, and no fewer have their words, but as they come from their own line to
+                // stand beside the name.
+                let is_beneath = actions.is_beneath();
+                let comes = was_beneath && !is_beneath;
+                was_beneath = is_beneath;
                 assert!(
-                    (shown, worded) >= before,
+                    comes || (shown, worded) >= before,
                     "{when}: {before:?}, then {shown}, {worded}"
                 );
                 forms += usize::from((shown, worded) != before);
@@ -300,16 +305,39 @@ fn at_every_width_what_shows_keeps_the_rules<D: Driver<Bar>>() {
                     let by = places[shown - 1].left - places[shown - 2].right;
                     assert!(by > theme.space.s - 0.6, "{when}: {by} before Delete");
                 }
-                // The name has its room, but where even the least of them leaves none.
-                let is_least = (shown, worded) == (always, 0);
-                let room = places[0].left;
-                assert!(
-                    is_least || room >= theme.em(10.0),
-                    "{when}: {room} for the name"
-                );
+                // The name has its room, beside the least of them somewhat less, and the whole width over them.
+                let name = place(&window, Id::Name).unwrap();
+                if is_beneath {
+                    assert!(name.bottom <= places[0].top, "{when}: {name:?}");
+                } else {
+                    let least = if worded > 0 { 13.5 } else { 11.0 };
+                    let room = places[0].left;
+                    assert!(room >= theme.em(least), "{when}: {room} for the name");
+                }
             }
             assert_eq!(before, (4, 4), "{names:?}: all of them show in the end");
+            assert!(!was_beneath, "{names:?}: beside the name");
             assert!(forms >= 3, "{names:?}: only {forms} forms");
+        }
+    }
+}
+
+/// Beside the actions or over them, so that it never pushes far down what it is the name of.
+fn a_long_name_takes_three_lines_at_the_most<D: Driver<Bar>>() {
+    for theme in [usual(false), usual(false).with_text(Theme::LARGEST)] {
+        let line = theme.title(theme.size.l).line;
+        let mut window = open::<D>(320.0, |bar| {
+            bar.theme = theme.clone();
+            bar.name = "bill-of-lading-of-the-harbor-warehouse-1900.pdf";
+        });
+        // From a phone of 390 on, or as many letters of a larger size. In less the actions are icons beside four lines at the most.
+        for step in 0..120_u16 {
+            let width = theme.em(24.0) + 8.0 * f32::from(step);
+            window.resize((width, HIGH));
+            window.frame();
+            let name = place(&window, Id::Name).unwrap();
+            let lines = (name.height() / line).round();
+            assert!(lines <= 3.0, "{lines} at {width}, text {}", theme.size.m);
         }
     }
 }

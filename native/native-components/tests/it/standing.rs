@@ -13,6 +13,8 @@ on_egui!(
     a_press_is_for_what_has_stood_where_it_is,
     a_key_is_for_what_has_stood_too,
     who_scrolls_to_it_has_aimed_at_it,
+    what_a_key_goes_to_out_of_view_is_pressed_once_it_has_stood_in_view,
+    what_a_key_scrolls_into_view_has_just_come,
     what_shows_as_more_of_the_view_does_has_just_come,
     who_scrolls_by_less_than_what_shows_has_not_aimed_at_it,
     what_another_takes_the_place_of_is_another,
@@ -50,6 +52,8 @@ struct Asks {
     over: f32,
     /// Whether whoever paints the button asks how it is to look.
     asks: bool,
+    /// Whether what has the focus is brought into view.
+    brings: bool,
     list: List<(), ()>,
     approved: Vec<u64>,
     /// How often the other button was pressed, which can be taken back.
@@ -120,6 +124,11 @@ impl App for Asks {
             bar: (theme.muted, theme.ink),
         };
         let (at, has_button, asks) = (self.top, self.has_button, self.asks);
+        let focus = ui.focus().filter(|_| self.brings).and_then(|id| match *id {
+            FIELD => Some((10.0, 41.0)),
+            APPROVE => Some((at, at + 31.0)),
+            _ => None,
+        });
         let paint = |ui: &mut Ui<'_, u8>, top: f32| {
             button(ui, &theme, Kind::Plain, &FIELD, |_, _| {
                 Point::new(150.0, top + 10.0)
@@ -140,7 +149,7 @@ impl App for Asks {
             ..VIEW
         };
         self.list
-            .show_one(ui, view, &look, (600.0, None), (None, |_, _| None), paint);
+            .show_one(ui, view, &look, (600.0, focus), (None, |_, _| None), paint);
         if self.told || self.dialog {
             let from = self.over;
             button(ui, &theme, Kind::Plain, &OVER, |_, _| Point::new(from, at));
@@ -161,6 +170,7 @@ fn open<D: Driver<Asks>>() -> D {
         dialog: false,
         over: 20.0,
         asks: true,
+        brings: false,
         list: List::new("asks", false),
         approved: Vec::new(),
         before: 0,
@@ -258,6 +268,84 @@ fn who_scrolls_to_it_has_aimed_at_it<D: Driver<Asks>>() {
         let at = Point::new(AT.x, if comes { 160.0 } else { 120.0 });
         let approved = press(&mut window, at, false);
         assert_eq!(approved.is_empty(), comes, "{approved:?}");
+    }
+}
+
+/// The button has stood for long, out of view or in it, and the person knows the way there. What they do is by keys alone, and a
+/// frame comes between any two parts of it.
+fn what_a_key_goes_to_out_of_view_is_pressed_once_it_has_stood_in_view<D: Driver<Asks>>() {
+    let tab = |window: &mut D| window.tab(false);
+    let enter = |window: &mut D| {
+        for is_down in [true, false] {
+            window.key(Key::Enter, Modifiers::NONE, is_down);
+        }
+    };
+    let both = |window: &mut D| {
+        window.tab(false);
+        for is_down in [true, false] {
+            window.key(Key::Enter, Modifiers::NONE, is_down);
+        }
+    };
+    type First<'a, D> = &'a dyn Fn(&mut D);
+    // How far down the button is, where the focus is before, what they do first, and whether Enter counts then, at once.
+    let ways: [(&str, f32, u8, First<'_, D>, bool); 5] = [
+        ("Tab", 400.0, FIELD, &tab, false),
+        ("Tab with Enter", 400.0, FIELD, &both, false),
+        ("Enter", 400.0, APPROVE, &enter, false),
+        ("Tab, in view", 100.0, FIELD, &tab, true),
+        ("Tab, in view but for a part", 180.0, FIELD, &tab, true),
+    ];
+    for (what, top, from, first, counts) in ways {
+        let mut window: D = open();
+        let app = &mut window.app_mut().app;
+        (app.top, app.brings) = (top, true);
+        // The first one stays where the window had put the focus.
+        for _ in 0..if from == APPROVE { 2 } else { 1 } {
+            window.tab(false);
+            window.frame();
+        }
+        assert_eq!(window.app().focus(), Some(&from), "{what}");
+        window.point(AT);
+        window.wheel(Wheel {
+            points: 3000.0,
+            ..Wheel::default()
+        });
+        window.stand();
+        first(&mut window);
+        window.frame();
+        assert_eq!(window.app().focus(), Some(&APPROVE), "{what}");
+        let keyed = |window: &mut D| {
+            window.press(Key::Enter, Modifiers::NONE);
+            std::mem::take(&mut window.app_mut().app.approved)
+        };
+        assert_eq!(keyed(&mut window), vec![1; usize::from(counts)], "{what}");
+        window.stand();
+        assert_eq!(keyed(&mut window), [1], "{what}: it has stood there");
+    }
+}
+
+/// A page, a line and the end come at once, and nobody watches the button come. It stays pressable where it was in view.
+fn what_a_key_scrolls_into_view_has_just_come<D: Driver<Asks>>() {
+    let ways = [
+        (Key::PageDown, 260.0, false),
+        (Key::End, 500.0, false),
+        (Key::Down, 190.0, false),
+        (Key::Down, 150.0, true),
+    ];
+    for (key, top, counts) in ways {
+        let mut window: D = open();
+        window.app_mut().app.top = top;
+        window.stand();
+        let before = window.app().app.list.top(0);
+        window.press(key, Modifiers::NONE);
+        let by = before - window.app().app.list.top(0);
+        assert!(by > 0.0, "{key:?} scrolls nothing");
+        let at = Point::new(AT.x, top - by + 15.0);
+        assert!(at.y > 0.0 && at.y < 200.0, "{key:?}: it is at {at:?}");
+        let expected = vec![1; usize::from(counts)];
+        assert_eq!(press(&mut window, at, false), expected, "{key:?}");
+        window.stand();
+        assert_eq!(press(&mut window, at, false), [1], "{key:?}: it has stood");
     }
 }
 

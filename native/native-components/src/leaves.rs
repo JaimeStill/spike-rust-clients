@@ -428,8 +428,8 @@ impl<I: Clone + PartialEq + Hash, D: PartialEq> Leaves<I, D> {
             // Before that it would lie under what stands over them, and move nothing that shows.
             self.across.paint(ui, self.list.name(), (place, &look));
         }
-        let page = ui.inside(sheaf.over.region).map(|(id, _)| id);
-        let page = page.take_while(|id| **id != self.whole);
+        let page = ui.inside(sheaf.over.region);
+        let page = page.take_while(|(id, _)| **id != self.whole);
         self.over.hold_to(self.list.name(), ui, page);
         if ui.is_marked(&self.whole) {
             // Its sides stand beside the paper, on which the ring of a dark theme would hardly show.

@@ -244,6 +244,22 @@ fn a_picture_leaves_room_for_its_bar_in_every_window() {
     }
 }
 
+/// Where the picture was made as high as there is room for, there is nothing out of view and so no scroll bar beside it.
+#[test]
+fn a_picture_that_fills_the_room_leaves_nothing_to_scroll() {
+    for size in [(1_280.0, 720.0), (900.0, 600.0)] {
+        let (mut window, _) = played(size, TextSize::default(), film(SHAPES[0]));
+        let before = support::extent(&window, &PICTURE);
+        window.point(before.center());
+        window.wheel(Wheel {
+            points: -100.0,
+            ..Wheel::default()
+        });
+        (0..30).for_each(|_| window.frame());
+        assert_eq!(support::extent(&window, &PICTURE), before, "{size:?}");
+    }
+}
+
 /// The picture is an image with the file's name, in place of the words that stood there, and stays through a pause and at the
 /// end. The words come back where there is something to say, over the picture.
 #[test]

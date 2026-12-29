@@ -87,8 +87,6 @@ impl State {
             if let Some(stages) = &mut view.stages {
                 stages.stages.start_over();
             }
-            // What they closed was the run before.
-            view.opens_stages.take_if(|opens| !*opens);
         }
     }
 }

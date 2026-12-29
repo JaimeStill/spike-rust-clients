@@ -730,6 +730,23 @@ impl Life {
         self.asked = reads.collect();
     }
 
+    /// Takes these steps, each of which can be taken.
+    fn does_each(&mut self, steps: &[Step]) {
+        for step in steps {
+            assert!(self.steps().contains(step), "{step:?}");
+            self.does(*step);
+        }
+    }
+
+    /// Reads until decisions go out, or nothing is left to read, and says which went.
+    fn reads_and_sends(&mut self) -> Option<Vec<Decision>> {
+        while !self.asked.is_empty() && self.decisions_out().is_none() {
+            self.does(Step::Read);
+        }
+        let (_, decided) = self.decisions_out()?;
+        Some(decided.into_iter().map(|it| it.decision).collect())
+    }
+
     fn settle(&mut self) {
         self.answers_others();
         while !self.asked.is_empty() {
@@ -1570,11 +1587,13 @@ impl Life {
         for (call, taken) in &self.run.as_ref().unwrap().does {
             let own = self.made.iter().find(|it| it.ask == call.ask);
             let is_so = own.is_some_and(|own| {
-                let said = own.adds.as_ref().is_none_or(|said| {
+                // A rule comes of an approval for always alone. A denial adds none, though its box is ticked still.
+                let adds_rule = *taken == Decision::Approve { always: true };
+                let is_told = own.adds.as_ref().is_some_and(|said| {
                     let [label, adds] = rule_of(call, &self.home);
                     said[0] == label && said[1].starts_with(&adds)
                 });
-                *taken == decision(&own.chosen) && said
+                *taken == decision(&own.chosen) && (is_told || !adds_rule)
             });
             if is_so {
                 continue;
@@ -2212,6 +2231,143 @@ fn a_box_that_is_emptied_as_its_call_is_asked_again_is_what_the_call_says() {
     }
     let says = life.chosen().into_iter().map(|(_, it)| it.again);
     assert_eq!(says.collect::<Vec<_>>(), [Some(Again::AlwaysOther)]);
+    life.ends_well();
+}
+
+/// Two calls of the sub-agent wait, and none of the main agent's. So the client has read the rules of the context that the sub-agent
+/// works over, and of no other: what always would add where that agent goes next it doesn't know until it has read that too.
+fn both_of_the_sub_agent() -> Life {
+    let mut life = Life::new();
+    life.does_each(&[
+        Step::Go(Place::Side),
+        Step::Theirs(Theirs::Next(Next {
+            same: false,
+            side: true,
+        })),
+        Step::Theirs(Theirs::Ask { same: false }),
+        Step::Tell,
+    ]);
+    life.settle();
+    assert_eq!(life.offered().len(), 2);
+    life
+}
+
+/// A person denies a call and ticks always beside that, and somebody moves its agent's context before they send. The denial goes as it
+/// was made, and adds no rule, so where one would go by now is nothing that they missed.
+#[test]
+fn a_denial_goes_as_it_was_made_whatever_its_box_would_add_by_then() {
+    let mut life = both_of_the_sub_agent();
+    life.does_each(&[
+        Step::Press(1, Press::Deny),
+        Step::Press(1, Press::Always),
+        Step::Theirs(Theirs::Move),
+        Step::Press(0, Press::Approve),
+    ]);
+    let note = String::new();
+    let [approved, denied] = [Decision::Approve { always: false }, Decision::Deny { note }];
+    assert_eq!(life.reads_and_sends(), Some(vec![approved, denied]));
+    life.does(Step::Arrive);
+    assert_eq!(BLIND.get(), 0, "nothing is excused");
+    life.ends_well();
+}
+
+/// The same where the call is approved: its rule would go somewhere else than the person was told as they ticked the box. The read
+/// that the press waits for shows that, whether or not the client knows yet what a rule would do there. So nothing goes, the box is empty
+/// with a word, and what goes by the next press adds no rule. So it is where they had denied it first, and turned that round after the
+/// move.
+#[test]
+fn an_approval_for_always_never_goes_with_a_rule_for_a_place_that_nobody_was_told_of() {
+    use Press::{Always, Approve, Deny};
+    let press = Step::Press;
+    let moves = Step::Theirs(Theirs::Move);
+    let (main, side) = (Step::Go(Place::Main), Step::Go(Place::Side));
+    let known: [&[Step]; 3] = [
+        &[
+            press(0, Approve),
+            side,
+            press(0, Always),
+            moves,
+            press(0, Approve),
+        ],
+        &[
+            side,
+            press(0, Approve),
+            press(0, Always),
+            moves,
+            main,
+            press(0, Approve),
+        ],
+        &[
+            side,
+            press(0, Deny),
+            press(0, Always),
+            moves,
+            press(0, Approve),
+            main,
+            press(0, Approve),
+        ],
+    ];
+    let unknown: [&[Step]; 3] = [
+        &[
+            press(1, Approve),
+            press(0, Always),
+            moves,
+            press(0, Approve),
+        ],
+        &[
+            press(1, Approve),
+            press(1, Always),
+            moves,
+            press(0, Approve),
+        ],
+        &[
+            press(1, Deny),
+            press(1, Always),
+            moves,
+            press(1, Approve),
+            press(0, Approve),
+        ],
+    ];
+    let known = known.map(|steps| (Life::new(), steps));
+    let unknown = unknown.map(|steps| (both_of_the_sub_agent(), steps));
+    for (mut life, steps) in known.into_iter().chain(unknown) {
+        life.does_each(steps);
+        assert!(life.pressed.is_some(), "{steps:?}: it was to go");
+        assert_eq!(life.reads_and_sends(), None, "{steps:?}");
+        let said = life.trouble();
+        let is_told = matches!(said, Some(Trouble::AlwaysOtherwise { .. }));
+        assert!(is_told, "{steps:?}: {said:?}");
+        assert!(!life.chosen().iter().any(|it| it.1.always), "{steps:?}");
+        life.decides();
+        let both = vec![Decision::Approve { always: false }; 2];
+        assert_eq!(life.reads_and_sends(), Some(both), "{steps:?}");
+        life.does(Step::Arrive);
+        assert_eq!(BLIND.get(), 0, "{steps:?}: nothing is excused");
+        life.ends_well();
+    }
+}
+
+/// Where the client had heard of the move before the person turned their denial round, the box was empty by then.
+#[test]
+fn a_box_beside_a_denial_is_emptied_before_that_can_become_an_approval() {
+    let mut life = both_of_the_sub_agent();
+    life.does_each(&[
+        Step::Press(1, Press::Deny),
+        Step::Press(1, Press::Always),
+        Step::Theirs(Theirs::Move),
+        Step::Tell,
+    ]);
+    life.settle();
+    assert!(!life.chosen()[1].1.always);
+    let said = life.trouble();
+    let is_told = matches!(said, Some(Trouble::AlwaysOtherwise { .. }));
+    assert!(is_told, "{said:?}");
+    life.does_each(&[
+        Step::Press(1, Press::Approve),
+        Step::Press(0, Press::Approve),
+    ]);
+    let both = vec![Decision::Approve { always: false }; 2];
+    assert_eq!(life.reads_and_sends(), Some(both));
     life.ends_well();
 }
 
