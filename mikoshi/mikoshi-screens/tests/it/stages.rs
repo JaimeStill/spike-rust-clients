@@ -467,6 +467,11 @@ fn a_reading_that_failed_says_why_in_a_few_words_where_the_file_shows() {
     ] {
         for size in SIZES {
             let mut window = answering(IngestState::Running, size, None);
+            let begun = [
+                Heard::Stage(Told::Connected { missed: true }),
+                step(2, started(1)),
+            ];
+            tell(&mut window, begun);
             finish(&mut window, IngestState::Failed, &reason);
             pause(&mut window);
             support::in_view(&window, &LINE);

@@ -498,7 +498,7 @@ fn in_a_low_window_the_pages_have_all_of_it_once_a_person_has_scrolled_to_them()
         let main = support::extent(&window, &Id::Region(Region::View));
         window.point(Point::new(0.6 * size.0, main.top + 30.0));
         // Past the head at once, and then through the pages.
-        let head = support::extent(&window, &SAVE).bottom - main.top;
+        let head = support::extent(&window, &PAGES).top - main.top;
         let turns = std::iter::repeat_n(-60.0, turns);
         for points in std::iter::once(-head).chain(turns) {
             window.frame();
