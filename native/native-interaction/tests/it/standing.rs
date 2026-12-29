@@ -33,6 +33,8 @@ enum Step {
     Moves(f32),
     /// The person scrolls by this much.
     Scrolls(f32),
+    /// It goes this much further at once, by a key that they press or to what they went to by Tab.
+    Jumps(f32),
     /// Both, in one frame.
     ScrollsAndMoves(f32, f32),
     /// The button comes to do something else, of whoever's doing.
@@ -111,7 +113,7 @@ struct Shown {
     stands: f32,
     /// What it does, and which it is: none where it isn't there, or is covered.
     does: Option<(u64, u64)>,
-    /// What of it is in view, how high that is, and whether the person scrolled in this frame.
+    /// What of it is in view, how high that is, and whether the person scrolled in this frame and watched it come.
     part: Option<Rect>,
     shows: f32,
     is_scrolled: bool,
@@ -190,6 +192,8 @@ struct World {
     turns: bool,
     /// What the other button does, while a step says so.
     other_does: Does,
+    /// Whether what the person moves in this frame jumps.
+    jumps: bool,
     is_there: bool,
     is_covered: bool,
     is_under: bool,
@@ -211,6 +215,7 @@ impl World {
             does: (1, 1),
             turns,
             other_does: Does::Nothing,
+            jumps: false,
             is_there: true,
             is_covered: false,
             is_under: false,
@@ -291,6 +296,7 @@ impl World {
                 above: 1000.0,
                 below: 1000.0,
                 by_hand: f64::from(by_hand),
+                jumped: self.jumps,
             });
             if self.is_there {
                 scene.place(drawn(ASK, place, shown));
@@ -313,7 +319,7 @@ impl World {
             does,
             part: does.and(Some(shown)),
             shows: shown.height().max(0.0),
-            is_scrolled: by_hand != 0.0,
+            is_scrolled: by_hand != 0.0 && !self.jumps,
         });
         sent.retain(|it| *it != (0, 0));
         sent
@@ -508,6 +514,12 @@ impl World {
                 self.scrolled += by;
                 sent = self.frame(SHORT, by, Vec::new());
             }
+            Step::Jumps(by) => {
+                self.scrolled += by;
+                self.jumps = true;
+                sent = self.frame(SHORT, by, Vec::new());
+                self.jumps = false;
+            }
             Step::ScrollsAndMoves(by, moved) => {
                 self.scrolled += by;
                 self.stands += moved;
@@ -626,11 +638,12 @@ impl Random {
 
     fn step(&mut self) -> Step {
         let by = [-300.0, -30.0, -2.0, 0.6, 2.0, 30.0, 300.0];
-        match self.below(32) {
+        match self.below(33) {
             0..=5 => Step::Waits(self.one_of(&[0.016, 0.1, 0.24, 0.49, 0.51, 0.6])),
             6 => Step::Moves(self.one_of(&by)),
             7 => Step::Scrolls(self.one_of(&by)),
             8 => Step::ScrollsAndMoves(self.one_of(&by), self.one_of(&by)),
+            32 => Step::Jumps(self.one_of(&by)),
             9 => Step::Means,
             10 => Step::Renews,
             11 => Step::Goes,
@@ -796,6 +809,18 @@ fn a_press_that_was_held_takes_no_time_from_the_next_as_it_ends() {
 fn a_press_elsewhere_holds_no_button_that_has_stood_long_enough() {
     let elsewhere = [Step::PressesBeside(300.0), Step::Waits(0.1), PRESS];
     assert_eq!(sent(&[&STANDS[..], &elsewhere].concat()), 1);
+}
+
+/// It jumps as the person presses a key, into view or in it, and the press comes right after. What was in view already keeps its time.
+#[test]
+fn what_jumps_into_view_begins_its_half_second_then() {
+    for (from, by, expected) in [(300.0, -300.0, 0), (0.0, -30.0, 1), (30.0, -30.0, 1)] {
+        let there = [Step::Scrolls(from), Step::Waits(0.6), Step::Jumps(by)];
+        let steps = [&STANDS[..], &there, &[PRESS]].concat();
+        assert_eq!(sent(&steps), expected, "from {from} by {by}");
+        let steps = [&steps[..], &[Step::Waits(0.6), PRESS]].concat();
+        assert_eq!(sent(&steps), expected + 1, "from {from} by {by}");
+    }
 }
 
 /// It moves in one frame, and the press comes right after.
