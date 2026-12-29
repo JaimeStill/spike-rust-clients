@@ -167,6 +167,7 @@ impl State {
                 | Command::ShowMoreUploads => {
                     matches!(self.dialog(), Some(Dialog::Upload { .. }))
                 }
+                Command::LookWithin(_) => matches!(self.dialog(), Some(Dialog::LookWithin { .. })),
                 Command::Open(_)
                 | Command::Change(_)
                 | Command::Pick(Pick::Files(_))
@@ -448,9 +449,9 @@ impl State {
             Dialog::Answers { .. } => self
                 .first_unsaved()
                 .map_or(InDialog::Top, InDialog::AnswerName),
-            Dialog::MoveContext { to, .. } | Dialog::Upload { to, .. } => {
-                InDialog::Row(to.tree().current())
-            }
+            Dialog::MoveContext { to, .. }
+            | Dialog::Upload { to, .. }
+            | Dialog::LookWithin { to } => InDialog::Row(to.tree().current()),
             Dialog::Settings => InDialog::Palette,
             Dialog::FilterSearch { filter, .. } if filter.drafts().is_empty() => {
                 InDialog::Filter(InFilter::Add)

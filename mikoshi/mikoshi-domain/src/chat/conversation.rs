@@ -4,6 +4,7 @@ use serde::Deserialize;
 
 use super::session::Session;
 use crate::entry::Listed;
+use crate::error::Error;
 use crate::id::{ContextId, SessionId};
 
 /// A session among those of every context, with where it is and whether it waits for a person.
@@ -25,6 +26,49 @@ pub struct Place {
     pub id: ContextId,
     /// What it is called.
     pub name: String,
+}
+
+/// Which of every context's sessions are looked for: those of a context and of all beneath it, whose name, with the names of
+/// their contexts, has every word, whatever its case. Part of a word is enough.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Sought {
+    words: String,
+    context: Option<ContextId>,
+}
+
+impl Sought {
+    /// As many characters as the service takes.
+    pub const MOST: usize = 200;
+
+    /// By the words of `text`, where it has any, and in `context`, or in all. A character that can't be seen stands between
+    /// two words, as a space does.
+    pub fn new(text: &str, context: Option<ContextId>) -> Result<Self, Error> {
+        let words = text.split(|it: char| it.is_whitespace() || it.is_control());
+        let words: Vec<_> = words.filter(|it| !it.is_empty()).collect();
+        let words = words.join(" ");
+        if words.chars().count() > Self::MOST {
+            let why = format!("a chat is looked for by {} characters at most", Self::MOST);
+            return Err(Error::Invalid(why));
+        }
+        // Every context is beneath the root.
+        let context = context.filter(|it| *it != ContextId::ROOT);
+        Ok(Self { words, context })
+    }
+
+    /// Whether every session is.
+    pub fn is_all(&self) -> bool {
+        self.words.is_empty() && self.context.is_none()
+    }
+
+    /// The words, a space between two.
+    pub fn words(&self) -> &str {
+        &self.words
+    }
+
+    /// The context, where they aren't looked for in all.
+    pub fn context(&self) -> Option<ContextId> {
+        self.context
+    }
 }
 
 impl Listed for Conversation {

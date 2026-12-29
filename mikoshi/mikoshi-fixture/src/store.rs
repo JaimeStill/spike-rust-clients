@@ -384,8 +384,8 @@ impl Store {
     }
 }
 
-/// Whether every condition of `filter` selects an item. It knows equality, and a time that is no earlier than another, which
-/// is all the tests filter by.
+/// Whether every condition of `filter` selects an item. It knows equality, a time that is no earlier than another, and
+/// that there is none, which is all the tests filter by.
 fn is_selected(held: &Held, filter: &Value) -> bool {
     let item: Value = serde_json::from_str(&held.json()).unwrap();
     let mut conditions = filter.as_array().unwrap().iter();
@@ -396,6 +396,7 @@ fn is_selected(held: &Held, filter: &Value) -> bool {
         );
         match condition["op"].as_str().unwrap() {
             "eq" => has == asked,
+            "null" => has.is_null(),
             "ge" => {
                 // Both in UTC, so up to the second they stand in the order of their letters.
                 let to_second = |it: &Value| {

@@ -1,10 +1,11 @@
 //! Which part of the window stands where, in each layout that a person can choose: one table, and all there is of a layout. A
-//! new one is a new row here. The parts, their order for Tab and for a screen reader, and what is in them are the state's, and
-//! the same in every layout.
+//! new one is a new row here. The window is divided by it, and moving from part to part goes by it. The parts, their order for
+//! Tab and for a screen reader, how large each is, and what is in them are the same in every layout.
 
 use mikoshi_state::focus::Part;
 use mikoshi_state::settings::Layout;
 use native_components::layout::Breadth;
+use native_surface::Rect;
 
 /// A way that a person looks or moves on the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +31,7 @@ pub struct Arrangement {
 static NARROW: Arrangement = Arrangement {
     rows: &[&[Part::Header], &[Part::View]],
 };
-static ONE: Arrangement = Arrangement {
+static STANDARD: Arrangement = Arrangement {
     rows: &[&[Part::Header], &[Part::Pane, Part::View]],
 };
 static AREAS_NARROW: Arrangement = Arrangement {
@@ -44,8 +45,8 @@ impl Arrangement {
     /// That of a layout in a window this broad.
     pub fn of(layout: Layout, breadth: Breadth) -> &'static Self {
         match (layout, breadth == Breadth::Wide) {
-            (Layout::One, true) => &ONE,
-            (Layout::One, false) => &NARROW,
+            (Layout::Standard, true) => &STANDARD,
+            (Layout::Standard, false) => &NARROW,
             (Layout::Places, true) => &AREAS,
             (Layout::Places, false) => &AREAS_NARROW,
         }
@@ -79,6 +80,33 @@ impl Arrangement {
             Way::Up => self.rows[..row].iter().rev().find_map(&of_row),
             Way::Down => self.rows[row + 1..].iter().find_map(&of_row),
         }
+    }
+
+    /// Divides `room`, which is what the header leaves, among the parts that are there. `own` says how much a part takes, a width
+    /// beside the view and a height under it, or `None` of one that isn't there. The view takes what the others leave.
+    pub fn divide(&self, room: Rect, own: impl Fn(Part) -> Option<f32>) -> Vec<(Part, Rect)> {
+        let (row, column) = self.at(Part::View).unwrap_or_default();
+        let sized = |part: &Part| own(*part).map(|size| (*part, size));
+        let mut rest = room;
+        let mut places = Vec::new();
+        for (part, high) in self.rows[row + 1..]
+            .iter()
+            .rev()
+            .copied()
+            .flatten()
+            .filter_map(sized)
+        {
+            let top = rest.bottom - high;
+            places.push((part, Rect { top, ..rest }));
+            rest.bottom = top;
+        }
+        for (part, wide) in self.rows[row][..column].iter().filter_map(sized) {
+            let right = rest.left + wide;
+            places.push((part, Rect { right, ..rest }));
+            rest.left = right;
+        }
+        places.push((Part::View, rest));
+        places
     }
 
     fn at(&self, part: Part) -> Option<(usize, usize)> {

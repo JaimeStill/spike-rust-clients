@@ -1244,7 +1244,8 @@ fn a_call_that_comes_stands_beneath_those_that_show_whichever_the_service_names_
     assert!(place(&one) < place(&other));
 }
 
-/// Another width makes a call lower or higher: a person reads on as far down it as they were, from the first frame on.
+/// Another width, or another size of text, makes a call lower or higher: a person reads on as far down it as they were, from the first
+/// frame on.
 #[test]
 fn a_call_stays_in_view_as_the_window_gets_another_width() {
     let clause = "word for word ".repeat(400);
@@ -1271,16 +1272,26 @@ fn a_call_stays_in_view_as_the_window_gets_another_width() {
         };
         let before = down(&window);
         assert!(before > 0.5, "{before}");
-        for width in [1280.0, 600.0, 390.0] {
-            window.resize((width, 960.0));
+        let stays = |window: &mut Shown, case: &str| {
             for frame in 0..6 {
                 window.frame();
-                let now = down(&window);
+                let words = support::text_with(window, "word for word").unwrap();
+                let line = words.lines[0].bottom - words.lines[0].top;
+                let by = (down(window) - before) * support::extent(window, &ask).height();
                 assert!(
-                    (now - before).abs() < 0.1,
-                    "{large:?}, {width}, {frame}: {now}"
+                    by.abs() <= line / 4.0,
+                    "{large:?}, {case}, {frame}: by {by}, of a line of {line}"
                 );
             }
+        };
+        for width in [1280.0, 600.0, 390.0] {
+            window.resize((width, 844.0));
+            stays(&mut window, &width.to_string());
+        }
+        for text in [TextSize::Largest, TextSize::Regular] {
+            let set = settings::Command::Set(Setting::TextSize(text));
+            window.app_mut().app.ask(Command::Settings(set));
+            stays(&mut window, &format!("{text:?}"));
         }
     }
 }

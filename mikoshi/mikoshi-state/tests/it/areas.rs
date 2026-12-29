@@ -44,7 +44,7 @@ fn reads_chats(state: &State) -> bool {
     let waits = state.waits_for();
     waits
         .iter()
-        .any(|it| matches!(it.request, Request::Conversations(_)))
+        .any(|it| matches!(it.request, Request::Conversations(..)))
 }
 
 #[test]

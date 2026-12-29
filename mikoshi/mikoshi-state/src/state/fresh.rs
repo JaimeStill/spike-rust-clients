@@ -126,6 +126,11 @@ impl State {
 
     fn read_anew(&mut self, topic: Topic) {
         self.mark(topic);
+        self.read_calmly(topic);
+    }
+
+    /// Has the read of `topic`, which is just wanted, wait for a short rest.
+    pub(super) fn read_calmly(&mut self, topic: Topic) {
         if let Some(request) = self.awaited(topic)
             && !self.pins.iter().any(|pin| pin.wait.request == request)
         {
@@ -215,7 +220,7 @@ impl State {
                     || topic == Topic::Kept(Keep::Session(*context, *session))
             }
             Request::Subagent(_, session, _) => topic == Topic::Chat(*session),
-            Request::Conversations(_) => topic == Topic::Conversations,
+            Request::Conversations(..) => topic == Topic::Conversations,
             Request::SavedAs(context, session, seq) => {
                 topic == Topic::Kept(Keep::Answer(*context, *session, *seq))
             }
@@ -271,6 +276,8 @@ impl State {
                 // are among it, and the rest cost one read each, once. What a view has of it that isn't worth reading
                 // again, the view itself keeps (`View::read_again`).
                 if missed || was_lost {
+                    // Another service may have come.
+                    self.conversations.hope_again();
                     self.all()
                 } else if was_heard {
                     Vec::new()

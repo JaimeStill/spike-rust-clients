@@ -13,10 +13,11 @@ use mikoshi_domain::chat::thread::{Thread, Told};
 use mikoshi_domain::chat::turn::{Author, Part};
 use mikoshi_domain::chat::{
     Decided, Decision, Lasts, NewMessage, NoRule, Pending, Reply, Session, SessionName, Sessions,
+    Sought,
 };
 use mikoshi_domain::error::{Error, Lack};
 use mikoshi_domain::hidden::marked;
-use mikoshi_domain::id::SubagentId;
+use mikoshi_domain::id::{ContextId, SubagentId};
 use mikoshi_domain::operation::Operation;
 use mikoshi_domain::rules::{Effect, NewRule, Tool};
 use mikoshi_domain::time::Zone;
@@ -27,7 +28,7 @@ use mikoshi_fixture::chat::{
 };
 use mikoshi_fixture::server::{SOON, end, event, open_events, respond, send};
 use native_core::error::Error as ServiceError;
-use native_core::page::PageRequest;
+use native_core::page::{At, PageRequest};
 use native_core::request::Access;
 use native_http::client::Options;
 
@@ -747,7 +748,7 @@ fn the_sessions_of_every_context_are_read_with_where_they_are() {
     let sessions = Sessions::new(service.client());
     service.wait(async {
         let first = PageRequest::default();
-        let read = sessions.all(&first).await.unwrap();
+        let read = sessions.all(&Sought::default(), &first).await.unwrap();
         let [whole, bare] = &read.items[..] else {
             panic!("{read:?}");
         };
@@ -758,10 +759,62 @@ fn the_sessions_of_every_context_are_read_with_where_they_are() {
         assert_eq!(whole.path[1].id, share());
         assert_eq!(bare.as_ref().unwrap_err().id, Some(OTHER.parse().unwrap()));
         let next = first.following(&read).unwrap().unwrap();
-        assert!(sessions.all(&next).await.unwrap().items.is_empty());
+        assert!(
+            sessions
+                .all(&Sought::default(), &next)
+                .await
+                .unwrap()
+                .items
+                .is_empty()
+        );
     });
     assert_eq!(service.line(), "GET /api/sessions");
     assert_eq!(service.line(), "GET /api/sessions?cursor=n");
+}
+
+/// The service tells what it doesn't know of a request from what isn't there, and so does the client.
+#[test]
+fn sessions_are_looked_for_by_words_and_a_context() {
+    let service = Service::answering([
+        (200, page(&[])),
+        (200, page(&[])),
+        problem(400, "sessions take no filter", ""),
+        problem(400, "query: cursor is malformed", ""),
+        problem(404, "the context does not exist", ""),
+        problem(400, "query size=0", ""),
+    ]);
+    let sessions = Sessions::new(service.client());
+    let first = PageRequest::default();
+    let next = PageRequest {
+        at: At::After("n".to_owned()),
+        size: None,
+    };
+    let sought = Sought::new(" Old\n\t100%  &\0 ", Some(share())).unwrap();
+    service.wait(async {
+        sessions.all(&sought, &first).await.unwrap();
+        let all = Sought::new(" \n ", Some(ContextId::ROOT)).unwrap();
+        assert!(all.is_all() && !sought.is_all());
+        sessions.all(&all, &first).await.unwrap();
+        let lacks = Err(Error::Lacks(Lack::FindConversations));
+        assert_eq!(sessions.all(&sought, &first).await, lacks);
+        let mut others = Vec::new();
+        for (sought, page) in [(&sought, &next), (&sought, &first), (&all, &first)] {
+            others.push(sessions.all(sought, page).await.unwrap_err());
+        }
+        assert!(!others.contains(&Error::Lacks(Lack::FindConversations)));
+        let gone: Vec<_> = others.iter().map(Error::is_gone).collect();
+        assert_eq!(gone, [false, true, false]);
+    });
+    let line = format!("GET /api/sessions?context={SHARE}&q=Old%20100%25%20%26");
+    assert_eq!(service.line(), line);
+    assert_eq!(service.line(), "GET /api/sessions");
+}
+
+#[test]
+fn what_is_looked_for_is_as_long_as_the_service_takes() {
+    let most = "é".repeat(200);
+    assert_eq!(Sought::new(&most, None).unwrap().words(), most);
+    assert!(Sought::new(&(most + "x"), None).is_err());
 }
 
 #[test]
@@ -819,7 +872,9 @@ fn an_older_service_is_told_from_a_session_that_is_gone() {
     ]);
     let sessions = Sessions::new(service.client());
     service.wait(async {
-        let all = sessions.all(&PageRequest::default()).await;
+        let all = sessions
+            .all(&Sought::default(), &PageRequest::default())
+            .await;
         assert_eq!(all.unwrap_err(), Error::Lacks(Lack::Conversations));
         let name = SessionName::new("a").unwrap();
         let renamed = sessions.rename(share(), id(), &name, &once()).await;

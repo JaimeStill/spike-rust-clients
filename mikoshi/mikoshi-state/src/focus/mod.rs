@@ -34,8 +34,8 @@ use crate::view::{Lead, View};
 
 pub(crate) use chat::cited;
 pub use chat::{ADD_NOTE, APPROVE, DENY, KEPT, NOTE, SENDS_ALL};
-pub use chats::Listed;
-use chats::OfChats;
+pub use chats::{FIND_CHAT, Listed};
+use chats::{Named, OfChats};
 
 /// What the button says that reads again what couldn't be read, where why stands beside it.
 pub const AGAIN: &str = "Try again";
@@ -339,12 +339,22 @@ impl InHeader {
 /// A control of the side pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InPane {
-    /// The link to where a new chat begins, over the list of the chats.
+    /// The field over the list of the chats, by which a person finds one.
+    FindChat,
+    /// Empties it.
+    ClearChats,
+    /// The link to where a new chat begins, beside it.
     NewChat,
+    /// The button that says in which context the chats are, and has another chosen.
+    ChatsWithin,
+    /// The button that shows those of all contexts again.
+    ChatsOfAll,
     /// One of these.
     Chat(SessionId),
     /// The button that reads more of them, or tries that again.
     MoreChats,
+    /// The same button as [`ChatsOfAll`](Self::ChatsOfAll), where nothing was found in the context that was chosen.
+    LookInAll,
     /// A row of the tree.
     Row(RowKey),
     /// The button that closes the drawer.
@@ -358,8 +368,18 @@ pub enum InView {
     Top,
     /// The button that takes the last rename or move back, in the line that says what that was.
     Undo,
+    /// The field over the list of every chat, by which a person finds one.
+    FindChat,
+    /// Empties it.
+    ClearChats,
     /// The link to where a new chat begins, in the list of every chat.
     NewChat,
+    /// The button that says in which context the chats are, and has another chosen.
+    ChatsWithin,
+    /// The button that shows those of all contexts again.
+    ChatsOfAll,
+    /// The same, where nothing was found in the context that was chosen.
+    LookInAll,
     /// The link from the chats of one context to those of every one, where the layout has no other way there.
     Chats,
     /// The button that starts a task on the context that shows.
@@ -708,7 +728,16 @@ impl State {
             }
             Part::Areas => Area::ALL.map(Focus::Area).into(),
             Part::Pane if self.pane_has_chats() => {
-                let chats = self.chats_controls(InPane::NewChat, InPane::Chat, InPane::MoreChats);
+                let chats = self.chats_controls(Named {
+                    find: InPane::FindChat,
+                    clear: InPane::ClearChats,
+                    new: InPane::NewChat,
+                    within: InPane::ChatsWithin,
+                    in_all: InPane::ChatsOfAll,
+                    one: InPane::Chat,
+                    more: InPane::MoreChats,
+                    instead: InPane::LookInAll,
+                });
                 chats.into_iter().map(Focus::Pane).collect()
             }
             Part::Pane => {
@@ -753,6 +782,12 @@ impl State {
             Some(Ok(Command::Close))
         } else if *focus == Focus::Header(InHeader::Search) {
             Some(Ok(Command::LeaveSearch))
+        } else if matches!(
+            focus,
+            Focus::Pane(InPane::FindChat) | Focus::View(InView::FindChat)
+        ) && !self.chats_typed().is_empty()
+        {
+            Some(Ok(Command::Write(Field::Chats, String::new())))
         } else {
             self.stop_offer().filter(Result::is_ok)
         }
@@ -902,6 +937,11 @@ impl State {
 
     fn pane_control(&self, control: InPane) -> Option<Control> {
         let of_chats = match control {
+            InPane::FindChat => Some(OfChats::Find),
+            InPane::ClearChats => Some(OfChats::Clear),
+            InPane::ChatsWithin => Some(OfChats::Within),
+            InPane::ChatsOfAll => Some(OfChats::InAll),
+            InPane::LookInAll => Some(OfChats::Instead),
             InPane::NewChat => Some(OfChats::New),
             InPane::Chat(id) => Some(OfChats::One(id)),
             InPane::MoreChats => Some(OfChats::More),
@@ -914,7 +954,14 @@ impl State {
             return self.chats_control(of_chats);
         }
         Some(match control {
-            InPane::NewChat | InPane::Chat(_) | InPane::MoreChats => return None,
+            InPane::FindChat
+            | InPane::ClearChats
+            | InPane::NewChat
+            | InPane::ChatsWithin
+            | InPane::ChatsOfAll
+            | InPane::Chat(_)
+            | InPane::MoreChats
+            | InPane::LookInAll => return None,
             InPane::Close if self.has_drawer() => self.button("Close", Command::Close),
             InPane::Close => return None,
             InPane::Row(key) => self.keyed_row(TreeId::Side, key)?,
@@ -971,6 +1018,7 @@ fn context_label(task: Task) -> Option<&'static str> {
         Task::DeleteItem
         | Task::DeleteChat(..)
         | Task::FilterSearch
+        | Task::LookWithin
         | Task::Upload
         | Task::Citations
         | Task::Answers
