@@ -5,7 +5,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use mikoshi_domain::chat::{Decided, NewMessage, Pending};
+use mikoshi_domain::chat::{Decided, NewMessage, Pending, SessionName};
 use mikoshi_domain::content::pdf::Sight;
 use mikoshi_domain::contexts::{Context, Move, Name, NewContext};
 use mikoshi_domain::digest::Sha256;
@@ -226,6 +226,7 @@ impl Command {
                 | Task::MoveContext
                 | Task::DeleteContext
                 | Task::DeleteItem
+                | Task::RenameChat(..)
                 | Task::DeleteChat(..)
                 | Task::Answers,
             ) => true,
@@ -504,8 +505,8 @@ impl Command {
             | Self::Recording(Playing::Play)
             | Self::Save(..)
             | Self::OpenCopy(_)
+            | Self::Change(_)
             | Self::Undo => true,
-            Self::Change(change) => change.starts(),
             Self::Stop(_)
             | Self::Pause(_)
             | Self::StopFetching
@@ -728,6 +729,8 @@ pub enum Task {
     DeleteContext,
     /// Deleting the item that shows.
     DeleteItem,
+    /// Giving a session of a context another name.
+    RenameChat(ContextId, SessionId),
     /// Deleting a session of a context, wherever a person sees it.
     DeleteChat(ContextId, SessionId),
     /// Narrowing the search that shows.
@@ -767,9 +770,8 @@ pub enum Change {
     DeleteItem(ItemId),
     /// Ingest an item's content again.
     RetryIngest(ItemId),
-    /// Mark a session of a context as saved, or take the mark away. What that means for how long it is kept is the service's to
-    /// [say](mikoshi_domain::chat::Lasts).
-    SaveSession(ContextId, SessionId, bool),
+    /// Give a session of a context another name.
+    RenameSession(ContextId, SessionId, SessionName),
     /// Delete a session of a context, with everything in it.
     DeleteSession(ContextId, SessionId),
     /// Save what the main agent said in one turn as an analysis.
@@ -802,24 +804,6 @@ impl Change {
         }
     }
 
-    /// Its part of [`Command::starts`].
-    fn starts(&self) -> bool {
-        match self {
-            Self::CreateContext(_)
-            | Self::RenameContext(..)
-            | Self::MoveContext(..)
-            | Self::DeleteContext { .. }
-            | Self::DeleteItem(_)
-            | Self::DeleteSession(..)
-            | Self::RetryIngest(_)
-            | Self::SaveAnswer { .. }
-            | Self::AddRule(..)
-            | Self::RemoveRule(..) => true,
-            // It is a check box, which the second of two quick clicks turns back.
-            Self::SaveSession(..) => false,
-        }
-    }
-
     /// Its part of [`Command::is_final`].
     fn is_final(&self) -> bool {
         match self {
@@ -831,9 +815,10 @@ impl Change {
             | Self::MoveContext(..)
             | Self::SaveAnswer { .. }
             | Self::AddRule(..)
+            | Self::RenameSession(..)
             | Self::RemoveRule(..) => false,
-            // It is undone by the same button, or does the same again.
-            Self::SaveSession(..) | Self::RetryIngest(_) => false,
+            // It does the same again.
+            Self::RetryIngest(_) => false,
         }
     }
 
@@ -846,10 +831,10 @@ impl Change {
             Self::RenameContext(context, _)
             | Self::MoveContext(context, _)
             | Self::AddRule(context, _) => node_id(&(kind, context)),
+            Self::RenameSession(context, session, _) => node_id(&(kind, context, session)),
             Self::SaveAnswer { session, seq, .. } => node_id(&(kind, session, seq)),
-            // How many contexts go with it, and which way a session is turned, can change by another client.
+            // How many contexts go with it can change by another client.
             Self::DeleteContext { .. }
-            | Self::SaveSession(..)
             | Self::DeleteItem(_)
             | Self::DeleteSession(..)
             | Self::RetryIngest(_)

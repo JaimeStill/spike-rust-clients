@@ -400,6 +400,8 @@ pub enum InView {
     PageSize,
     /// The button that retries the item's ingest.
     Retry,
+    /// The button that starts giving the chat another name.
+    Rename,
     /// The button that starts deleting the item, or the chat.
     Delete,
     /// A link of an analysis's origin.
@@ -1016,6 +1018,7 @@ fn context_label(task: Task) -> Option<&'static str> {
         Task::MoveContext => "Move",
         Task::DeleteContext => "Delete",
         Task::DeleteItem
+        | Task::RenameChat(..)
         | Task::DeleteChat(..)
         | Task::FilterSearch
         | Task::LookWithin

@@ -177,7 +177,12 @@ impl State {
     pub(super) fn session_controls(&self, view: &SessionView) -> Vec<InView> {
         // Each answer is saved from the dialog of answers, which leads to what it was saved as, and each citation is a link in the
         // text and in the dialog of citations.
-        let mut controls = vec![InView::Citations, InView::Answers, InView::Delete];
+        let mut controls = vec![
+            InView::Citations,
+            InView::Answers,
+            InView::Rename,
+            InView::Delete,
+        ];
         controls.extend([InView::Reload, InView::Agent]);
         let Some(chat) = self.shown_chat() else {
             return controls;
@@ -230,6 +235,10 @@ impl State {
             }
             InView::Answers => self.button("Answers", Command::Begin(Task::Answers)),
             InView::Citations => self.button("Citations", Command::Begin(Task::Citations)),
+            InView::Rename => {
+                let rename = Task::RenameChat(chat.context(), chat.id());
+                self.button("Rename", Command::Begin(rename))
+            }
             InView::Delete => {
                 let delete = Task::DeleteChat(chat.context(), chat.id());
                 self.button("Delete", Command::Begin(delete))
