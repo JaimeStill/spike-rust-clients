@@ -942,6 +942,9 @@ fn a_passage_reads_as_what_was_said_does() {
         let said: Said = serde_json::from_str(&found(sent)).unwrap();
         assert_eq!(said.passage, shown, "{sent}");
     }
+    // More than any service that keeps its word sends.
+    let said: Said = serde_json::from_str(&found(&"[ ".repeat(1_000_000))).unwrap();
+    assert!(said.passage.chars().count() <= 1_001 && said.passage.ends_with('\u{2026}'));
 }
 
 #[test]

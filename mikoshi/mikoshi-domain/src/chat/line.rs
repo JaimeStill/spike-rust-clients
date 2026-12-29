@@ -5,6 +5,9 @@ use native_markdown::{Conversation, Speaker};
 /// Where a passage goes on beyond what it holds.
 pub(super) const CUT: char = '\u{2026}';
 
+/// How many letters of a passage are looked at. The service sends about 200.
+const MOST: usize = 1_000;
+
 /// The marks that stand around words in pairs, a longer one before one that is a part of it.
 const PAIRS: [&str; 4] = ["**", "__", "~~", "`"];
 
@@ -20,13 +23,18 @@ pub(super) fn unmarked(markdown: &str) -> String {
 /// The words of a `passage` that the service has cut out of a message and put on one line, with [`CUT`] where it cut. What
 /// Markdown says by where a line begins isn't one there, and of what stands around words a half may be all there is.
 pub(super) fn passage(passage: &str) -> String {
+    let end = passage.char_indices().nth(MOST);
+    let (passage, is_longer) = match end {
+        Some((end, _)) => (&passage[..end], true),
+        None => (passage, false),
+    };
     let (text, goes_before) = match passage.strip_prefix(CUT) {
         Some(rest) => (rest, true),
         None => (passage, false),
     };
     let (text, goes_after) = match text.strip_suffix(CUT) {
         Some(rest) => (rest, true),
-        None => (text, false),
+        None => (text, is_longer),
     };
     let text = uncited(text, goes_before, goes_after);
     let words = text.split_whitespace().filter(|it| !is_of_a_line(it));
