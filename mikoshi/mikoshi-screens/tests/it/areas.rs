@@ -12,7 +12,7 @@ use mikoshi_screens::arrangement::{Arrangement, Way};
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::area::Area;
 use mikoshi_state::command::{Command, Task};
-use mikoshi_state::focus::{InDialog, InPane, InView, Part};
+use mikoshi_state::focus::{Focus, InDialog, InPane, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request};
 use mikoshi_state::settings::{self, Layout, Setting, TextSize};
@@ -31,6 +31,28 @@ fn placed(path: &str, service: Answers, width: f32) -> Shown {
     let mut start = start(Location::read(path), TextSize::default());
     start.left.settings = start.left.settings.with(Setting::Layout(Layout::Places));
     open(start, service, width)
+}
+
+/// A new chat is for asking: what is done with the context that it is about is with the files, and nowhere in the chats.
+#[test]
+fn what_can_be_done_with_a_context_is_with_its_files_alone() {
+    use crate::organize::{PSYOPS, id, opened};
+    use mikoshi_state::focus::CONTEXT_TASKS;
+    for (end, due) in [("", 5), ("/chat", 0)] {
+        let path = format!("/contexts/{}{end}", id(PSYOPS));
+        let mut window = opened(&path, (WIDE, 720.0), TextSize::default());
+        let layout = Command::Settings(settings::Command::Set(Setting::Layout(Layout::Places)));
+        window.app_mut().app.ask(layout);
+        support::rest(&mut window);
+        let (shown, menu) = support::actions(&window);
+        assert_eq!(shown.len() + menu.len(), due, "at {path}");
+        let state = window.app().app.state();
+        let mut tasks = CONTEXT_TASKS
+            .map(|it| Focus::View(InView::Begin(it)))
+            .to_vec();
+        tasks.retain(|it| state.control(it).is_some());
+        assert_eq!(tasks.len(), due, "at {path}");
+    }
 }
 
 /// Without tabs a context's actions stand as a file's do: at the same height, and with the name of where a person is beside them.

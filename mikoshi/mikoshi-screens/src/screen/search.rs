@@ -367,14 +367,14 @@ impl<F: Feed> Screen<F> {
         self.here.turn_to(shows);
         let results = self.results();
         if let Some(rows) = results.and_then(|it| Rows::new(self.feed.state(), it)) {
-            let free = inside.height() - top - space.s;
+            let free = inside.height() - top;
             let room = self.room_of_rows(theme, inside, free);
             let high = self.here.items.fit(ui, theme, room, &rows);
             let place = Rect::sized(Point::new(-room.2, top), room.0, high);
             top = place.bottom;
             placed.items = Some(place);
         }
-        placed.bottom = top + space.s;
+        placed.bottom = top;
         placed
     }
 
