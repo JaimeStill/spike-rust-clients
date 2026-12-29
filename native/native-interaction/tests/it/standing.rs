@@ -11,7 +11,7 @@ use native_interface::aria::Role;
 use native_interface::{Control, Key, Press};
 use native_surface::{DOUBLE_CLICK, Event, Input, Point, Rect};
 
-/// How long it has to have stood, in seconds, and how far it may be from where it was and be there still.
+/// How long it has to have stood, in seconds, and how far it may be from where it came to stand and be there still.
 const STOOD: f64 = 0.5;
 const SLACK: f32 = 1.0;
 /// The button's height, and that of the view that it scrolls in.
@@ -76,14 +76,15 @@ fn may_act(frames: &[Shown], does: (u64, u64)) -> (bool, bool) {
     };
     let stood = &frames[first..];
     let is_same = stood.iter().all(|it| it.does == Some(does));
-    let is_there = |it: &&Shown| (it.stands - last.stands).abs() <= SLACK;
+    // One place has them all by it, so two of them may be twice as far from each other. A little more is a rounding.
+    let places = || stood.iter().map(|it| it.stands);
+    let apart = places().fold(f32::MIN, f32::max) - places().fold(f32::MAX, f32::min);
+    let is_there = apart <= 2.0 * SLACK + 0.01;
     let half = HIGH / 2.0;
     let has_come = |both: &[Shown], by_hand: bool| {
         both[0].shows < half && both[1].shows >= half && (by_hand || !both[1].is_scrolled)
     };
-    let may = is_same
-        && stood.iter().all(|it| is_there(&it))
-        && !stood.windows(2).any(|it| has_come(it, false));
+    let may = is_same && is_there && !stood.windows(2).any(|it| has_come(it, false));
     let must = is_same
         && stood.iter().all(|it| it.stands == last.stands)
         && stood.iter().all(|it| it.shows >= HIGH);
@@ -104,9 +105,11 @@ struct World {
     frames: Vec<Shown>,
     /// Where the button was in view in the last of them.
     shown: Option<Rect>,
-    /// When something else was pressed last, and where. A double click takes its time from there, as in the code, in Windows, GTK
-    /// and Qt, and not from when they let go.
+    /// When the last press was, and where, if it was on something else. A double click takes its time from there, as in the code, in
+    /// Windows, GTK and Qt, and not from when they let go.
     other: Option<(f64, Point)>,
+    /// When something else was pressed last, also if the button was pressed since.
+    beside: f64,
 }
 
 impl World {
@@ -124,6 +127,7 @@ impl World {
             frames: Vec::new(),
             shown: None,
             other: None,
+            beside: f64::NEG_INFINITY,
         }
     }
 
@@ -278,7 +282,7 @@ impl World {
                         && it.stands == self.stands
                 });
                 let is_in_view = at.y > 0.0 && at.y < self.end && self.end == VIEW;
-                let is_after_another = self.other.is_some_and(|it| self.time - it.0 <= 2.0);
+                let is_after_another = self.time - self.beside < STOOD + 0.001;
                 let pressed = self.time + short;
                 if lasts > 0.0 {
                     sent = self.frame(short, 0.0, vec![down]);
@@ -290,11 +294,14 @@ impl World {
                 self.holds((found, is_on_it), &sent, count);
                 if let Some((then, place)) = self.other
                     && pressed - then <= STOOD.min(DOUBLE_CLICK)
-                    && self.place().contains(place)
+                    && last.is_some_and(|it| it.contains(place))
                 {
                     assert!(sent.is_empty(), "it was one more press of what lay there");
                 }
                 self.other = (!is_on).then_some((pressed, at));
+                if !is_on {
+                    self.beside = pressed;
+                }
             }
             Step::PressesBeside(down) => {
                 let at = Point::new(50.0, down);
@@ -312,6 +319,7 @@ impl World {
                 if !is_on_it {
                     sent = self.frame(short, 0.0, events);
                     self.other = Some((self.time, at));
+                    self.beside = self.time;
                 }
             }
             Step::Types(key) => {
@@ -381,8 +389,20 @@ impl Random {
 /// second begins anew: the program says that by the button's meaning.
 #[test]
 fn a_press_counts_once_what_it_does_has_stood_there_for_half_a_second() {
+    walk(0..10_000);
+}
+
+mod stress {
+    /// The orders that 10,000 walks don't come to. Seeds 21,043, 45,012 and 51,699 each showed that the model said the rule wrongly.
+    #[test]
+    fn a_press_counts_once_it_has_stood_in_rarer_orders() {
+        super::walk(10_000..1_000_000);
+    }
+}
+
+fn walk(seeds: std::ops::Range<u64>) {
     let mut count = Count::default();
-    for seed in 0..10_000 {
+    for seed in seeds {
         let mut random = Random(seed);
         let steps: Vec<Step> = (0..40).map(|_| random.step()).collect();
         let run = std::panic::AssertUnwindSafe(|| {
