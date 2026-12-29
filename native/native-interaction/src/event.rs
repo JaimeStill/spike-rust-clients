@@ -264,8 +264,8 @@ impl<I: Clone + PartialEq + Hash> Interaction<I> {
                     return own;
                 }
                 let command = id.as_ref().and_then(|id| self.press_key(id, &press, page));
-                // One that presses is no word to scroll by, where what it was meant for has just gone.
-                if command.is_none() && !(is_press(&press) && self.focus.is_unshown()) {
+                // Where what it was meant for has just gone, it was no word to scroll by, whichever key it is.
+                if command.is_none() && !self.focus.is_unshown() {
                     let turn = id.and_then(|id| turn_of(page, &id, &press));
                     if let Some((list, turn)) = turn {
                         self.scroll.turn(list, turn);

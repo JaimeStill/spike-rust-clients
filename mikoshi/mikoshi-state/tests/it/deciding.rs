@@ -2139,6 +2139,41 @@ fn a_call_that_the_service_told_nobody_of_is_the_one_excuse_where_all_was_heard(
     assert_eq!((SENT.get(), BLIND.get(), QUIET.get()), (1, 1, 1));
 }
 
+/// The person's press waits for a read that takes too long, so they are told that nothing went. Then that read comes, as things were
+/// before, and another window decides once more, of which this client hears nothing. Their next press goes by that read, as it
+/// must where the way is slow, and the service refuses it. It says so, nothing went that they didn't see, and the press
+/// after that goes. That is the one end of a walk that is let go though it was refused: about one in seven thousand.
+#[test]
+fn decisions_that_go_by_a_read_that_is_old_are_refused_once_and_go_then() {
+    let mut life = Life::new().after(&[
+        Step::Press(0, Press::Approve),
+        Step::Press(0, Press::Always),
+        Step::Go(Place::Side),
+        Step::Press(0, Press::Note),
+        Step::Press(0, Press::Deny),
+        Step::Arrive,
+    ]);
+    let next = |same| Next { same, side: false };
+    for step in [
+        Step::Keep,
+        Step::Ask(next(true)),
+        Step::Go(Place::Main),
+        Step::Theirs(Theirs::Next(next(false))),
+        Step::Press(0, Press::Approve),
+        Step::Late,
+        Step::Theirs(Theirs::Swap),
+        Step::ReadOld,
+        Step::Theirs(Theirs::Next(next(true))),
+    ] {
+        assert!(life.steps().contains(&step), "{step:?}");
+        life.does(step);
+    }
+    // It hears nothing as this ends.
+    life.ending = 1;
+    life.ends_well();
+    assert_eq!(LATE.get(), 1);
+}
+
 /// Another window decides, and the sub-agent asks once more. The person's press waits for that call to be read again, as somebody moves
 /// that agent's context. So nothing is sent, and what always would add is another thing by then. The call says that, since its box is empty
 /// now, and not that it wasn't sent.
