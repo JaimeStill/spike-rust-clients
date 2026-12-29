@@ -2161,11 +2161,10 @@ fn no_press_in_any_order_approves_what_had_not_stood_there() {
 mod stress {
     use super::Since;
 
-    #[test]
-    #[ignore = "a stress test: it takes minutes"]
-    fn no_press_in_far_more_orders_approves_what_had_not_stood_there() {
+    /// Walks from these seeds, in parts: all of them in one took longer than a test may on a slow machine of CI's.
+    fn walks(seeds: std::ops::Range<u64>) {
         let mut count = super::Count::default();
-        (0..450).for_each(|seed| {
+        seeds.for_each(|seed| {
             let mut own = super::Count::default();
             super::walk(seed, 60, &mut own);
             println!("{seed}: {own:?}");
@@ -2174,7 +2173,26 @@ mod stress {
         });
         // These least counts keep the walk from passing where it does nothing, and say no more: how often it chooses is no
         // measure of the client.
-        assert!(count.chose > 30 && count.for_nothing > 200, "{count:?}");
+        println!("{count:?}");
+        assert!(count.chose > 10 && count.for_nothing > 60, "{count:?}");
+    }
+
+    #[test]
+    #[ignore = "a stress test: it takes minutes"]
+    fn no_press_in_far_more_orders_approves_what_had_not_stood_there() {
+        walks(0..150);
+    }
+
+    #[test]
+    #[ignore = "a stress test: it takes minutes"]
+    fn no_press_in_far_more_orders_does_so_from_150_on() {
+        walks(150..300);
+    }
+
+    #[test]
+    #[ignore = "a stress test: it takes minutes"]
+    fn no_press_in_far_more_orders_does_so_from_300_on() {
+        walks(300..450);
     }
 
     #[test]

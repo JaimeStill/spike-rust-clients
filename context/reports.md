@@ -59,7 +59,7 @@ five and the one of the shortcuts show what was settled. The others still show w
 | Drawing | Link | What it became |
 |---|---|---|
 | How a list looks, in four styles | [2vHC9q3fc6oeje1mSaNFaN](https://claude.ai/artifact/2vHC9q3fc6oeje1mSaNFaN) | D4, D16 to D18 |
-| Three layouts | [JtqK466AdTEJiKQ1y5eFgH](https://claude.ai/artifact/JtqK466AdTEJiKQ1y5eFgH) | D15; the choice is after use |
+| Three layouts | [JtqK466AdTEJiKQ1y5eFgH](https://claude.ai/artifact/JtqK466AdTEJiKQ1y5eFgH) | D15; the choice is after use. `mail` departs from it in one thing, the lead's (2026-12-29): a context's files and chats keep their two tabs, where the drawing has the chats over the files in one list, since many chats would push the files out of sight |
 | Actions at every width | [BYogWYB37M435wdkxgCywW](https://claude.ai/artifact/BYogWYB37M435wdkxgCywW) | D29 |
 | Moving by keyboard | [9pWjZpxxMrMXYik21KqrRe](https://claude.ai/artifact/9pWjZpxxMrMXYik21KqrRe) | "By direction is definitely the right approach" (Jaime, 2026-12-28); to be written with the keys |
 | Every keyboard shortcut | [Bef16BFFQGrqqfU6cwC7cD](https://claude.ai/artifact/Bef16BFFQGrqqfU6cwC7cD) | To be written with the keys |

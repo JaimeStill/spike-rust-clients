@@ -28,6 +28,7 @@ use crate::kit::controls::{Key, Kind, Modifiers, Place, Press, Shortcut, node_id
 use crate::kit::load::Load;
 use crate::location::{Location, Terms};
 use crate::numbers::CallNumber;
+use crate::removal::NAMED;
 use crate::state::{Live, State};
 use crate::tree::{RowKey, Tree, TreeId};
 use crate::uploads::UploadId;
@@ -894,6 +895,27 @@ impl State {
         let is_known = id == ContextId::ROOT || self.path().error().is_some();
         self.path_shown()
             .or_else(|| is_known.then(|| last().unwrap_or_else(|| unnamed().to_string())))
+    }
+
+    /// What the contexts are called that the item on view is placed in, the earliest first: each by its path, or by its id where
+    /// that isn't known. Until any are read, only the chosen one is said. Of more than [`NAMED`], how many more there are. None for
+    /// an item that only a filter puts where it is.
+    pub fn places_said(&self) -> Vec<String> {
+        let View::Item(view) = self.view() else {
+            return Vec::new();
+        };
+        let called = |id: &ContextId| {
+            if *id == self.selected() {
+                return self.path_said();
+            }
+            view.names()?;
+            Some(view::origin_label(view, &Location::Context(*id)))
+        };
+        let places = view.placements();
+        let more = places.len().saturating_sub(NAMED);
+        let more = (more > 0).then(|| format!("and {more} more"));
+        let named = places.iter().take(NAMED).filter_map(called);
+        named.chain(more).collect()
     }
 
     /// Whether a person can type in a field now, whatever covers it, or why not. It is what a write there is told, and

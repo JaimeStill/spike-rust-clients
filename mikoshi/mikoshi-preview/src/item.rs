@@ -108,6 +108,7 @@ impl Held {
         };
         let own = item(ID, name).replace("application/pdf", media);
         let mut detail: ItemDetail = serde_json::from_str(&own).ok()?;
+        detail.item.placements = vec![crate::contexts::name_of(crate::session::IN)?];
         match self {
             Self::Long(Shows::TooLong) => detail.item.size = 48_200_000,
             Self::Long(_) => detail.item.size = 7_400_000,

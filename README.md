@@ -5,7 +5,9 @@ native client for [Mikoshi](https://github.com/JaimeStill/capstone-mikoshi), a k
 that has a web client today, in Rust. A person sets the objective and the limits, and reviews the
 result.
 
-It answers two questions:
+**It ended on 2026-12-29.** [What it answered, and what it didn't](context/README.md), says where its results went.
+
+It asked two questions:
 
 1. What architecture gives a cross-platform native client the qualities Web Elemental gives a web
    client: layers that depend downward, few dependencies, and parts that are cheap to replace?
@@ -16,7 +18,7 @@ It answers two questions:
 
 | Path | Holds |
 |------|-------|
-| [`context/README.md`](context/README.md) | What is in flight: the milestone and the next action |
+| [`context/README.md`](context/README.md) | What was answered, what wasn't, and what was left |
 | [`context/parity.md`](context/parity.md) | Every feature of the web client, with its status and evidence |
 | [`docs/`](docs/) | Settled design: the [decisions](docs/decisions/), with the options rejected, the [layers](docs/layers.md), the [tokens](docs/tokens.md), and the [hosts](docs/hosts.md) |
 | [`context/journal/`](context/journal/) | The dated log, a file for each slice, failures included; through pull request 149, one page, [`journal.md`](context/journal.md) |

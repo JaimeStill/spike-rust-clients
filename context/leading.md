@@ -22,7 +22,7 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
    alone sets README and the parity matrix, on the records' branch, after the tester's look; a row says how it stands and
    links to the journal. Since 2026-12-22, 27 of 46 merges of main had files resolved by hand, the matrix in 8 of them.
    Work that isn't recorded is lost at the next compaction or handoff.
-6. `main` is checked whole each night, with the stress tests, and no merge starts a run. `pr ready` says when the newest one failed: a red
+6. (Until the project ended on 2026-12-29.) `main` is checked whole each night, with the stress tests, and no merge starts a run. `pr ready` says when the newest one failed: a red
    night is the next thing mended. Before a build goes to Jaime, start one by `gh workflow run ci`. A pull request that failed by a fault of main's
    runs anew with the mend by `gh pr close` and `gh pr reopen`, and then `pr ready`; `gh run rerun` repeats it on the main of before. After each merge
    `mise run pr -- watch` tells it and puts the main folder there; end the branch's worktree by `mise run worktree:done`.

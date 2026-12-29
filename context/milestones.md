@@ -1,5 +1,7 @@
 # Milestones
 
+**Ended on 2026-12-29, within M4.** What was left of it, and M5 to M7, weren't done ([context](README.md)).
+
 **The question the experiment answers:** what should the foundation be for a Rust platform on which we
 build native clients, and what Rust standards should all our development follow, clients or not?
 Mikoshi is the subject because it's complex enough to exercise every answer.

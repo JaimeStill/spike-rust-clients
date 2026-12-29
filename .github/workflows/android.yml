@@ -6,9 +6,6 @@ name: android
 # build and the emulator run only when the plan, scripts/check/plan.sh, says the pull request touches what they build.
 on:
   pull_request:
-  # And each night, on what main then is: what it stands on changed without it.
-  schedule:
-    - cron: '27 7 * * *'
   workflow_dispatch:
 
 permissions:

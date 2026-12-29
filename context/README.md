@@ -1,50 +1,69 @@
 # Context
 
-What is in flight. Settled design is in [`docs/`](../docs/), and what happened, slice by slice, in the
-[journal](journal/), which through pull request 149 is [one page](journal.md).
+**The experiment ended on 2026-12-29.** Jaime closed it before its last milestones: the questions it was made for are answered, and what was
+left would have polished one app. Nothing more is built here. The repository stays as the worked example behind the Standards Lab's draft for
+Rust, and is archived once the web client has what it needs from it.
 
-**Milestone:** M4, one design ([milestones](milestones.md)). M3 closed on 2026-12-26 ([report](reports.md)), and Jaime reviewed it on 2026-12-28.
+## What it answered
 
-**Next action:** the item's Details, the layouts `split` and `mail`, a sound that shows itself, the chat's new look, moving by direction, and what is
-told about work, as Jaime settled them by drawings on 2026-12-28 ([reports](reports.md)). Of M4's first group a day's trial of typing on a phone is still owed. Jaime tried `places` that day, and keeps their smaller points for
-the final review, so they aren't asked for before. Why the order changed is in [0018](../docs/decisions/0018-one-design.md), and what the review taught is in [the design
-principles](../docs/design-principles.md), which every change to a screen adds to.
+**What foundation does a native client need?** One like Web Elemental's: layers that depend downward and parts that are cheap to replace. The
+platform is 23 crates in `native/`, in nine [layers](../docs/layers.md) that a check enforces, and Mikoshi's desktop client stands on
+them in `mikoshi/`. 93 of the web client's 94 features [pass](parity.md) and one differs by choice. Jaime tried the last build on the day it ended
+and had only small things to say.
 
-93 of 94 rows pass and one differs with its reason, which Jaime accepted ([parity](parity.md)). What is in flight is the list of
-[open pull requests](https://github.com/JaimeStill/spike-rust-clients/pulls), and why each piece came is in the [journal](journal/).
+**Which rules should Rust code follow?** They are in [`STANDARDS.md`](../STANDARDS.md), each with how it is held and how far it is proven.
+The Standards Lab takes those that held.
 
-- **For Jaime to judge in use:** a press on Stop within a double click's time of Send does nothing (A24); and a dialog opens slowly while a screen
-  reader listens (A47).
-- **What the lead decided alone since 2026-12-25 is A29 to A54** in [questions](questions.md).
+**How far can agents take a project like this?** Agents wrote all of the code and reviewed each other's. Jaime set the goal, chose between
+designs and tried the builds. The most important fault, that similar things worked differently from one screen to the next, was found by Jaime in
+use, and by none of the agents' reviews. That is why designs are drawn first now ([leading](leading.md)).
 
-A screen begins at "To add a view", the page of `mikoshi-screens`. Heavy jobs one at a time in each of two lanes, by
-`.agent/scripts/bounded.sh`, and three builders at most. Carried items are
-[issues](https://github.com/JaimeStill/spike-rust-clients/issues). What follows this project is in
-[horizons](horizons.md), [the drone's ground station](follow-on-drone.md), [compute for tasks](follow-on-compute.md) and [machine states](follow-on-machine-states.md).
+## What it didn't prove
 
-**Blockers:** none.
+- That a second app can stand on the `native-*` crates. Only Mikoshi's client does.
+- Phones. The crates build for Android and iOS, and typing on Android's own keyboard never worked in a test (issue 57).
+- Installers and signed packages. None was made.
+- Windows and macOS in daily use. Nobody has worked with the app there. A pull request builds it there and tests the crates that meet the system;
+  the tests of the app's screens run there only in a whole run, which has to be started by hand now.
+- Use by anyone but Jaime.
+- Video outside Linux, and sound in AAC outside Linux: there the client offers a download.
+- The app's screens are tested on a drawing backend of our own, and the app ships with another, egui, which has tests of its own.
+- What it cost. [Costs](costs.md) has the tokens, and lists the times a person stepped in only up to M3.
 
-**Carried:** once gateway keys are stored (A4 in [questions](questions.md)), the upload notes say whose key they belong
-to, by an id that isn't secret. A real model answer came through whole on 2026-12-22 (issue 84). A real upload's ingest
-ended with every stage complete, and its text was read back whole, on 2026-12-23: a text file of 5 KB
-(`live::a_file_that_was_half_sent_goes_on_after_a_restart_is_placed_and_is_read`). No other kind of file was tried so.
+**Before building on the crates, read the open [issues](https://github.com/JaimeStill/spike-rust-clients/issues).** All are labelled `known-limit`:
+what someone has to know about safety, accessibility, languages and single platforms. The rest were closed on 2026-12-29, most of them
+as not planned, so a closed issue isn't always mended.
 
-## State
+## What was left unfinished
 
-- Two Cargo workspaces: `native/` holds the platform's crates, `mikoshi/` the client's and the demonstration. Each
-  crate's layer is in [layers](../docs/layers.md); each one's `deny.toml` refuses an upward edge.
-- The experiment's own Mikoshi: `mise run stack:up`, `stack:status`. Its gateway keys come from the clone's own fnox
-  setup; its `secrets.json` holds only the development stack's passwords.
-- Done in M3: settings drive the theme, the app shell, the client's own screens, what the client tells a person,
-  settings a person can use, and the page as a person meets it. The [journal](journal/) holds each, with its evidence;
-  [parity](parity.md) holds each feature's status.
-- After each merge the main folder goes to the newest record (`mise run pr -- watch` does it): a new session is
-  shown this file from there. What a new worktree needs is in [CLAUDE.md](../CLAUDE.md), a new machine in
-  [leading](leading.md).
+These branches are on GitHub, and none is in `main`.
+
+| Branch | What it is | Where it stands |
+|---|---|---|
+| `m4-sound-wave` | A sound shows its wave as it plays (D28) | Pull request 430, closed. Accepted at f670431e. The client wasn't built with the five changes after that |
+| `m4-files-bar` | A file's page has one scroll bar in a low window; why a file failed is easier to find (D20, D33) | Tests passed at 23d44266. Never reviewed |
+| `m4-reading-2` | A chat stays in place while someone reads (issue 407) | One random test fails, seed 64: a waiting approval moves by 4 points |
+| `m4-split-beside` | The layout `split` | Never compiled |
+| `m4-mail-state` | What the layout `mail` needs beneath its screens | Accepted at 019bb118. No screen uses it |
+| `m4-said-state` | Search in what was said in the chats | Accepted at 9ae3ff45; one change after that wasn't reviewed. No screen uses it |
+
+Of [the milestones](milestones.md), the rest of M4, and M5 to M7, weren't done: the chat's new look, moving by direction, notices, the
+notes app, the comparison with a web view, devices and releases.
+
+## Where the results go
+
+- **The Standards Lab:** a draft standard for Rust, a page on testing, and principles for interfaces.
+- **Marathon:** this way of working, with its drawings before building.
+- **Mikoshi:** the service's changes in [its pull request 46](https://github.com/JaimeStill/capstone-mikoshi/pull/46). The web client follows
+  ([improvements](mikoshi.md)).
+- **What could follow:** [horizons](horizons.md), [the drone's ground station](follow-on-drone.md), [compute for
+  tasks](follow-on-compute.md) and [machine states](follow-on-machine-states.md).
+
+The other pages in this folder say what was so while the work went on. The captures that they name by a path were kept on one laptop,
+and were deleted when the experiment ended. The tests that they name are here.
 
 ## Read next
 
-[Leading](leading.md), [milestones](milestones.md), [parity](parity.md), [questions](questions.md), [journal](journal/),
-[reports](reports.md), [costs](costs.md), [factory](factory.md), [from Blood](from-blood.md), [horizons](horizons.md), [improvements for
-Mikoshi](mikoshi.md), and in `docs/` the [decisions](../docs/decisions/), [layers](../docs/layers.md),
+[Leading](leading.md), [parity](parity.md), [questions](questions.md), [journal](journal/), [reports](reports.md), [costs](costs.md),
+[factory](factory.md), [from Blood](from-blood.md), and in `docs/` the [decisions](../docs/decisions/), [layers](../docs/layers.md),
 [tokens](../docs/tokens.md), and [hosts](../docs/hosts.md).
