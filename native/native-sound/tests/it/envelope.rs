@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use native_sound::{Decoder, Envelope, Fault, Known, Piece, Progress, Read};
 
-use crate::support::{PATIENCE, Told, eventually, wav_head, written};
+#[cfg(target_os = "linux")]
+use crate::support::PATIENCE;
+use crate::support::{Told, eventually, wav_head, written};
 
 const HUNDREDTH: Duration = Duration::from_millis(10);
 
