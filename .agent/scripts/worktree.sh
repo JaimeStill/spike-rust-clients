@@ -5,7 +5,7 @@
 #        .agent/scripts/worktree.sh done [--with-files] BRANCH  mise run worktree:done
 #        .agent/scripts/worktree.sh keep BRANCH WHY             mise run worktree:keep
 #   new   makes the branch from origin/main and its folder, named as the branch is unless FOLDER is given, with all that
-#         an agent needs there. It refuses while four branches in work have a folder: at most four build at once.
+#         an agent needs there. It refuses while as many branches in work have a folder as may build at once (MOST).
 #   done  removes a branch's folder, never the branch, once origin/main holds it, nothing in the folder is uncommitted
 #         and no heavy job runs there. What else git ignores there it lists, and then removes only --with-files.
 #   keep  says why a branch that isn't in work keeps its folder: new doesn't count it, and done refuses it. An empty WHY
@@ -17,7 +17,7 @@ set -euo pipefail
 usage() { sed -n '/^# usage:/,/^#$/p' "$0" >&2; exit 2; }
 refuse() { echo "worktree: $1" >&2; exit 1; }
 # How many build at once. The lead sets it by what the lanes of bounded.sh and the reviews keep up with (context/leading.md).
-MOST=4
+MOST=3
 ask=${1:-}
 shift || usage
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
