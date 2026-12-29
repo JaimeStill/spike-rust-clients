@@ -33,7 +33,7 @@ const REAWAITED: &str = "Reconnecting\u{2026}";
 const UNHEARD: &str = "What happens from here on isn't heard. Open the file again to go on.";
 
 /// How many letters of why a file couldn't be read stand over its content at the most.
-const WHY: usize = 90;
+const WHY: usize = 60;
 
 /// How a stage stands, in the web client's words.
 fn standing(stage: &Stage) -> &'static str {
@@ -93,7 +93,9 @@ fn in_few(why: &str) -> String {
             format!("{line}\u{2026}")
         };
     };
-    let end = line[..end].rfind(' ').unwrap_or(end);
+    let is_word = line[end..].starts_with(' ');
+    let word = line[..end].rfind(' ').filter(|_| !is_word);
+    let end = word.unwrap_or(end);
     format!("{}\u{2026}", &line[..end])
 }
 

@@ -653,10 +653,13 @@ impl<F: Feed> Screen<F> {
             own.controls.push((id, place));
             place.bottom + space.s
         };
+        // What stands beneath the last of it is for something that follows.
+        let mut gap = 0.0;
         let card = self.arrange_file(ui, theme, (across, room));
         if let Some(card) = card {
             own.take_in(&card, (left, top));
             top += card.bottom + space.s;
+            gap = space.s;
         }
         let says = self.says(Far::Exact);
         if let Some(says) = &says {
@@ -666,13 +669,16 @@ impl<F: Feed> Screen<F> {
                 own.stands(ui, region, Rect::new(left, top, right, bottom));
             }
             top = bottom + space.xs;
+            gap = space.xs;
         }
         // Beneath why it is there, as over a list.
         if let Some(reload) = has(InView::Reload) {
             top = put(&mut own, ui, reload, top);
+            gap = space.s;
         }
         if let Some(fetch) = has(InView::Fetch) {
             top = put(&mut own, ui, fetch, top);
+            gap = space.s;
         }
         if let Some(picture) = self.picture() {
             // As large as it is, or as wide as there is room.
@@ -682,6 +688,7 @@ impl<F: Feed> Screen<F> {
             let place = Rect::sized(Point::new(left, top), size.0, size.1);
             own.picture = Some((place, picture));
             top = place.bottom + space.s;
+            gap = space.s;
         }
         let has_pages = self.pdf().is_some();
         let mut under = Placed::default();
@@ -690,6 +697,7 @@ impl<F: Feed> Screen<F> {
         if is_around {
             own.bottom = top;
             top = space.s;
+            gap = 0.0;
             if let Some(says) = self.says_of_content(Far::Exact).filter(|_| self.is_cut()) {
                 let place = (top, left, right);
                 let bottom = say(ui, theme, place, &says, &mut under);
@@ -704,11 +712,12 @@ impl<F: Feed> Screen<F> {
         let has_origin = self.has_origin();
         if has_origin {
             top = self.arrange_origin(ui, theme, (top, left, right), last);
+            gap = 0.0;
         }
         last.bottom = if !has_origin && is_around && !self.is_cut() {
             reach
         } else {
-            top + reach
+            top - gap + reach
         };
         (own, under)
     }
