@@ -351,6 +351,30 @@ fn chats_are_found_by_a_word_or_the_service_is_known_to_be_older() {
     }
 }
 
+/// It says nothing of what was found, which may be a person's own.
+#[test]
+#[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
+fn what_was_said_is_found_or_the_service_is_known_to_be_older() {
+    let sessions = Sessions::new(client(Access::ReadOnly));
+    let sought = Sought::new("the", None).unwrap();
+    let first = PageRequest::default();
+    match runtime().block_on(sessions.said(&sought, &first)) {
+        Ok(found) => {
+            let unread = found.items.iter().filter(|it| it.is_err()).count();
+            let marked = found.items.iter().flatten();
+            let marked = marked.filter(|it| !sought.places_in(&it.passage).is_empty());
+            let marked = marked.count();
+            println!(
+                "it finds {} turns, {marked} with their words",
+                found.items.len()
+            );
+            assert_eq!(unread, 0);
+        }
+        Err(Error::Lacks(Lack::FindSaid)) => println!("it is older, and finds none"),
+        Err(other) => panic!("{other:?}"),
+    }
+}
+
 #[test]
 #[ignore = "mise run live runs it, on this experiment's own Mikoshi"]
 fn a_session_is_listed_among_all_renamed_and_deleted() {

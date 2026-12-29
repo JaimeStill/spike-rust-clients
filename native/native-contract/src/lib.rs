@@ -887,7 +887,7 @@ fn leads_to_a_ring<A: App<Id: Debug>>(window: &impl Driver<A>, from: &A::Id, wha
     let mut own = app.drawn.iter().filter(|it| it.id == *now);
     let is_in_view = own.any(|it| it.shown.width() > 1.0 && it.shown.height() > 1.0);
     assert!(
-        !is_in_view || app.unmet.as_ref() == Some(now) || app.is_marked && has_ring(app, now),
+        !is_in_view || app.is_still_unmet(now) || app.is_marked && has_ring(app, now),
         "focus: {what} took it to {now:?}, and nothing on the screen shows that"
     );
 }
@@ -1854,8 +1854,12 @@ pub struct Watched<A: App> {
     is_marked: bool,
     /// Whether the window put it there, and nobody has met it yet.
     is_put: bool,
-    /// The control on which nobody had met it when it was there last.
+    /// The control on which nobody had met it when it was there last, and whether it was given back to that since.
     unmet: Option<A::Id>,
+    is_back: bool,
+    /// The layers that were open in the last frame, and whether the program has the focus return since.
+    layers: Vec<(A::Id, u64)>,
+    returns: bool,
     /// Whether the last that a person did was by a key or a tool, and whether that was so before this frame too: what fell before
     /// the first key of a frame came was by none.
     is_by_key: bool,
@@ -1937,6 +1941,9 @@ impl<A: App> Watched<A> {
             is_marked: false,
             is_put: false,
             unmet: None,
+            is_back: false,
+            layers: Vec::new(),
+            returns: false,
             is_by_key: false,
             was_by_key: false,
             asked: None,
@@ -1956,21 +1963,31 @@ impl<A: App> Watched<A> {
 
     /// Holds that a tool is told of the window only where the focus may be unmet: not where the program sent it itself, nor where
     /// it went by a key or a tool's act that wasn't the first after the pointer, unless that gave it back to where nobody had met it
-    /// before. It goes by what was done and asked for, and not by what the toolkit makes of that.
-    fn meets(&mut self, now: Option<&A::Id>, is_unmet: bool) {
+    /// before, as what closes does, or [`Effect::Return`]. It goes by what was done and asked for, and not by what the toolkit makes of
+    /// that.
+    fn meets(&mut self, now: Option<&A::Id>, is_unmet: bool, has_closed: bool) {
         let is_asked = self.asked.take().as_ref().is_some_and(|it| Some(it) == now);
         let has_gone = self.focus.is_some() && self.focus.as_ref() != now;
-        let is_back = self.unmet.is_some() && self.unmet.as_ref() == now;
-        let was_taken = has_gone && !is_back && self.is_by_key && self.was_by_key;
+        let gives_back = std::mem::take(&mut self.returns) || has_closed;
+        let is_before = self.unmet.is_some() && self.unmet.as_ref() == now;
+        if has_gone {
+            self.is_back = is_before && gives_back;
+        }
+        let was_taken = has_gone && !self.is_back && self.is_by_key && self.was_by_key;
         if is_unmet {
             self.unmet = now.cloned();
-        } else if is_back {
+        } else if is_before {
             self.unmet = None;
         }
         assert!(
             !is_unmet || !is_asked && !was_taken,
             "focus: a key took it where it is, or the program did, and a tool is told that nobody met it there"
         );
+    }
+
+    /// Whether the focus was given back to this control, where nobody had met it before, nor has since.
+    fn is_still_unmet(&self, id: &A::Id) -> bool {
+        self.is_back && self.unmet.as_ref() == Some(id)
     }
 
     /// How long the last frame took.
@@ -2096,7 +2113,16 @@ impl<A: App> App for Watched<A> {
         self.shape = eyes.shape;
         self.took = self.started.elapsed();
         self.due = view.edits;
-        self.meets(view.focus, view.is_put && !view.is_marked);
+        let page = self.app.page();
+        let layers: Vec<_> = page
+            .layers()
+            .iter()
+            .map(|it| (it.id.clone(), it.key))
+            .collect();
+        drop(page);
+        let has_closed = self.layers.iter().any(|it| !layers.contains(it));
+        self.layers = layers;
+        self.meets(view.focus, view.is_put && !view.is_marked, has_closed);
         self.focus = view.focus.cloned();
         self.is_marked = view.is_marked;
         self.is_put = view.is_put;
@@ -2134,6 +2160,7 @@ impl<A: App> App for Watched<A> {
             Effect::Return { .. } => None,
         });
         self.asked = asked.or(self.asked.take());
+        self.returns |= events.iter().any(|it| matches!(it, Effect::Return { .. }));
         events
     }
 }
