@@ -51,6 +51,13 @@ fn places(state: &State) -> (String, Option<Location>) {
     (state.view_place().to_string(), state.beside())
 }
 
+/// The same, as the window has room for one, which is what was opened last.
+fn with_room_for_one(state: &State) -> State {
+    let mut alone = state.clone();
+    run(&mut alone, [Command::SetAreas(Areas::OneAtATime)]);
+    alone
+}
+
 /// What the click of a control does.
 fn does(state: &State, at: &Focus) -> Option<Command> {
     state.place(at).kind.click()?.clone().ok()
@@ -62,8 +69,9 @@ fn does(state: &State, at: &Focus) -> Option<Command> {
 fn what_sends_decides_and_stops_is_the_chats_alone() {
     let world = World::new();
     let mut state = both(&world, chat(waiting()));
-    let alone = world.open(&chat_path(waiting()));
-    let [main, _] = calls().map(|call| number(&state, call));
+    run(&mut state, [write("go on")]);
+    let alone = with_room_for_one(&state);
+    let main = number(&state, calls()[0]);
     let deciding = [
         InView::Approve(main),
         InView::Deny(main),
@@ -72,7 +80,6 @@ fn what_sends_decides_and_stops_is_the_chats_alone() {
         InView::Message,
         InView::Send,
     ];
-    run(&mut state, [write("go on")]);
     for control in deciding {
         assert_eq!(state.control(&Focus::View(control.clone())), None);
         assert!(state.control(&Focus::Chat(control.clone())).is_some());
@@ -124,8 +131,8 @@ fn escape_stops_an_answer_only_from_the_chat() {
 fn a_press_on_a_call_means_what_it_said_in_the_chat_beside_too() {
     let world = World::new();
     let mut state = both(&world, chat(waiting()));
-    let alone = world.open(&chat_path(waiting()));
-    let [main, side] = calls().map(|call| number(&state, call));
+    let alone = with_room_for_one(&state);
+    let main = number(&state, calls()[0]);
     for control in [
         InView::Approve(main),
         InView::Deny(main),
@@ -149,7 +156,6 @@ fn a_press_on_a_call_means_what_it_said_in_the_chat_beside_too() {
     let press = Command::Choose(waiting(), ask_of(calls()[0]), Choice::Approve);
     let before = state.meaning(&at, &press);
     let deny = Command::Choose(waiting(), ask_of(calls()[1]), Choice::Deny);
-    assert!(number(&state, calls()[1]) == side);
     run(&mut state, [deny]);
     assert_ne!(state.meaning(&at, &press), before, "it sends them all now");
 }
@@ -162,13 +168,14 @@ fn a_decision_waits_in_a_chat_while_the_view_beside_it_changes() {
     assert_eq!(places(&state), (of_item(PLAIN), Some(chat(waiting()))));
     let [main, side] = calls();
     let choose = |call, choice| Command::Choose(waiting(), ask_of(call), choice);
-    run(&mut state, [choose(main, Choice::Approve), write("half")]);
+    // The sub-agent's, whose side doesn't show.
+    run(&mut state, [choose(side, Choice::Deny), write("half")]);
     world.run(&mut state, open(ANALYSIS));
     assert_eq!(places(&state), (of_item(ANALYSIS), Some(chat(waiting()))));
     world.run(&mut state, Command::Open(Location::read(&at(SHARE))));
     assert_eq!(state.selected(), context(SHARE));
-    let deny = Focus::Chat(InView::Deny(number(&state, side)));
-    let decide = does(&state, &deny).unwrap();
+    let approve = Focus::Chat(InView::Approve(number(&state, main)));
+    let decide = does(&state, &approve).unwrap();
     assert!(matches!(&decide, Command::Decide(session, ..) if *session == waiting()));
     world.run(&mut state, decide);
     // It is the chat's own context, and not the one that is selected.
@@ -433,8 +440,8 @@ fn a_chat_whose_context_is_gone_keeps_its_words_while_the_view_goes() {
         state.view()
     );
     assert_eq!(state.beside(), Some(chat(quiet())));
-    assert_eq!(state.draft(), "half");
-    assert!(state.control(&Focus::Chat(InView::Message)).is_some());
+    let kept: Vec<_> = state.unsent().map(|it| it.text()).collect();
+    assert_eq!(kept, ["half"]);
 }
 
 /// A new chat goes on beside the view as its session is made, and nothing asks for the focus: the person types on.

@@ -200,6 +200,12 @@ pub fn states() -> Vec<(&'static str, State)> {
             ..Start::in_zone(Zone::UTC)
         })
     };
+    let in_both = |location| {
+        let mut state = world.open(&of_item(PLAIN));
+        world.run(&mut state, Command::SetAreas(Areas::Both));
+        world.run(&mut state, Command::Open(location));
+        state
+    };
     let in_areas = |location, is_wide| {
         let mut state = world.open_as(Start {
             location,
@@ -295,6 +301,15 @@ pub fn states() -> Vec<(&'static str, State)> {
             in_areas(Location::Sessions(context(SHARE)), true),
         ),
         ("areas, narrow chats", in_areas(Location::Chats, false)),
+        ("both areas", in_both(Location::Chats)),
+        (
+            "both areas, a chat",
+            in_both(Location::read(&chat_path(waiting()))),
+        ),
+        (
+            "both areas, a new chat",
+            in_both(Location::Sessions(context(SHARE))),
+        ),
     ];
     states.extend(chats(&world));
     states.extend(files(&world));

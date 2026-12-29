@@ -51,7 +51,7 @@ impl Step {
         beside.or_else(|| Talk::read(&self.view.location(self.context)))
     }
 
-    /// The view, where that wasn't a chat, and where one showed alone, it was this.
+    /// Whether a view showed that isn't a chat's: of a chat that showed alone, that is all there was.
     fn has_view(&self) -> bool {
         Talk::read(&self.view.location(self.context)).is_none()
     }
