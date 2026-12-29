@@ -16,4 +16,4 @@ brought it. Nothing is sent by that without "Send decisions".
 |---|---|
 | Space for a button that has just gone scrolls nothing, PageDown does, and so does the next Space | `space_for_what_has_gone_scrolls_nothing`, which fails without the rule: "Space: Some(60.0)" |
 | The walks as they are on `main` | Seeds 191, 875, 893, 1110 and 1129: 191 and 1110 fail without the rule, and all five pass with it. 191 joins those that are always walked |
-| Nothing else explains the walks' failures | 2,000 seeds at e890c87e, with a walk that excused that Space: none failed. That excuse stays out of the walk, or it would hide this fault |
+| Nothing else explains the walks' failures | Another author's run of 2,000 seeds at e890c87e, with a walk that excused that Space: none failed. That excuse stays out of the walk, or it would hide this fault |
