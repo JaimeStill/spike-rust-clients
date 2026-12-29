@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use mikoshi_domain::chat::answer::Update;
 use mikoshi_domain::chat::{
-    Conversation, Decided, Lasts, NewMessage, Queued, Session, SubagentTranscript, Transcript,
+    Conversation, Decided, NewMessage, Queued, Session, SubagentTranscript, Transcript,
 };
 use mikoshi_domain::content::copy::{Handed, Step};
 use mikoshi_domain::content::pdf::{Came, Page as Sheet};
@@ -444,8 +444,8 @@ pub enum Outcome {
     ItemDeleted,
     /// It started the ingest again, which is now in this state.
     Retried(IngestState),
-    /// It marked the session as saved, or took the mark away.
-    SessionSaved(bool),
+    /// It gave the session this name, or that was its name already.
+    SessionRenamed(Box<Session>),
     /// It deleted the session.
     SessionDeleted,
     /// It saved the answer as this item.
@@ -466,7 +466,7 @@ pub struct Report {
     /// What it is about, by name, where that is known.
     pub name: Option<String>,
     /// What there is to say of it, where that is more than its own words: what the line says that offered to take a change back,
-    /// where this did so and the line shows still, or how long the service keeps a session that is no longer saved.
+    /// where this did so and the line shows still.
     pub said: Option<String>,
 }
 
@@ -502,8 +502,9 @@ impl fmt::Display for Report {
                 let of: String = of.collect();
                 write!(f, "The ingest{of} is {}.", state.as_str())
             }
-            Ok(Outcome::SessionSaved(is_saved)) => {
-                f.write_str(&session_saved(*is_saved, Lasts::UntilDeleted))
+            Ok(Outcome::SessionRenamed(session)) => {
+                let now = session.name.as_deref().unwrap_or_default();
+                f.write_str(&chat_renamed(self.name.as_deref(), now))
             }
             Ok(Outcome::AnswerSaved(item)) => match &self.change {
                 Change::SaveAnswer { seq, .. } => f.write_str(&answer_saved(*seq, &item.name)),
@@ -518,7 +519,12 @@ impl fmt::Display for Report {
                 None => f.write_str("Removed the rule."),
             },
             Err(Trouble::Gone) => {
-                let what = Target::of(&self.change);
+                let what = match self.change {
+                    Change::RenameSession(context, session, _) => {
+                        Some(Target::Chat(context, session))
+                    }
+                    _ => Target::of(&self.change),
+                };
                 f.write_str(&was_gone(what, self.name.as_deref()))
             }
             // Which one, since a dialog has them all.
@@ -590,7 +596,7 @@ pub enum Trouble {
     /// No answer came to a rename, and the context has another name than it was to have.
     NotRenamed {
         /// What it is called.
-        now: Name,
+        now: String,
     },
     /// No answer came to a move, and the context isn't where it was to be.
     NotMoved,
@@ -610,11 +616,6 @@ pub enum Trouble {
     NotRemoved {
         /// The same.
         rule: String,
-    },
-    /// No answer came as a session was saved or unsaved, and it is as it was.
-    NotKept {
-        /// Whether it was to be saved.
-        is_saved: bool,
     },
     /// No answer came as what the agent said was saved, and there is no analysis of it.
     NotSaved,
@@ -715,7 +716,6 @@ impl Trouble {
             | Self::RuleGone
             | Self::NotAdded { .. }
             | Self::NotRemoved { .. }
-            | Self::NotKept { .. }
             | Self::NotSaved
             | Self::CannotTell(_)
             | Self::NotDecided
@@ -857,12 +857,6 @@ impl Trouble {
                 f,
                 "No answer came, but {rule} is still on the context, so it wasn't removed. You can try again."
             ),
-            Self::NotKept { is_saved: true } => {
-                f.write_str("No answer came, but it isn't saved. You can try again.")
-            }
-            Self::NotKept { is_saved: false } => {
-                f.write_str("No answer came, but it is still saved. You can try again.")
-            }
             Self::NotSaved => f.write_str(
                 "No answer came, but there is no analysis of it, so it wasn't saved yet. You can try again.",
             ),
@@ -941,40 +935,13 @@ impl Trouble {
     }
 }
 
-/// What a person is told of a session that was saved, or is no longer. What the service does then, they are told as they do
-/// it: that is no loss yet, and doing it again takes it back.
-pub(crate) fn session_saved(is_saved: bool, lasts: Lasts) -> String {
-    match when_deleted(lasts) {
-        _ if is_saved => "Saved the session.".to_owned(),
-        None => "The session is no longer saved.".to_owned(),
-        Some(when) => {
-            format!("The session is no longer saved. The server deletes it {when}.")
-        }
+/// What a person is told of a chat that is called `now` by their change, and what it was called before where that is known.
+pub(crate) fn chat_renamed(before: Option<&str>, now: &str) -> String {
+    match before {
+        Some(before) if before == now => format!("It is called {now} already."),
+        Some(before) => format!("Renamed {before} to {now}."),
+        None => format!("Renamed the chat to {now}."),
     }
-}
-
-/// What becomes of a session that isn't saved, and of one that is, which the control that saves it says of itself.
-pub(crate) fn becomes_of(is_saved: bool, lasts: Lasts) -> String {
-    match when_deleted(lasts) {
-        None => "the server keeps it until it is deleted, saved or not".to_owned(),
-        Some(when) if is_saved => {
-            format!("the server keeps it; once unsaved, it is deleted {when}")
-        }
-        Some(when) => format!("until it is saved, the server deletes it {when}"),
-    }
-}
-
-/// When the service deletes a session that isn't saved, or `None` where a person alone deletes one. An older service, which
-/// does, counts from what it moves a session's `active_at` for: a message, a turn of the answer, and an unsave. To read it
-/// counts for nothing, nor does saving an answer. It says nowhere how many days it was set to.
-fn when_deleted(lasts: Lasts) -> Option<String> {
-    // The moment that one names is that of a session as it was read, and moves with each message.
-    (lasts != Lasts::UntilDeleted).then(|| {
-        format!(
-            "{} days after its last message or its unsaving, unless the server is set otherwise",
-            Session::IDLE_DAYS
-        )
-    })
 }
 
 /// What a person is told of the answer of a turn that was saved: as what, and where that is found from the session.

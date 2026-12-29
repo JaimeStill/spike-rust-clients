@@ -344,9 +344,6 @@ impl Service {
             Request::Change(Change::RetryIngest(_), _) => {
                 Some(Answer::Change(Ok(Outcome::Retried(IngestState::Pending))))
             }
-            Request::Change(Change::SaveSession(_, _, is_saved), _) => {
-                Some(Answer::Change(Ok(Outcome::SessionSaved(*is_saved))))
-            }
             Request::Change(change @ Change::SaveAnswer { .. }, _) => self.keeping?.change(change),
             Request::Names(..) => match self.held? {
                 Held::Analysis(made) => made.names(request, |id| self.path(number(id))),

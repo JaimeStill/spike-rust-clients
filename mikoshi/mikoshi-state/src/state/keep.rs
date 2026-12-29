@@ -1,10 +1,9 @@
-//! What is kept of a chat: a session that is saved, and an answer saved as an analysis.
+//! What is kept of a chat: the name it is given, and an answer saved as an analysis.
 //!
 //! The service saves the same answer as often as it is asked to, an analysis each time. So one is saved from here once: not
 //! while another change is on its way, not after it was saved here, and not while an earlier try is in doubt.
 
-use mikoshi_domain::chat::thread::Thread;
-use mikoshi_domain::chat::{Lasts, Session};
+use mikoshi_domain::chat::Session;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId};
 
@@ -15,7 +14,7 @@ use crate::doubt::{Aim, Doubt, Keep, Seen, noticed};
 use crate::kept_answers::SavedAnswer;
 use crate::kit::notices::Notice;
 use crate::location::Location;
-use crate::request::{Outcome, Trouble, answer_saved, becomes_of, session_saved as told_of};
+use crate::request::{Trouble, answer_saved, chat_renamed};
 
 /// Why an answer isn't saved while it may have been.
 const IN_DOUBT: &str =
@@ -32,29 +31,6 @@ fn unseen(error: &Error) -> Trouble {
 }
 
 impl State {
-    /// What becomes of the session that shows: whether the service keeps it, and else until when.
-    pub fn becomes_of_session(&self) -> String {
-        let thread = self.shown_chat().and_then(|chat| chat.thread.shown());
-        // Before it is read there is no control that says it.
-        let session = thread.map(Thread::session);
-        session.map_or(String::new(), |it| becomes_of(it.is_saved, it.lasts))
-    }
-
-    /// What to tell of a session that is no longer saved where the service deletes such a one by itself, as an older one does.
-    pub(super) fn said_of_unsaved(
-        &self,
-        change: &Change,
-        result: &Result<Outcome, Trouble>,
-    ) -> Option<String> {
-        let (Change::SaveSession(context, session, _), Ok(Outcome::SessionSaved(is_saved))) =
-            (change, result)
-        else {
-            return None;
-        };
-        let lasts = self.known_session(*context, *session)?.lasts;
-        (lasts != Lasts::UntilDeleted).then(|| told_of(*is_saved, lasts))
-    }
-
     /// What the answer of a turn of the session that shows was saved as, when that was done here and that is still there.
     pub fn saved_answer(&self, seq: u32) -> Option<&SavedAnswer> {
         self.kept_answers.saved_as(self.shown_chat()?.id, seq)
@@ -129,19 +105,13 @@ impl State {
         }
     }
 
-    pub(super) fn session_saved(&mut self, session: SessionId, is_saved: bool) {
-        if let Some(chat) = self.chat_mut(session)
-            && let Some(thread) = chat.thread.shown_mut()
-        {
-            thread.set_saved(is_saved);
-        }
-        self.view.read_again();
-        // No event tells of it.
-        let all = self.topic_of_conversations();
-        self.touch(all.as_slice());
+    /// Takes a chat by its new name, wherever it shows. No event tells of that.
+    pub(super) fn session_renamed(&mut self, now: &Session) {
+        let waits = self.waits_in(now, true).unwrap_or(false);
+        self.chat_altered(now, waits);
     }
 
-    /// Takes a session as it is, for a change in doubt that was to save or unsave it.
+    /// Takes a session as it is, for a change in doubt that was to give it another name.
     pub(super) fn see_session(
         &mut self,
         (context, session): (ContextId, SessionId),
@@ -151,21 +121,28 @@ impl State {
         let keep = Keep::Session(context, session);
         if read.is_err_and(Error::is_gone) {
             if self.doubts.end(&Aim::Keep(keep)).is_some() {
-                self.tell("The session is gone.".to_owned());
+                self.tell("The chat is gone.".to_owned());
             }
             return;
         }
-        let now = read.map(|it| it.is_saved);
         let own = self.doubts.of(&Aim::Keep(keep)).and_then(Doubt::change);
-        let is_done = |now| matches!(own, Some(Change::SaveSession(_, _, to)) if *to == now);
-        let seen = now.map(is_done).map_err(unseen);
+        let to = match own {
+            Some(Change::RenameSession(_, _, to)) => Some(to.as_str().to_owned()),
+            _ => None,
+        };
+        let seen = match read {
+            Ok(now) if now.name == to => Ok(()),
+            Ok(now) => Err(Trouble::NotRenamed {
+                now: now.called(self.zone()),
+            }),
+            Err(error) => Err(unseen(error)),
+        };
         match self.doubts.see_kept(keep, seen, is_old) {
             Some(Seen::Done(doubt)) => {
-                self.session_saved(session, now.unwrap_or_default());
-                let known = self.known_session(context, session);
-                let lasts = known.map_or(Lasts::default(), |it| it.lasts);
-                let to = matches!(doubt.change(), Some(Change::SaveSession(_, _, true)));
-                self.tell(told_of(to, lasts));
+                if let Ok(now) = read {
+                    self.session_renamed(now);
+                }
+                self.tell(chat_renamed(doubt.name(), &to.unwrap_or_default()));
             }
             Some(Seen::NotYet(Some(trouble))) => self.say_not_kept(keep, trouble),
             Some(Seen::NotYet(None)) | None => {}
@@ -206,8 +183,12 @@ impl State {
         is_old: bool,
     ) {
         let keep = Keep::Answer(context, session, seq);
-        let is_done = read.as_ref().map(|saved| !saved.is_empty());
-        match self.doubts.see_kept(keep, is_done.map_err(unseen), is_old) {
+        let is_done = match &read {
+            Ok(saved) if saved.is_empty() => Err(Trouble::NotSaved),
+            Ok(_) => Ok(()),
+            Err(error) => Err(unseen(error)),
+        };
+        match self.doubts.see_kept(keep, is_done, is_old) {
             Some(Seen::Done(doubt)) => {
                 let saved = read.unwrap_or_default();
                 let Some((item, name)) = named_as_asked(&doubt, seq, saved) else {

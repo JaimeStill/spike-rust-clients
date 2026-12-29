@@ -2,10 +2,11 @@
 
 use std::fmt;
 
+use mikoshi_domain::chat::SessionName;
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::Filter;
-use mikoshi_domain::id::{ContextId, ItemId, RuleId, SubagentId};
+use mikoshi_domain::id::{ContextId, ItemId, RuleId, SessionId, SubagentId};
 use mikoshi_domain::rules::Tool;
 use mikoshi_domain::search::{Conditions, Query};
 use mikoshi_domain::time::Zone;
@@ -66,6 +67,19 @@ pub enum Dialog {
     RenameContext {
         /// The context.
         context: Subject,
+        /// Its new name.
+        name: String,
+    },
+    /// Giving a chat another name.
+    RenameChat {
+        /// The chat's context.
+        context: ContextId,
+        /// The chat.
+        session: SessionId,
+        /// What it is called wherever it shows.
+        called: String,
+        /// The name that the person was given to change.
+        offered: String,
         /// Its new name.
         name: String,
     },
@@ -139,6 +153,7 @@ impl Dialog {
             Self::Events => "Events",
             Self::CreateContext { .. } => "New context",
             Self::RenameContext { .. } => "Rename context",
+            Self::RenameChat { .. } => "Rename chat",
             Self::MoveContext { .. } => "Move context",
             Self::Delete(removal) => match removal.target() {
                 Target::Context(_) => "Delete context",
@@ -166,7 +181,7 @@ impl Dialog {
                 count => format!("Upload {count} files"),
             },
             Self::CreateContext { .. } => "Create".to_owned(),
-            Self::RenameContext { .. } => "Rename".to_owned(),
+            Self::RenameContext { .. } | Self::RenameChat { .. } => "Rename".to_owned(),
             Self::MoveContext { .. } => "Move".to_owned(),
             Self::Delete(removal) => removal.action(),
             Self::Rules { .. } => "Add rule".to_owned(),
@@ -210,6 +225,15 @@ impl Dialog {
             Self::RenameContext { context, name } => {
                 let name = Name::new(name.as_str()).map_err(unfinished)?;
                 Command::Change(Change::RenameContext(context.id, name))
+            }
+            Self::RenameChat {
+                context,
+                session,
+                name,
+                ..
+            } => {
+                let name = SessionName::new(name).map_err(unfinished)?;
+                Command::Change(Change::RenameSession(*context, *session, name))
             }
             Self::MoveContext { context, to } => {
                 let missing =
@@ -277,9 +301,12 @@ impl Dialog {
     /// The text in one of its fields, if it has that field.
     pub fn text(&self, field: Field) -> Option<&str> {
         match (self, field) {
-            (Self::CreateContext { name, .. } | Self::RenameContext { name, .. }, Field::Name) => {
-                Some(name)
-            }
+            (
+                Self::CreateContext { name, .. }
+                | Self::RenameContext { name, .. }
+                | Self::RenameChat { name, .. },
+                Field::Name,
+            ) => Some(name),
             (_, Field::Condition(index)) => Some(self.filter()?.drafts().get(index)?.text()),
             _ => None,
         }
@@ -293,6 +320,7 @@ impl Dialog {
                 !name.is_empty() || self.filter().is_some_and(is_filtered)
             }
             Self::RenameContext { context, name } => context.names.last() != Some(name),
+            Self::RenameChat { offered, name, .. } => name != offered,
             _ => false,
         }
     }
@@ -384,6 +412,12 @@ impl Dialog {
             (Self::Delete(removal), Target::Context(id)) if removal.goes_with(id) => true,
             (Self::Delete(removal), what) => removal.target() == what,
             (_, Target::Context(id)) => self.subject().is_some_and(|it| it.id == id),
+            (
+                Self::RenameChat {
+                    context, session, ..
+                },
+                Target::Chat(of, id),
+            ) => (*context, *session) == (of, id),
             (_, Target::Item(_) | Target::Chat(..)) => false,
         }
     }

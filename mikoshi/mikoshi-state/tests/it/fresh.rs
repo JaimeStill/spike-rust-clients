@@ -4,7 +4,8 @@ use crate::support;
 
 use crate::support::Frame;
 use crate::support::chat::{
-    chat_path, damaged, ended, happened, here, paused, posts, quiet, said, say, the_events, waiting,
+    call, chat_path, damaged, ended, happened, here, paused, posts, quiet, renames, said, say,
+    the_events, waiting,
 };
 use crate::support::states::{at, of_item, run};
 use crate::support::{
@@ -162,10 +163,10 @@ fn a_look_that_was_sent_before_an_event_says_nothing_of_a_change_in_doubt() {
         ),
         (
             chat_path(quiet()),
-            Change::SaveSession(context(PSYOPS), quiet(), true),
+            renames(quiet(), "Ghosts"),
             // No event tells of that, but one that can't be read may.
             None,
-            "Saved the session.",
+            "Renamed Chat of Dec 19, 2026, 4:03\u{a0}PM to Ghosts.",
         ),
     ] {
         let world = World::new();
@@ -213,7 +214,7 @@ fn what_is_opened_while_an_old_read_of_it_is_under_way_for_something_else_is_rea
 
     // And a session, which is read to know whether it was saved.
     let world = World::new();
-    let mut state = saved_in_doubt(&world);
+    let mut state = renamed_in_doubt(&world);
     let quiet_chat = Location::read(&chat_path(quiet()));
     world.settle(&mut state);
     world.run(&mut state, Command::Open(Location::read("/")));
@@ -283,11 +284,10 @@ fn a_name_that_was_read_before_an_event_is_read_once_more() {
     assert!(called.contains("phantoms"), "{called}");
 }
 
-/// A session that shows, whose save was lost on its way: it is in doubt, and nothing is read any more.
-fn saved_in_doubt(world: &World) -> State {
+/// A session that shows, whose new name was lost on its way: it is in doubt, and nothing is read any more.
+fn renamed_in_doubt(world: &World) -> State {
     let mut state = world.open(&chat_path(quiet()));
-    let save = Change::SaveSession(context(PSYOPS), quiet(), true);
-    run(&mut state, [Command::Change(save)]);
+    run(&mut state, [Command::Change(renames(quiet(), "Ghosts"))]);
     state.settle_with(|request| match request {
         Request::Change(..) => Some(request.failed(silence())),
         _ => None,
@@ -305,11 +305,11 @@ fn its_read(state: &State) -> Wait {
     }
 }
 
-/// The session is read here to say whether it was saved, and not for what shows of it.
+/// The session is read here to say whether it has the name, and not for what shows of it.
 #[test]
 fn a_session_that_is_read_for_a_change_in_doubt_as_an_event_comes_is_read_once_more() {
     let world = World::new();
-    let mut state = saved_in_doubt(&world);
+    let mut state = renamed_in_doubt(&world);
     let early = its_read(&state);
     let old = world.answer(&early.request).unwrap();
     let kept = turn(3, &[asked("and now?"), answered("gone")]);
@@ -333,20 +333,20 @@ fn a_session_that_is_read_for_a_change_in_doubt_as_an_event_comes_is_read_once_m
 #[test]
 fn a_change_in_doubt_is_looked_for_anew_where_the_session_was_being_read_as_an_event_came() {
     let world = World::new();
-    let mut state = saved_in_doubt(&world);
+    let mut state = renamed_in_doubt(&world);
     world.settle(&mut state);
     let told = state.told();
-    assert!(told.last().unwrap().contains("isn't saved"), "{told:?}");
+    assert!(told.last().unwrap().contains("wasn't renamed"), "{told:?}");
     hear(&mut state, happened(turned()));
     let early = its_read(&state);
     let old = world.answer(&early.request).unwrap();
-    world.chats.borrow_mut().save(quiet(), true);
+    call(&world, quiet(), "Ghosts");
     hear(&mut state, damaged());
     run(&mut state, [say(here(quiet()), "and?")]);
     state.answer(&early, old);
     world.settle(&mut state);
     let told = state.told();
-    assert_eq!(told.last().unwrap(), "Saved the session.", "{told:?}");
+    assert!(told.last().unwrap().ends_with(" to Ghosts."), "{told:?}");
 }
 
 #[test]

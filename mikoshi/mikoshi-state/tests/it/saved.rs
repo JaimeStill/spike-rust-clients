@@ -1,10 +1,10 @@
-//! What is kept of a chat: a session that is saved, and its answers saved as analyses.
+//! What is kept of a chat: the name it is given, and its answers saved as analyses.
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::support::chat::{
-    chat_path, committed, ended, happened, hear, here, plain, posts, quiet, say, text, the_events,
-    took,
+    chat_path, committed, ended, happened, hear, here, plain, posts, quiet, renames, say, text,
+    the_events, took,
 };
 use crate::support::states::run;
 use crate::support::{
@@ -12,6 +12,7 @@ use crate::support::{
     silence,
 };
 use mikoshi_domain::chat::answer::Ending;
+use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::{self, Happening};
 use mikoshi_domain::id::SessionId;
@@ -478,57 +479,80 @@ fn an_answer_is_saved_by_the_number_the_service_gave_it() {
     );
 }
 
-fn is_saved(state: &State, session: SessionId) -> bool {
+fn called(state: &State, session: SessionId) -> Option<String> {
     let thread = state.chat(session).unwrap().thread().shown().unwrap();
-    thread.session().is_saved
+    thread.session().name.clone()
 }
 
-/// Saves the session that shows, or saves it no longer.
-fn keep(state: &State) -> Command {
-    let chat = state.shown_chat().unwrap();
-    let is_saved = is_saved(state, chat.id());
-    Command::Change(Change::SaveSession(chat.context(), chat.id(), !is_saved))
+fn begin(session: SessionId) -> Command {
+    Command::Begin(Task::RenameChat(context(PSYOPS), session))
 }
 
+const RENAME: Focus = Focus::Dialog(InDialog::Confirm);
+/// What nobody has named is called by when it began, whose AM or PM no line parts from it.
+const UNNAMED: &str = "Chat of Dec 19, 2026, 4:03\u{a0}PM";
+
+/// The dialog offers the name that the chat goes by, to change. What a person can't see in that is neither offered nor sent.
 #[test]
-fn a_session_is_saved_and_unsaved_and_a_person_is_told_what_becomes_of_it() {
+fn a_chat_is_given_another_name_from_the_one_it_has_and_is_called_so_wherever_it_shows() {
     let world = World::new();
     let mut state = world.open(&chat_path(quiet()));
-    let toggle = |state: &mut State| {
-        let toggle = keep(state);
-        world.run(state, toggle);
-        state.told()
-    };
-    assert_eq!(toggle(&mut state), ["Saved the session."]);
-    assert!(is_saved(&state, quiet()));
-    assert_eq!(toggle(&mut state), ["The session is no longer saved."]);
-    assert!(!is_saved(&state, quiet()));
-    let kept = "the server keeps it until it is deleted, saved or not";
-    assert_eq!(state.becomes_of_session(), kept);
+    world.run(&mut state, Command::Open(Location::Chats));
+    world.run(&mut state, begin(quiet()));
+    let offered = "Chat of Dec 19, 2026, 4:03 PM";
+    assert_eq!(state.dialog().unwrap().text(Field::Name), Some(offered));
+    let as_offered = press(&state, &RENAME).unwrap();
+    assert_eq!(as_offered, Command::Change(renames(quiet(), offered)));
+    let blank = Command::Write(Field::Name, " ".to_owned());
+    run(&mut state, [blank]);
+    let why = press(&state, &RENAME).unwrap_err().to_string();
+    assert!(why.contains("a name needs some text"), "{why}");
+    run(
+        &mut state,
+        [Command::Write(Field::Name, " Of  ghosts ".to_owned())],
+    );
+    let rename = press(&state, &RENAME).unwrap();
+    world.run(&mut state, rename.clone());
+    assert_eq!(state.told(), [format!("Renamed {UNNAMED} to Of ghosts.")]);
+    assert_eq!(state.dialog(), None);
+    assert_eq!(called(&state, quiet()).as_deref(), Some("Of ghosts"));
+    let list = state.conversations().unwrap().entries();
+    let named =
+        |it: &&Entry<_, _>| matches!(it, Ok(it) if it.session.name.as_deref() == Some("Of ghosts"));
+    assert_eq!(list.iter().filter(named).count(), 1);
+    world.run(&mut state, rename);
+    assert_eq!(state.told(), ["It is called Of ghosts already."]);
 }
 
-/// An older service deletes a session that isn't saved by its age, and a person is told that before and after.
+/// A person keeps the name that they wrote where there is no chat left to give it to, and where the service has no way to.
 #[test]
-fn an_older_service_deletes_a_session_that_is_no_longer_saved_and_a_person_is_told() {
-    let world = World::new();
-    world.store.sessions.lock().unwrap().is_older = true;
-    let mut state = world.open(&chat_path(quiet()));
-    let when = "30 days after its last message or its unsaving, unless the server is set otherwise";
-    let before = format!("until it is saved, the server deletes it {when}");
-    assert_eq!(state.becomes_of_session(), before);
-    for expected in [
-        "Saved the session.".to_owned(),
-        format!("The session is no longer saved. The server deletes it {when}."),
-    ] {
-        let toggle = keep(&state);
-        world.run(&mut state, toggle);
-        assert_eq!(state.told(), [expected]);
+fn a_name_that_can_t_be_given_says_why_in_the_dialog_and_stays_as_it_was_written() {
+    let gone = format!("{UNNAMED} is gone: it was deleted.");
+    let older = "This server can't rename a chat. It is older than this client.";
+    for (is_older, why, is_over) in [(false, gone.as_str(), true), (true, older, false)] {
+        let world = World::new();
+        world.store.sessions.lock().unwrap().is_older = is_older;
+        let mut state = world.open(&chat_path(quiet()));
+        run(&mut state, [begin(quiet())]);
+        run(
+            &mut state,
+            [Command::Write(Field::Name, "Ghosts".to_owned())],
+        );
+        let rename = press(&state, &RENAME).unwrap();
+        if !is_older {
+            let mut sessions = world.store.sessions.lock().unwrap();
+            sessions.all.retain(|it| it.id != quiet().to_string());
+        }
+        world.run(&mut state, rename);
+        assert_eq!(state.trouble().as_deref(), Some(why));
+        assert_eq!(state.dialog_is_over(), is_over);
+        assert_eq!(state.dialog().unwrap().text(Field::Name), Some("Ghosts"));
     }
 }
 
-/// The session itself says whether it is saved, so it is read again, also while an answer streams into it.
+/// The session itself says what it is called, so it is read again, also while an answer streams into it.
 #[test]
-fn a_session_whose_save_got_no_answer_shows_as_the_service_has_it() {
+fn a_chat_whose_new_name_got_no_answer_shows_as_the_service_has_it() {
     for (arrives, is_answering) in [(true, false), (false, false), (true, true), (false, true)] {
         let world = World::new();
         let mut state = world.open(&chat_path(plain()));
@@ -539,14 +563,12 @@ fn a_session_whose_save_got_no_answer_shows_as_the_service_has_it() {
             hear(&mut state, &post, stream);
         }
         let edition = state.shown_chat().unwrap().edition();
-        let save = keep(&state);
-        run(&mut state, [save.clone()]);
+        let rename = Command::Change(renames(plain(), "Ghosts"));
+        run(&mut state, [rename.clone()]);
         lose_answer(&world, &mut state, arrives);
+        let renaming = format!("Renaming {UNNAMED}: No answer came");
         let said = notices(&state).remove(0);
-        assert!(
-            said.starts_with("Saving the session: No answer came"),
-            "{said}"
-        );
+        assert!(said.starts_with(&renaming), "{said}");
         state.take();
         state.settle_with(|request| Some(request.failed(silence())));
         let said = notices(&state).remove(0);
@@ -556,15 +578,18 @@ fn a_session_whose_save_got_no_answer_shows_as_the_service_has_it() {
         let back = events::Heard::Connected { missed: true };
         state.hear(&events, Heard::Events(back));
         world.settle(&mut state);
-        assert_eq!(is_saved(&state, plain()), arrives);
+        let name = called(&state, plain());
+        assert_eq!(name.as_deref(), arrives.then_some("Ghosts"));
         if arrives {
-            assert_eq!(state.told(), ["Saved the session."]);
+            assert_eq!(state.told(), [format!("Renamed {UNNAMED} to Ghosts.")]);
             assert_eq!(notices(&state), [""; 0]);
         } else {
-            let said = "Saving the session: No answer came, but it isn't saved. You can try again.";
-            assert_eq!(state.told(), [said]);
+            let why =
+                format!("but it is called {UNNAMED}, so it wasn't renamed. You can try again.");
+            let said = format!("{renaming}, {why}");
+            assert_eq!(state.told(), [said.as_str()]);
             assert_eq!(notices(&state), [said]);
-            world.run(&mut state, save);
+            world.run(&mut state, rename);
             assert_eq!(notices(&state), [""; 0]);
         }
         if is_answering {
@@ -583,13 +608,12 @@ fn a_read_for_a_doubt_leaves_the_session_that_an_answer_streams_into_as_it_is() 
     let post = posts(&opened).remove(0);
     let stream = [Heard::Started, took(61, "go"), text(None, "one ")];
     hear(&mut opened, &post, stream);
-    let save = keep(&opened);
-    run(&mut opened, [save]);
+    run(&mut opened, [Command::Change(renames(plain(), "Ghosts"))]);
     lose_answer(&world, &mut opened, true);
     let is_read = |wait: &&Wait| matches!(wait.request, Request::Session(..));
     let read = opened.waits_for().iter().find(is_read).unwrap().clone();
     let before = opened.shown_chat().unwrap().clone();
-    // Whether it is saved is what the read is for.
+    // What it is called is what the read is for.
     let said = |chat: &Chat| chat.thread().shown().unwrap().lane(None).unwrap().clone();
     let whys = [silence(), refusal(403, "no")];
     let answers = whys.map(|why| read.request.failed(why));
@@ -609,23 +633,23 @@ fn a_read_for_a_doubt_leaves_the_session_that_an_answer_streams_into_as_it_is() 
 }
 
 #[test]
-fn a_session_that_cannot_be_saved_says_why() {
+fn a_chat_that_isn_t_renamed_says_why_in_a_notice_where_no_dialog_is_open() {
     let world = World::new();
     let mut state = world.open(&chat_path(plain()));
-    let save = keep(&state);
-    run(&mut state, [save.clone()]);
+    let rename = Command::Change(renames(plain(), "Ghosts"));
+    run(&mut state, [rename.clone()]);
     let own = sent(&state);
     state.answer(&own, own.request.failed(refusal(403, "no")));
-    assert_eq!(notices(&state), ["Saving the session: T: no."]);
-    assert!(!is_saved(&state, plain()));
+    assert_eq!(notices(&state), [format!("Renaming {UNNAMED}: T: no.")]);
+    assert_eq!(called(&state, plain()), None);
     // It is gone by the time that it is looked for.
-    run(&mut state, [save, Command::Open(Location::HOME)]);
+    run(&mut state, [rename, Command::Open(Location::HOME)]);
     lose_answer(&world, &mut state, false);
     state.take();
     state.settle_with(|request| match request {
         Request::Session(..) => Some(request.failed(gone())),
         _ => world.answer(request),
     });
-    assert_eq!(state.told(), ["The session is gone."]);
+    assert_eq!(state.told(), ["The chat is gone."]);
     assert_eq!(notices(&state), [""; 0]);
 }

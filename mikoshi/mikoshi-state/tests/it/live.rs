@@ -19,7 +19,7 @@ use crate::support::live::{
     Cleanup, HalfSent, ItemCleanup, app, app_as, app_in, app_on, breaking, client, finish,
     in_pieces, new_context, relayed, run,
 };
-use mikoshi_domain::chat::Sessions;
+use mikoshi_domain::chat::{SessionName, Sessions};
 use mikoshi_domain::content::recording::{Now, Recordings, State as Playable};
 use mikoshi_domain::content::{Part, Preview};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
@@ -232,9 +232,10 @@ fn what_one_client_changes_shows_in_another() {
     run(&mut ours, Command::Open(there));
     let thread = ours.state().shown_chat().unwrap().thread();
     assert!(thread.shown().is_some(), "{thread:?}");
-    let save = Change::SaveSession(top, session, true);
-    let saved = run(&mut ours, Command::Change(save));
-    assert_eq!(saved, ["Saved the session."]);
+    let name = SessionName::new("Ghosts").unwrap();
+    let rename = Change::RenameSession(top, session, name);
+    let told = run(&mut ours, Command::Change(rename));
+    assert!(told[0].ends_with(" to Ghosts."), "{told:?}");
 
     run(&mut theirs, Command::Open(Location::Context(top)));
     run(&mut theirs, Command::Begin(Task::EditRules));

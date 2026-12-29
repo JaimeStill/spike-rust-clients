@@ -47,7 +47,7 @@ impl State {
                 context: self.selected,
                 item: *item,
             },
-            Change::SaveSession(context, session, _)
+            Change::RenameSession(context, session, _)
             | Change::DeleteSession(context, session)
             | Change::SaveAnswer {
                 context, session, ..
@@ -265,6 +265,7 @@ impl State {
         }
         let target = match change {
             Change::RenameContext(id, _) | Change::MoveContext(id, _) => Target::Context(*id),
+            Change::RenameSession(context, session, _) => Target::Chat(*context, *session),
             Change::RetryIngest(id) => Target::Item(*id),
             _ => Target::of(change)?,
         };

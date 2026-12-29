@@ -23,6 +23,7 @@ impl<F: Feed> Screen<F> {
             Dialog::RenameContext { context, .. } => {
                 vec![plain("Rename "), (context.to_string(), true)]
             }
+            Dialog::RenameChat { called, .. } => vec![plain("Rename "), (called.clone(), true)],
             Dialog::MoveContext { context, .. } => vec![
                 plain("Move "),
                 (context.to_string(), true),

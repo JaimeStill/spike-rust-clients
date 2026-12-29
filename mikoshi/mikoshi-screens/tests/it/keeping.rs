@@ -5,6 +5,7 @@
 
 use crate::organize::{self, failed};
 use crate::support::{self, go_to, in_view, open_at, press, rest, says, start, tab_to};
+use mikoshi_domain::chat::Transcript;
 use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::error::Error;
@@ -35,7 +36,8 @@ const LONG_NAME: &str = "Aufbewahrungsfristen-der-Lagervereinbarungen-und-Zusatz
 /// The state over a session and its analyses, which are kept as the service keeps them.
 struct Service {
     held: Held,
-    is_saved: bool,
+    /// What the session is called, where it was given a name.
+    name: Option<String>,
     /// The turn and the name of each analysis.
     analyses: Vec<(u32, String)>,
     /// Whether an answer to a change comes.
@@ -61,15 +63,28 @@ impl Service {
         )
     }
 
+    /// The session as a read of it gives.
+    fn transcript(&self) -> Transcript {
+        let read = fixture::transcript(SESSION, &self.held);
+        let mut read: Value = serde_json::from_str(&read).unwrap();
+        if let Some(name) = &self.name {
+            read["name"] = json!(name);
+        }
+        if self.is_older {
+            read.as_object_mut().unwrap().remove("expires_at");
+        }
+        serde_json::from_value(read).unwrap()
+    }
+
     fn change(&mut self, change: &Change) -> Result<Outcome, Trouble> {
         if let Some(why) = self.refuses.take() {
             let body = json!({ "detail": why }).to_string();
             return Err(Trouble::Failed(failed((400, body))));
         }
         let outcome = match change {
-            Change::SaveSession(_, _, is_saved) => {
-                self.is_saved = *is_saved;
-                Outcome::SessionSaved(*is_saved)
+            Change::RenameSession(_, _, name) => {
+                self.name = Some(name.as_str().to_owned());
+                Outcome::SessionRenamed(Box::new(self.transcript().session))
             }
             Change::DeleteSession(_, session) => {
                 self.deleted.push(*session);
@@ -93,17 +108,7 @@ impl Service {
 impl support::Service for Service {
     fn answer(&mut self, request: &Request) -> Option<Answer> {
         Some(match request {
-            Request::Session(_, id) => {
-                let read = fixture::transcript(&id.to_string(), &self.held);
-                let mut read: Value = serde_json::from_str(&read).unwrap();
-                assert!(read["saved"].is_boolean(), "{read}");
-                read["saved"] = json!(self.is_saved);
-                if self.is_older {
-                    read.as_object_mut().unwrap().remove("expires_at");
-                }
-                let read = serde_json::from_value(read);
-                Answer::Session(Box::new(Ok(read.unwrap())))
-            }
+            Request::Session(..) => Answer::Session(Box::new(Ok(self.transcript()))),
             Request::Change(..) if self.is_silent => return None,
             Request::Change(change, _) => Answer::Change(self.change(change)),
             Request::SavedAs(..) if self.loses => Answer::SavedAs(Err(lost())),
@@ -159,7 +164,7 @@ fn over(origin: (Value, bool), is_older: bool) -> Service {
     };
     Service {
         held,
-        is_saved: false,
+        name: None,
         analyses: Vec::new(),
         is_silent: false,
         loses: false,
@@ -194,6 +199,26 @@ fn largest() -> TextSize {
 const NAME: fn(u32) -> Id = |seq| Id::Dialog(InDialog::AnswerName(seq));
 const SAVE: fn(u32) -> Id = |seq| Id::Dialog(InDialog::Answer(seq));
 const SAVED: fn(u32) -> Id = |seq| Id::Dialog(InDialog::SavedAs(seq));
+
+/// From the bar to the new name over the chat, by the keyboard alone. The dialog opens in the field, with the name that the chat
+/// has chosen in it, so that what is typed takes its place.
+#[test]
+fn a_chat_is_renamed_by_the_keyboard_from_its_bar() {
+    let mut window = chatting(SIZES[0], TextSize::default());
+    let rename = Id::View(InView::Rename);
+    tab_to(&mut window, &rename);
+    press(&mut window, Key::Enter);
+    let subject = support::words(&window, Region::Subject).unwrap();
+    assert!(subject.starts_with("Rename Chat of "), "{subject}");
+    assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Name)));
+    window.text("Years to keep");
+    rest(&mut window);
+    press(&mut window, Key::Enter);
+    let kept = service(&mut window).name.clone();
+    assert_eq!(kept.as_deref(), Some("Years to keep"));
+    assert!(support::says(&window, "Years to keep"));
+    assert_eq!(window.app().focus(), Some(&rename));
+}
 
 /// A person types a name where the dialog opens, and Enter saves it. The next is saved under the name the field shows, by
 /// its button.
